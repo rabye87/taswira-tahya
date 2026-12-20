@@ -13,7 +13,7 @@
   body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:var(--bg);color:var(--fg);padding:14px;min-height:100vh}
   h1{font-size:21px;margin:2px 0 12px}
   .tabs{display:flex;gap:6px;margin-bottom:12px}
-  .tabs button{flex:1;padding:10px 4px;font-size:15px;background:var(--card);color:var(--fg);border-radius:12px;border:2px solid transparent}
+  .tabs button{flex:1;padding:9px 2px;font-size:13px;line-height:1.3;background:var(--card);color:var(--fg);border-radius:12px;border:2px solid transparent}
   .tabs button.on{border-color:var(--btn);color:var(--btn)}
   .card{background:var(--card);border-radius:16px;padding:12px;margin-bottom:10px}
   .lbl{font-size:14px;color:var(--hint);margin:0 0 8px}
@@ -33,6 +33,9 @@
   #out model-viewer{height:340px}
   .hidden{display:none!important}
   .spin{display:inline-block;width:15px;height:15px;border:2px solid var(--hint);border-top-color:transparent;border-radius:50%;animation:s 1s linear infinite;vertical-align:middle;margin-right:6px}
+  .tip{font-size:13px;color:var(--hint);margin:6px 0 0;line-height:1.6}
+  input[type=password]{width:100%;padding:11px;border-radius:10px;border:1px solid var(--hint);background:transparent;color:var(--fg);font-size:15px;direction:ltr}
+  details summary{cursor:pointer;color:var(--hint);font-size:14px}
   @keyframes s{to{transform:rotate(360deg)}}
 </style>
 </head>
@@ -40,21 +43,27 @@
   <h1>✨ تصويرة تحيا</h1>
 
   <div class="tabs">
-    <button data-m="talk" class="on">🗣️ يحكي</button>
-    <button data-m="mimic">🎭 يقلّد</button>
-    <button data-m="3d">🧊 3D</button>
+    <button data-m="talk" class="on">🗣️<br>يحكي</button>
+    <button data-m="sync">👄<br>يحكي فيديو</button>
+    <button data-m="mimic">🎭<br>يقلّد</button>
+    <button data-m="3d">🧊<br>3D</button>
   </div>
+  <p class="tip" id="modeTip"></p>
 
-  <!-- photo (all modes) -->
-  <div class="card">
-    <p class="lbl">1️⃣ تصويرة وجه واضحة</p>
+  <div class="card" id="imgCard">
+    <p class="lbl">📷 تصويرة شخص واضحة (الوجه يبان مليح، ضوء باهي)</p>
     <label class="pick" id="pickImg"><span class="ic">📷</span><span>اضغط واختار تصويرة</span></label>
     <input id="img" type="file" accept="image/*" class="hidden">
   </div>
 
-  <!-- talk: audio -->
+  <div class="card hidden" id="vidCard">
+    <p class="lbl" id="vidLbl"></p>
+    <label class="pick" id="pickVid"><span class="ic">🎬</span><span>اضغط واختار فيديو</span></label>
+    <input id="vid" type="file" accept="video/*" class="hidden">
+  </div>
+
   <div class="card" id="audioCard">
-    <p class="lbl">2️⃣ الكلام: سجّل صوتك ولا اختار ملف صوت</p>
+    <p class="lbl">🎙️ الكلام: سجّل صوتك ولا اختار ملف صوت</p>
     <div class="row">
       <button id="recBtn" class="ghost">🎙️ سجّل</button>
       <button id="audBtn" class="ghost">📁 ملف صوت</button>
@@ -63,11 +72,12 @@
     <audio id="audPrev" controls class="hidden"></audio>
   </div>
 
-  <!-- mimic: driving video -->
-  <div class="card hidden" id="vidCard">
-    <p class="lbl">2️⃣ فيديو فيه الحركات (وجه يتحرّك، قصير 3-10 ثواني)</p>
-    <label class="pick" id="pickVid"><span class="ic">🎬</span><span>اضغط واختار فيديو</span></label>
-    <input id="vid" type="file" accept="video/*" class="hidden">
+  <div class="card">
+    <details id="setDet">
+      <summary>⚙️ مفتاح Hugging Face (يزيد الكوطة البلاش)</summary>
+      <p class="tip">الموديلات الطبيعية تقيلة وتاكل برشا من الكوطة البلاش. اعمل حساب بلاش في huggingface.co، ادخل Settings ← Access Tokens ← Create (نوع Read)، وحطّو هوني. يتخزّن في تليفونك برك.</p>
+      <input id="tok" type="password" placeholder="hf_..." autocomplete="off">
+    </details>
   </div>
 
   <button id="go" disabled>✨ ابدا</button>
@@ -82,24 +92,39 @@
 <script type="module">
   import { Client, handle_file } from "https://cdn.jsdelivr.net/npm/@gradio/client@2/dist/index.min.js";
 
-  const SPACES = {
-    talk:  { id: "multimodalart/MoDA-fast-talking-head", ep: "/generate_motion" },
-    mimic: { id: "innoai/LivePortrait",                  ep: "/gpu_wrapped_execute_video" },
-    "3d":  { id: "tencent/Hunyuan3D-2",                  ep: "/generation_all" },
+  // Natural talking: OmniAvatar (head, eyes, hands + lip-sync). Falls back to the lighter MoDA.
+  const NATURAL_PROMPT = "A realistic video of a person speaking and moving their head and eyes accordingly, sometimes looking at the camera and sometimes looking away but with subtle hands movement that complements their speech.";
+  const MODES = {
+    talk:  { needs: ["img", "audio"], tip: "تصويرة + صوت ← فيديو الشخص يحكي بصوتك بحركة طبيعية (راس، عينين، يدين). ياخذ أول 5 ثواني من الصوت." },
+    sync:  { needs: ["video", "audio"], vid: "🎬 فيديو حقيقي لشخص (وجهو يبان، 3-10 ثواني)",
+             tip: "أطبع حاجة: الحركة حقيقية من الفيديو، والموديل يبدّل الفم برك باش يحكي بالصوت الجديد (lip-sync)." },
+    mimic: { needs: ["img", "video"], vid: "🎬 فيديو وجه يتحرّك (صوّر روحك تحرّك راسك وتحكي، 3-10 ثواني، الوجه قدّام الكاميرا)",
+             tip: "التصويرة تعاود نفس حركات الوجه اللي في الفيديو. كل ما الفيديو أوضح، الحركة أطبع." },
+    "3d":  { needs: ["img"], tip: "تصويرة ← موديل 3D تدوّرو بصبعك." },
   };
   const tg = window.Telegram?.WebApp; tg?.ready(); tg?.expand();
   const $ = id => document.getElementById(id);
   let mode = "talk", img = null, audio = null, video = null;
 
+  $("tok").value = localStorage.getItem("hf_token") || "";
+  $("tok").onchange = () => localStorage.setItem("hf_token", $("tok").value.trim());
+  const opts = () => { const t = $("tok").value.trim(); return t ? { token: t } : {}; };
+
   // ---------- tabs ----------
-  document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
-    document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
-    mode = b.dataset.m;
-    $("audioCard").classList.toggle("hidden", mode !== "talk");
-    $("vidCard").classList.toggle("hidden", mode !== "mimic");
+  function setMode(m) {
+    mode = m;
+    document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x.dataset.m === m));
+    const n = MODES[m].needs;
+    $("imgCard").classList.toggle("hidden", !n.includes("img"));
+    $("vidCard").classList.toggle("hidden", !n.includes("video"));
+    $("audioCard").classList.toggle("hidden", !n.includes("audio"));
+    $("vidLbl").textContent = MODES[m].vid || "";
+    $("modeTip").textContent = MODES[m].tip;
     $("status").textContent = ""; refresh();
-  });
-  const refresh = () => $("go").disabled = !(img && (mode === "3d" || (mode === "talk" && audio) || (mode === "mimic" && video)));
+  }
+  document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => setMode(b.dataset.m));
+  const have = { img: () => img, audio: () => audio, video: () => video };
+  const refresh = () => $("go").disabled = !MODES[mode].needs.every(k => have[k]());
 
   // ---------- pickers ----------
   $("pickImg").onclick = () => $("img").click();
@@ -130,7 +155,7 @@
     audio = new File([wav], "voice.wav", { type: "audio/wav" });
     $("audPrev").src = URL.createObjectURL(audio); $("audPrev").classList.remove("hidden"); refresh();
   }
-  // any audio -> 16 kHz mono WAV (max 30 s) so the model always gets a format it reads
+  // any audio -> 16 kHz mono WAV (max 30 s) so every model gets a format it reads
   async function toWav(blob) {
     const ctx = new AudioContext();
     const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
@@ -148,42 +173,72 @@
     return new Blob([out], { type: "audio/wav" });
   }
 
-  // ---------- run ----------
+  // ---------- models ----------
   const urlOf = x => x?.url || x?.video?.url || x?.path || x;
+  const isQuota = m => /quota|limit|exceeded/i.test(m);
+  let stage = "";
+  async function run(space, ep, args) {
+    const app = await Client.connect(space, opts());
+    return (await app.predict(ep, args)).data;
+  }
+  const RUN = {
+    async talk() {
+      try {
+        stage = "حركة طبيعية (OmniAvatar)";
+        return urlOf((await run("alexnasa/OmniAvatar", "/infer_scene",
+          { image_path: handle_file(img), audio_path: handle_file(audio), text: NATURAL_PROMPT, num_steps: 4 }))[0]);
+      } catch (e) {
+        if (!isQuota(e?.message || "")) console.warn("OmniAvatar failed, trying MoDA", e);
+        stage = "النسخة الخفيفة (MoDA)";
+        return urlOf((await run("multimodalart/MoDA-fast-talking-head", "/generate_motion",
+          [handle_file(img), handle_file(audio), "None", 1.2]))[0]);
+      }
+    },
+    async sync() {
+      stage = "lip-sync (LatentSync)";
+      return urlOf((await run("fffiloni/LatentSync", "/generate_lip_sync_video",
+        { input_video_path: handle_file(video), input_audio_path: handle_file(audio) }))[0]);
+    },
+    async mimic() {
+      stage = "LivePortrait";
+      return urlOf((await run("innoai/LivePortrait", "/gpu_wrapped_execute_video",
+        [handle_file(img), { video: handle_file(video), subtitles: null }, true, true, true]))[0]);
+    },
+    async "3d"() {
+      stage = "3D (Hunyuan3D-2)";
+      const d = await run("tencent/Hunyuan3D-2", "/generation_all", { caption: null, image: handle_file(img), steps: 30,
+        guidance_scale: 5, seed: 1234, octree_resolution: 256, check_box_rembg: true, num_chunks: 8000, randomize_seed: true });
+      return urlOf(d[1] || d[0]);
+    },
+  };
+
+  // ---------- go ----------
   $("go").onclick = async () => {
     $("go").disabled = true; $("out").classList.add("hidden");
-    const t0 = Date.now();
-    const tick = setInterval(() => $("status").innerHTML = `<span class="spin"></span> نخدم... ${Math.round((Date.now() - t0) / 1000)} ثانية`, 1000);
+    const t0 = Date.now(); stage = "";
+    const tick = setInterval(() => $("status").innerHTML =
+      `<span class="spin"></span> نخدم ${stage ? "· " + stage : ""}... ${Math.round((Date.now() - t0) / 1000)} ثانية`, 1000);
     try {
-      const s = SPACES[mode];
-      const app = await Client.connect(s.id);
-      let res, isVideo = true;
-      if (mode === "talk") {
-        res = urlOf((await app.predict(s.ep, [handle_file(img), handle_file(audio), "None", 1.2])).data[0]);
-      } else if (mode === "mimic") {
-        const r = await app.predict(s.ep, [handle_file(img), { video: handle_file(video), subtitles: null }, true, true, true]);
-        res = urlOf(r.data[0]);
-      } else {
-        isVideo = false;
-        const r = await app.predict(s.ep, { caption: null, image: handle_file(img), steps: 30, guidance_scale: 5, seed: 1234,
-          octree_resolution: 256, check_box_rembg: true, num_chunks: 8000, randomize_seed: true });
-        res = urlOf(r.data[1] || r.data[0]);
-      }
+      const res = await RUN[mode]();
       const blob = URL.createObjectURL(await (await fetch(res)).blob());
+      const isVideo = mode !== "3d";
       $("ov").classList.toggle("hidden", !isVideo); $("mv").classList.toggle("hidden", isVideo);
       if (isVideo) { $("ov").src = blob; $("ov").play().catch(() => {}); $("dl").download = "video.mp4"; }
       else { $("mv").src = blob; $("dl").download = "model_3d.glb"; }
       $("dl").href = blob; $("out").classList.remove("hidden");
-      $("status").textContent = "✅ كمل!";
+      $("status").textContent = `✅ كمل! (${stage})`;
       tg?.HapticFeedback?.notificationOccurred("success");
     } catch (e) {
       const m = e?.message || String(e);
-      $("status").textContent = /quota|limit|exceeded/i.test(m) ? "⏳ الكوطة البلاش وفات لتوّا. عاود بعد شوية."
+      $("status").textContent = isQuota(m)
+        ? "⏳ الكوطة البلاش وفات. حطّ مفتاح Hugging Face في ⚙️ ولا عاود غدوة."
         : /paused|sleep|build|runtime/i.test(m) ? "😴 الموديل راقد ولا طافي توّا. عاود بعد دقيقة."
         : "❌ صار مشكل: " + m.slice(0, 200);
+      if (isQuota(m)) $("setDet").open = true;
       tg?.HapticFeedback?.notificationOccurred("error");
     } finally { clearInterval(tick); refresh(); }
   };
+  setMode("talk");
 </script>
 </body>
 </html>
