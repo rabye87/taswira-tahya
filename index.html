@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>تصويرة تحيا</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js"></script>
+<style>
+  :root{--bg:var(--tg-theme-bg-color,#17212b);--fg:var(--tg-theme-text-color,#fff);--hint:var(--tg-theme-hint-color,#8a99a8);
+        --btn:var(--tg-theme-button-color,#5288c1);--btnfg:var(--tg-theme-button-text-color,#fff);--card:var(--tg-theme-secondary-bg-color,#232e3c)}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:var(--bg);color:var(--fg);padding:14px;min-height:100vh}
+  h1{font-size:21px;margin:2px 0 12px}
+  .tabs{display:flex;gap:6px;margin-bottom:12px}
+  .tabs button{flex:1;padding:10px 4px;font-size:15px;background:var(--card);color:var(--fg);border-radius:12px;border:2px solid transparent}
+  .tabs button.on{border-color:var(--btn);color:var(--btn)}
+  .card{background:var(--card);border-radius:16px;padding:12px;margin-bottom:10px}
+  .lbl{font-size:14px;color:var(--hint);margin:0 0 8px}
+  .pick{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;height:170px;border:2px dashed var(--hint);
+        border-radius:14px;cursor:pointer;overflow:hidden;color:var(--hint);text-align:center;font-size:14px}
+  .pick img,.pick video{max-width:100%;max-height:100%;object-fit:contain}
+  .pick .ic{font-size:34px}
+  .row{display:flex;gap:8px}
+  .row>*{flex:1}
+  button{width:100%;border:0;border-radius:12px;padding:13px;font-size:16px;font-weight:600;background:var(--btn);color:var(--btnfg);cursor:pointer;font-family:inherit}
+  button:disabled{opacity:.45}
+  .ghost{background:transparent;border:1px solid var(--btn);color:var(--btn)}
+  .rec{background:#c0392b}
+  audio{width:100%;margin-top:8px}
+  #status{text-align:center;color:var(--hint);min-height:22px;margin:10px 0;font-size:15px}
+  #out video,#out model-viewer{width:100%;border-radius:14px;background:#0e1621}
+  #out model-viewer{height:340px}
+  .hidden{display:none!important}
+  .spin{display:inline-block;width:15px;height:15px;border:2px solid var(--hint);border-top-color:transparent;border-radius:50%;animation:s 1s linear infinite;vertical-align:middle;margin-right:6px}
+  @keyframes s{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+  <h1>✨ تصويرة تحيا</h1>
+
+  <div class="tabs">
+    <button data-m="talk" class="on">🗣️ يحكي</button>
+    <button data-m="mimic">🎭 يقلّد</button>
+    <button data-m="3d">🧊 3D</button>
+  </div>
+
+  <!-- photo (all modes) -->
+  <div class="card">
+    <p class="lbl">1️⃣ تصويرة وجه واضحة</p>
+    <label class="pick" id="pickImg"><span class="ic">📷</span><span>اضغط واختار تصويرة</span></label>
+    <input id="img" type="file" accept="image/*" class="hidden">
+  </div>
+
+  <!-- talk: audio -->
+  <div class="card" id="audioCard">
+    <p class="lbl">2️⃣ الكلام: سجّل صوتك ولا اختار ملف صوت</p>
+    <div class="row">
+      <button id="recBtn" class="ghost">🎙️ سجّل</button>
+      <button id="audBtn" class="ghost">📁 ملف صوت</button>
+    </div>
+    <input id="aud" type="file" accept="audio/*" class="hidden">
+    <audio id="audPrev" controls class="hidden"></audio>
+  </div>
+
+  <!-- mimic: driving video -->
+  <div class="card hidden" id="vidCard">
+    <p class="lbl">2️⃣ فيديو فيه الحركات (وجه يتحرّك، قصير 3-10 ثواني)</p>
+    <label class="pick" id="pickVid"><span class="ic">🎬</span><span>اضغط واختار فيديو</span></label>
+    <input id="vid" type="file" accept="video/*" class="hidden">
+  </div>
+
+  <button id="go" disabled>✨ ابدا</button>
+  <div id="status"></div>
+
+  <div id="out" class="card hidden">
+    <video id="ov" controls playsinline loop class="hidden"></video>
+    <model-viewer id="mv" camera-controls auto-rotate shadow-intensity="1" touch-action="pan-y" class="hidden"></model-viewer>
+    <a id="dl"><button class="ghost" style="margin-top:8px">⬇️ نزّل</button></a>
+  </div>
+
+<script type="module">
+  import { Client, handle_file } from "https://cdn.jsdelivr.net/npm/@gradio/client@1/dist/index.min.js";
+
+  const SPACES = {
+    talk:  { id: "multimodalart/MoDA-fast-talking-head", ep: "/generate_motion" },
+    mimic: { id: "innoai/LivePortrait",                  ep: "/gpu_wrapped_execute_video" },
+    "3d":  { id: "tencent/Hunyuan3D-2",                  ep: "/generation_all" },
+  };
+  const tg = window.Telegram?.WebApp; tg?.ready(); tg?.expand();
+  const $ = id => document.getElementById(id);
+  let mode = "talk", img = null, audio = null, video = null;
+
+  // ---------- tabs ----------
+  document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+    document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+    mode = b.dataset.m;
+    $("audioCard").classList.toggle("hidden", mode !== "talk");
+    $("vidCard").classList.toggle("hidden", mode !== "mimic");
+    $("status").textContent = ""; refresh();
+  });
+  const refresh = () => $("go").disabled = !(img && (mode === "3d" || (mode === "talk" && audio) || (mode === "mimic" && video)));
+
+  // ---------- pickers ----------
+  $("pickImg").onclick = () => $("img").click();
+  $("img").onchange = e => { img = e.target.files[0]; if (img) $("pickImg").innerHTML = `<img src="${URL.createObjectURL(img)}">`; refresh(); };
+  $("pickVid").onclick = () => $("vid").click();
+  $("vid").onchange = e => { video = e.target.files[0]; if (video) $("pickVid").innerHTML = `<video src="${URL.createObjectURL(video)}" muted autoplay loop playsinline></video>`; refresh(); };
+  $("audBtn").onclick = () => $("aud").click();
+  $("aud").onchange = async e => { const f = e.target.files[0]; if (f) setAudio(await toWav(f)); };
+
+  // ---------- recording ----------
+  let rec = null, chunks = [];
+  $("recBtn").onclick = async () => {
+    if (rec?.state === "recording") { rec.stop(); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      rec = new MediaRecorder(stream); chunks = [];
+      rec.ondataavailable = e => chunks.push(e.data);
+      rec.onstop = async () => {
+        stream.getTracks().forEach(t => t.stop());
+        $("recBtn").textContent = "🎙️ عاود سجّل"; $("recBtn").classList.remove("rec");
+        setAudio(await toWav(new Blob(chunks, { type: rec.mimeType })));
+      };
+      rec.start();
+      $("recBtn").textContent = "⏹️ وقّف"; $("recBtn").classList.add("rec");
+    } catch { $("status").textContent = "❌ ما نجمتش نحل الميكرو. جرّب «ملف صوت»."; }
+  };
+  function setAudio(wav) {
+    audio = new File([wav], "voice.wav", { type: "audio/wav" });
+    $("audPrev").src = URL.createObjectURL(audio); $("audPrev").classList.remove("hidden"); refresh();
+  }
+  // any audio -> 16 kHz mono WAV (max 30 s) so the model always gets a format it reads
+  async function toWav(blob) {
+    const ctx = new AudioContext();
+    const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+    const rate = 16000, len = Math.min(Math.ceil(buf.duration * rate), rate * 30);
+    const off = new OfflineAudioContext(1, len, rate);
+    const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
+    const data = (await off.startRendering()).getChannelData(0);
+    const out = new DataView(new ArrayBuffer(44 + data.length * 2));
+    const w = (o, s) => [...s].forEach((c, i) => out.setUint8(o + i, c.charCodeAt(0)));
+    w(0, "RIFF"); out.setUint32(4, 36 + data.length * 2, true); w(8, "WAVEfmt ");
+    out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+    out.setUint32(24, rate, true); out.setUint32(28, rate * 2, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true);
+    w(36, "data"); out.setUint32(40, data.length * 2, true);
+    data.forEach((v, i) => out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 0x7fff, true));
+    return new Blob([out], { type: "audio/wav" });
+  }
+
+  // ---------- run ----------
+  const urlOf = x => x?.url || x?.video?.url || x?.path || x;
+  $("go").onclick = async () => {
+    $("go").disabled = true; $("out").classList.add("hidden");
+    const t0 = Date.now();
+    const tick = setInterval(() => $("status").innerHTML = `<span class="spin"></span> نخدم... ${Math.round((Date.now() - t0) / 1000)} ثانية`, 1000);
+    try {
+      const s = SPACES[mode];
+      const app = await Client.connect(s.id);
+      let res, isVideo = true;
+      if (mode === "talk") {
+        res = urlOf((await app.predict(s.ep, [handle_file(img), handle_file(audio), "None", 1.2])).data[0]);
+      } else if (mode === "mimic") {
+        const r = await app.predict(s.ep, [handle_file(img), { video: handle_file(video), subtitles: null }, true, true, true]);
+        res = urlOf(r.data[0]);
+      } else {
+        isVideo = false;
+        const r = await app.predict(s.ep, { caption: null, image: handle_file(img), steps: 30, guidance_scale: 5, seed: 1234,
+          octree_resolution: 256, check_box_rembg: true, num_chunks: 8000, randomize_seed: true });
+        res = urlOf(r.data[1] || r.data[0]);
+      }
+      const blob = URL.createObjectURL(await (await fetch(res)).blob());
+      $("ov").classList.toggle("hidden", !isVideo); $("mv").classList.toggle("hidden", isVideo);
+      if (isVideo) { $("ov").src = blob; $("ov").play().catch(() => {}); $("dl").download = "video.mp4"; }
+      else { $("mv").src = blob; $("dl").download = "model_3d.glb"; }
+      $("dl").href = blob; $("out").classList.remove("hidden");
+      $("status").textContent = "✅ كمل!";
+      tg?.HapticFeedback?.notificationOccurred("success");
+    } catch (e) {
+      const m = e?.message || String(e);
+      $("status").textContent = /quota|limit|exceeded/i.test(m) ? "⏳ الكوطة البلاش وفات لتوّا. عاود بعد شوية."
+        : /paused|sleep|build|runtime/i.test(m) ? "😴 الموديل راقد ولا طافي توّا. عاود بعد دقيقة."
+        : "❌ صار مشكل: " + m.slice(0, 200);
+      tg?.HapticFeedback?.notificationOccurred("error");
+    } finally { clearInterval(tick); refresh(); }
+  };
+</script>
+</body>
+</html>
