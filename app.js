@@ -798,9 +798,9 @@ $("openHist").onclick = () => { haptic(); openHist(); };
 // isn't lost when the server forgets it or restarts. Here they are listed with the ones being made now, to watch,
 // download, make again or delete.
 let histTab = null, mineT = null, keptOpen = null;
-const srvOn = () => okUrl(botUrl()) && !!tg()?.initData;
+const vaultOn = () => okUrl(botUrl()) && !!tg()?.initData;
 function openHist(tab) {
-  const on = srvOn();
+  const on = vaultOn();
   $("histTabs").classList.toggle("hidden", !on);
   setHistTab(on ? (tab || histTab || "srv") : "phone");
   openSheet("histSheet");
