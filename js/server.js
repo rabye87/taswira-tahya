@@ -32,9 +32,10 @@ const H = () => ({ "X-Init-Data": initData() });
 
 // 🪶 light: hand the whole video to the server and return at once. With tg, Rabyebot sends it when it's done,
 // so the app can be closed meanwhile. The phone does nothing heavy.
-export async function start(photo, voice, { seed = 1, head = 1, tg = false, caption = "", signal } = {}) {
+export async function start(photo, voice, { seed = 1, head, tg = false, caption = "", signal } = {}) {
   const fd = new FormData();
-  fd.append("init_data", initData()); fd.append("seed", String(seed)); fd.append("head", String(head));
+  fd.append("init_data", initData()); fd.append("seed", String(seed));
+  if (head != null) fd.append("head", String(head)); // left out: the server's agent starts from the motion it learned
   fd.append("tg", tg ? "1" : "0"); fd.append("caption", caption);
   fd.append("photo", photo, "photo." + ((photo.type || "").split("/")[1] || "jpg"));
   fd.append("voice", voice, voiceName(voice));

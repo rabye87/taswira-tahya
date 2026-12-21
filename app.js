@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "2.11.0";
+const VERSION = "2.12.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
@@ -452,7 +452,9 @@ async function srvPoll() {
     let s;
     try { s = await S.status(j.srvId); } catch (e) { srvLive[j.id] = "🖥️ سرفارك ما جاوبش توّا، نعاودو نسألو بعد شوية"; continue; }
     if (s.state === "queued") srvLive[j.id] = s.ahead ? `⏳ في الصف متاع سرفارك (${s.ahead} قبلك)` : "⏳ سرفارك يحضّر...";
-    else if (s.state === "working") srvLive[j.id] = `🖥️ سرفارك يخدم ${Math.round((s.progress || 0) * 100)}% · ${Math.round((s.seconds || 0) / 60)} دق` + (j.tg ? " · تنجم تسكّر، يجيك في Telegram" : "");
+    else if (s.state === "working") srvLive[j.id] = `🖥️ سرفارك يخدم ${Math.round((s.progress || 0) * 100)}% · ${Math.round((s.seconds || 0) / 60)} دق`
+      + (s.tries > 1 ? ` · 🤖 نسخة ${s.try} من ${s.tries}` : "") + (j.tg ? " · تنجم تسكّر، يجيك في Telegram" : "");
+    else if (s.state === "done" && s.sending) srvLive[j.id] = "📨 Rabyebot يبعثلك فيه توّا...";
     else if (s.state === "gone") {
       j.status = "failed"; j.error = "🖥️ سرفارك تعاود شعل ونسى الخدمة. اضغط 🔁 عاود."; j.srvId = null; j.srv = true; await db.put("jobs", j); delete srvLive[j.id];
     } else if (s.state === "failed") {
@@ -461,7 +463,9 @@ async function srvPoll() {
     } else if (s.state === "done") {
       try {
         const blob = await S.video(j.srvId), M = MODES[j.mode];
-        const rec = { id: db.uid(), mode: j.mode, provider: "🖥️ سرفارك", created: Date.now(), blob, mime: blob.type || "video/mp4", kind: "video",
+        const rv = s.review || {};
+        const rec = { id: db.uid(), mode: j.mode, provider: "🖥️ سرفارك" + (rv.score != null ? " + 🤖 العون الذكي" : ""), created: Date.now(), blob, mime: blob.type || "video/mp4", kind: "video",
+          score: rv.score != null ? Math.round(rv.score * 10) : undefined, notes: [rv.note, rv.tries > 1 ? `🔁 العون عمل ${rv.tries} نسخ وخلّالك الأحلى` : ""].filter(Boolean),
           secs: Math.round((Date.now() - (j.srvAt || j.created)) / 1000), thumb: j.thumb, sentTg: s.sent ? Date.now() : null,
           warn: s.send_error ? ["📨 Rabyebot ما بعثوش: " + s.send_error] : [] };
         await db.put("results", rec); await db.del("jobs", j.id); delete srvLive[j.id]; updateCount(); haptic("success");
@@ -528,6 +532,8 @@ $("botTest").onclick = async () => {
     localStorage.setItem("server_engine", j.engine ? "1" : "0");
     $("botState").textContent = (j.ok ? "✅ السيرفر يخدم ومفتاح البوت محطوط." : "⚠️ السيرفر يخدم أما مفتاح البوت (BOT_TOKEN) مازال ما تحطّش.")
       + (j.engine ? " 🖥️ محرّك الفيديو موجود." + (localStorage.getItem("srv_light") !== "0" ? " 🪶 الفيديو يتعمل الكل في سرفارك، والتلفون يرتاح." : " كي يوفى الـ GPU البلاش، الفيديو يتعمل هوني.") : j.ok ? " محرّك الفيديو مازال موش مركّب (بدّل الـ Dockerfile بالجديد)." : "")
+      + (j.engine && "agent" in j ? (j.agent ? " 🤖 العون الذكي يتفرّج في كل فيديو." : " 🤖 العون الذكي مطفي في سرفارك (يلزمو مفتاح Gemini).") : "")
+      + (j.chat ? " 💬 Rabyebot يجاوب ويعمل الفيديو من وسط Telegram." : "")
       + (tg()?.initData ? "" : " (التجربة الكاملة تصير من داخل Rabyebot)");
   } catch { $("botState").textContent = "❌ السيرفر ما جاوبش. ثبّت في الرابط، ولا استنى دقيقة كان راقد."; }
 };

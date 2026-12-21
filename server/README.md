@@ -1,7 +1,8 @@
 # Your server (Hugging Face Space): Rabyebot + the video engine
 
-One Space does two jobs:
+One Space does three jobs:
 - 📨 **Rabyebot** sends you each finished video in Telegram.
+- 💬 **Rabyebot answers in the chat**: /start, then a photo and a voice message, and it makes the video there.
 - 🖥️ **The video engine** makes the talking video on the Space's CPU. With 🪶 light (⚙️, on by default) every
   talking video is made here and Rabyebot sends it to you, so the phone does nothing heavy and the app can be closed.
   It is slower (minutes for a few seconds of voice) but has no daily limit.
@@ -13,6 +14,8 @@ One Space does two jobs:
    minutes (it installs the engine); the engine's model files download once in the background after it starts.
 3. Settings → Variables and secrets → New secret `BOT_TOKEN` = Rabyebot's token from @BotFather.
    Optional variable `ALLOWED_USERS` = your Telegram user id, so only you can use it.
+   Optional secret `GEMINI_API_KEY` (free, Google AI Studio) turns on 🤖 the AI agent: it watches each video and makes it
+   again with a fix when it isn't natural (`AGENT_TRIES`, default 2).
 4. When the Space says Running, copy its direct URL (`https://<user>-taswira-bot.hf.space`)
    into the app, opened from Rabyebot: ⚙️ → 📨 سرفارك → paste → 🔎. It should say the video engine is there.
 
