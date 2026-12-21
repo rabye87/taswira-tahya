@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "2.13.0";
+const VERSION = "2.14.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
@@ -511,11 +511,12 @@ async function sendToBot(rec, { quiet = false } = {}) {
     const r = await fetch(botUrl() + "/send", { method: "POST", body: fd });
     if (!r.ok) {
       const d = await r.json().catch(() => ({}));
-      const why = { 401: "التطبيق لازمو يتحلّ من جديد من Rabyebot", 403: "السيرفر ما قبلش (شوف ALLOWED_USERS)", 413: "الفيديو كبير برشا", 429: "برشا فيديوات في ساعة، استنى شوية", 503: "مفتاح البوت مازال ما تحطّش في السيرفر" }[r.status] || (d.detail || r.status);
+      const why = { 401: "التطبيق لازمو يتحلّ من جديد من Rabyebot", 403: "السيرفر ما قبلش (شوف ALLOWED_USERS)", 413: "الفيديو كبير برشا", 429: "برشا فيديوات في ساعة، استنى شوية", 503: d.detail === "the bot bridge is not set up" ? "جسر البوت (Cloudflare) مازال ما خدمش" : "مفتاح البوت مازال ما تحطّش في السيرفر" }[r.status] || (d.detail || r.status);
       throw new Error(why);
     }
+    const ok = await r.json().catch(() => ({}));
     rec.sentTg = Date.now(); if (rec.id) await db.put("results", rec).catch(() => {});
-    haptic("success"); toast("📨 Rabyebot بعثلك الفيديو في Telegram");
+    haptic("success"); toast(ok.queued ? "📨 Rabyebot يبعثلك الفيديو في Telegram، في دقيقة على أقصى تقدير" : "📨 Rabyebot بعثلك الفيديو في Telegram");
     return true;
   } catch (e) {
     const m = String(e?.message || e); logErr("bot", m);
@@ -540,7 +541,7 @@ $("botTest").onclick = async () => {
       + (j.engine ? " 🖥️ محرّك الفيديو موجود." + (localStorage.getItem("srv_light") !== "0" ? " 🪶 الفيديو يتعمل الكل في سرفارك، والتلفون يرتاح." : " كي يوفى الـ GPU البلاش، الفيديو يتعمل هوني.") : j.ok ? " محرّك الفيديو مازال موش مركّب (بدّل الـ Dockerfile بالجديد)." : "")
       + (j.engine && "agent" in j ? (j.agent ? " 🤖 العون الذكي يتفرّج في كل فيديو." : " 🤖 العون الذكي مطفي في سرفارك (يلزمو مفتاح Gemini).") : "")
       + (j.chat ? " 💬 Rabyebot يجاوب ويعمل الفيديو من وسط Telegram." : "")
-      + (j.telegram === false ? " ⚠️ سرفارك ما يوصلش لـ Telegram (Hugging Face يسكّر الطريق): الفيديو يتنزّل لتلفونك من التطبيق، والبوت يلزمو الجسر." : "")
+      + (j.telegram === false ? " ⚠️ جسر البوت (Cloudflare) مازال ما كلّمش سرفارك: الفيديو يتنزّل لتلفونك من التطبيق، والشات يخدم كي يتركّب الجسر." : "")
       + (tg()?.initData ? "" : " (التجربة الكاملة تصير من داخل Rabyebot)");
   } catch { $("botState").textContent = "❌ السيرفر ما جاوبش. ثبّت في الرابط، ولا استنى دقيقة كان راقد."; }
 };

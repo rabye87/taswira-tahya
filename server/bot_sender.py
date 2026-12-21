@@ -15,8 +15,11 @@ Secrets / variables (Space settings):
   AGENT_TRIES    optional. Most versions the agent makes of one video (default 2; each one costs minutes of CPU).
   APP_URL        optional. The app's address for the bot's buttons. Default https://rabye87.github.io/taswira-tahya/
   BOT_CHAT       optional. "off" stops the bot from answering in Telegram (it still sends the app's videos).
-  TELEGRAM_API   optional. Address of a relay to Telegram's Bot API (telegram-relay.js on Cloudflare), for hosts that
-                 block api.telegram.org, as Hugging Face Spaces do.
+
+Hugging Face Spaces can't reach api.telegram.org, so this server never calls Telegram. A small Cloudflare Worker
+(telegram-bridge.js, free) does: Telegram sends each chat message to the Worker, the Worker hands it to this server
+(/hook/...) and runs the answers it gets back, and once a minute it asks for finished videos and progress. The Worker
+holds the same BOT_TOKEN (a Worker secret); both prove themselves with a key made from it.
 
 The engine is Ampixa talkinghead (Apache-2.0), pinned to the reviewed source commit. On a ZeroGPU Space each video is
 made on Hugging Face's GPU; when that can't be had it is made on the CPU with the ONNX Runtime renderer. One at a time.
@@ -45,7 +48,6 @@ from fastapi.responses import FileResponse
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 ALLOWED_USERS = {int(x) for x in os.environ.get("ALLOWED_USERS", "").replace(" ", "").split(",") if x.isdigit()}
 ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").strip()
-TELEGRAM_API = os.environ.get("TELEGRAM_API", "https://api.telegram.org").rstrip("/")  # a relay when the host blocks Telegram
 MAX_BYTES = 50 * 1024 * 1024        # Telegram bots can send videos up to 50 MB
 MAX_AGE = 24 * 3600                 # a long «أحلى نتيجة» job can finish hours after the app was opened
 PER_HOUR = 30                       # sends per person per hour
@@ -80,7 +82,7 @@ def check_init_data(init_data: str) -> dict:
 @app.get("/")
 def health():
     return {"ok": bool(BOT_TOKEN), "engine": bool(BOT_TOKEN) and engine_ok(), "service": "taswira-tahya server",
-            "agent": bool(GEMINI_KEY), "chat": bot_state["polling"], "telegram": bot_state.get("reach"), "note": bot_state["note"]}
+            "agent": bool(GEMINI_KEY), "chat": BOT_CHAT and bridge_ok(), "telegram": bridge_ok(), "note": bot_state["note"]}
 
 
 def check_request(request: Request, init_data: str) -> int:
@@ -110,20 +112,19 @@ async def send(request: Request, init_data: str = Form(...), video: UploadFile =
         raise HTTPException(413, "video over 50 MB")
     if not data[4:8] == b"ftyp" and not data[:4] == b"\x1aE\xdf\xa3":
         raise HTTPException(415, "not an mp4 / webm video")
-    name = "taswira.webm" if data[:4] == b"\x1aE\xdf\xa3" else "taswira.mp4"
-    async with httpx.AsyncClient(timeout=120) as client:
-        r = await client.post(f"{TELEGRAM_API}/bot{BOT_TOKEN}/sendVideo",
-                              data={"chat_id": str(uid), "caption": caption[:1000], "supports_streaming": "true"},
-                              files={"video": (name, data, "video/mp4" if name.endswith("mp4") else "video/webm")})
-    try:
-        j = r.json()
-    except ValueError:
-        j = {}
-    if not j.get("ok"):
-        # never echo the token: Telegram's description is safe, the URL is not
-        raise HTTPException(502, f"telegram: {j.get('description', r.status_code)}")
+    webm = data[:4] == b"\x1aE\xdf\xa3"
+    sweep()
+    jid = secrets.token_urlsafe(12)
+    d = WORK / jid
+    d.mkdir()
+    out = d / ("out.webm" if webm else "out.mp4")
+    out.write_bytes(data)
+    jobs[jid] = {"id": jid, "user": uid, "chat": uid, "state": "done", "progress": 1.0, "dir": str(d), "out": str(out),
+                 "created": now, "finished": now, "tg": True, "caption": caption[:1000], "upload": True}
+    if not queue_video(jobs[jid]):
+        raise HTTPException(503, "the bot bridge is not set up")
     q.append(now)
-    return {"ok": True}
+    return {"ok": True, "queued": True, "id": jid}
 
 
 
@@ -212,6 +213,9 @@ def render(job: dict):
     subprocess.run([ffmpeg(), "-loglevel", "error", "-y", "-i", str(d / "voice.in"), "-t", str(MAX_AUDIO_SEC),
                     "-ac", "1", "-ar", "16000", str(wav)], check=True, capture_output=True, timeout=120)
     out = d / f"out{job.get('try', 1)}.mp4"
+    tries = job.get("tries", 1)
+    step(job, "🎬 نخدم الفيديو" + (f" · نسخة {job.get('try', 1)} من {tries}" if tries > 1 else ""))
+    job["now_pct"] = True
     if FAKE_RENDER:
         for i in range(10):
             time.sleep(0.4)
@@ -391,7 +395,11 @@ def make_best(job: dict) -> Path:
     for t in range(1, tries + 1):
         job.update(**{"try": t, "head_now": head, "seed_now": seed, "p0": (t - 1) / tries, "pw": 1 / tries})
         out = render(job)
+        if GEMINI_KEY:
+            step(job, "🤖 العون الذكي يتفرّج في الفيديو")
         r = review(out, Path(job["dir"]) / "photo.in") if GEMINI_KEY else {}
+        if "score" in r:  # the look becomes its result
+            job["now"] = f"🤖 العون عطاه ⭐ {r['score']:.0f}/10" + (f": {r['note']}" if r.get("note") else "")
         if last_fix and "score" in r and last_score is not None:
             f = learned["fixes"][last_fix]
             f[0] += 1
@@ -405,6 +413,7 @@ def make_best(job: dict) -> Path:
         last_fix, head, seed = next_fix(r, head, seed)
         last_score = r["score"]
         job["fixing"] = last_fix
+        step(job, "🔧 نعاودو بتصليح: " + {"calmer": "راس أهدى", "livelier": "حركة أكثر"}.get(last_fix, "نسخة جديدة"))
     if best_r.get("score", 0) >= GOOD or best_r.get("action") == "accept":
         learned["heads"].append(job.get("head_now", head))
     if best_r:
@@ -432,44 +441,37 @@ def worker():
         if not job or job.get("cancel"):
             continue
         job.update(state="working", started=time.time(), progress=0.0)
+        step(job, "🎧 نحضّر الصوت")
         try:
             job["out"] = str(make_best(job))
-            job["sending"] = bool(job.get("tg"))
+            if job.get("tg"):
+                step(job, "📤 نبعثلك الفيديو")
+                queue_video(job)
             job.update(state="done", progress=1.0, finished=time.time())
         except Exception as e:  # noqa: BLE001
             job.update(state="failed", error=str(e)[:300] if not job.get("cancel") else "cancelled", finished=time.time())
-            continue
-        if job.get("tg"):
-            try:
-                send_done(job)
-            finally:
-                job["sending"] = False
 
 
-def send_done(job: dict):
-    """Rabyebot sends the finished video to the person who made it, so the app can be closed while the server works."""
-    out = Path(job["out"])
-    if not BOT_TOKEN:
-        job["send_error"] = "no bot key"
-        return
-    if out.stat().st_size > MAX_BYTES:
-        job["send_error"] = "video over 50 MB"
-        return
-    try:
-        with httpx.Client(timeout=180) as client:
-            r = client.post(f"{TELEGRAM_API}/bot{BOT_TOKEN}/sendVideo",
-                            data={"chat_id": str(job.get("chat") or job["user"]), "caption": caption_for(job)[:1000], "supports_streaming": "true"},
-                            files={"video": ("taswira.mp4", out.read_bytes(), "video/mp4")})
-        j = r.json()
-        if j.get("ok"):
-            job["sent"] = True
-        else:  # never keep the URL (it has the key): Telegram's description is safe
-            job["send_error"] = str(j.get("description", r.status_code))[:200]
-    except httpx.HTTPError:
-        bot_state["reach"] = False
-        job["send_error"] = "telegram unreachable"
-    except Exception as e:  # noqa: BLE001
-        job["send_error"] = type(e).__name__
+def step(job: dict, text: str):
+    """What the server is doing now, for the chat's progress message (the step before it is marked done)."""
+    if job.get("now"):
+        job.setdefault("log", []).append(job["now"])
+    job["now"] = text
+
+
+def queue_video(job: dict) -> bool:
+    """The bridge sends the finished video to Telegram by its link (Telegram downloads it from this server)."""
+    if not bridge_ok():
+        job["send_error"] = "unreachable: the bot bridge is not set up"
+        return False
+    jid = job["id"]
+    webm = str(job["out"]).endswith(".webm")
+    job["sending"], job["queued_at"] = True, time.time()
+    outbox.append({"method": "sendDocument" if webm else "sendVideo", "ack": f"sent:{jid}",
+                   "params": {"chat_id": job.get("chat") or job["user"], "caption": caption_for(job)[:1000],
+                              ("document" if webm else "video"): f"/dl/{jid}/{dl_sig(jid)}",
+                              **({} if webm else {"supports_streaming": True})}})
+    return True
 
 
 threading.Thread(target=worker, daemon=True).start()
@@ -531,7 +533,8 @@ def create_job(uid: int, img: bytes, aud: bytes, seed=1, head=None, tg=False, ca
     now = time.time()
     jobs[jid] = {"user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now,
                  "seed": max(0, min(10**6, int(seed))), "head": None if head is None else max(0.0, min(1.5, float(head))),
-                 "tg": bool(tg), "caption": caption[:1000], "chat": chat, "status_msg": status_msg}
+                 "tg": bool(tg), "caption": caption[:1000], "chat": chat, "status_msg": status_msg, "id": jid,
+                 "log": ["📥 وصلت التصويرة والصوت"]}
     made[uid].append(now)
     todo.put(jid)
     return jid
@@ -560,7 +563,8 @@ def download(jid: str, sig: str):
     j = jobs.get(jid)
     if not BOT_TOKEN or not j or j["state"] != "done" or not hmac.compare_digest(sig, dl_sig(jid)):
         raise HTTPException(404, "no such video")
-    return FileResponse(j["out"], media_type="video/mp4", filename="taswira.mp4")
+    webm = str(j["out"]).endswith(".webm")
+    return FileResponse(j["out"], media_type="video/webm" if webm else "video/mp4", filename="taswira.webm" if webm else "taswira.mp4")
 
 
 @app.get("/render/{jid}/video")
@@ -583,217 +587,295 @@ def render_cancel(jid: str, request: Request, x_init_data: str = Header("")):
 
 # ---------------------------------------------------------------------------------------------------------------
 # 💬 Rabyebot in Telegram: answers, has a button that opens the app, and makes a video from a photo and a voice
-# message sent straight to the chat (nothing runs on the phone). It shows how far the video is by editing one message.
-# Long polling, so nothing has to be set up at Telegram. Only private chats; the same people as the app.
+# message sent straight to the chat (nothing runs on the phone). One message in the chat shows, step by step, what the
+# server is doing and how far it is, like a progress list, and is updated every minute.
+# This server never calls Telegram (Hugging Face blocks it): the Cloudflare bridge (telegram-bridge.js) brings each
+# message here (/hook/update, /hook/file), runs the answers, and every minute takes finished videos and progress
+# (/hook/outbox). Only private chats; the same people as the app.
 # ---------------------------------------------------------------------------------------------------------------
 APP_URL = os.environ.get("APP_URL", "https://rabye87.github.io/taswira-tahya/").strip()
 BOT_CHAT = os.environ.get("BOT_CHAT", "on").strip().lower() != "off"
 pending: dict = {}                                    # user -> {"photo": bytes, "t": time}
-bot_state = {"polling": False, "note": "", "reach": None}  # reach: could the last call get to Telegram
+wanted: dict = {}                                     # (user, kind) -> time a file was asked of the bridge
+seen_updates: deque = deque(maxlen=300)               # Telegram may send an update twice
+outbox: deque = deque()                               # Telegram calls waiting for the bridge
+shown: dict = {}                                      # job -> progress text last put in the chat
+bot_state = {"seen": 0.0, "note": ""}                 # seen: last time the bridge called
 
 TXT_START = ("👋 مرحبا بيك في «تصويرة تحيا»!\n\n"
              "نردّ أي تصويرة وجه تحكي بصوتك:\n"
              "1️⃣ ابعثلي تصويرة وجه واضحة 📸\n"
              "2️⃣ ومبعد رسالة صوتية 🎤 (حتى {sec} ثانية)\n"
-             "3️⃣ نخدم الفيديو في السرفار ونبعثهولك هوني. تنجم تسكّر Telegram وأنا نخدم.\n\n"
+             "3️⃣ نخدم الفيديو في السرفار، ونكتبلك هوني شنوّة نعمل ووين وصلت بالنسبة المئوية، ونبعثهولك كي يكمل.\n"
+             "تنجم تسكّر Telegram وأنا نخدم.\n\n"
              "ولا حلّ التطبيق الكامل من البوطون اللوطة 👇")
 TXT_HELP = ("🧭 كيفاش:\n"
             "📸 ابعث تصويرة الوجه (قدّام، ضوء باهي، فم مسكّر)\n"
             "🎤 ومبعد رسالة صوتية حتى {sec} ثانية\n"
-            "⏳ الفيديو ياخذ دقايق، ونوريك وين وصل\n"
+            "⏳ الفيديو ياخذ دقايق، ونكتبلك كل خطوة والنسبة المئوية\n"
             "🤖 العون الذكي يتفرّج فيه ويعاودو كي ما يطلعش طبيعي\n\n"
             "/new فيديو جديد · /help المعاونة")
 
 
-def tg_call(method: str, data: Optional[dict] = None, files=None, timeout: float = 30):
-    """One call to the Bot API. Never logs the URL (it has the key)."""
-    try:
-        with httpx.Client(timeout=timeout) as client:
-            if files:
-                r = client.post(f"{TELEGRAM_API}/bot{BOT_TOKEN}/{method}", data=data or {}, files=files)
-            else:
-                r = client.post(f"{TELEGRAM_API}/bot{BOT_TOKEN}/{method}", json=data or {})
-    except httpx.HTTPError as e:
-        bot_state["reach"] = False; bot_state["note"] = f"{method}: {type(e).__name__}"
-        return {"ok": False, "description": "unreachable: " + type(e).__name__}
-    bot_state["reach"] = True
-    try:
-        return r.json()
-    except ValueError:
-        return {"ok": False, "description": f"HTTP {r.status_code}"}
+def hook_key() -> str:
+    """The key the bridge shows on every call: made from the bot key, so only someone who has it can call /hook."""
+    return hmac.new(BOT_TOKEN.encode(), b"taswira-hook", hashlib.sha256).hexdigest()
+
+
+def bridge_ok() -> bool:
+    return bool(BOT_TOKEN) and time.time() - bot_state["seen"] < 180
+
+
+def check_hook(key: str):
+    if not BOT_TOKEN or not hmac.compare_digest(key or "", hook_key()):
+        raise HTTPException(403, "not allowed")
+    bot_state["seen"] = time.time()
 
 
 def app_button(text="🎬 حلّ التطبيق"):
     return {"inline_keyboard": [[{"text": text, "web_app": {"url": APP_URL}}]]}
 
 
-def say(chat: int, text: str, markup=None) -> Optional[int]:
+def say(acts: list, chat: int, text: str, markup=None, ack: Optional[str] = None):
     d = {"chat_id": chat, "text": text}
     if markup:
         d["reply_markup"] = markup
-    j = tg_call("sendMessage", d)
-    return (j.get("result") or {}).get("message_id")
-
-
-def tg_file(file_id: str, limit: int = MAX_IN) -> bytes:
-    """Downloads a file someone sent to the bot (Telegram lets bots download up to 20 MB)."""
-    j = tg_call("getFile", {"file_id": file_id})
-    path = (j.get("result") or {}).get("file_path")
-    if not path or (j["result"].get("file_size") or 0) > limit:
-        raise ValueError("file")
-    with httpx.Client(timeout=120) as client:
-        r = client.get(f"{TELEGRAM_API}/file/bot{BOT_TOKEN}/{path}")
-    if r.status_code != 200 or len(r.content) > limit:
-        raise ValueError("file")
-    return r.content
+    a = {"method": "sendMessage", "params": d}
+    if ack:
+        a["ack"] = ack
+    acts.append(a)
 
 
 def is_image(b: bytes) -> bool:
     return b[:3] == b"\xff\xd8\xff" or b[:8] == b"\x89PNG\r\n\x1a\n" or (b[:4] == b"RIFF" and b[8:12] == b"WEBP")
 
 
-def on_message(m: dict):
+def on_message(m: dict, acts: list) -> Optional[dict]:
+    """Answers one chat message. Returns the file the bridge should bring, when the message carries one."""
     chat = m.get("chat") or {}
     if chat.get("type") != "private":
-        return
+        return None
     uid, cid = (m.get("from") or {}).get("id"), chat.get("id")
-    if not isinstance(uid, int):
-        return
+    if not isinstance(uid, int) or not isinstance(cid, int):
+        return None
     if ALLOWED_USERS and uid not in ALLOWED_USERS:
-        say(cid, "🔒 البوت هذا خاص.")
-        return
+        say(acts, cid, "🔒 البوت هذا خاص.")
+        return None
     sec = int(MAX_AUDIO_SEC)
     text = (m.get("text") or "").strip()
     if text.startswith("/start"):
         pending.pop(uid, None)
-        say(cid, TXT_START.format(sec=sec) + f"\n\n🆔 رقمك في Telegram: {uid}", app_button())
-        return
+        say(acts, cid, TXT_START.format(sec=sec) + f"\n\n🆔 رقمك في Telegram: {uid}", app_button())
+        return None
     if text.startswith("/help"):
-        say(cid, TXT_HELP.format(sec=sec), app_button())
-        return
+        say(acts, cid, TXT_HELP.format(sec=sec), app_button())
+        return None
     if text.startswith("/new"):
         pending.pop(uid, None)
-        say(cid, "📸 ابعثلي تصويرة الوجه.")
-        return
-    photo_id = None
+        say(acts, cid, "📸 ابعثلي تصويرة الوجه.")
+        return None
+    photo = None
     if m.get("photo"):
-        photo_id = max(m["photo"], key=lambda p: p.get("file_size") or p.get("width", 0))["file_id"]
+        photo = max(m["photo"], key=lambda p: p.get("file_size") or p.get("width", 0))
     elif (m.get("document") or {}).get("mime_type", "").startswith("image/"):
-        photo_id = m["document"]["file_id"]
-    if photo_id:
-        try:
-            img = tg_file(photo_id)
-        except ValueError:
-            say(cid, "⚠️ ما نجّمتش نهبّط التصويرة. ابعثها مرّة أخرى (أقل من 15 MB).")
-            return
-        if not is_image(img):
-            say(cid, "⚠️ التصويرة لازمها jpg ولا png.")
-            return
-        pending[uid] = {"photo": img, "t": time.time()}
-        say(cid, f"✅ التصويرة وصلت.\n🎤 توّا ابعثلي رسالة صوتية (حتى {sec} ثانية).")
-        return
-    audio = m.get("voice") or m.get("audio") or ((m.get("document") or {}) if (m.get("document") or {}).get("mime_type", "").startswith("audio/") else None)
+        photo = m["document"]
+    if photo:
+        if (photo.get("file_size") or 0) > MAX_IN:
+            say(acts, cid, "⚠️ التصويرة كبيرة برشا (أكثر من 15 MB).")
+            return None
+        say(acts, cid, "📥 التصويرة وصلت، نثبّت فيها...")
+        wanted[(uid, "photo")] = time.time()
+        return {"file_id": photo["file_id"], "kind": "photo", "uid": uid, "chat": cid}
+    doc = m.get("document") or {}
+    audio = m.get("voice") or m.get("audio") or (doc if doc.get("mime_type", "").startswith("audio/") else None)
     if audio:
         p = pending.get(uid)
         if not p or time.time() - p["t"] > 6 * 3600:
-            say(cid, "📸 ابعثلي تصويرة الوجه قبل، ومبعد الرسالة الصوتية.")
-            return
+            say(acts, cid, "📸 ابعثلي تصويرة الوجه قبل، ومبعد الرسالة الصوتية.")
+            return None
         if not engine_ok():
-            say(cid, "⚠️ محرّك الفيديو موش خدّام توّا في السرفار.")
-            return
-        sweep()
+            say(acts, cid, "⚠️ محرّك الفيديو موش خدّام توّا في السرفار.")
+            return None
         why = limit_reason(uid)
         if why:
-            say(cid, "⏳ عندك جوج فيديوات يتعملو توّا. استنّى يكملو." if why == "busy" else "⏳ عملت برشا فيديوات اليوم. نكمّلو غدوة.")
-            return
-        try:
-            aud = tg_file(audio["file_id"])
-        except ValueError:
-            say(cid, "⚠️ ما نجّمتش نهبّط الصوت. ابعثو مرّة أخرى.")
-            return
-        pending.pop(uid, None)
-        mid = say(cid, "🎬 بديت نخدم الفيديو...\n⏳ ياخذ دقايق. تنجم تسكّر Telegram، نبعثهولك هوني كي يكمل.")
-        create_job(uid, p["photo"], aud, seed=int(time.time()) % 1000, tg=True, chat=cid, status_msg=mid,
-                   caption="✅ 🗣️ يحكي · 🖥️ تعمل على سرفارك · تصويرة تحيا")
-        return
+            say(acts, cid, "⏳ عندك جوج فيديوات يتعملو توّا. استنّى يكملو." if why == "busy" else "⏳ عملت برشا فيديوات اليوم. نكمّلو غدوة.")
+            return None
+        if (audio.get("file_size") or 0) > MAX_IN:
+            say(acts, cid, "⚠️ الصوت كبير برشا (أكثر من 15 MB).")
+            return None
+        wanted[(uid, "voice")] = time.time()
+        return {"file_id": audio["file_id"], "kind": "voice", "uid": uid, "chat": cid}
     if m.get("video_note") or m.get("video"):
-        say(cid, "🎤 ابعث رسالة صوتية عادية (موش فيديو).")
-        return
-    say(cid, TXT_HELP.format(sec=sec), app_button())
+        say(acts, cid, "🎤 ابعث رسالة صوتية عادية (موش فيديو).")
+        return None
+    say(acts, cid, TXT_HELP.format(sec=sec), app_button())
+    return None
 
 
-def poll():
-    """Asks Telegram for new messages (long polling) and answers them, one at a time."""
-    if not BOT_TOKEN or not BOT_CHAT:
+def on_file(uid: int, cid: int, kind: str, data: bytes, acts: list):
+    """A photo or voice the bridge brought from Telegram, for a message answered just before."""
+    if time.time() - wanted.pop((uid, kind), 0) > 600:
         return
-    wait = 10
-    while True:  # Telegram may be out of reach (some hosts block it): try again, slower each time
-        info = tg_call("getWebhookInfo")
-        if info.get("ok"):
-            break
-        bot_state["note"] = "telegram out of reach, trying again"
-        time.sleep(wait)
-        wait = min(600, wait * 2)
-    if (info.get("result") or {}).get("url"):
-        bot_state["note"] = "webhook set elsewhere: the bot doesn't answer chats here"
+    if not data or len(data) > MAX_IN:
+        say(acts, cid, "⚠️ ما نجّمتش نهبّط الملف من Telegram. ابعثو مرّة أخرى.")
         return
-    tg_call("setMyCommands", {"commands": [{"command": "start", "description": "ابدا"},
-                                           {"command": "new", "description": "فيديو جديد"},
-                                           {"command": "help", "description": "كيفاش"}]})
-    tg_call("setChatMenuButton", {"menu_button": {"type": "web_app", "text": "🎬 تصويرة تحيا", "web_app": {"url": APP_URL}}})
-    bot_state["polling"] = True
-    offset, fails = None, 0
-    while True:
+    if kind == "photo":
+        if not is_image(data):
+            say(acts, cid, "⚠️ التصويرة لازمها jpg ولا png.")
+            return
+        pending[uid] = {"photo": data, "t": time.time()}
+        say(acts, cid, f"✅ التصويرة جاهزة.\n🎤 توّا ابعثلي رسالة صوتية (حتى {int(MAX_AUDIO_SEC)} ثانية).")
+        return
+    p = pending.get(uid)
+    if not p:
+        say(acts, cid, "📸 ابعثلي تصويرة الوجه قبل، ومبعد الرسالة الصوتية.")
+        return
+    sweep()
+    why = limit_reason(uid)
+    if why:
+        say(acts, cid, "⏳ عندك جوج فيديوات يتعملو توّا. استنّى يكملو." if why == "busy" else "⏳ عملت برشا فيديوات اليوم. نكمّلو غدوة.")
+        return
+    pending.pop(uid, None)
+    jid = create_job(uid, p["photo"], data, seed=int(time.time()) % 1000, tg=True, chat=cid,
+                     caption="✅ 🗣️ يحكي · 🖥️ تعمل على سرفارك · تصويرة تحيا")
+    jobs[jid]["status_wait"] = True
+    shown[jid] = progress_text(jobs[jid])
+    say(acts, cid, shown[jid], ack=f"status:{jid}")
+
+
+def progress_text(j: dict) -> str:
+    """The chat's progress message: the share done, a bar, the steps done (✓), the step now (✱), the step left (○)."""
+    if j["state"] == "failed":
+        head = "✖️ تبطّل" if j.get("error") == "cancelled" else "❌ ما كمّلش"
+        pct = None
+    elif j["state"] == "done" and j.get("sent"):
+        head, pct = "✅ كمل! الفيديو تحت 👇", 100
+    elif j["state"] == "done" and j.get("send_error"):
+        head, pct = "⚠️ الفيديو كمل، أما Telegram ما قبلش يبعثو. ابعث /new وعاود.", 100
+    else:
+        pct = min(99, int(j["progress"] * 100)) if j["state"] == "working" else (99 if j["state"] == "done" else 0)
+        head = f"🎬 تصويرة تحيا · {pct}%"
+    lines = [head]
+    if pct is not None:
+        full = pct // 10
+        lines.append("▓" * full + "░" * (10 - full))
+    lines.append("")
+    lines += ["✓ " + x for x in j.get("log", [])]
+    if j["state"] == "queued":
+        ahead = sum(1 for o in jobs.values() if o["state"] == "queued" and o["created"] < j["created"])
+        lines.append("✱ " + (f"⏳ في الصف ({ahead} قبلك)" if ahead else "⏳ نحضّرو..."))
+    elif j["state"] == "failed":
+        if j.get("now"):
+            lines.append("✖ " + j["now"])
+        if j.get("error") != "cancelled":
+            lines.append("سبب: " + str(j.get("error", ""))[:120])
+    elif j["state"] == "done" and (j.get("sent") or j.get("send_error")):
+        if j.get("now"):
+            lines.append(("✓ " if j.get("sent") else "✖ ") + j["now"])
+    elif j.get("now"):
+        now = j["now"]
+        if j.get("now_pct") and j["state"] == "working" and now.startswith("🎬"):
+            now += f" … {pct}%"
+        lines.append("✱ " + now)
+    if not (j["state"] in ("done", "failed") and (j.get("sent") or j.get("send_error") or j["state"] == "failed")):
+        if not (j.get("now") or "").startswith("📤"):
+            lines.append("○ 📤 نبعثلك الفيديو")
+    t0 = j.get("started") or j["created"]
+    mins = round(((j.get("finished") or time.time()) - t0) / 60)
+    lines += ["", f"⏱️ {mins} دق" + (" · تنجم تسكّر Telegram" if j["state"] in ("queued", "working") else "")]
+    return "\n".join(lines)[:4000]
+
+
+@app.post("/hook/update")
+async def hook_update(request: Request, x_hook_key: str = Header("")):
+    check_hook(x_hook_key)
+    acts: list = []
+    try:
+        u = await request.json()
+    except ValueError:
+        return {"actions": acts}
+    uid_ = u.get("update_id")
+    if not BOT_CHAT or uid_ in seen_updates:
+        return {"actions": acts}
+    seen_updates.append(uid_)
+    fetch = None
+    if isinstance(u.get("message"), dict):
         try:
-            d = {"timeout": 20, "allowed_updates": ["message"]}  # short: proxies on the way may cut long waits
-            if offset is not None:
-                d["offset"] = offset
-            j = tg_call("getUpdates", d, timeout=35)
-            if not j.get("ok"):
-                fails += 1
-                time.sleep(min(60, 5 * fails))
-                continue
-            fails = 0
-            for u in j.get("result", []):
-                offset = u["update_id"] + 1
-                if u.get("message"):
-                    try:
-                        on_message(u["message"])
-                    except Exception as e:  # noqa: BLE001
-                        bot_state["note"] = "message: " + type(e).__name__
-        except Exception:  # noqa: BLE001
-            fails += 1
-            time.sleep(min(60, 5 * fails))
+            fetch = on_message(u["message"], acts)
+        except Exception as e:  # noqa: BLE001
+            bot_state["note"] = "message: " + type(e).__name__
+    return {"actions": acts, "fetch": fetch}
 
 
-def notify():
-    """Edits the chat's progress message every half minute while a video made from the chat works."""
-    shown = {}
-    while True:
-        time.sleep(30)
-        for jid, j in list(jobs.items()):
-            if not j.get("status_msg") or not j.get("chat"):
-                continue
-            if j["state"] == "queued":
-                ahead = sum(1 for o in jobs.values() if o["state"] == "queued" and o["created"] < j["created"])
-                t = f"⏳ في الصف ({ahead} قبلك)" if ahead else "⏳ نحضّرو..."
-            elif j["state"] == "working":
-                mins = round((time.time() - j.get("started", time.time())) / 60)
-                t = f"🎬 نخدم الفيديو... {round(j['progress'] * 100)}% · {mins} دق"
-                if j.get("tries", 1) > 1:
-                    t += f"\n🤖 نسخة {j.get('try', 1)} من {j['tries']}" + (" · العون طلب تصليح" if j.get("fixing") else "")
-            elif j["state"] == "done" and j.get("sending"):
-                continue
-            elif j["state"] == "done":
-                t = "✅ كمل! الفيديو تحت 👇" if j.get("sent") else "⚠️ الفيديو كمل، أما Telegram ما قبلش يبعثو. ابعث /new وعاود."
-            else:
-                t = "❌ ما كمّلش: " + str(j.get("error", ""))[:120] if j.get("error") != "cancelled" else "✖️ تبطّل"
-            if shown.get(jid) != t:
-                shown[jid] = t
-                tg_call("editMessageText", {"chat_id": j["chat"], "message_id": j["status_msg"], "text": t})
-            if j["state"] in ("done", "failed"):
-                j["status_msg"] = None
+@app.post("/hook/file")
+async def hook_file(request: Request, kind: str, uid: int, chat: int, ok: int = 1, x_hook_key: str = Header("")):
+    check_hook(x_hook_key)
+    acts: list = []
+    if kind not in ("photo", "voice"):
+        return {"actions": acts}
+    data = await request.body() if ok else b""
+    try:
+        on_file(uid, chat, kind, data[:MAX_IN + 1], acts)
+    except Exception as e:  # noqa: BLE001
+        bot_state["note"] = "file: " + type(e).__name__
+    return {"actions": acts}
 
 
-threading.Thread(target=poll, daemon=True).start()
-threading.Thread(target=notify, daemon=True).start()
+@app.post("/hook/ack")
+async def hook_ack(request: Request, x_hook_key: str = Header("")):
+    """What Telegram answered to a call the bridge made for this server."""
+    check_hook(x_hook_key)
+    try:
+        a = await request.json()
+    except ValueError:
+        return {"ok": True}
+    what, _, jid = str(a.get("ack", "")).partition(":")
+    j = jobs.get(jid)
+    if not j:
+        return {"ok": True}
+    if what == "status":
+        j["status_wait"] = False
+        if a.get("ok") and isinstance(a.get("message_id"), int):
+            j["status_msg"] = a["message_id"]
+    elif what == "sent":
+        j["sending"] = False
+        if a.get("ok"):
+            j["sent"] = True
+        else:  # Telegram's description is safe to keep; it never has the key
+            j["send_error"] = str(a.get("description") or "telegram refused")[:200]
+    return {"ok": True}
+
+
+@app.get("/hook/outbox")
+def hook_outbox(x_hook_key: str = Header("")):
+    """Every minute: finished videos to send, and the progress messages to bring up to date."""
+    check_hook(x_hook_key)
+    sweep()
+    acts = []
+    while outbox and len(acts) < 10:
+        acts.append(outbox.popleft())
+    for jid, j in list(jobs.items()):
+        if j.get("sending") and time.time() - j.get("queued_at", time.time()) > 900:
+            j["sending"], j["send_error"] = False, "telegram didn't answer"
+        if not j.get("status_msg") or not j.get("chat") or len(acts) >= 18:
+            continue
+        t = progress_text(j)
+        if shown.get(jid) != t:
+            shown[jid] = t
+            acts.append({"method": "editMessageText", "params": {"chat_id": j["chat"], "message_id": j["status_msg"], "text": t}})
+        if j["state"] == "failed" or (j["state"] == "done" and (j.get("sent") or j.get("send_error"))):
+            j["status_msg"] = None
+            shown.pop(jid, None)
+    return {"actions": acts}
+
+
+@app.post("/hook/setup")
+def hook_setup(x_hook_key: str = Header("")):
+    """The bot's commands and its menu button that opens the app; the bridge sets them when it starts."""
+    check_hook(x_hook_key)
+    return {"actions": [
+        {"method": "setMyCommands", "params": {"commands": [{"command": "start", "description": "ابدا"},
+                                                            {"command": "new", "description": "فيديو جديد"},
+                                                            {"command": "help", "description": "كيفاش"}]}},
+        {"method": "setChatMenuButton", "params": {"menu_button": {"type": "web_app", "text": "🎬 تصويرة تحيا",
+                                                                    "web_app": {"url": APP_URL}}}}]}
