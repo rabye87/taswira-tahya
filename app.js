@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "2.5.0";
+const VERSION = "2.6.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
@@ -533,6 +533,8 @@ $("openHist").onclick = () => { haptic(); renderHistory(); openSheet("histSheet"
 
 // ---------------- settings ----------------
 $("tok").value = localStorage.getItem("hf_token") || "";
+$("gkey").value = localStorage.getItem("gemini_key") || "";
+$("gkey").onchange = () => { localStorage.setItem("gemini_key", $("gkey").value.trim()); localStorage.removeItem("gemini_model"); toast("🤖 مفتاح Gemini تسجّل"); };
 $("tok").onchange = () => { localStorage.setItem("hf_token", $("tok").value.trim()); toast("🔑 تسجّل"); setMode(mode); };
 $("tokHintBtn").onclick = () => { haptic(); openSet().then(() => setTimeout(() => $("tok").focus(), 300)); };
 function showErrs() {

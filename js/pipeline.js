@@ -6,7 +6,7 @@
 //  5. this repeats within a small budget; the best score wins, the other versions are kept
 import { PROVIDERS, runOne, errText, isNetwork, isQuota, isBusy, Cancelled } from "./remote.js";
 import { preparePhoto, prepareVoice, scoreVideo } from "./quality.js";
-import { aiReview, aiTeach, ruleReview } from "./agent.js";
+import { aiReview, aiTeach, ruleReview, hasBrain } from "./agent.js";
 import * as learn from "./learn.js";
 
 const GOOD = 82;            // stop trying more models when a result scores this high
@@ -23,8 +23,8 @@ async function fetchBlob(url) {
 export async function runBest(job, ctx) {
   const { token, signal, step, onStage, lite, draftOpts, onError = () => {} } = ctx;
   const cands = [], warn = []; let brainDown = false;
-  let lastErr = null, quotaHit = false, useAI = !!token;
-  if (!token) warn.push("🤖 العون الذكي يلزمو مفتاح Hugging Face. بلاش بيه، القرارات تتاخذ بالقواعد متاع التلفون.");
+  let lastErr = null, quotaHit = false, useAI = hasBrain(token);
+  if (!useAI) warn.push("🤖 العون الذكي يلزمو مفتاح Gemini (بلاش) في ⚙️. بلاش بيه، القرارات تتاخذ بالقواعد متاع التلفون.");
   const check = () => { if (signal?.aborted) throw new Cancelled(); };
 
   // ---- 1. clean the inputs ----
@@ -72,7 +72,7 @@ export async function runBest(job, ctx) {
       try { r = await aiReview({ token, photo: photo?.file || job.files.img, video: c.blob, mode: job.mode, label: c.label, metrics: s.parts, lessons: learn.lessons(), signal }); }
       catch (e) {
         if (e?.name === "AbortError" || signal?.aborted) throw new Cancelled();
-        onError("agent", errText(e)); brainDown = true;
+        onError("agent", errText(e) + (e?.detail ? " | " + e.detail : "")); brainDown = true;
         if (e?.fatal) { useAI = false; warn.push("🤖 " + e.message + "، كمّلنا بالقواعد متاع التلفون."); }
       }
     }
@@ -159,7 +159,7 @@ export async function runBest(job, ctx) {
         return true;
       } catch (e) {
         if (e?.name === "AbortError" || signal?.aborted) throw new Cancelled();
-        onError("teacher", errText(e)); brainDown = true;
+        onError("teacher", errText(e) + (e?.detail ? " | " + e.detail : "")); brainDown = true;
         if (e?.fatal) { useAI = false; warn.push("🤖 " + e.message + "، كمّلنا بالقواعد متاع التلفون."); }
         step(id, null, "fail", "الأستاذ ما جاوبش، نكمّلو بالتعليمات العادية");
         return false;

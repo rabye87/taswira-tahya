@@ -1,13 +1,29 @@
 // «العون الذكي»: an AI reviewer that looks at frames of each result next to the original photo,
-// says in Tunisian Arabic what is wrong, and picks the next fix. It runs on Hugging Face's
-// Inference Providers (a vision model) with the user's own token. Without a token, or if the
-// service refuses, simple rules based on the phone's own measurements take its place.
+// says in Tunisian Arabic what is wrong, and picks the next fix. Its brain is Google Gemini
+// (free key from AI Studio) or a vision model on Hugging Face's Inference Providers (needs credit).
+// Without any key, or if every brain refuses, rules based on the phone's own measurements take its place.
 
 const ROUTER = "https://router.huggingface.co/v1/chat/completions";
 // tried in order; Hugging Face changes which models are served, so more than one
 export const VLM_MODELS = ["deepseek-ai/DeepSeek-V4-Flash-Vision-Exp", "meta-models/Muse-Glimmer-30B", "Qwen/Qwen2.5-VL-7B-Instruct",
   "zai-org/GLM-4.5V", "Qwen/Qwen2.5-VL-3B-Instruct", "google/gemma-3-27b-it"];
-export const BRAINS = { auto: "تلقائي (الأحسن اللي يخدم)", "deepseek-ai/DeepSeek-V4-Flash-Vision-Exp": "DeepSeek V4 Flash Vision",
+const GEMINI = "https://generativelanguage.googleapis.com/v1beta/models/";
+// Google renames its models now and then; the "-latest" names follow the newest ones
+export const GEMINI_MODELS = ["gemini-flash-latest", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-2.5-flash"];
+
+// if none of the known names answers, ask Google which Flash models this key can use
+async function listGemini(key, signal) {
+  try {
+    const r = await fetch(GEMINI.replace(/\/$/, "") + "?pageSize=200", { headers: { "x-goog-api-key": key }, signal });
+    if (!r.ok) return [];
+    const j = await r.json();
+    return (j.models || []).filter(m => /flash/i.test(m.name) && !/image|tts|audio|live|embed/i.test(m.name) && (m.supportedGenerationMethods || []).includes("generateContent"))
+      .map(m => m.name.replace(/^models\//, ""));
+  } catch { return []; }
+}
+export const geminiKey = () => (localStorage.getItem("gemini_key") || "").trim();
+export const hasBrain = token => !!(geminiKey() || token);
+export const BRAINS = { auto: "تلقائي (الأحسن اللي يخدم)", gemini: "Google Gemini (بلاش)", "deepseek-ai/DeepSeek-V4-Flash-Vision-Exp": "DeepSeek V4 Flash Vision",
   "meta-models/Muse-Glimmer-30B": "Muse Glimmer (Meta)", "Qwen/Qwen2.5-VL-7B-Instruct": "Qwen 2.5 VL", "zai-org/GLM-4.5V": "GLM-4.5V" };
 export const ACTIONS = ["accept", "fix_lips", "more_steps", "other_model"];
 
@@ -57,12 +73,11 @@ function parseJson(text) {
 }
 
 // one call to a vision model on Hugging Face; tries the models in order; returns parsed JSON
-async function callVLM(token, content, signal, maxTokens = 400) {
-  if (!token) throw Object.assign(new Error("no token"), { noToken: true });
-  let lastErr; const errs = [];
+async function callHF(token, content, signal, maxTokens, errs) {
+  let lastErr;
   // the brain the person chose goes first, then the one that answered last time, then the rest
   const chosen = localStorage.getItem("vlm_choice"), last = localStorage.getItem("vlm_model");
-  const first = [chosen && chosen !== "auto" ? chosen : null, last].filter(Boolean);
+  const first = [chosen && !["auto", "gemini"].includes(chosen) ? chosen : null, last].filter(Boolean);
   const models = [...new Set([...first, ...VLM_MODELS])];
   for (const model of models) {
     try {
@@ -72,7 +87,7 @@ async function callVLM(token, content, signal, maxTokens = 400) {
         body: JSON.stringify({ model, messages: [{ role: "user", content }], max_tokens: maxTokens, temperature: 0.2 }),
       });
       if (r.status === 401 || r.status === 403) throw Object.assign(new Error("المفتاح ما يخدمش مع العون (" + r.status + ")، شوف إلّي علّمت Make calls to Inference Providers"), { fatal: true });
-      if (r.status === 402) throw Object.assign(new Error("الرصيد البلاش متاع العون الذكي كمل هالشهر"), { fatal: true, credits: true });
+      if (r.status === 402) throw Object.assign(new Error("Hugging Face ما عندوش رصيد للعون (الحسابات البلاش ما عادش عندها)"), { fatal: true, credits: true });
       if (!r.ok) { const t = (await r.text()).slice(0, 120); errs.push(`${model.split("/")[1]} ${r.status} ${t}`); lastErr = new Error(model + " " + r.status); continue; }
       const j = await r.json();
       const out = parseJson(j.choices?.[0]?.message?.content);
@@ -84,13 +99,76 @@ async function callVLM(token, content, signal, maxTokens = 400) {
       errs.push(`${model.split("/")[1]}: ${e?.message || e}`); lastErr = e;
     }
   }
-  // every brain failed: say why for each one, so it can be fixed
-  throw new Error("العون ما جاوبش | " + (errs.join(" | ") || lastErr?.message || ""));
+  throw lastErr || new Error("Hugging Face ما جاوبش");
+}
+
+// the same call on Google Gemini with the user's free AI Studio key
+async function callGemini(key, content, signal, maxTokens, errs) {
+  const parts = content.map(c => {
+    if (c.type === "text") return { text: c.text };
+    const m = /^data:([^;]+);base64,(.*)$/.exec(c.image_url.url);
+    return { inline_data: { mime_type: m[1], data: m[2] } };
+  });
+  const last = localStorage.getItem("gemini_model");
+  const models = [...new Set([last, ...GEMINI_MODELS].filter(Boolean))];
+  let lastErr, listed = false;
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    try {
+      const r = await fetch(GEMINI + model + ":generateContent", {
+        method: "POST", signal,
+        headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
+        body: JSON.stringify({ contents: [{ role: "user", parts }],
+          generationConfig: { temperature: 0.2, maxOutputTokens: Math.max(maxTokens, 800), responseMimeType: "application/json" } }),
+      });
+      if (!r.ok) {
+        const t = (await r.text()).slice(0, 160);
+        errs.push(`gemini/${model} ${r.status} ${t}`);
+        if (r.status === 400 && /API_KEY_INVALID|API key not valid/i.test(t) || r.status === 401 || r.status === 403)
+          throw Object.assign(new Error("مفتاح Gemini ما يخدمش (" + r.status + ")، ثبّت فيه في ⚙️"), { fatal: true });
+        lastErr = new Error("gemini " + r.status);
+        // 404 = model renamed, 429 = free limit for this model: try the next; once, add the names Google lists
+        if (r.status === 404 && !listed) { listed = true; for (const m of await listGemini(key, signal)) if (!models.includes(m)) models.push(m); }
+        continue;
+      }
+      const j = await r.json();
+      const text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("");
+      const out = parseJson(text);
+      if (!out) { errs.push(`gemini/${model}: bad JSON ${j.candidates?.[0]?.finishReason || ""}`); lastErr = new Error("جواب موش مفهوم"); continue; }
+      localStorage.setItem("gemini_model", model);
+      return { out, model: "gemini/" + model };
+    } catch (e) {
+      if (e?.name === "AbortError" || e?.fatal) throw e;
+      errs.push(`gemini/${model}: ${e?.message || e}`); lastErr = e;
+    }
+  }
+  throw lastErr || new Error("Gemini ما جاوبش");
+}
+
+// asks the brains in the order the person chose (auto: the free Gemini first), falls back to the other
+async function callVLM(token, content, signal, maxTokens = 400) {
+  const gkey = geminiKey();
+  if (!gkey && !token) throw Object.assign(new Error("no key"), { noToken: true });
+  const chosen = localStorage.getItem("vlm_choice") || "auto";
+  const brains = [];
+  if (gkey) brains.push("gemini");
+  if (token) chosen !== "auto" && chosen !== "gemini" ? brains.unshift("hf") : brains.push("hf");
+  const errs = []; const fatal = [];
+  for (const b of brains) {
+    try { return b === "gemini" ? await callGemini(gkey, content, signal, maxTokens, errs) : await callHF(token, content, signal, maxTokens, errs); }
+    catch (e) {
+      if (e?.name === "AbortError") throw e;
+      if (e?.fatal) { fatal.push(e); errs.push(e.message); }
+    }
+  }
+  // every brain failed: say why for each one, so it can be fixed. Only stop asking for this job when no brain can work.
+  const err = new Error("العون ما جاوبش | " + errs.join(" | "));
+  if (fatal.length === brains.length) { err.fatal = true; err.message = fatal.map(f => f.message).join(" · "); err.detail = errs.join(" | "); }
+  throw err;
 }
 
 // returns { score10, action, problems, note, model } or throws
 export async function aiReview({ token, photo, video, mode, label, metrics, lessons, signal }) {
-  if (!token) throw Object.assign(new Error("no token"), { noToken: true });
   const [ref, frames] = await Promise.all([createImageBitmap(photo).then(b => toDataUrl(b)), grabFrames(video, 4)]);
   const content = [{ type: "text", text: PROMPT(mode, label, metrics, lessons) },
     ...[ref, ...frames].map(url => ({ type: "image_url", image_url: { url } }))];
