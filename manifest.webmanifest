@@ -1,0 +1,20 @@
+{
+  "name": "تصويرة تحيا",
+  "short_name": "تصويرة تحيا",
+  "description": "حوّل تصويرة لفيديو يحكي، يقلّد، ولا موديل 3D. يخدم على التلفون، حتى بلا كونكسيون.",
+  "lang": "ar",
+  "dir": "rtl",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f1117",
+  "theme_color": "#0f1117",
+  "categories": ["photo", "entertainment"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

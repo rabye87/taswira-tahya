@@ -1,0 +1,67 @@
+// Service worker: keeps the whole app on the phone so it opens without internet.
+// The AI models themselves run on Hugging Face and are never cached here.
+const VERSION = "v2.0.0";
+const SHELL = `taswira-shell-${VERSION}`;
+const RUNTIME = "taswira-runtime";
+const PRECACHE = [
+  "./", "index.html", "styles.css", "app.js", "manifest.webmanifest",
+  "js/media.js", "js/db.js", "js/remote.js", "js/lite.js",
+  "fonts/Cairo.woff2",
+  "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/apple-touch-icon.png", "icons/favicon-64.png",
+  "lib/gradio-client.js", "lib/model-viewer.min.js",
+  "lib/human/human.esm.js",
+  "lib/human/models/blazeface.json", "lib/human/models/blazeface.bin",
+  "lib/human/models/facemesh.json", "lib/human/models/facemesh.bin",
+];
+
+self.addEventListener("install", e => {
+  e.waitUntil(caches.open(SHELL).then(c => c.addAll(PRECACHE.map(u => new Request(u, { cache: "reload" })))));
+  // first install takes over at once; updates wait until the user taps "update"
+  if (!self.registration.active) self.skipWaiting();
+});
+
+self.addEventListener("activate", e => {
+  e.waitUntil((async () => {
+    for (const k of await caches.keys()) if (k.startsWith("taswira-shell-") && k !== SHELL) await caches.delete(k);
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener("message", e => { if (e.data === "skip") self.skipWaiting(); });
+
+self.addEventListener("fetch", e => {
+  const req = e.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+
+  // Telegram's script: keep a copy so the app still opens offline inside Telegram
+  if (url.hostname === "telegram.org") {
+    e.respondWith(staleWhileRevalidate(req, RUNTIME));
+    return;
+  }
+  if (url.origin !== self.location.origin) return; // Hugging Face etc.: straight to the network
+
+  if (req.mode === "navigate") {
+    e.respondWith((async () => {
+      try {
+        const fresh = await fetch(req);
+        if (fresh.ok) (await caches.open(SHELL)).put("index.html", fresh.clone());
+        return fresh;
+      } catch {
+        return (await caches.match("index.html", { cacheName: SHELL })) || (await caches.match("./")) || Response.error();
+      }
+    })());
+    return;
+  }
+  e.respondWith(staleWhileRevalidate(req, SHELL));
+});
+
+async function staleWhileRevalidate(req, cacheName) {
+  const cache = await caches.open(cacheName);
+  const hit = await cache.match(req, { ignoreSearch: true });
+  const net = fetch(req).then(res => {
+    if (res && (res.ok || res.type === "opaque")) cache.put(req, res.clone());
+    return res;
+  }).catch(() => null);
+  return hit || (await net) || new Response("offline", { status: 503 });
+}

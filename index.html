@@ -2,243 +2,147 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>تصويرة تحيا</title>
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
-<script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js"></script>
-<style>
-  :root{--bg:var(--tg-theme-bg-color,#17212b);--fg:var(--tg-theme-text-color,#fff);--hint:var(--tg-theme-hint-color,#8a99a8);
-        --btn:var(--tg-theme-button-color,#5288c1);--btnfg:var(--tg-theme-button-text-color,#fff);--card:var(--tg-theme-secondary-bg-color,#232e3c)}
-  *{box-sizing:border-box}
-  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:var(--bg);color:var(--fg);padding:14px;min-height:100vh}
-  h1{font-size:21px;margin:2px 0 12px}
-  .tabs{display:flex;gap:6px;margin-bottom:12px}
-  .tabs button{flex:1;padding:9px 2px;font-size:13px;line-height:1.3;background:var(--card);color:var(--fg);border-radius:12px;border:2px solid transparent}
-  .tabs button.on{border-color:var(--btn);color:var(--btn)}
-  .card{background:var(--card);border-radius:16px;padding:12px;margin-bottom:10px}
-  .lbl{font-size:14px;color:var(--hint);margin:0 0 8px}
-  .pick{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;height:170px;border:2px dashed var(--hint);
-        border-radius:14px;cursor:pointer;overflow:hidden;color:var(--hint);text-align:center;font-size:14px}
-  .pick img,.pick video{max-width:100%;max-height:100%;object-fit:contain}
-  .pick .ic{font-size:34px}
-  .row{display:flex;gap:8px}
-  .row>*{flex:1}
-  button{width:100%;border:0;border-radius:12px;padding:13px;font-size:16px;font-weight:600;background:var(--btn);color:var(--btnfg);cursor:pointer;font-family:inherit}
-  button:disabled{opacity:.45}
-  .ghost{background:transparent;border:1px solid var(--btn);color:var(--btn)}
-  .rec{background:#c0392b}
-  audio{width:100%;margin-top:8px}
-  #status{text-align:center;color:var(--hint);min-height:22px;margin:10px 0;font-size:15px}
-  #out video,#out model-viewer{width:100%;border-radius:14px;background:#0e1621}
-  #out model-viewer{height:340px}
-  .hidden{display:none!important}
-  .spin{display:inline-block;width:15px;height:15px;border:2px solid var(--hint);border-top-color:transparent;border-radius:50%;animation:s 1s linear infinite;vertical-align:middle;margin-right:6px}
-  .tip{font-size:13px;color:var(--hint);margin:6px 0 0;line-height:1.6}
-  input[type=password]{width:100%;padding:11px;border-radius:10px;border:1px solid var(--hint);background:transparent;color:var(--fg);font-size:15px;direction:ltr}
-  details summary{cursor:pointer;color:var(--hint);font-size:14px}
-  @keyframes s{to{transform:rotate(360deg)}}
-</style>
+<meta name="description" content="حوّل تصويرة لفيديو يحكي، يقلّد، ولا موديل 3D. يخدم على التلفون.">
+<meta name="theme-color" content="#0f1117">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon-64.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preload" href="fonts/Cairo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+<script src="https://telegram.org/js/telegram-web-app.js" async></script>
 </head>
 <body>
-  <h1>✨ تصويرة تحيا</h1>
+  <header class="top">
+    <img src="icons/icon-192.png" alt="">
+    <h1>تصويرة تحيا</h1>
+    <button class="iconbtn" id="openHist" aria-label="اللي عملتهم">🗂️<span class="badge hidden" id="histCount"></span></button>
+    <button class="iconbtn" id="openSet" aria-label="الإعدادات">⚙️</button>
+  </header>
 
-  <div class="tabs">
-    <button data-m="talk" class="on">🗣️<br>يحكي</button>
-    <button data-m="sync">👄<br>يحكي فيديو</button>
-    <button data-m="mimic">🎭<br>يقلّد</button>
-    <button data-m="3d">🧊<br>3D</button>
-  </div>
-  <p class="tip" id="modeTip"></p>
+  <div class="net" id="net"><i></i><span>متصل</span></div>
 
-  <div class="card" id="imgCard">
-    <p class="lbl">📷 تصويرة شخص واضحة (الوجه يبان مليح، ضوء باهي)</p>
-    <label class="pick" id="pickImg"><span class="ic">📷</span><span>اضغط واختار تصويرة</span></label>
-    <input id="img" type="file" accept="image/*" class="hidden">
+  <div class="banner hidden" id="installBar">
+    <p>📲 ثبّت التطبيق على تلفونك باش يتحل كيف أي تطبيق ويخدم حتى بلا كونكسيون.</p>
+    <button class="pill" id="installBtn">ثبّت</button>
   </div>
 
-  <div class="card hidden" id="vidCard">
-    <p class="lbl" id="vidLbl"></p>
-    <label class="pick" id="pickVid"><span class="ic">🎬</span><span>اضغط واختار فيديو</span></label>
-    <input id="vid" type="file" accept="video/*" class="hidden">
+  <div class="card hidden" id="outbox">
+    <p class="lbl">📥 الخدمات اللي تستنى <span class="muted" id="outboxHint"></span></p>
+    <div id="jobs"></div>
   </div>
 
-  <div class="card" id="audioCard">
-    <p class="lbl">🎙️ الكلام: سجّل صوتك ولا اختار ملف صوت</p>
-    <div class="row">
-      <button id="recBtn" class="ghost">🎙️ سجّل</button>
-      <button id="audBtn" class="ghost">📁 ملف صوت</button>
+  <section id="form">
+    <div class="modes" id="modes"></div>
+    <p class="tip" id="modeTip"></p>
+
+    <div class="card" id="imgCard">
+      <p class="lbl">📷 تصويرة شخص <span class="muted">الوجه يبان مليح وقدّام</span></p>
+      <button class="pick" id="pickImg"><span class="ic">📷</span><span>اضغط واختار تصويرة ولا صوّر</span></button>
+      <input id="img" type="file" accept="image/*" class="hidden">
     </div>
-    <input id="aud" type="file" accept="audio/*" class="hidden">
-    <audio id="audPrev" controls class="hidden"></audio>
+
+    <div class="card hidden" id="vidCard">
+      <p class="lbl" id="vidLbl"></p>
+      <button class="pick" id="pickVid"><span class="ic">🎬</span><span>اضغط واختار فيديو</span></button>
+      <input id="vid" type="file" accept="video/*" class="hidden">
+    </div>
+
+    <div class="card" id="audioCard">
+      <p class="lbl">🎙️ الكلام <span class="muted" id="audInfo">حتى 30 ثانية</span></p>
+      <div class="row">
+        <button class="btn ghost sm" id="recBtn">🎙️ سجّل صوتك</button>
+        <button class="btn ghost sm" id="audBtn">📁 ملف صوت</button>
+      </div>
+      <div class="meter hidden" id="recMeter"><i></i></div>
+      <input id="aud" type="file" accept="audio/*,video/*" class="hidden">
+      <audio id="audPrev" controls class="hidden"></audio>
+    </div>
+
+    <div class="card hidden" id="liteCard">
+      <p class="lbl">👄 قوّة حركة الفم <span class="muted" id="strVal">عادي</span></p>
+      <input class="range" id="strength" type="range" min="0.6" max="1.6" step="0.1" value="1">
+    </div>
+  </section>
+
+  <section class="card prog hidden" id="prog">
+    <div class="head"><span class="time" id="pTime">0 ث</span><span class="muted small" id="pWho"></span></div>
+    <ul class="steps" id="pSteps"></ul>
+    <div class="bar indet" id="pBar"><i></i></div>
+    <p class="msg" id="pMsg"></p>
+    <canvas class="prevc hidden" id="pCanvas"></canvas>
+    <div class="row">
+      <button class="btn ghost sm" id="pBg">📥 كمّل وحدك، نرجعلك</button>
+      <button class="btn ghost sm" id="pCancel">✖️ بطّل</button>
+    </div>
+  </section>
+
+  <section class="card result hidden" id="result">
+    <p class="lbl">✅ <span id="rTitle">كمل!</span> <span class="muted" id="rWho"></span></p>
+    <div id="rMedia"></div>
+    <div class="acts">
+      <button class="btn sm" id="rSave">⬇️ نزّل</button>
+      <button class="btn ghost sm" id="rShare">📤 بارتاجي</button>
+      <button class="btn ghost sm" id="rNew">✨ جديد</button>
+    </div>
+    <p class="small muted hidden" id="rTgNote"></p>
+  </section>
+
+  <div class="dock" id="dock">
+    <button class="btn" id="go" disabled>✨ ابدا</button>
+    <small id="goHint"></small>
   </div>
 
-  <div class="card">
-    <details id="setDet">
-      <summary>⚙️ مفتاح Hugging Face (يزيد الكوطة البلاش)</summary>
-      <p class="tip">الموديلات الطبيعية تقيلة وتاكل برشا من الكوطة البلاش. اعمل حساب بلاش في huggingface.co، ادخل Settings ← Access Tokens ← Create (نوع Read)، وحطّو هوني. يتخزّن في تليفونك برك.</p>
-      <input id="tok" type="password" placeholder="hf_..." autocomplete="off">
-    </details>
-  </div>
+  <!-- history -->
+  <div class="sheet" id="histSheet"><div class="panel">
+    <div class="grab"></div>
+    <h2>🗂️ اللي عملتهم <button class="iconbtn x" data-close>✕</button></h2>
+    <p class="small muted">محفوظين في تلفونك، تتفرّج فيهم حتى بلا كونكسيون.</p>
+    <div class="grid" id="histGrid"></div>
+  </div></div>
 
-  <button id="go" disabled>✨ ابدا</button>
-  <div id="status"></div>
+  <!-- viewer -->
+  <div class="sheet" id="viewSheet"><div class="panel viewer">
+    <div class="grab"></div>
+    <h2><span id="vTitle"></span> <button class="iconbtn x" data-close>✕</button></h2>
+    <div id="vMedia"></div>
+    <p class="small muted" id="vMeta"></p>
+    <div class="acts">
+      <button class="btn sm" id="vSave">⬇️ نزّل</button>
+      <button class="btn ghost sm" id="vShare">📤 بارتاجي</button>
+      <button class="btn ghost sm" id="vDel">🗑️ امسح</button>
+    </div>
+  </div></div>
 
-  <div id="out" class="card hidden">
-    <video id="ov" controls playsinline loop class="hidden"></video>
-    <model-viewer id="mv" camera-controls auto-rotate shadow-intensity="1" touch-action="pan-y" class="hidden"></model-viewer>
-    <a id="dl"><button class="ghost" style="margin-top:8px">⬇️ نزّل</button></a>
-  </div>
+  <!-- settings -->
+  <div class="sheet" id="setSheet"><div class="panel">
+    <div class="grab"></div>
+    <h2>⚙️ الإعدادات <button class="iconbtn x" data-close>✕</button></h2>
+    <label class="field">
+      <p class="lbl">🔑 مفتاح Hugging Face <span class="muted">يزيد الكوطة البلاش</span></p>
+      <input id="tok" type="password" placeholder="hf_..." autocomplete="off" spellcheck="false">
+      <p class="small muted">الموديلات الكبار ياكلو الكوطة البلاش بالفيسع. اعمل حساب بلاش في huggingface.co، ادخل Settings ← Access Tokens ← Create (نوع Read)، وحطّو هوني. يتخزّن في تلفونك برك وما يتبعث كان لـ Hugging Face.</p>
+    </label>
+    <div class="note">
+      <b>📴 شنوّة يخدم بلا كونكسيون؟</b>
+      <ul>
+        <li>التطبيق يتحل، وتتفرّج وتنزّل وتبارتاجي اللي عملتهم قبل.</li>
+        <li>«يحكي خفيف» يخدم كامل على التلفون.</li>
+        <li>الأوضاع الكبار تتسجّل وتتبعث وحدها كي ترجع الكونكسيون وانت حال التطبيق.</li>
+      </ul>
+    </div>
+    <div class="kv"><span>البلاصة المستعملة</span><span id="sUse">—</span></div>
+    <div class="kv"><span>عدد اللي عملتهم</span><span id="sCount">—</span></div>
+    <div class="kv"><span>النسخة</span><span id="sVer"></span></div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn ghost sm" id="sWarm">🔄 شوف كان فما نسخة جديدة</button>
+      <button class="btn ghost sm" id="sClear">🗑️ امسح الكل</button>
+    </div>
+  </div></div>
 
-<script type="module">
-  import { Client, handle_file } from "https://cdn.jsdelivr.net/npm/@gradio/client@2/dist/index.min.js";
+  <div class="toast" id="toast"></div>
 
-  // Natural talking: OmniAvatar (head, eyes, hands + lip-sync). Falls back to the lighter MoDA.
-  const NATURAL_PROMPT = "A realistic video of a person speaking and moving their head and eyes accordingly, sometimes looking at the camera and sometimes looking away but with subtle hands movement that complements their speech.";
-  const MODES = {
-    talk:  { needs: ["img", "audio"], tip: "تصويرة + صوت ← فيديو الشخص يحكي بصوتك بحركة طبيعية (راس، عينين، يدين). ياخذ أول 5 ثواني من الصوت." },
-    sync:  { needs: ["video", "audio"], vid: "🎬 فيديو حقيقي لشخص (وجهو يبان، 3-10 ثواني)",
-             tip: "أطبع حاجة: الحركة حقيقية من الفيديو، والموديل يبدّل الفم برك باش يحكي بالصوت الجديد (lip-sync)." },
-    mimic: { needs: ["img", "video"], vid: "🎬 فيديو وجه يتحرّك (صوّر روحك تحرّك راسك وتحكي، 3-10 ثواني، الوجه قدّام الكاميرا)",
-             tip: "التصويرة تعاود نفس حركات الوجه اللي في الفيديو. كل ما الفيديو أوضح، الحركة أطبع." },
-    "3d":  { needs: ["img"], tip: "تصويرة ← موديل 3D تدوّرو بصبعك." },
-  };
-  const tg = window.Telegram?.WebApp; tg?.ready(); tg?.expand();
-  const $ = id => document.getElementById(id);
-  let mode = "talk", img = null, audio = null, video = null;
-
-  $("tok").value = localStorage.getItem("hf_token") || "";
-  $("tok").onchange = () => localStorage.setItem("hf_token", $("tok").value.trim());
-  const opts = () => { const t = $("tok").value.trim(); return t ? { token: t } : {}; };
-
-  // ---------- tabs ----------
-  function setMode(m) {
-    mode = m;
-    document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x.dataset.m === m));
-    const n = MODES[m].needs;
-    $("imgCard").classList.toggle("hidden", !n.includes("img"));
-    $("vidCard").classList.toggle("hidden", !n.includes("video"));
-    $("audioCard").classList.toggle("hidden", !n.includes("audio"));
-    $("vidLbl").textContent = MODES[m].vid || "";
-    $("modeTip").textContent = MODES[m].tip;
-    $("status").textContent = ""; refresh();
-  }
-  document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => setMode(b.dataset.m));
-  const have = { img: () => img, audio: () => audio, video: () => video };
-  const refresh = () => $("go").disabled = !MODES[mode].needs.every(k => have[k]());
-
-  // ---------- pickers ----------
-  $("pickImg").onclick = () => $("img").click();
-  $("img").onchange = e => { img = e.target.files[0]; if (img) $("pickImg").innerHTML = `<img src="${URL.createObjectURL(img)}">`; refresh(); };
-  $("pickVid").onclick = () => $("vid").click();
-  $("vid").onchange = e => { video = e.target.files[0]; if (video) $("pickVid").innerHTML = `<video src="${URL.createObjectURL(video)}" muted autoplay loop playsinline></video>`; refresh(); };
-  $("audBtn").onclick = () => $("aud").click();
-  $("aud").onchange = async e => { const f = e.target.files[0]; if (f) setAudio(await toWav(f)); };
-
-  // ---------- recording ----------
-  let rec = null, chunks = [];
-  $("recBtn").onclick = async () => {
-    if (rec?.state === "recording") { rec.stop(); return; }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      rec = new MediaRecorder(stream); chunks = [];
-      rec.ondataavailable = e => chunks.push(e.data);
-      rec.onstop = async () => {
-        stream.getTracks().forEach(t => t.stop());
-        $("recBtn").textContent = "🎙️ عاود سجّل"; $("recBtn").classList.remove("rec");
-        setAudio(await toWav(new Blob(chunks, { type: rec.mimeType })));
-      };
-      rec.start();
-      $("recBtn").textContent = "⏹️ وقّف"; $("recBtn").classList.add("rec");
-    } catch { $("status").textContent = "❌ ما نجمتش نحل الميكرو. جرّب «ملف صوت»."; }
-  };
-  function setAudio(wav) {
-    audio = new File([wav], "voice.wav", { type: "audio/wav" });
-    $("audPrev").src = URL.createObjectURL(audio); $("audPrev").classList.remove("hidden"); refresh();
-  }
-  // any audio -> 16 kHz mono WAV (max 30 s) so every model gets a format it reads
-  async function toWav(blob) {
-    const ctx = new AudioContext();
-    const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
-    const rate = 16000, len = Math.min(Math.ceil(buf.duration * rate), rate * 30);
-    const off = new OfflineAudioContext(1, len, rate);
-    const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
-    const data = (await off.startRendering()).getChannelData(0);
-    const out = new DataView(new ArrayBuffer(44 + data.length * 2));
-    const w = (o, s) => [...s].forEach((c, i) => out.setUint8(o + i, c.charCodeAt(0)));
-    w(0, "RIFF"); out.setUint32(4, 36 + data.length * 2, true); w(8, "WAVEfmt ");
-    out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
-    out.setUint32(24, rate, true); out.setUint32(28, rate * 2, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true);
-    w(36, "data"); out.setUint32(40, data.length * 2, true);
-    data.forEach((v, i) => out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 0x7fff, true));
-    return new Blob([out], { type: "audio/wav" });
-  }
-
-  // ---------- models ----------
-  const urlOf = x => x?.url || x?.video?.url || x?.path || x;
-  const isQuota = m => /quota|limit|exceeded/i.test(m);
-  let stage = "";
-  async function run(space, ep, args) {
-    const app = await Client.connect(space, opts());
-    return (await app.predict(ep, args)).data;
-  }
-  const RUN = {
-    async talk() {
-      try {
-        stage = "حركة طبيعية (OmniAvatar)";
-        return urlOf((await run("alexnasa/OmniAvatar", "/infer_scene",
-          { image_path: handle_file(img), audio_path: handle_file(audio), text: NATURAL_PROMPT, num_steps: 4 }))[0]);
-      } catch (e) {
-        if (!isQuota(e?.message || "")) console.warn("OmniAvatar failed, trying MoDA", e);
-        stage = "النسخة الخفيفة (MoDA)";
-        return urlOf((await run("multimodalart/MoDA-fast-talking-head", "/generate_motion",
-          [handle_file(img), handle_file(audio), "None", 1.2]))[0]);
-      }
-    },
-    async sync() {
-      stage = "lip-sync (LatentSync)";
-      return urlOf((await run("fffiloni/LatentSync", "/generate_lip_sync_video",
-        { input_video_path: handle_file(video), input_audio_path: handle_file(audio) }))[0]);
-    },
-    async mimic() {
-      stage = "LivePortrait";
-      return urlOf((await run("innoai/LivePortrait", "/gpu_wrapped_execute_video",
-        [handle_file(img), { video: handle_file(video), subtitles: null }, true, true, true]))[0]);
-    },
-    async "3d"() {
-      stage = "3D (Hunyuan3D-2)";
-      const d = await run("tencent/Hunyuan3D-2", "/generation_all", { caption: null, image: handle_file(img), steps: 30,
-        guidance_scale: 5, seed: 1234, octree_resolution: 256, check_box_rembg: true, num_chunks: 8000, randomize_seed: true });
-      return urlOf(d[1] || d[0]);
-    },
-  };
-
-  // ---------- go ----------
-  $("go").onclick = async () => {
-    $("go").disabled = true; $("out").classList.add("hidden");
-    const t0 = Date.now(); stage = "";
-    const tick = setInterval(() => $("status").innerHTML =
-      `<span class="spin"></span> نخدم ${stage ? "· " + stage : ""}... ${Math.round((Date.now() - t0) / 1000)} ثانية`, 1000);
-    try {
-      const res = await RUN[mode]();
-      const blob = URL.createObjectURL(await (await fetch(res)).blob());
-      const isVideo = mode !== "3d";
-      $("ov").classList.toggle("hidden", !isVideo); $("mv").classList.toggle("hidden", isVideo);
-      if (isVideo) { $("ov").src = blob; $("ov").play().catch(() => {}); $("dl").download = "video.mp4"; }
-      else { $("mv").src = blob; $("dl").download = "model_3d.glb"; }
-      $("dl").href = blob; $("out").classList.remove("hidden");
-      $("status").textContent = `✅ كمل! (${stage})`;
-      tg?.HapticFeedback?.notificationOccurred("success");
-    } catch (e) {
-      const m = e?.message || String(e);
-      $("status").textContent = isQuota(m)
-        ? "⏳ الكوطة البلاش وفات. حطّ مفتاح Hugging Face في ⚙️ ولا عاود غدوة."
-        : /paused|sleep|build|runtime/i.test(m) ? "😴 الموديل راقد ولا طافي توّا. عاود بعد دقيقة."
-        : "❌ صار مشكل: " + m.slice(0, 200);
-      if (isQuota(m)) $("setDet").open = true;
-      tg?.HapticFeedback?.notificationOccurred("error");
-    } finally { clearInterval(tick); refresh(); }
-  };
-  setMode("talk");
-</script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>
