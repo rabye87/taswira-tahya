@@ -32,6 +32,7 @@ import hashlib
 import hmac
 import json
 import os
+import sys
 import queue
 import re
 import secrets
@@ -84,9 +85,23 @@ def check_init_data(init_data: str) -> dict:
     return user
 
 
+def db_state():
+    """The agent's database, only when it is already open (the health check never opens it)."""
+    ag = sys.modules.get("lipsync_agent")
+    db = getattr(ag, "_DB", None) if ag else None
+    if db is None:
+        return "not opened yet"
+    try:
+        st = db.stats()
+        return {"copy": st["remote"], "faces": len(st["faces"]),
+                "frames": sum(f["frames"] for f in st["faces"].values())}
+    except Exception as e:  # noqa: BLE001
+        return "error: " + type(e).__name__
+
+
 @app.get("/")
 def health():
-    return {"ok": bool(BOT_TOKEN), "engine": bool(BOT_TOKEN) and engine_ok(), "service": "taswira-tahya server",
+    return {"db": db_state(), "ok": bool(BOT_TOKEN), "engine": bool(BOT_TOKEN) and engine_ok(), "service": "taswira-tahya server",
             "agent": bool(GEMINI_KEY), "lipsync": bool(BOT_TOKEN) and lipsync_ok(), "team": TEAM, "chat": BOT_CHAT and bridge_ok(), "telegram": bridge_ok(), "note": bot_state["note"]}
 
 
@@ -260,6 +275,8 @@ def run_lipsync(job: dict) -> Path:
     job["review"] = {"score": rep_["score"], "note": rep_["note"], "tries": rep_.get("tries", 1)}
     if rep_.get("engine") == "cpu" and agent.gpu.available():
         job["caption"] = (job.get("caption") or "") + "\n🖥️ تعمل بالـ CPU (دقايق الـ GPU كملت ولا الـ CPU طلع أحسن)"
+    if rep_.get("engine") == "code":
+        job["caption"] = (job.get("caption") or "") + "\n🧩 تعمل بالمحرّك متاع الـ agent (تعلّمو من الخدمات اللي قبل)"
     job["caption"] = (job.get("caption") or "") + "\n💬 موش عاجبك حاجة؟ اكتبلي ولا قلّي بصوتك شنوّة نصلّح"
     last_lipsync[job["user"]] = job["id"]
     return out

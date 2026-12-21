@@ -11,6 +11,12 @@
   Learn    every fix's gain, every engine's score per kind of face, and the owner's own rating of the video
            (buttons under it in the chat) are kept in a file; fixes that never help stop being tried, and the
            engine with the better ratings for that kind of face is chosen first next time.
+  Database every job feeds it (mesh_lipsync.DB): each face is recognised when it comes back; its own frames, and
+           every LatentSync piece that came out in sync together with its voice, are kept. Pieces out of sync and
+           videos rated bad are kept out or weighed down. A private copy on Hugging Face keeps it across restarts.
+  Code     the engine of its own (mesh_lipsync): the lower face as a mesh of 6336 pieces moved by the voice, using
+           the database. It competes with LatentSync once it has learned a face, and stands in when the GPU minutes
+           run out; the owner's ratings decide how much it is trusted.
 """
 import base64
 import datetime
@@ -26,6 +32,7 @@ import numpy as np
 
 import lipsync as L
 import latentsync_remote as gpu
+import mesh_lipsync as ML
 
 LEARN = os.environ.get("LIPSYNC_LEARN", os.path.join(L.MODELS, "learned.json"))
 TRIES = max(1, min(4, int(os.environ.get("LIPSYNC_AGENT_TRIES", "3"))))
@@ -36,8 +43,45 @@ TALK = 0.4                      # share of a piece with speech before its mouth 
 BAD_SYNC = 0.35                 # mouth-voice match under which a piece with speech is made again (synced: 0.5-0.6)
 # what the engines look like before any rating: the owner's own first ratings (Dec 2026): CPU engine 2/10;
 # LatentSync looked natural in the test on his account
-PRIOR = {"gpu": 8.0, "cpu": 2.0}
+PRIOR = {"gpu": 8.0, "cpu": 2.0, "code": 4.0}   # code: not judged yet
 _lock = threading.Lock()
+_db_lock = threading.Lock()
+_DB = None
+
+
+def memory():
+    """The agent's database (made once; pulled from its Hugging Face copy when there is one)."""
+    global _DB
+    with _db_lock:
+        if _DB is None:
+            token = os.environ.get("HF_TOKEN", "").strip() or None
+            repo = os.environ.get("AGENT_DB_REPO", "").strip() or None
+            if token and not repo:
+                try:
+                    from huggingface_hub import HfApi
+                    repo = HfApi(token=token).whoami()["name"] + "/taswira-agent-db"
+                except Exception as e:  # noqa: BLE001
+                    print("[agent] no database copy:", e, flush=True)
+            _DB = ML.DB(os.path.join(L.MODELS, "agentdb"), repo, token)
+            _DB.pull()
+        return _DB
+
+
+def db_push(fids, note):
+    """Send the faces that changed to the Hugging Face copy, in the background (a job never waits for it)."""
+    db = memory()
+    def go():
+        with db.lock:
+            for f in fids:
+                if db.face(f).dirty:
+                    db.face(f).save()
+        db.push(list(fids), note)
+    threading.Thread(target=go, daemon=True).start()
+
+
+def code_ready(face):
+    """Enough of this face to draw its mouth: open mouths seen, or a LatentSync piece learned."""
+    return len(face) >= 40 and (face.range_open() >= 0.045 or int((face.src == 1).sum()) >= 100)
 
 
 # ------------------------------------------------------------------ memory
@@ -100,6 +144,17 @@ def rate(jid, stars):
     d["looks"].setdefault(f"{j['engine']}|any", []).append(int(stars))
     j["rated"] = int(stars)
     save(d)
+    if j.get("fid"):     # what the video taught the database counts more or less with the owner's rating
+        try:
+            db = memory()
+            f = db.face(j["fid"])
+            with db.lock:
+                f.weigh_job(jid, 1.3 if stars >= 8 else 0.8 if stars >= 5 else 0.1)   # rated bad: it leaves
+                if j["engine"] == "code":
+                    f.meta.setdefault("code_ratings", []).append(int(stars))
+            db_push([j["fid"]], f"rating {stars}/10")
+        except Exception as e:  # noqa: BLE001
+            print("[agent] rating not kept in the database:", e, flush=True)
     return True
 
 
@@ -240,6 +295,98 @@ def _strip(m):
     return {k: v for k, v in m.items() if k not in ("pieces", "gaps")}
 
 
+
+# ------------------------------------------------------------------ the database and the code engine, inside a job
+class FaceRead(threading.Thread):
+    """Reads the face in the timeline while LatentSync works on the GPU (the server's CPU is free then): finds it in
+    the database or adds it, and keeps its frames."""
+    def __init__(self, jid, tl, fps):
+        super().__init__(daemon=True)
+        self.jid, self.tl, self.fps = jid, tl, fps
+        self.fid = self.clip = self.err = None
+        self.before = 0
+
+    def run(self):
+        try:
+            db = memory()
+            self.clip = ML.read_clip(self.tl, self.fps)
+            self.fid = ML.face_for(db, self.clip)
+            if self.fid:
+                face = db.face(self.fid)
+                self.before = len([j for j in face.meta.get("jobs", []) if j != self.jid])
+                ML.learn_clip(db, self.fid, self.clip, None, src=0, job=self.jid, step=3)
+        except Exception as e:  # noqa: BLE001
+            self.err = str(e)[:160]
+
+
+def n_ar(n, one, two, few, many):
+    """Arabic counting: خدمة وحدة، خدمتين، 3 خدمات، 11 خدمة."""
+    return one if n == 1 else two if n == 2 else f"{n} {few}" if 3 <= n <= 10 else f"{n} {many}"
+
+
+def show_face(st, fr):
+    if fr.err or not fr.fid:
+        st.set("db", "🧠 قاعدة الداتا متاع الـ agent", "ما لقيناش وجه واضح نتعلّمو عليه", state="warn")
+        return
+    sm = memory().face(fr.fid).summary()
+    txt = ("الوجه هذا يعرفو: شافو قبل في " + n_ar(fr.before, "خدمة وحدة", "خدمتين", "خدمات", "خدمة")
+           if fr.before else "وجه جديد: يبدا يتعلّم عليه من توّا")
+    st.set("db", "🧠 قاعدة الداتا متاع الـ agent", txt, state="done",
+           nums={"صور الفم": sm["frames"], "مع الصوت": sm["voice_frames"], "قطع LatentSync": sm["teacher_pieces"]})
+
+
+def teach(jid, fid, ctx, x, m, offset):
+    """Every LatentSync piece whose mouth followed the voice goes into the database with its voice; pieces out of
+    sync stay out (a mistake not learned). Before a piece is learned, the code engine is tested on it: how close its
+    mouth comes to LatentSync's on sound it has never seen."""
+    db = memory()
+    kept, left, agree = 0, 0, []
+    hop = int(16000 // gpu.FPS)
+    for i, part in enumerate(ctx.get("parts") or []):
+        p = (m.get("pieces") or [None] * 99)[i] if i < len(m.get("pieces") or []) else None
+        if p is None or p.get("face", 0) < 0.5 or not part or not os.path.exists(part):
+            continue
+        if p["talk"] > TALK and (p["sync"] is None or p["sync"] < 0.45):
+            left += 1
+            continue
+        a, b = ctx["cuts"][i], ctx["cuts"][i + 1]
+        s0 = int(a * 16000) - int(offset) * hop
+        xv = np.zeros(int((b - a) * 16000) + 1600)
+        lo, hi = max(0, s0), min(len(x), s0 + len(xv))
+        if hi > lo:
+            xv[lo - s0:hi - s0] = x[lo:hi]
+        clip = ML.read_clip(part, gpu.FPS)
+        if ML.face_for(db, clip, make=False) != fid:
+            continue
+        if p["talk"] > TALK:
+            ag = ML.agreement(db, fid, clip, xv, "__new__")
+            if ag is not None:
+                agree.append(ag)
+        ML.learn_clip(db, fid, clip, xv, src=1, weight=float(np.clip((p["sync"] or 0.5) * 1.6, 0.5, 1.2)), job=jid)
+        kept += 1
+    face = db.face(fid)
+    if agree:
+        face.meta.setdefault("agree", []).append(round(float(np.mean(agree)), 3))
+        face.meta["agree"] = face.meta["agree"][-30:]
+    face.meta["mistakes_left_out"] = int(face.meta.get("mistakes_left_out", 0)) + left
+    return kept, left, (float(np.mean(agree)) if agree else None)
+
+
+def try_code(d, jid, fid, clip, tl, voice, x, tmp, kind, offset, st, tell, why):
+    """The code engine on the whole video; returns a candidate like the others, or None."""
+    db = memory()
+    face = db.face(fid)
+    tell("🧩 الـ agent يجرّب المحرّك متاعو (الوجه 6336 قطعة)")
+    st.set("code", "🧩 المحرّك بالكود متاع الـ agent", why + " · الوجه مقسوم لـ 6336 قطعة تتحرّك على الصوت")
+    pc = os.path.join(tmp, "code.mp4")
+    rep_ = ML.render(db, fid, tl, voice, pc, gpu.FPS, offset=-int(offset or 0), clip=clip)
+    mc = measure(pc, x, gpu.FPS)
+    glc = gemini_look(pc, tl, x, gpu.FPS)
+    lk_, n_ = look(d, "code", kind)
+    sc = final(mc, glc.get("look", lk_))
+    return [sc, pc, "code", mc, glc], rep_
+
+
 def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="best", predict=None, stages=None):
     """The whole job. progress(stage, frac, text) moves the bar; note(text) adds a line to the steps the owner sees;
     stages (a Stages) fills the stages page. Returns a report: score 1-10, a note for the owner, what was tried."""
@@ -273,12 +420,15 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
     st.set("choose", "🤖 الـ agent يختار المحرّك", why + (" · وجه صغير" if kind == "small" else ""),
            nums={"GPU": round(g_look, 1), "CPU": round(c_look, 1)})
     ctx = None
+    fread = None
     if first == "gpu":
         try:
             tell("👄 LatentSync يرسم الفم (GPU)")
             say("prepare", 0.03)
             ctx = gpu.prepare(video, voice, os.path.join(tmp, "gpu"))
             ctx["predict"] = predict or gpu.make_predict(ctx["tmp"])
+            fread = FaceRead(jid, ctx["tl"], gpu.FPS)
+            fread.start()
             n = len(ctx["parts"])
             st.timeline(cuts=[round(c, 2) for c in ctx["cuts"]], pieces=[{"state": "wait"} for _ in range(n)],
                         strip=st.img("strip", film_strip(ctx["tl"], ctx["dur"])))
@@ -402,10 +552,51 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
             did = True
         if not did:
             break
+    # 🧠 the face in the database (read while the GPU worked, or now)
+    tl_code = ctx["tl"] if ctx else None
+    if tl_code is None:
+        try:
+            tl_code = L.build_timeline(video, dur, gpu.FPS, os.makedirs(os.path.join(tmp, "codetl"), exist_ok=True)
+                                       or os.path.join(tmp, "codetl"))[0]
+            fread = FaceRead(jid, tl_code, gpu.FPS)
+            fread.start()
+        except Exception as e:  # noqa: BLE001
+            log.append("timeline for the code engine failed: " + str(e)[:120])
+    if fread is not None:
+        st.set("db", "🧠 الـ agent يدوّر الوجه في قاعدة الداتا متاعو", "")
+        fread.join()
+        show_face(st, fread)
+        if fread.err:
+            log.append("database: " + fread.err)
+    fid = fread.fid if fread is not None else None
+    # 🧩 the code engine: in place of LatentSync when it could not be used, or competing once it has learned the face
+    best = max(cands, key=lambda c: c[0]) if cands else None
+    if fid and code_ready(memory().face(fid)):
+        face = memory().face(fid)
+        teacher = int((face.src == 1).sum())
+        if best is None or (teacher >= 150 and best[0] < GOOD + 1.5):
+            why = ("LatentSync ما نجمش يخدم" if best is None else f"تعلّم الوجه هذا من {teacher} صورة LatentSync")
+            try:
+                cand, rep_ = try_code(d, jid, fid, fread.clip, tl_code, voice, x, tmp, kind,
+                                      offsets.get(best[1], d.get("offset_bias", 0)) if best else d.get("offset_bias", 0),
+                                      st, tell, why)
+                cands.append(cand)
+                log.append(f"code: {cand[0]} ({rep_})")
+                won = best is None or cand[0] > best[0]
+                st.set("code", "🧩 المحرّك بالكود متاع الـ agent",
+                       why + (" · طلع هو الأحسن، خلّيناه" if won and best else " · LatentSync أحسن، خلّيناه" if best else ""),
+                       state="fix" if best else "done",
+                       nums={"بالكود": cand[0], **({"LatentSync": best[0]} if best else {})},
+                       images=[st.img("code", chart_img(cand[3], x, gpu.FPS, cand[1]))])
+            except Exception as e:  # noqa: BLE001
+                log.append("code failed: " + str(e)[:160])
+                st.set("code", "🧩 المحرّك بالكود متاع الـ agent", "ما خدمش هالمرّة", state="warn")
     # 🖥️ the CPU engine: when the GPU couldn't be used, or left the face out, or Gemini says so
     best = max(cands, key=lambda c: c[0]) if cands else None
     need_cpu = best is None or (best[3].get("face_pct", 1) < 0.4) or (best[4].get("action") == "cpu") \
         or (best[3].get("timing") is not None and best[3]["timing"] < 4.0)
+    if best is not None and best[2] == "code" and best[0] >= 6.5:
+        need_cpu = False
     if need_cpu and (best is None or fix_ok(d, "cpu")):
         tell("🖥️ الـ agent يجرّب محرّك الـ CPU" if best else "🖥️ نخدمو بمحرّك الـ CPU")
         st.set("cpu", "🖥️ محرّك الـ CPU" if best is None else "🖥️ الـ agent يجرّب محرّك الـ CPU",
@@ -435,15 +626,37 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
     s, path, eng, m, gl = best
     if path != out:
         shutil.copy(path, out)
-    keep_ctx(tmp, ctx if eng != "cpu" else None, video, voice, "cpu" if eng == "cpu" else "gpu",
-             offsets.get(path, d.get("offset_bias", 0)), s)
-    engine = "cpu" if eng == "cpu" else "gpu"
-    d["jobs"][jid] = {"t": time.time(), "engine": engine, "kind": m.get("kind", kind), "score": s, "rated": None}
+    engine = eng if eng in ("cpu", "code") else "gpu"
+    keep_ctx(tmp, ctx if engine == "gpu" else None, video, voice, engine,
+             offsets.get(path, d.get("offset_bias", 0)), s, extra={"fid": fid, "tl": tl_code, "jid": jid})
+    d["jobs"][jid] = {"t": time.time(), "engine": engine, "kind": m.get("kind", kind), "score": s, "rated": None,
+                      "fid": fid}
+    # 🧠 learn: the LatentSync pieces that came out in sync go into the database with their voice
+    if fid and ctx:
+        gbest = max([c for c in cands if c[2].startswith("gpu")], key=lambda c: c[0], default=None)
+        if gbest is not None:
+            try:
+                st.set("learn", "🧠 الـ agent يتعلّم من الخدمة هذي", "القطع اللي الفم فيها مشى مع الصوت يدخلو للداتا")
+                kept, left, ag = teach(jid, fid, ctx, x, gbest[3], offsets.get(gbest[1], 0))
+                sm = memory().face(fid).summary()
+                log.append(f"learned {kept} pieces, left out {left}, agreement {ag}")
+                st.set("learn", "🧠 الـ agent تعلّم من الخدمة هذي",
+                       ((n_ar(kept, "قطعة وحدة دخلت", "قطعتين دخلو", "قطع دخلو", "قطعة دخلو") + " للداتا") if kept
+                        else "حتى قطعة ما دخلت للداتا")
+                       + (" · " + n_ar(left, "قطعة خايبة", "قطعتين خايبين", "قطع خايبة", "قطعة خايبة")
+                          + " ما تعلّمش منها" if left else "")
+                       + ("" if ag is None else f" · المحرّك بالكود قريب من LatentSync بـ {max(0, round(ag * 100))}%"),
+                       state="done", nums={"صور الفم": sm["frames"], "مع الصوت": sm["voice_frames"],
+                                           "قطع LatentSync": sm["teacher_pieces"]})
+            except Exception as e:  # noqa: BLE001
+                log.append("learning failed: " + str(e)[:160])
+    if fid:
+        db_push([fid], f"job {jid}: {engine} {s}/10")
     if gl.get("look") is not None:      # Gemini's look counts like a rating until the owner rates
         d["looks"].setdefault(f"{engine}|{m.get('kind', kind)}", []).append(round(gl["look"]))
     save(d)
     words = "ممتاز" if s >= 8 else "باهي" if s >= 6.5 else "متوسّط"
-    msg = gl.get("note") or (f"الفم مع الصوت: {words}" + ("" if engine == "gpu" else " · بالـ CPU"))
+    msg = gl.get("note") or (f"الفم مع الصوت: {words}" + {"gpu": "", "cpu": " · بالـ CPU", "code": " · بالمحرّك متاع الـ agent"}[engine])
     st.timeline(playhead=0, done=True, engine=engine, score=s)
     st.set("final", "✅ الفيديو الأخير", msg, state="done", nums={"التقييم": f"{s}/10"},
            images=[st.img("final", thumb(out, min(dur / 2, 2.0)))])
@@ -620,12 +833,13 @@ def chart_img(m, x, fps, path, w=960, h=220):
 
 
 # ------------------------------------------------------------------ talking with the owner
-def keep_ctx(tmp, ctx, video, voice, engine, offset, score):
+def keep_ctx(tmp, ctx, video, voice, engine, offset, score, extra=None):
     """What a later fix needs, kept in the job's folder: the pieces, the cuts, the voice, the offset."""
     c = {"engine": engine, "video": os.path.abspath(video), "voice": os.path.abspath(voice), "offset": int(offset or 0),
          "score": score, "takes": (ctx or {}).get("takes", {})}
     if ctx:
         c.update({k: ctx[k] for k in ("tmp", "dur", "tl", "W", "H", "wav", "cuts", "parts")})
+    c.update(extra or {})
     with open(os.path.join(tmp, "ctx.json"), "w") as f:
         json.dump(c, f)
 
@@ -794,6 +1008,13 @@ def refine(jid, parent_tmp, acts, out, tmp, progress=None, note=None, cpu_qualit
     if not c:
         raise RuntimeError("the earlier video is gone")
     learn_words(acts)
+    if c.get("fid") and c.get("jid"):     # he asked for a fix: what that video taught the database counts less
+        try:
+            db = memory()
+            with db.lock:
+                db.face(c["fid"]).weigh_job(c["jid"], 0.7)
+        except Exception as e:  # noqa: BLE001
+            print("[agent] database not updated:", e, flush=True)
     tmp = os.path.abspath(tmp)
     os.makedirs(tmp, exist_ok=True)
     x = L.load_voice(c["voice"])
@@ -807,7 +1028,8 @@ def refine(jid, parent_tmp, acts, out, tmp, progress=None, note=None, cpu_qualit
     st.set("said", "💬 قلتلي", said or "—", state="done")
     st.set("plan", "🤖 الـ agent فهم وقرّر", describe(acts), state="done")
     for a in acts:
-        if a["do"] == "gpu" or (a["do"] in ("redo", "shift") and engine == "cpu" and gpu.available()):
+        if a["do"] == "gpu" or (a["do"] in ("redo", "shift") and engine == "cpu" and gpu.available()) \
+                or (a["do"] == "redo" and engine == "code" and gpu.available()):
             tell("👄 LatentSync يرسم الفم (GPU)")
             st.set("gpu", "👄 LatentSync يعاود الفيديو كامل على الـ GPU", "")
             rep, ctx = gpu.run(c["video"], c["voice"], out, os.path.join(tmp, "gpu"), progress=say, predict=predict)
@@ -858,6 +1080,11 @@ def refine(jid, parent_tmp, acts, out, tmp, progress=None, note=None, cpu_qualit
         say("mux", 0.9)
         st.set("join", "🎧 نلصقو القطع ونركّبو الصوت")
         gpu.join(dict(c, tmp=tmp), out, offset_frames=offset)
+    elif engine == "code" and c.get("fid") and c.get("tl"):
+        say("mux", 0.6)
+        st.set("code", "🧩 المحرّك بالكود يعاود يرسم الفم", "")
+        ML.render(memory(), c["fid"], c["tl"], c["voice"], out, gpu.FPS, offset=-offset)
+        st.set("code", "🧩 المحرّك بالكود يعاود يرسم الفم", "كمل", state="fix")
     say("check", 0.94)
     tell("🤖 الـ agent يقيس النسخة الجديدة")
     st.set("measure", "📏 الـ agent يقيس النسخة الجديدة", "الأزرق: قدّاش الفم محلول · الرمادي: قوّة الصوت")
@@ -870,9 +1097,11 @@ def refine(jid, parent_tmp, acts, out, tmp, progress=None, note=None, cpu_qualit
     st.set("measure", "📏 الـ agent يقيس النسخة الجديدة", "الأزرق: قدّاش الفم محلول · الرمادي: قوّة الصوت", state="done",
            images=[st.img("measure", chart_img(m, x, 25.0, out))],
            nums={"قبل": c.get("score"), "بعد": s})
-    keep_ctx(tmp, c if engine == "gpu" else None, c["video"], c["voice"], engine, offset, s)
+    keep_ctx(tmp, c if engine == "gpu" else None, c["video"], c["voice"], engine, offset, s,
+             extra={k: c.get(k) for k in ("fid", "tl", "jid")})
     d = load()
-    d["jobs"][jid] = {"t": time.time(), "engine": engine, "kind": m.get("kind", "normal"), "score": s, "rated": None}
+    d["jobs"][jid] = {"t": time.time(), "engine": engine, "kind": m.get("kind", "normal"), "score": s, "rated": None,
+                      "fid": c.get("fid")}
     save(d)
     words = "ممتاز" if s >= 8 else "باهي" if s >= 6.5 else "متوسّط"
     st.timeline(playhead=0, done=True, engine=engine, score=s)

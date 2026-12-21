@@ -88,3 +88,15 @@ and the `libegl1 libgles2` packages already in `packages.txt`).
   app: the picture, a timeline (film strip, voice with its cuts, the pieces coloured as they are made and fixed), and
   the agent's cards with before/after pictures and its numbers. Updates live; needs Hugging Face's `SPACE_HOST`
   (set by the Space itself).
+
+### 🧩 The agent's own engine and its database (2.17)
+- `mesh_lipsync.py`: lip sync by code. The lower face is a mesh of 88 x 72 = 6336 pieces driven by ~110 MediaPipe points
+  (thin-plate spline); for each frame the voice gives a mouth shape (prior from the syllables + a ridge mapping learned
+  from the database), the closest frames of the same face are picked (kept continuous), warped onto the face and blended.
+- The database (`<models>/agentdb`): per face, frames of its own video and every LatentSync piece that came out in sync,
+  with its voice. Out-of-sync pieces are left out; a video rated ≤4/10 removes what it taught; a fix request weighs it
+  down. A private copy goes to the Hugging Face dataset `<owner>/taswira-agent-db` (needs `HF_TOKEN` with write access,
+  or set `AGENT_DB_REPO`); without it the database lives on the Space only and resets on restart.
+- The agent runs the code engine next to LatentSync once it has learned a face (≥150 LatentSync frames), and before the
+  CPU engine when the GPU can't be used. The best score wins; the owner's ratings decide how much it is trusted.
+- Health (`/`) shows `db`: the copy's state, faces and frames.
