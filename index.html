@@ -95,6 +95,7 @@
     <div class="acts">
       <button class="btn sm" id="rSave">⬇️ نزّل</button>
       <button class="btn ghost sm" id="rShare">📤 بارتاجي</button>
+      <button class="btn ghost sm hidden" id="rBot">📨 للبوت</button>
       <button class="btn ghost sm" id="rNew">✨ جديد</button>
     </div>
     <p class="small muted hidden" id="rTgNote"></p>
@@ -124,6 +125,7 @@
     <div class="acts">
       <button class="btn sm" id="vSave">⬇️ نزّل</button>
       <button class="btn ghost sm" id="vShare">📤 بارتاجي</button>
+      <button class="btn ghost sm hidden" id="vBot">📨 للبوت</button>
       <button class="btn ghost sm" id="vDel">🗑️ امسح</button>
     </div>
   </div></div>
@@ -152,6 +154,14 @@
     </div>
     <div class="kv"><span>البلاصة المستعملة</span><span id="sUse">—</span></div>
     <div class="kv"><span>عدد اللي عملتهم</span><span id="sCount">—</span></div>
+    <div class="pgpu" id="bot">
+      <p class="lbl">📨 Rabyebot يبعثلك الفيديو <span class="muted">كي يكمل، يوصلك في Telegram</span></p>
+      <input id="botUrl" type="url" placeholder="https://...hf.space" autocomplete="off" spellcheck="false" dir="ltr">
+      <label class="kv"><span>ابعثلي كل فيديو كي يكمل</span><input type="checkbox" id="botOn"></label>
+      <div class="row"><button class="pill ghost" id="botTest">🔎 ثبّت في السيرفر</button></div>
+      <p class="small" id="botState"></p>
+      <p class="small muted">السيرفر الصغير اللي فيه مفتاح البوت، في حساب Hugging Face متاعك. المفتاح يقعد غادي برك، موش في التطبيق. الفيديو يمشي كان ليك انت، حتى 50 MB.</p>
+    </div>
     <div class="pgpu" id="pg">
       <p class="lbl">🎮 GPU التلفون <span class="muted">الفيديو يتعمل على تلفونك، بلا كوطة</span></p>
       <p class="small" id="pgState">نثبّتو في تلفونك...</p>

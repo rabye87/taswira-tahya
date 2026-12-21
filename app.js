@@ -323,6 +323,7 @@ async function runJob(job) {
     }
     await db.put("results", rec); await db.del("jobs", job.id);
     haptic("success"); updateCount();
+    if (botOn() && botReady(rec)) sendToBot(rec, { quiet: true });
     if (fg()) { progEnd(); showResult(rec); }
     else toast(`✅ كمل «${M.name}»${rec.score != null ? " · ⭐ " + rec.score : ""}. تلقاه في 🗂️`, () => openViewer(rec.id));
   } catch (e) {
@@ -358,6 +359,56 @@ async function runJob(job) {
 // the quiet progress card is redrawn at most once a second
 let liveTimer = null;
 function liveTick() { if (!liveTimer) liveTimer = setTimeout(() => { liveTimer = null; renderOutbox(); }, 1000); }
+
+// ---------------- 📨 Rabyebot sends the finished video ----------------
+// The app can't post to a chat; Rabyebot can, from a small server the person runs on Hugging Face (server/), where
+// the bot key stays. The server checks Telegram's signature on the Mini App data and sends only to that person.
+const BOT_MAX = 50 * 1024 * 1024;
+const botUrl = () => (localStorage.getItem("bot_url") || "").trim().replace(/\/+$/, "");
+const okUrl = u => /^https:\/\//.test(u) || /^http:\/\/localhost(:\d+)?$/.test(u); // localhost only for testing
+const botOn = () => localStorage.getItem("bot_on") === "1" && okUrl(botUrl());
+function botReady(rec) { return !!(botUrl() && tg()?.initData && rec?.blob && rec.kind === "video" && rec.blob.size <= BOT_MAX); }
+async function sendToBot(rec, { quiet = false } = {}) {
+  const T = tg();
+  if (!T?.initData) { if (!quiet) toast("📨 هذي تخدم كان كي يكون التطبيق محلول من Rabyebot"); return false; }
+  if (!botUrl()) { if (!quiet) toast("📨 حطّ رابط سيرفر البوت في ⚙️ قبل"); return false; }
+  if (!rec?.blob) return false;
+  if (rec.blob.size > BOT_MAX) { toast("📨 الفيديو فوق 50 MB، البوت ما ينجمش يبعثو. نزّلو من ⬇️"); return false; }
+  const M = MODES[rec.mode] || MODES.talk;
+  const fd = new FormData();
+  fd.append("init_data", T.initData);
+  fd.append("caption", `✅ ${M.e} ${M.name}${rec.score != null ? " · ⭐ " + rec.score + "/100" : ""} · تصويرة تحيا`);
+  fd.append("video", rec.blob, (rec.mime || "").includes("webm") ? "taswira.webm" : "taswira.mp4");
+  try {
+    const r = await fetch(botUrl() + "/send", { method: "POST", body: fd });
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      const why = { 401: "التطبيق لازمو يتحلّ من جديد من Rabyebot", 403: "السيرفر ما قبلش (شوف ALLOWED_USERS)", 413: "الفيديو كبير برشا", 429: "برشا فيديوات في ساعة، استنى شوية", 503: "مفتاح البوت مازال ما تحطّش في السيرفر" }[r.status] || (d.detail || r.status);
+      throw new Error(why);
+    }
+    rec.sentTg = Date.now(); if (rec.id) await db.put("results", rec).catch(() => {});
+    haptic("success"); toast("📨 Rabyebot بعثلك الفيديو في Telegram");
+    return true;
+  } catch (e) {
+    const m = String(e?.message || e); logErr("bot", m);
+    toast("📨 ما وصلش للبوت: " + (/fetch|network/i.test(m) ? "السيرفر ما جاوبش (ينجم يكون راقد، عاود بعد دقيقة)" : m)); haptic("warning");
+    return false;
+  }
+}
+$("botUrl").value = localStorage.getItem("bot_url") || "";
+$("botOn").checked = localStorage.getItem("bot_on") === "1";
+$("botUrl").onchange = () => { const v = $("botUrl").value.trim(); if (v && !okUrl(v)) { toast("📨 الرابط لازم يبدا بـ https://"); return; } localStorage.setItem("bot_url", v); toast("📨 تسجّل"); };
+$("botOn").onchange = () => { localStorage.setItem("bot_on", $("botOn").checked ? "1" : "0"); haptic(); };
+$("botTest").onclick = async () => {
+  haptic(); const u = botUrl(); if (!u) return ($("botState").textContent = "حطّ الرابط متاع السيرفر قبل");
+  $("botState").textContent = "نثبّتو...";
+  try {
+    const r = await fetch(u + "/", { cache: "no-store" }); const j = await r.json();
+    $("botState").textContent = j.ok ? "✅ السيرفر يخدم ومفتاح البوت محطوط." + (tg()?.initData ? "" : " (التجربة الكاملة تصير من داخل Rabyebot)") : "⚠️ السيرفر يخدم أما مفتاح البوت (BOT_TOKEN) مازال ما تحطّش.";
+  } catch { $("botState").textContent = "❌ السيرفر ما جاوبش. ثبّت في الرابط، ولا استنى دقيقة كان راقد."; }
+};
+$("rBot").onclick = () => sendToBot(current);
+$("vBot").onclick = () => sendToBot(viewing);
 
 $("pCancel").onclick = () => { haptic(); busy.abort?.abort(); };
 $("pBg").onclick = () => {
@@ -418,6 +469,7 @@ async function runLite({ audioCtx: given, label } = {}) {
       secs: Math.round((Date.now() - t0) / 1000), thumb: await thumbOf(files.img, "img") };
     await db.put("results", rec); updateCount(); haptic("success");
     progEnd(); showResult(rec);
+    if (botOn() && botReady(rec)) sendToBot(rec, { quiet: true });
   } catch (e) {
     if (!e?.cancelled) logErr("lite", e?.message || e);
     progEnd(); haptic("error");
@@ -491,6 +543,7 @@ async function showResult(rec) {
   if (el.play) el.play().catch(() => {});
   $("result").classList.remove("hidden"); $("form").classList.add("hidden"); $("dock").classList.add("hidden");
   tgNote(rec, $("rTgNote"));
+  $("rBot").classList.toggle("hidden", !botReady(rec));
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 $("rSave").onclick = () => saveRec(current);
@@ -555,6 +608,7 @@ async function openViewer(id) {
   const el = await mediaEl(r); $("vMedia").replaceChildren(el);
   renderCands(r, $("vCands"), $("vMedia"), v => { viewing = { ...v, id: r.id }; });
   renderLog(r, $("vLog"));
+  $("vBot").classList.toggle("hidden", !botReady(r));
   openSheet("viewSheet"); if (el.play) el.play().catch(() => {});
 }
 $("vSave").onclick = () => saveRec(viewing);
