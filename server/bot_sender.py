@@ -80,7 +80,7 @@ def check_init_data(init_data: str) -> dict:
 @app.get("/")
 def health():
     return {"ok": bool(BOT_TOKEN), "engine": bool(BOT_TOKEN) and engine_ok(), "service": "taswira-tahya server",
-            "agent": bool(GEMINI_KEY), "chat": bot_state["polling"], "telegram": bot_state.get("reach")}
+            "agent": bool(GEMINI_KEY), "chat": bot_state["polling"], "telegram": bot_state.get("reach"), "note": bot_state["note"]}
 
 
 def check_request(request: Request, init_data: str) -> int:
@@ -614,7 +614,7 @@ def tg_call(method: str, data: Optional[dict] = None, files=None, timeout: float
             else:
                 r = client.post(f"{TELEGRAM_API}/bot{BOT_TOKEN}/{method}", json=data or {})
     except httpx.HTTPError as e:
-        bot_state["reach"] = False
+        bot_state["reach"] = False; bot_state["note"] = f"{method}: {type(e).__name__}"
         return {"ok": False, "description": "unreachable: " + type(e).__name__}
     bot_state["reach"] = True
     try:
@@ -745,10 +745,10 @@ def poll():
     offset, fails = None, 0
     while True:
         try:
-            d = {"timeout": 50, "allowed_updates": ["message"]}
+            d = {"timeout": 20, "allowed_updates": ["message"]}  # short: proxies on the way may cut long waits
             if offset is not None:
                 d["offset"] = offset
-            j = tg_call("getUpdates", d, timeout=65)
+            j = tg_call("getUpdates", d, timeout=35)
             if not j.get("ok"):
                 fails += 1
                 time.sleep(min(60, 5 * fails))
