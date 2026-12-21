@@ -837,7 +837,7 @@ async function loadMine(first) {
 function renderMine(d) {
   const box = $("srvNow"); box.replaceChildren();
   for (const j of d.now) {
-    const el = document.createElement("div"); el.className = "job" + (j.state === "failed" ? " bad" : "");
+    const el = document.createElement("div"); el.className = "mjob" + (j.state === "failed" ? " bad" : "");
     const pct = j.state === "working" ? Math.round(j.progress * 100) : j.state === "done" ? 100 : 0;
     el.innerHTML = `<div class="t"><span></span><span class="p"></span></div><p class="s"></p><div class="bar2"><i></i></div><div class="row2"></div>`;
     el.querySelector(".t span").textContent = j.title;
