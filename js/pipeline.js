@@ -6,7 +6,7 @@
 //  5. this repeats within a small budget; the best score wins, the other versions are kept
 import { PROVIDERS, runOne, errText, isNetwork, isQuota, isBusy, Cancelled } from "./remote.js";
 import { preparePhoto, prepareVoice, scoreVideo } from "./quality.js";
-import { aiReview, ruleReview } from "./agent.js";
+import { aiReview, aiTeach, ruleReview } from "./agent.js";
 import * as learn from "./learn.js";
 
 const GOOD = 82;            // stop trying more models when a result scores this high
@@ -92,6 +92,7 @@ export async function runBest(job, ctx) {
       }
     }
     if (c.space) { learn.recordModel(c.space, { score: c.score }); learn.reward(c.space, learn.modelReward(c.score), c.score >= 75); }
+    if (c.teach?.prompt && c.space) { learn.recordPrompt(c.teach.prompt, learn.modelReward(c.score)); learn.reward("teacher", learn.modelReward(c.score), c.score >= 75); }
     if (c.base) {
       const gain = c.score - c.base.score;
       learn.recordFix(c.fixKind, gain); learn.recordProblemFix(c.base.buckets, c.fixKind, gain);
@@ -139,6 +140,32 @@ export async function runBest(job, ctx) {
     // ---- 3. the agent loop: make, measure, review, fix ----
     const models = learn.orderModels([{ p: PROVIDERS.talk[0], voice: voiceShort }, { p: PROVIDERS.talk[1], voice: voiceFull }]);
     if (models[0].p !== PROVIDERS.talk[0]) step("learn", "🧠 تعلّمنا من المرّات اللي فاتو", "done", `نبداو بـ ${models[0].p.label} خاطر خرّج نتايج أحسن معاك`);
+    // ---- 👨‍🏫 the teacher writes the models' instructions (and rewrites them after a weak video) ----
+    const OMNI = PROVIDERS.talk[0].space, MODA = PROVIDERS.talk[1].space;
+    let teach = null;
+    const applyTeach = t => {
+      for (const m of models) {
+        if (m.p.space === OMNI) m.p = { ...m.p, set: { ...m.p.set, text: t.prompt, prompt: t.prompt, num_steps: t.steps } };
+        if (m.p.space === MODA) m.p = { ...m.p, set: { ...m.p.set, cfg_scale: t.cfg } };
+      }
+    };
+    const doTeach = async (id, critique) => {
+      step(id, "👨‍🏫 الأستاذ يكتب التعليمات للموديلات", "now", critique ? "يصلّح التعليمات حسب الغلطة..." : "يتفرّج في التصويرة ويحضّر التعليمات...");
+      try {
+        teach = await aiTeach({ token, photo: photo.file, examples: learn.bestPrompts(3), critique, lessons: learn.lessons(), signal,
+          current: teach && { prompt: teach.prompt, steps: teach.steps, cfg: teach.cfg } });
+        applyTeach(teach);
+        step(id, null, "done", `${teach.note ? teach.note + " · " : ""}«${teach.prompt.slice(0, 80)}${teach.prompt.length > 80 ? "…" : ""}» · ${teach.steps} خطوات`);
+        return true;
+      } catch (e) {
+        if (e?.name === "AbortError" || signal?.aborted) throw new Cancelled();
+        onError("teacher", errText(e));
+        if (e?.fatal) { useAI = false; warn.push("🤖 " + e.message + "، كمّلنا بالقواعد متاع التلفون."); }
+        step(id, null, "fail", "الأستاذ ما جاوبش، نكمّلو بالتعليمات العادية");
+        return false;
+      }
+    };
+    if (useAI) await doTeach("teach");
     const tried = new Set(), plan = [{ kind: "model", m: models[0] }];
     let calls = 0;
     const nextModel = base => { const m = models.find(x => !tried.has(x.p.space) && !learn.resting(x.p.space, !!token)); return m ? { kind: "model", m, base } : null; };
@@ -149,7 +176,7 @@ export async function runBest(job, ctx) {
       if (a.kind === "model") {
         tried.add(a.m.p.space + (a.steps ? "#more" : "")); if (!a.steps) tried.add(a.m.p.space);
         const p = a.steps ? { ...a.m.p, label: a.m.p.label + " · خطوات أكثر", set: { ...a.m.p.set, num_steps: a.steps } } : a.m.p;
-        c = await tryRemote(p, { img: photo.file, audio: a.m.voice.file }, `m${calls}`, { voice: a.m.voice, space: a.m.p.space, more: !!a.steps, ...(a.base ? { base: a.base, fixKind: a.steps ? "more_steps" : "other_model" } : {}) });
+        c = await tryRemote(p, { img: photo.file, audio: a.m.voice.file }, `m${calls}`, { voice: a.m.voice, space: a.m.p.space, more: !!a.steps, teach: teach && { ...teach }, ...(a.base ? { base: a.base, fixKind: a.steps ? "more_steps" : "other_model" } : {}) });
       } else if (a.kind === "fix") {
         c = await tryRemote({ ...PROVIDERS.sync[0], label: "تصليح الفم (LatentSync)" },
           { video: asFile(a.base.blob, "base.mp4"), audio: a.base.voice.file }, `m${calls}`, { voice: a.base.voice, fixed: true, base: a.base, fixKind: "fix_lips" });
@@ -159,9 +186,12 @@ export async function runBest(job, ctx) {
       await score(c, { audio: c.voice.file, expectSec: voiceFull.duration });
       if (c.score >= GOOD || c.review.action === "accept") break;
       const act = c.review.action;
-      const omni = models.find(x => x.p === PROVIDERS.talk[0]);
+      const omni = models.find(x => x.p.space === OMNI);
+      // the teacher rewrites the instructions from what went wrong before the next try
+      if (useAI && (act === "more_steps" || act === "other_model") && calls < BUDGET)
+        await doTeach(`teach${calls}`, [c.review.note, ...(c.review.problems || [])].filter(Boolean).join("; "));
       if (act === "fix_lips" && !c.fixed && learn.fixHelps("fix_lips")) plan.push({ kind: "fix", base: c });
-      else if (act === "more_steps" && c.space === omni.p.space && !c.more && !tried.has(omni.p.space + "#more") && learn.fixHelps("more_steps")) plan.push({ kind: "model", m: omni, steps: 8, base: c });
+      else if (act === "more_steps" && c.space === omni.p.space && !c.more && !tried.has(omni.p.space + "#more") && learn.fixHelps("more_steps")) plan.push({ kind: "model", m: omni, steps: Math.min(10, Math.max(8, teach?.steps || 8)), base: c });
       else { const n = nextModel(c); if (n) plan.push(n); else if (!c.fixed && act !== "accept") plan.push({ kind: "fix", base: c }); }
     }
     // every big model failed (not the quota): let LatentSync put real lips on the phone draft

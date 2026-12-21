@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "2.3.0";
+const VERSION = "2.4.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
@@ -279,6 +279,7 @@ async function runJob(job) {
       rec = { id: db.uid(), mode: job.mode, provider: w.label, created: Date.now(), blob: w.blob, mime: w.mime || "video/mp4", kind: "video",
         remoteUrl: w.url || null, secs: Math.round((Date.now() - t0) / 1000), score: w.score, notes: w.notes || [], quality: "best", warn: res.warn || [],
         thumb: (await thumbOf(w.blob, "video")) || job.thumb,
+        log: stepList.map(x => ({ label: x.label, note: x.note || "", score: x.score ?? null, state: x.state || "" })),
         alts: res.candidates.slice(1).map(c => ({ label: c.label, score: c.score, notes: c.notes || [], blob: c.blob, mime: c.mime || "video/mp4", url: c.url || null })) };
     } else {
       if (fg()) progStep(0);
@@ -412,6 +413,15 @@ async function mediaEl(rec) {
 const ext = rec => rec.kind === "model" ? "glb" : /webm/.test(rec.mime) ? "webm" : "mp4";
 const fname = rec => `taswira-${rec.mode}-${new Date(rec.created).toISOString().slice(0, 16).replace(/[:T]/g, "-")}.${ext(rec)}`;
 
+function renderLog(rec, el) {
+  const ol = el.querySelector("ol"); ol.replaceChildren();
+  for (const x of rec.log || []) {
+    const li = document.createElement("li"), sm = document.createElement("small");
+    li.textContent = `${x.state === "fail" ? "✕ " : x.state === "skip" ? "– " : ""}${x.label}${x.score != null ? " · ⭐ " + x.score : ""}`;
+    sm.textContent = x.note; if (x.note) li.append(sm); ol.append(li);
+  }
+  el.classList.toggle("hidden", !(rec.log || []).length); el.open = false;
+}
 const scoreClass = n => n >= 75 ? "score" : n >= 55 ? "score mid" : "score low";
 // the winner and the other versions the models made, with their scores; tap one to watch it
 function renderCands(rec, box, media, onPick) {
@@ -442,6 +452,7 @@ async function showResult(rec) {
   $("rWho").textContent = `${rec.score != null ? "⭐ " + rec.score + "/100 · " : ""}${rec.provider} · ${fmtSec(rec.secs || 0)}`;
   const el = await mediaEl(rec); $("rMedia").replaceChildren(el);
   renderCands(rec, $("rCands"), $("rMedia"), v => { current = v; });
+  renderLog(rec, $("rLog"));
   $("rWarn").textContent = (rec.warn || []).join(" "); $("rWarn").classList.toggle("hidden", !rec.warn?.length);
   if (el.play) el.play().catch(() => {});
   $("result").classList.remove("hidden"); $("form").classList.add("hidden"); $("dock").classList.add("hidden");
@@ -509,6 +520,7 @@ async function openViewer(id) {
   $("vMeta").textContent = `${r.score != null ? "⭐ " + r.score + "/100 · " : ""}${r.provider || ""} · ${new Date(r.created).toLocaleString("ar-TN")} · ${r.blob ? (r.blob.size / 1e6).toFixed(1) + " MB" : "رابط"}`;
   const el = await mediaEl(r); $("vMedia").replaceChildren(el);
   renderCands(r, $("vCands"), $("vMedia"), v => { viewing = { ...v, id: r.id }; });
+  renderLog(r, $("vLog"));
   openSheet("viewSheet"); if (el.play) el.play().catch(() => {});
 }
 $("vSave").onclick = () => saveRec(viewing);

@@ -6,7 +6,7 @@
 //    raised the score for it, so the same mistake gets the fix that worked
 //  - the AI agent is told these lessons before it decides
 const KEY = "learn_v1";
-const blank = () => ({ models: {}, fixes: {}, problems: {}, rewards: {}, jobs: 0 });
+const blank = () => ({ models: {}, fixes: {}, problems: {}, rewards: {}, prompts: [], jobs: 0 });
 const load = () => { try { return { ...blank(), ...JSON.parse(localStorage.getItem(KEY)) }; } catch { return blank(); } };
 const save = d => { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch {} };
 const model = (d, space) => {
@@ -60,6 +60,18 @@ export function reward(name, r, won = false) {
 }
 export const modelReward = score => clampR(score / 100 + (score >= 75 ? 0.5 : 0));
 export const fixReward = (gain, score) => clampR(gain / 25 + (score >= 75 ? 0.5 : 0));
+// the teacher's instructions and the reward each one earned
+export function recordPrompt(text, r) {
+  if (!text) return;
+  const d = load(); let p = d.prompts.find(x => x.text === text);
+  if (!p) { p = { text, points: 0, plays: 0 }; d.prompts.push(p); }
+  p.points += clampR(r); p.plays++;
+  d.prompts = d.prompts.sort((a, b) => b.points / b.plays - a.points / a.plays).slice(0, 12);
+  save(d);
+}
+export function bestPrompts(n = 3) {
+  return load().prompts.filter(p => p.plays).map(p => ({ text: p.text, avg: p.points / p.plays })).sort((a, b) => b.avg - a.avg).slice(0, n);
+}
 export function board() {
   return Object.entries(load().rewards).map(([name, w]) => ({ name, ...w, avg: w.plays ? w.points / w.plays : 0 }))
     .sort((a, b) => b.points - a.points);
@@ -163,5 +175,5 @@ export function lessonsAr() {
 }
 
 export function summary() { const d = load(); return { jobs: d.jobs, models: Object.keys(d.models).length }; }
-export const NAMES_AR = { fix_lips: "تصليح الفم (LatentSync)", more_steps: "خطوات أكثر", other_model: "تبديل الموديل" };
+export const NAMES_AR = { fix_lips: "تصليح الفم (LatentSync)", more_steps: "خطوات أكثر", other_model: "تبديل الموديل", teacher: "👨‍🏫 الأستاذ" };
 export function reset() { localStorage.removeItem(KEY); }

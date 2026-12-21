@@ -53,15 +53,9 @@ function parseJson(text) {
   try { return JSON.parse(m[0]); } catch { return null; }
 }
 
-// returns { score10, action, problems, note, model } or throws
-export async function aiReview({ token, photo, video, mode, label, metrics, lessons, signal }) {
+// one call to a vision model on Hugging Face; tries the models in order; returns parsed JSON
+async function callVLM(token, content, signal, maxTokens = 400) {
   if (!token) throw Object.assign(new Error("no token"), { noToken: true });
-  const [ref, frames] = await Promise.all([
-    createImageBitmap(photo).then(b => toDataUrl(b)),
-    grabFrames(video, 4),
-  ]);
-  const content = [{ type: "text", text: PROMPT(mode, label, metrics, lessons) },
-    ...[ref, ...frames].map(url => ({ type: "image_url", image_url: { url } }))];
   let lastErr;
   const preferred = localStorage.getItem("vlm_model");
   const models = preferred ? [preferred, ...VLM_MODELS.filter(m => m !== preferred)] : VLM_MODELS;
@@ -70,29 +64,62 @@ export async function aiReview({ token, photo, video, mode, label, metrics, less
       const r = await fetch(ROUTER, {
         method: "POST", signal,
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ model, messages: [{ role: "user", content }], max_tokens: 400, temperature: 0.2 }),
+        body: JSON.stringify({ model, messages: [{ role: "user", content }], max_tokens: maxTokens, temperature: 0.2 }),
       });
-      if (r.status === 401 || r.status === 403) throw Object.assign(new Error("المفتاح ما يخدمش مع العون (" + r.status + ")"), { fatal: true });
+      if (r.status === 401 || r.status === 403) throw Object.assign(new Error("المفتاح ما يخدمش مع العون (" + r.status + ")، شوف إلّي علّمت Make calls to Inference Providers"), { fatal: true });
       if (r.status === 402) throw Object.assign(new Error("الرصيد البلاش متاع العون الذكي كمل هالشهر"), { fatal: true, credits: true });
       if (!r.ok) { lastErr = new Error(model + " " + r.status + " " + (await r.text()).slice(0, 160)); continue; }
       const j = await r.json();
       const out = parseJson(j.choices?.[0]?.message?.content);
       if (!out) { lastErr = new Error(model + ": جواب موش مفهوم"); continue; }
       localStorage.setItem("vlm_model", model);
-      return {
-        model,
-        score10: clamp(+out.score || 0, 0, 10),
-        action: ACTIONS.includes(out.action) ? out.action : "accept",
-        problems: Array.isArray(out.problems) ? out.problems.slice(0, 3).map(String) : [],
-        note: String(out.note || ""),
-        parts: { identity: +out.identity, artifacts: +out.artifacts, mouth: +out.mouth },
-      };
+      return { out, model };
     } catch (e) {
       if (e?.name === "AbortError" || e?.fatal) throw e;
       lastErr = e;
     }
   }
   throw lastErr || new Error("العون ما جاوبش");
+}
+
+// returns { score10, action, problems, note, model } or throws
+export async function aiReview({ token, photo, video, mode, label, metrics, lessons, signal }) {
+  if (!token) throw Object.assign(new Error("no token"), { noToken: true });
+  const [ref, frames] = await Promise.all([createImageBitmap(photo).then(b => toDataUrl(b)), grabFrames(video, 4)]);
+  const content = [{ type: "text", text: PROMPT(mode, label, metrics, lessons) },
+    ...[ref, ...frames].map(url => ({ type: "image_url", image_url: { url } }))];
+  const { out, model } = await callVLM(token, content, signal);
+  return {
+    model,
+    score10: clamp(+out.score || 0, 0, 10),
+    action: ACTIONS.includes(out.action) ? out.action : "accept",
+    problems: Array.isArray(out.problems) ? out.problems.slice(0, 3).map(String) : [],
+    note: String(out.note || ""),
+    parts: { identity: +out.identity, artifacts: +out.artifacts, mouth: +out.mouth },
+  };
+}
+
+// «👨‍🏫 الأستاذ»: looks at the photo and writes the instructions the video models get
+// (the motion prompt, the number of steps, the expression strength). After a weak video it
+// rewrites them from the reviewer's critique. Instructions that won rewards before are its examples.
+const TEACH = ({ examples, critique, current, lessons }) => `You are the TEACHER of free talking-head video models. The image is the person who will speak.
+Write the instructions for the models:
+- "prompt": 1-2 English sentences for OmniAvatar describing THIS person speaking naturally (head, eyes, small natural gestures, expression that fits the photo). No names.
+- "steps": integer 4-10 (more = cleaner but slower; use 4 unless quality problems).
+- "cfg": number 1.0-2.0 for MoDA (higher = stronger expressions; 1.2 is neutral).
+- "note": one short sentence in Tunisian Arabic, Arabic script, saying your plan.
+${examples?.length ? "Instructions that earned the highest rewards before (learn from them):\n" + examples.map(e => `- (${e.avg.toFixed(2)}) ${e.text}`).join("\n") : ""}
+${current ? `Previous instructions: ${JSON.stringify(current)}` : ""}
+${critique ? `The reviewer said the last video had these problems: ${critique}. Change the instructions to fix them.` : ""}
+${lessons || ""}
+Answer ONLY with JSON: {"prompt":"...","steps":4,"cfg":1.2,"note":"..."}`;
+
+export async function aiTeach({ token, photo, examples, critique, current, lessons, signal }) {
+  const ref = await createImageBitmap(photo).then(b => toDataUrl(b));
+  const { out, model } = await callVLM(token, [{ type: "text", text: TEACH({ examples, critique, current, lessons }) }, { type: "image_url", image_url: { url: ref } }], signal, 300);
+  const prompt = String(out.prompt || "").replace(/\s+/g, " ").trim().slice(0, 400);
+  if (prompt.length < 15) throw new Error("الأستاذ ما كتبش تعليمات مفهومة");
+  return { model, prompt, steps: Math.round(clamp(+out.steps || 4, 4, 10)), cfg: +clamp(+out.cfg || 1.2, 1, 2).toFixed(2), note: String(out.note || "") };
 }
 
 // the same decision from the phone's own measurements, when the AI can't be asked
