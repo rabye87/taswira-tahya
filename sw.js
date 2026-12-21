@@ -1,11 +1,11 @@
 // Service worker: keeps the whole app on the phone so it opens without internet.
 // The AI models themselves run on Hugging Face and are never cached here.
-const VERSION = "v2.1.0";
+const VERSION = "v2.2.0";
 const SHELL = `taswira-shell-${VERSION}`;
 const RUNTIME = "taswira-runtime";
 const PRECACHE = [
   "./", "index.html", "styles.css", "app.js", "manifest.webmanifest",
-  "js/media.js", "js/db.js", "js/remote.js", "js/lite.js", "js/quality.js", "js/pipeline.js",
+  "js/media.js", "js/db.js", "js/remote.js", "js/lite.js", "js/quality.js", "js/pipeline.js", "js/agent.js", "js/learn.js",
   "fonts/Cairo.woff2",
   "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/apple-touch-icon.png", "icons/favicon-64.png",
   "lib/gradio-client.js", "lib/model-viewer.min.js",
@@ -16,8 +16,8 @@ const PRECACHE = [
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(PRECACHE.map(u => new Request(u, { cache: "reload" })))));
-  // first install takes over at once; updates wait until the user taps "update"
-  if (!self.registration.active) self.skipWaiting();
+  // a new version takes over as soon as it is downloaded; the page reloads when it is not busy
+  self.skipWaiting();
 });
 
 self.addEventListener("activate", e => {

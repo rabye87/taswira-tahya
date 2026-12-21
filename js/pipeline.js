@@ -1,13 +1,16 @@
-// «أحلى نتيجة»: the models work together.
+// «أحلى نتيجة»: the models work together, with an AI agent that reviews and decides.
 //  1. the phone cleans the photo and the voice
 //  2. a quick draft is made on the phone (offline engine)
-//  3. the big models run one after the other; the phone scores each result
-//  4. if the lips are weak, LatentSync re-does the mouth on the best video
-//  5. the best score wins; the other versions are kept so you can compare
-import { PROVIDERS, runOne, errText, isNetwork, Cancelled } from "./remote.js";
+//  3. a big model makes a video; the phone measures it and the AI agent watches it
+//  4. the agent picks the next fix: redo the lips (LatentSync), more steps, another model, or accept
+//  5. this repeats within a small budget; the best score wins, the other versions are kept
+import { PROVIDERS, runOne, errText, isNetwork, isQuota, isBusy, Cancelled } from "./remote.js";
 import { preparePhoto, prepareVoice, scoreVideo } from "./quality.js";
+import { aiReview, ruleReview } from "./agent.js";
+import * as learn from "./learn.js";
 
 const GOOD = 82;            // stop trying more models when a result scores this high
+const BUDGET = 4;           // most calls to the big models for one job (they share a small free GPU quota)
 const DRAFT_FACTOR = 0.8;   // the offline draft only wins when the big models do worse
 
 const asFile = (blob, name) => new File([blob], name, { type: blob.type || "video/mp4" });
@@ -18,37 +21,75 @@ async function fetchBlob(url) {
 }
 
 export async function runBest(job, ctx) {
-  const { token, signal, step, onStage, lite, draftOpts } = ctx;
-  const cands = [];
-  let lastErr = null;
+  const { token, signal, step, onStage, lite, draftOpts, onError = () => {} } = ctx;
+  const cands = [], warn = [];
+  let lastErr = null, quotaHit = false, useAI = !!token;
+  if (!token) warn.push("🤖 العون الذكي يلزمو مفتاح Hugging Face. بلاش بيه، القرارات تتاخذ بالقواعد متاع التلفون.");
   const check = () => { if (signal?.aborted) throw new Cancelled(); };
 
   // ---- 1. clean the inputs ----
   step("prep", "نحسّنو التصويرة والصوت", "now");
   let photo = null, voiceFull = null, voiceShort = null;
   const notes = [];
+  // if the phone can't improve an input, the original is used as it is
   if (job.files.img) {
-    photo = await preparePhoto(job.files.img, { onStage: m => onStage?.(m) });
-    notes.push(...photo.fixes, ...photo.warnings.map(w => "⚠️ " + w));
+    try {
+      photo = await preparePhoto(job.files.img, { onStage: m => onStage?.(m) });
+      notes.push(...photo.fixes, ...photo.warnings.map(w => "⚠️ " + w));
+    } catch (e) {
+      onError("photo", errText(e));
+      photo = { file: job.files.img, ref: null, noFace: !!e?.noFace };
+      notes.push(e?.noFace ? "⚠️ ما لقيتش الوجه في التصويرة، نبعثوها كيما هي" : "بعثنا التصويرة كيما هي");
+    }
   }
   if (job.files.audio) {
-    voiceFull = await prepareVoice(job.files.audio);
-    voiceShort = voiceFull.duration > 5.5 ? await prepareVoice(job.files.audio, { windowSec: 5 }) : voiceFull;
-    notes.push(...new Set([...voiceFull.fixes, ...(voiceShort !== voiceFull ? voiceShort.fixes : [])]));
+    try {
+      voiceFull = await prepareVoice(job.files.audio);
+      voiceShort = voiceFull.duration > 5.5 ? await prepareVoice(job.files.audio, { windowSec: 5 }) : voiceFull;
+      notes.push(...new Set([...voiceFull.fixes, ...(voiceShort !== voiceFull ? voiceShort.fixes : [])]));
+    } catch (e) {
+      onError("voice", errText(e));
+      voiceFull = voiceShort = { file: job.files.audio, duration: 0, fixes: [] };
+    }
   }
   step("prep", null, "done", notes.join(" · ") || "التصويرة والصوت باهين");
   check();
 
   const score = async (c, opts) => {
     step(c.id, null, "now", "نقيّم النتيجة...");
-    const s = await scoreVideo(c.blob, { ref: photo?.ref, onStage: m => onStage?.(m), signal, ...opts });
+    let s;
+    try { s = await scoreVideo(c.blob, { ref: photo?.ref, onStage: m => onStage?.(m), signal, ...opts }); }
+    catch (e) {
+      if (e?.cancelled) throw new Cancelled();
+      onError("score", errText(e)); // can't score it on this phone: keep it with a neutral score
+      s = { score: c.draft ? 50 : 70, parts: {}, notes: ["ما نجمتش نقيّمها على التلفون"], duration: 0 };
+    }
     Object.assign(c, s);
+    // the AI agent watches the video and decides what to do next
+    let r = null;
+    if (useAI && !c.draft) {
+      step(c.id, null, "now", "🤖 العون الذكي يتفرّج في الفيديو...");
+      try { r = await aiReview({ token, photo: photo?.file || job.files.img, video: c.blob, mode: job.mode, label: c.label, metrics: s.parts, lessons: learn.lessons(), signal }); }
+      catch (e) {
+        if (e?.name === "AbortError" || signal?.aborted) throw new Cancelled();
+        onError("agent", errText(e));
+        if (e?.fatal) { useAI = false; warn.push("🤖 " + e.message + "، كمّلنا بالقواعد متاع التلفون."); }
+      }
+    }
+    if (r) c.score = Math.round(0.45 * c.score + 0.55 * r.score10 * 10);
+    else r = ruleReview(c);
     if (c.draft) c.score = Math.round(c.score * DRAFT_FACTOR);
-    step(c.id, null, "done", s.notes.length ? s.notes.join("، ") : (c.score >= 75 ? "نتيجة باهية" : "نتيجة متوسطة"), c.score);
+    c.review = { ai: !!r.model, action: r.action, note: r.note, problems: r.problems || [] };
+    if (c.space) learn.recordModel(c.space, { score: c.score });
+    if (c.base) learn.recordFix(c.fixKind, c.score - c.base.score);
+    if (!c.draft) c.notes = r.model ? [r.note, ...(r.problems || [])].filter(Boolean) : [...(c.notes || []), r.note].filter(Boolean);
+    const said = c.draft ? (s.notes.join("، ") || "مسودّة") : `🤖 ${r.model ? "" : "(بلا عون ذكي) "}${r.note || ""}${r.problems?.length ? " · " + r.problems.join("، ") : ""}`;
+    step(c.id, null, "done", said, c.score);
     cands.push(c);
     return c;
   };
   const tryRemote = async (p, files, id, extra = {}) => {
+    if (quotaHit) { step(id, p.label, "skip", "ما جرّبناهش: كوطة GPU البلاش وفات"); return null; }
     step(id, p.label, "now", "نتصل بالموديل...");
     try {
       const out = await runOne(p, files, { token, signal, onStage: s => onStage?.(s, id) });
@@ -58,7 +99,11 @@ export async function runBest(job, ctx) {
     } catch (e) {
       if (e?.cancelled || signal?.aborted) throw new Cancelled();
       lastErr = e; const m = errText(e);
-      step(id, null, "fail", isNetwork(m) ? "ما وصلناش للموديل" : "ما خدمش: " + m.slice(0, 90));
+      onError(p.space, m);
+      learn.recordModel(p.space, { failed: true, quota: isQuota(m) });
+      // the free GPU quota is shared by all these Spaces: once it's used up, the others will refuse too
+      if (isQuota(m)) quotaHit = true;
+      step(id, null, "fail", isQuota(m) ? "كوطة GPU البلاش وفات" : isBusy(m) ? "الموديل مشغول توّا" : isNetwork(m) ? "ما وصلناش للموديل" : "ما خدمش: " + m.slice(0, 90));
       if (isNetwork(m) && !navigator.onLine) throw Object.assign(e, { partial: cands });
       return null;
     }
@@ -66,31 +111,49 @@ export async function runBest(job, ctx) {
 
   if (job.mode === "talk") {
     // ---- 2. draft on the phone ----
-    if (lite && draftOpts) {
+    if (lite && draftOpts && !photo.noFace) {
       step("draft", "مسودّة على التلفون (يحكي خفيف)", "now", "نحرّكو الفم مع الصوت...");
       try {
         const d = await lite.render(photo.file, voiceFull.file, { ...draftOpts, signal, onStage: m => step("draft", null, "now", m) });
         await score({ id: "draft", label: "مسودّة على التلفون", provider: "على التلفون", blob: d.blob, mime: d.mime, draft: true, voice: voiceFull },
           { audio: voiceFull.file, expectSec: voiceFull.duration });
-      } catch (e) { if (e?.cancelled) throw new Cancelled(); step("draft", null, "fail", "المسودّة ما خدمتش"); }
+      } catch (e) { if (e?.cancelled) throw new Cancelled(); onError("draft", errText(e)); step("draft", null, "fail", "المسودّة ما خدمتش"); }
     }
-    // ---- 3. big models, scored one by one ----
-    const [omni, moda] = PROVIDERS.talk;
-    for (const [p, voice] of [[omni, voiceShort], [moda, voiceFull]]) {
+    // ---- 3. the agent loop: make, measure, review, fix ----
+    const models = learn.orderModels([{ p: PROVIDERS.talk[0], voice: voiceShort }, { p: PROVIDERS.talk[1], voice: voiceFull }]);
+    if (models[0].p !== PROVIDERS.talk[0]) step("learn", "🧠 تعلّمنا من المرّات اللي فاتو", "done", `نبداو بـ ${models[0].p.label} خاطر خرّج نتايج أحسن معاك`);
+    const tried = new Set(), plan = [{ kind: "model", m: models[0] }];
+    let calls = 0;
+    const nextModel = () => { const m = models.find(x => !tried.has(x.p.space)); return m ? { kind: "model", m } : null; };
+    while (plan.length && calls < BUDGET && !quotaHit) {
       check();
-      const c = await tryRemote(p, { img: photo.file, audio: voice.file }, p.space, { voice });
-      if (c) await score(c, { audio: voice.file, expectSec: voiceFull.duration });
-      if (cands.some(x => !x.draft && x.score >= GOOD)) break;
+      const a = plan.shift(); calls++;
+      let c = null;
+      if (a.kind === "model") {
+        tried.add(a.m.p.space + (a.steps ? "#more" : "")); if (!a.steps) tried.add(a.m.p.space);
+        const p = a.steps ? { ...a.m.p, label: a.m.p.label + " · خطوات أكثر", set: { ...a.m.p.set, num_steps: a.steps } } : a.m.p;
+        c = await tryRemote(p, { img: photo.file, audio: a.m.voice.file }, `m${calls}`, { voice: a.m.voice, space: a.m.p.space, more: !!a.steps, ...(a.steps ? { base: a.base, fixKind: "more_steps" } : {}) });
+      } else if (a.kind === "fix") {
+        c = await tryRemote({ ...PROVIDERS.sync[0], label: "تصليح الفم (LatentSync)" },
+          { video: asFile(a.base.blob, "base.mp4"), audio: a.base.voice.file }, `m${calls}`, { voice: a.base.voice, fixed: true, base: a.base, fixKind: "fix_lips" });
+        if (c) c.label = `${a.base.label} + تصليح الفم`;
+      }
+      if (!c) { const n = nextModel(); if (n) plan.push(n); continue; }
+      await score(c, { audio: c.voice.file, expectSec: voiceFull.duration });
+      if (c.score >= GOOD || c.review.action === "accept") break;
+      const act = c.review.action;
+      const omni = models.find(x => x.p === PROVIDERS.talk[0]);
+      if (act === "fix_lips" && !c.fixed && learn.fixHelps("fix_lips")) plan.push({ kind: "fix", base: c });
+      else if (act === "more_steps" && c.space === omni.p.space && !c.more && !tried.has(omni.p.space + "#more") && learn.fixHelps("more_steps")) plan.push({ kind: "model", m: omni, steps: 8, base: c });
+      else { const n = nextModel(); if (n) plan.push(n); else if (!c.fixed && act !== "accept") plan.push({ kind: "fix", base: c }); }
     }
-    // ---- 4. fix the lips with LatentSync if needed ----
-    const base = [...cands].filter(c => !c.draft).sort((a, b) => b.score - a.score)[0] || cands.find(c => c.draft);
-    if (base && navigator.onLine && ((base.parts?.sync ?? 1) < 0.55 || (base.parts?.motion ?? 1) < 0.3)) {
-      check();
-      const fixer = PROVIDERS.sync[0];
-      const c = await tryRemote({ ...fixer, label: "تصليح الفم (LatentSync)" },
-        { video: asFile(base.blob, "base.mp4"), audio: base.voice.file }, "fix", { voice: base.voice, fixed: base.label });
-      if (c) { c.label = `${base.label} + تصليح الفم`; await score(c, { audio: base.voice.file, expectSec: voiceFull.duration }); }
-    } else if (base) step("fix", "تصليح الفم (LatentSync)", "skip", "ما يلزموش: الفم ماشي مع الصوت");
+    // every big model failed (not the quota): let LatentSync put real lips on the phone draft
+    const draft = cands.find(c => c.draft);
+    if (!cands.some(c => !c.draft) && draft && !quotaHit && navigator.onLine && calls < BUDGET + 1) {
+      const c = await tryRemote({ ...PROVIDERS.sync[0], label: "تصليح الفم على المسودّة" },
+        { video: asFile(draft.blob, "draft.mp4"), audio: voiceFull.file }, "fixdraft", { voice: voiceFull, fixed: true });
+      if (c) await score(c, { audio: voiceFull.file, expectSec: voiceFull.duration });
+    }
   }
 
   else if (job.mode === "sync") {
@@ -100,16 +163,19 @@ export async function runBest(job, ctx) {
   }
 
   else if (job.mode === "mimic") {
-    for (const p of PROVIDERS.mimic) {
+    for (const p of learn.orderModels(PROVIDERS.mimic, x => x.space)) {
       check();
       const c = await tryRemote(p, { img: photo.file, video: job.files.video }, p.space);
       if (c) await score(c, { useSync: false });
-      if (cands.some(x => x.score >= 75)) break;
+      if (c && (c.score >= 75 || c.review.action === "accept")) break;
     }
   }
 
   if (!cands.length) throw lastErr || new Error("ما خدم حتى موديل");
+  if (quotaHit) warn.push("الموديلات الكبار ما خدموش: كوطة GPU البلاش متاع Hugging Face وفات. حطّ مفتاح Hugging Face في ⚙️ ولا عاود غدوة.");
+  else if (cands.every(c => c.draft)) warn.push("الموديلات الكبار ما خدموش توّا، هذي النسخة اللي تعملت على التلفون.");
   cands.sort((a, b) => b.score - a.score);
+  learn.recordJob();
   step("pick", "نختارو الأحلى", "done", `${cands[0].label} · ⭐ ${cands[0].score}/100`);
-  return { winner: cands[0], candidates: cands };
+  return { winner: cands[0], candidates: cands, warn };
 }

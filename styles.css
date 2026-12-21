@@ -160,3 +160,6 @@ audio{width:100%;margin-top:8px;height:40px}
 .score.low{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
 #result .lbl{flex-wrap:wrap}
 #rWho{flex-basis:100%;margin:0;font-size:12.5px}
+.warnline{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--fg);border-radius:12px;padding:8px 10px;font-size:13px;margin:8px 0 0}
+.errbox{direction:ltr;text-align:left;font-size:11px;line-height:1.45;background:var(--card);border-radius:12px;padding:10px;max-height:180px;overflow:auto;white-space:pre-wrap;word-break:break-word;margin:6px 0 0}
+#tokHint{margin-top:-4px}

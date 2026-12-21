@@ -36,6 +36,10 @@
   <section id="form">
     <div class="modes" id="modes"></div>
     <p class="tip" id="modeTip"></p>
+    <div class="banner hidden" id="tokHint">
+      <p>🔑 الموديلات الكبار يخدمو على GPU بلاش ومحدود، وبلا مفتاح الكوطة توفى بالفيسع. حطّ مفتاح Hugging Face (بلاش) باش يخدمو.</p>
+      <button class="pill" id="tokHintBtn">حطّو</button>
+    </div>
     <div class="seg" id="qualSeg">
       <button data-q="best"><b>🏆 أحلى نتيجة</b><small>الموديلات يخدمو مع بعضهم ويصلّحو بعضهم · أبطأ</small></button>
       <button data-q="fast"><b>⚡ سريع</b><small>أول موديل يخدم</small></button>
@@ -85,6 +89,7 @@
   <section class="card result hidden" id="result">
     <p class="lbl">✅ <span id="rTitle">كمل!</span> <span class="muted" id="rWho"></span></p>
     <div id="rMedia"></div>
+    <p class="warnline hidden" id="rWarn"></p>
     <div class="cands hidden" id="rCands"></div>
     <div class="acts">
       <button class="btn sm" id="rSave">⬇️ نزّل</button>
@@ -140,7 +145,10 @@
     </div>
     <div class="kv"><span>البلاصة المستعملة</span><span id="sUse">—</span></div>
     <div class="kv"><span>عدد اللي عملتهم</span><span id="sCount">—</span></div>
+    <div class="kv"><span>🧠 اللي تعلّمو التطبيق</span><span><span id="sLearn">—</span> <button class="pill ghost" id="sLearnReset">ابدا من جديد</button></span></div>
     <div class="kv"><span>النسخة</span><span id="sVer"></span></div>
+    <div class="kv"><span>آخر الأخطاء <span class="muted small" id="sErrN"></span></span><button class="pill ghost" id="sErrCopy">📋 انسخهم</button></div>
+    <pre class="errbox hidden" id="sErrBox"></pre>
     <div class="row" style="margin-top:12px">
       <button class="btn ghost sm" id="sWarm">🔄 شوف كان فما نسخة جديدة</button>
       <button class="btn ghost sm" id="sClear">🗑️ امسح الكل</button>

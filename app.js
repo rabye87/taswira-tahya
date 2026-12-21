@@ -2,11 +2,23 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "2.1.0";
+const VERSION = "2.2.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
   try { ["success", "error", "warning"].includes(t) ? h.notificationOccurred(t) : h.impactOccurred(t); } catch {} };
+
+// ---------------- error log (so problems on the phone can be copied and fixed) ----------------
+function logErr(where, msg) {
+  try {
+    const l = JSON.parse(localStorage.getItem("errlog") || "[]");
+    l.unshift({ t: new Date().toISOString().slice(0, 19).replace("T", " "), v: VERSION, where, msg: String(msg || "").slice(0, 400),
+      ua: navigator.userAgent.replace(/\s+/g, " ").slice(0, 120), tg: !!(window.Telegram?.WebApp?.platform && window.Telegram.WebApp.platform !== "unknown") });
+    localStorage.setItem("errlog", JSON.stringify(l.slice(0, 25)));
+  } catch {}
+}
+addEventListener("error", e => logErr("page", e.message));
+addEventListener("unhandledrejection", e => logErr("promise", e.reason?.message || e.reason));
 
 // ---------------- modes ----------------
 const MODES = {
@@ -51,6 +63,7 @@ function setMode(m) {
   $("audioCard").classList.toggle("hidden", !M.needs.includes("audio"));
   $("liteCard").classList.toggle("hidden", m !== "lite");
   $("qualSeg").classList.toggle("hidden", !CAN_BEST.includes(m));
+  $("tokHint").classList.toggle("hidden", !M.remote || !!localStorage.getItem("hf_token"));
   $("vidLbl").innerHTML = M.vid ? `${M.vid} <span class="muted">${M.vidHint}</span>` : "";
   $("modeTip").textContent = M.tip;
   refresh();
@@ -248,7 +261,7 @@ async function runJob(job) {
       const lite = draftCtx && fg() ? await import("./js/lite.js") : null;
       const eta = {}; let cur = null;
       const res = await runBest(job, {
-        token, signal: ac.signal, lite,
+        token, signal: ac.signal, lite, onError: (w, m) => logErr(job.mode + ":" + w, m),
         draftOpts: lite ? { preview: $("pCanvas"), strength: +$("strength").value || 1, audioCtx: draftCtx } : null,
         step: (id, label, state, note, score) => {
           if (state === "now") { cur = id; eta.end = null; }
@@ -264,7 +277,7 @@ async function runJob(job) {
       });
       const w = res.winner;
       rec = { id: db.uid(), mode: job.mode, provider: w.label, created: Date.now(), blob: w.blob, mime: w.mime || "video/mp4", kind: "video",
-        remoteUrl: w.url || null, secs: Math.round((Date.now() - t0) / 1000), score: w.score, notes: w.notes || [], quality: "best",
+        remoteUrl: w.url || null, secs: Math.round((Date.now() - t0) / 1000), score: w.score, notes: w.notes || [], quality: "best", warn: res.warn || [],
         thumb: (await thumbOf(w.blob, "video")) || job.thumb,
         alts: res.candidates.slice(1).map(c => ({ label: c.label, score: c.score, notes: c.notes || [], blob: c.blob, mime: c.mime || "video/mp4", url: c.url || null })) };
     } else {
@@ -290,6 +303,7 @@ async function runJob(job) {
     else toast(`✅ كمل «${M.name}»${rec.score != null ? " · ⭐ " + rec.score : ""}. تلقاه في 🗂️`, () => openViewer(rec.id));
   } catch (e) {
     const m = errText(e);
+    if (!e?.cancelled) logErr(job.mode, m);
     // a draft made before the connection dropped is still worth keeping
     const draft = e?.partial?.find(c => c.draft);
     if (draft) await db.put("results", { id: db.uid(), mode: "lite", provider: "مسودّة على التلفون", created: Date.now(), blob: draft.blob, mime: draft.mime, kind: "video", score: draft.score, thumb: job.thumb });
@@ -306,7 +320,7 @@ async function runJob(job) {
         : e?.noFace ? "🙈 ما لقيتش وجه واضح في التصويرة."
         : "❌ صار مشكل: " + m.slice(0, 160);
       await db.put("jobs", job); haptic("error");
-      if (fg()) { progEnd(); toast(job.error); if (isQuota(m)) openSheet("setSheet"); }
+      if (fg()) { progEnd(); toast(job.error); if (isQuota(m)) openSet(); }
     }
   } finally {
     if (draftCtx && draftCtx.state !== "closed") draftCtx.close().catch(() => {});
@@ -370,6 +384,7 @@ async function runLite({ audioCtx: given, label } = {}) {
     await db.put("results", rec); updateCount(); haptic("success");
     progEnd(); showResult(rec);
   } catch (e) {
+    if (!e?.cancelled) logErr("lite", e?.message || e);
     progEnd(); haptic("error");
     toast(e?.cancelled ? "✖️ بطّلناها" : e?.noFace ? "🙈 ما لقيتش وجه واضح. اختار تصويرة الوجه فيها قدّام وكبير وضوء باهي." : "❌ " + (e?.message || e));
   } finally {
@@ -427,6 +442,7 @@ async function showResult(rec) {
   $("rWho").textContent = `${rec.score != null ? "⭐ " + rec.score + "/100 · " : ""}${rec.provider} · ${fmtSec(rec.secs || 0)}`;
   const el = await mediaEl(rec); $("rMedia").replaceChildren(el);
   renderCands(rec, $("rCands"), $("rMedia"), v => { current = v; });
+  $("rWarn").textContent = (rec.warn || []).join(" "); $("rWarn").classList.toggle("hidden", !rec.warn?.length);
   if (el.play) el.play().catch(() => {});
   $("result").classList.remove("hidden"); $("form").classList.add("hidden"); $("dock").classList.add("hidden");
   tgNote(rec, $("rTgNote"));
@@ -505,14 +521,33 @@ $("openHist").onclick = () => { haptic(); renderHistory(); openSheet("histSheet"
 
 // ---------------- settings ----------------
 $("tok").value = localStorage.getItem("hf_token") || "";
-$("tok").onchange = () => { localStorage.setItem("hf_token", $("tok").value.trim()); toast("🔑 تسجّل"); };
-$("openSet").onclick = async () => {
-  haptic(); $("sVer").textContent = VERSION;
+$("tok").onchange = () => { localStorage.setItem("hf_token", $("tok").value.trim()); toast("🔑 تسجّل"); setMode(mode); };
+$("tokHintBtn").onclick = () => { haptic(); openSet().then(() => setTimeout(() => $("tok").focus(), 300)); };
+function showErrs() {
+  const l = JSON.parse(localStorage.getItem("errlog") || "[]");
+  $("sErrN").textContent = l.length ? `(${l.length})` : "(ما فماش)";
+  $("sErrBox").textContent = l.map(e => `${e.t} v${e.v} ${e.tg ? "TG" : "WEB"} [${e.where}] ${e.msg}`).join("\n") || "";
+  $("sErrBox").classList.toggle("hidden", !l.length);
+}
+$("sErrCopy").onclick = async () => {
+  const l = JSON.parse(localStorage.getItem("errlog") || "[]");
+  const txt = l.map(e => `${e.t} v${e.v} ${e.tg ? "TG" : "WEB"} [${e.where}] ${e.msg} | ${e.ua}`).join("\n");
+  try { await navigator.clipboard.writeText(txt || "no errors"); toast("📋 تنسخو، ابعثهملي"); }
+  catch { const r = document.createRange(); r.selectNodeContents($("sErrBox")); getSelection().removeAllRanges(); getSelection().addRange(r); toast("علّمتهم، انسخهم من القائمة"); }
+};
+$("openSet").onclick = () => { haptic(); openSet(); };
+async function openSet() {
+  $("sVer").textContent = VERSION; showErrs();
+  import("./js/learn.js").then(L => { const x = L.summary(); $("sLearn").textContent = x.jobs ? `من ${x.jobs} خدمات` : "مازال"; });
   const u = await db.usage(); $("sUse").textContent = u ? `${(u.used / 1e6).toFixed(1)} MB` : "—";
   $("sCount").textContent = await updateCount();
   openSheet("setSheet");
-};
+}
 $("sWarm").onclick = async () => { haptic(); const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); toast(r?.waiting || r?.installing ? "🔄 نسخة جديدة تتحضّر..." : "✅ عندك آخر نسخة"); };
+$("sLearnReset").onclick = async () => {
+  if (!(await ask("ننساو اللي تعلّمو التطبيق على الموديلات ونبداو من جديد؟"))) return;
+  (await import("./js/learn.js")).reset(); $("sLearn").textContent = "مازال"; toast("🧠 بدينا من جديد");
+};
 $("sClear").onclick = async () => {
   if (!(await ask("نمسحو كل الفيديوات والموديلات اللي عملتهم من تلفونك؟"))) return;
   for (const r of await db.all("results")) await db.del("results", r.id);
@@ -590,12 +625,16 @@ async function initSW() {
     reg.addEventListener("updatefound", () => {
       const nw = reg.installing;
       nw?.addEventListener("statechange", () => {
-        if (nw.state === "installed" && navigator.serviceWorker.controller)
-          toast("🔄 نسخة جديدة جاهزة. اضغط هوني باش تحدّث", () => { nw.postMessage("skip"); });
+        if (nw.state === "installed" && navigator.serviceWorker.controller) nw.postMessage("skip");
       });
     });
     let reloaded = false;
-    navigator.serviceWorker.addEventListener("controllerchange", () => { if (!reloaded) { reloaded = true; location.reload(); } });
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (reloaded || !hadController) return;
+      if (busy.fg || busy.running) { toast("🔄 فما نسخة جديدة. اضغط هوني كي تكمل باش تحدّث", () => location.reload()); return; }
+      reloaded = true; location.reload();
+    });
   } catch (e) { console.warn("sw", e); }
 }
 

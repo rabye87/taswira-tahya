@@ -3,43 +3,69 @@
 // no matching endpoint, the next one is tried.
 import { Client, handle_file } from "../lib/gradio-client.js";
 
-// some Spaces want a video as {video, subtitles}, others as a plain file: follow what the Space says
-const vid = (info, i, file) => {
-  const prm = info?.parameters?.[i];
-  const wants = prm && (/^video$/i.test(prm.component || "") || /video\s*:/.test(JSON.stringify(prm.python_type || "")));
-  return wants ? { video: handle_file(file), subtitles: null } : handle_file(file);
-};
-
 const NATURAL_PROMPT = "A realistic video of a person speaking and moving their head and eyes accordingly, sometimes looking at the camera and sometimes looking away but with subtle hands movement that complements their speech.";
 
+// Each Space lists its inputs (view_api). We fill them by kind (photo, voice, video)
+// and by name, so a Space that adds or reorders an input still gets the right values.
+// `set` gives values by input name; `legacy` is the old fixed call, used only if the list can't be read.
 export const PROVIDERS = {
   talk: [
-    { space: "alexnasa/OmniAvatar", label: "حركة طبيعية (OmniAvatar)", ep: "/infer_scene",
-      args: f => ({ image_path: handle_file(f.img), audio_path: handle_file(f.audio), text: NATURAL_PROMPT, num_steps: 4 }),
+    { space: "alexnasa/OmniAvatar", label: "حركة طبيعية (OmniAvatar)", ep: "/infer_scene", maxAudio: 5,
+      set: { text: NATURAL_PROMPT, prompt: NATURAL_PROMPT, num_steps: 4 },
+      legacy: f => ({ image_path: handle_file(f.img), audio_path: handle_file(f.audio), text: NATURAL_PROMPT, num_steps: 4 }),
       pick: d => d[0] },
     { space: "multimodalart/MoDA-fast-talking-head", label: "النسخة الخفيفة (MoDA)", ep: "/generate_motion",
-      args: f => [handle_file(f.img), handle_file(f.audio), "None", 1.2], pick: d => d[0] },
+      set: { emotion_name: "None", cfg_scale: 1.2 },
+      legacy: f => [handle_file(f.img), handle_file(f.audio), "None", 1.2], pick: d => d[0] },
   ],
   sync: [
-    { space: "fffiloni/LatentSync", label: "lip-sync (LatentSync)", ep: "/generate_lip_sync_video",
-      args: (f, info) => ({ input_video_path: vid(info, 0, f.video), input_audio_path: handle_file(f.audio) }), pick: d => d[0] },
+    { space: "fffiloni/LatentSync", label: "lip-sync (LatentSync)", ep: "/generate_lip_sync_video", maxAudio: 8,
+      legacy: f => ({ input_video_path: { video: handle_file(f.video), subtitles: null }, input_audio_path: handle_file(f.audio) }), pick: d => d[0] },
   ],
   mimic: [
-    { space: "innoai/LivePortrait", label: "LivePortrait", ep: "/gpu_wrapped_execute_video",
-      args: (f, info) => [handle_file(f.img), info ? vid(info, 1, f.video) : { video: handle_file(f.video), subtitles: null }, true, true, true], pick: d => d[0] },
-    { space: "KwaiVGI/LivePortrait", label: "LivePortrait (الأصلي)", ep: "/gpu_wrapped_execute_video",
-      args: (f, info) => [handle_file(f.img), info ? vid(info, 1, f.video) : { video: handle_file(f.video), subtitles: null }, true, true, true], pick: d => d[0] },
+    { space: "innoai/LivePortrait", label: "LivePortrait", ep: "/gpu_wrapped_execute_video", flags: true,
+      legacy: f => [handle_file(f.img), { video: handle_file(f.video), subtitles: null }, true, true, true], pick: d => d[0] },
+    { space: "KwaiVGI/LivePortrait", label: "LivePortrait (الأصلي)", ep: "/gpu_wrapped_execute_video", flags: true,
+      legacy: f => [handle_file(f.img), { video: handle_file(f.video), subtitles: null }, true, true, true], pick: d => d[0] },
   ],
   "3d": [
     { space: "tencent/Hunyuan3D-2", label: "3D (Hunyuan3D-2)", ep: "/generation_all",
-      args: f => ({ caption: null, image: handle_file(f.img), steps: 30, guidance_scale: 5, seed: 1234,
+      set: { caption: null, steps: 30, guidance_scale: 5, seed: 1234, octree_resolution: 256, check_box_rembg: true, num_chunks: 8000, randomize_seed: true },
+      legacy: f => ({ caption: null, image: handle_file(f.img), steps: 30, guidance_scale: 5, seed: 1234,
         octree_resolution: 256, check_box_rembg: true, num_chunks: 8000, randomize_seed: true }),
       pick: d => d[1] || d[0] },
   ],
 };
 
+// build the call from the Space's own list of inputs
+export function buildArgs(p, files, info) {
+  const params = info?.parameters;
+  if (!params?.length) return p.legacy(files);
+  const out = [], named = {};
+  let allNamed = true;
+  for (const prm of params) {
+    if (prm.hidden || /^state$/i.test(prm.component || "")) { out.push(null); continue; } // the client fills state itself
+    const comp = (prm.component || "").toLowerCase(), name = prm.parameter_name || "";
+    const py = JSON.stringify(prm.python_type || "");
+    let v;
+    if (name && p.set && name in p.set) v = p.set[name];
+    else if (comp === "image") v = files.img ? handle_file(files.img) : null;
+    else if (comp === "audio") v = files.audio ? handle_file(files.audio) : null;
+    else if (comp === "video" || /video\s*:/.test(py)) v = files.video ? { video: handle_file(files.video), subtitles: null } : null;
+    else if (comp === "file" || comp === "model3d") v = files.video ? handle_file(files.video) : files.img ? handle_file(files.img) : null;
+    else if (comp === "checkbox" && p.flags) v = true;
+    else if (prm.parameter_has_default) v = prm.parameter_default;
+    else if (comp === "textbox") v = "";
+    else v = null;
+    out.push(v); if (name) named[name] = v; else allNamed = false;
+  }
+  return allNamed ? named : out;
+}
+
 const urlOf = x => x?.url || x?.video?.url || x?.value?.url || x?.path || (typeof x === "string" ? x : null);
-export const isQuota = m => /quota|exceeded|rate.?limit|too many requests|429/i.test(m);
+// ZeroGPU Spaces share one free GPU quota per person (or per connection without a token)
+export const isQuota = m => /quota|exceeded|rate.?limit|too many requests|\b429\b|sign.?in to|log.?in to|create a free account|pro subscription/i.test(m);
+export const isBusy = m => /no gpu was available|gpu task aborted|queue is full|busy|cuda out of memory|out of memory/i.test(m);
 export const isAsleep = m => /paused|sleep|build|runtime_error|starting|not running|space_error/i.test(m);
 export const isNetwork = m => /failed to fetch|networkerror|load failed|network|err_internet|connection errored|offline|metadata could not be loaded|could not get space status|could not resolve app config|timed? ?out/i.test(m);
 
@@ -67,7 +93,7 @@ export async function runOne(p, files, { token, onStage = () => {}, signal } = {
   } catch (e) { if (/endpoint missing/.test(e.message)) throw e; }
   if (signal?.aborted) throw new Cancelled();
   onStage({ kind: "upload", label: p.label });
-  const job = app.submit(p.ep, p.args(files, info));
+  const job = app.submit(p.ep, buildArgs(p, files, info));
   const onAbort = () => { try { job.cancel(); } catch {} };
   signal?.addEventListener("abort", onAbort, { once: true });
   let data = null;
