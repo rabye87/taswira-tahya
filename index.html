@@ -36,6 +36,10 @@
   <section id="form">
     <div class="modes" id="modes"></div>
     <p class="tip" id="modeTip"></p>
+    <div class="seg" id="qualSeg">
+      <button data-q="best"><b>🏆 أحلى نتيجة</b><small>الموديلات يخدمو مع بعضهم ويصلّحو بعضهم · أبطأ</small></button>
+      <button data-q="fast"><b>⚡ سريع</b><small>أول موديل يخدم</small></button>
+    </div>
 
     <div class="card" id="imgCard">
       <p class="lbl">📷 تصويرة شخص <span class="muted">الوجه يبان مليح وقدّام</span></p>
@@ -81,6 +85,7 @@
   <section class="card result hidden" id="result">
     <p class="lbl">✅ <span id="rTitle">كمل!</span> <span class="muted" id="rWho"></span></p>
     <div id="rMedia"></div>
+    <div class="cands hidden" id="rCands"></div>
     <div class="acts">
       <button class="btn sm" id="rSave">⬇️ نزّل</button>
       <button class="btn ghost sm" id="rShare">📤 بارتاجي</button>
@@ -107,6 +112,7 @@
     <div class="grab"></div>
     <h2><span id="vTitle"></span> <button class="iconbtn x" data-close>✕</button></h2>
     <div id="vMedia"></div>
+    <div class="cands hidden" id="vCands"></div>
     <p class="small muted" id="vMeta"></p>
     <div class="acts">
       <button class="btn sm" id="vSave">⬇️ نزّل</button>

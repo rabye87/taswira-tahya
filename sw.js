@@ -1,11 +1,11 @@
 // Service worker: keeps the whole app on the phone so it opens without internet.
 // The AI models themselves run on Hugging Face and are never cached here.
-const VERSION = "v2.0.0";
+const VERSION = "v2.1.0";
 const SHELL = `taswira-shell-${VERSION}`;
 const RUNTIME = "taswira-runtime";
 const PRECACHE = [
   "./", "index.html", "styles.css", "app.js", "manifest.webmanifest",
-  "js/media.js", "js/db.js", "js/remote.js", "js/lite.js",
+  "js/media.js", "js/db.js", "js/remote.js", "js/lite.js", "js/quality.js", "js/pipeline.js",
   "fonts/Cairo.woff2",
   "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/apple-touch-icon.png", "icons/favicon-64.png",
   "lib/gradio-client.js", "lib/model-viewer.min.js",

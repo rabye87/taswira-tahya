@@ -10,6 +10,16 @@
 | 🎭 يقلّد | تصويرة + فيديو حركة ← التصويرة تعاود نفس الحركة | إنترنت: `innoai/LivePortrait`، وكان ما خدمش `KwaiVGI/LivePortrait` |
 | 🧊 3D | تصويرة ← موديل 3D (.glb) | إنترنت: `tencent/Hunyuan3D-2` |
 
+## 🏆 أحلى نتيجة: الموديلات يخدمو مع بعضهم
+في «يحكي» و«يحكي فيديو» و«يقلّد» تنجم تختار «أحلى نتيجة» (ولا «سريع»):
+1. التلفون يحسّن التصويرة (يقرّب على الوجه، يفتّح الضوء، ينبّهك كان الوجه مايل ولا الفم محلول) والصوت (ينحّي الصوت التقيل والسكات، يسوّي العلوّ، ويختار أحسن 5 ثواني فيها كلام لـ OmniAvatar).
+2. يعمل مسودّة على التلفون («يحكي خفيف») تشوفها وانت تستنى.
+3. الموديلات الكبار يخدمو واحد بعد واحد، والتلفون يقيّم كل نتيجة من 100: الفم يمشي مع الصوت، الوجه يبان ويشبه للتصويرة، الوضوح، الرعشة، والحركة.
+4. كان الفم ضعيف، LatentSync يعاود الفم على أحسن فيديو.
+5. الأحلى يربح، والنسخ الأخرى تبقى محفوظة باش تقارن.
+
+التقييم تقريبي (يقيس حركة الفم مع علوّ الصوت وشكل الوجه)، موش حكم إنسان. «أحلى نتيجة» تاكل كوطة أكثر وتاخذ وقت أطول من «سريع».
+
 ## بلا كونكسيون
 - التطبيق يتحل حتى بلا إنترنت، وكل اللي عملتهم محفوظين في التلفون (تتفرّج، تنزّل، تبارتاجي).
 - «يحكي خفيف» يخدم كامل على التلفون بموديل وجه صغير (~2 MB) محطوط مع التطبيق.
@@ -34,6 +44,7 @@ Telegram Mini App + installable PWA, no server, no build step (plain static file
 
 - `index.html`, `styles.css`, `app.js`: UI, history (IndexedDB), outbox queue, Telegram integration (theme, back button, haptics, `downloadFile`).
 - `js/remote.js`: Hugging Face Spaces via `@gradio/client`, with live status (asleep/waking, queue position, progress, ETA), endpoint check and fallback Spaces.
+- `js/pipeline.js` + `js/quality.js`: "best result" chain. Input clean-up (face framing, exposure, voice high-pass/trim/level/best-window), on-device draft, several Spaces in turn, on-device scoring of each video (mouth-opening vs voice loudness correlation, face presence, face-shape similarity to the photo, sharpness, landmark jitter, mouth motion), LatentSync lip fix when lips score low, best score wins, other versions kept.
 - `js/lite.js`: on-device talking photo. BlazeFace + FaceMesh (Human) find the face; the mouth/jaw are warped by the voice loudness, plus blinks and slight head motion; recorded with `MediaRecorder`.
 - `js/media.js`, `js/db.js`: image resize, audio → 16 kHz WAV, thumbnails; IndexedDB storage.
 - `sw.js`, `manifest.webmanifest`, `icons/`: offline shell and install.

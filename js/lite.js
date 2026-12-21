@@ -6,7 +6,7 @@
 // Quality is far below the big online models; it is a quick offline preview.
 
 let humanP = null;
-async function getHuman(onStage) {
+export async function getHuman(onStage) {
   if (!humanP) humanP = (async () => {
     onStage?.("نحضّر موديل الوجه (مرّة وحدة)...");
     const { Human } = await import("../lib/human/human.esm.js");

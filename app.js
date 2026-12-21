@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "2.0.0";
+const VERSION = "2.1.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
@@ -26,6 +26,13 @@ const MODES = {
 const NEED_NAME = { img: "تصويرة", audio: "صوت", video: "فيديو" };
 
 let mode = localStorage.getItem("mode") in MODES ? localStorage.getItem("mode") : "talk";
+let quality = localStorage.getItem("quality") === "fast" ? "fast" : "best";
+const CAN_BEST = ["talk", "sync", "mimic"];
+function setQuality(q) {
+  quality = q; localStorage.setItem("quality", q);
+  document.querySelectorAll("#qualSeg button").forEach(b => b.classList.toggle("on", b.dataset.q === q));
+}
+document.querySelectorAll("#qualSeg button").forEach(b => b.onclick = () => { haptic(); setQuality(b.dataset.q); });
 const files = { img: null, audio: null, video: null };
 
 function buildModes() {
@@ -43,6 +50,7 @@ function setMode(m) {
   $("vidCard").classList.toggle("hidden", !M.needs.includes("video"));
   $("audioCard").classList.toggle("hidden", !M.needs.includes("audio"));
   $("liteCard").classList.toggle("hidden", m !== "lite");
+  $("qualSeg").classList.toggle("hidden", !CAN_BEST.includes(m));
   $("vidLbl").innerHTML = M.vid ? `${M.vid} <span class="muted">${M.vidHint}</span>` : "";
   $("modeTip").textContent = M.tip;
   refresh();
@@ -124,17 +132,33 @@ $("strength").oninput = e => { const v = +e.target.value; $("strVal").textConten
 const REMOTE_STEPS = ["نتصل بالموديل", "نبعث الملفات", "نستنى دورنا في الصف", "الموديل يخدم", "نجيب النتيجة"];
 const LITE_STEPS = ["نحضّر موديل الوجه", "نلوّج على الوجه", "نقرا الصوت", "نسجّل الفيديو"];
 let pTimer = null;
-function progStart(steps, who, { lite = false } = {}) {
+function progStart(steps, who, { lite = false, keepBg = false } = {}) {
   $("form").classList.add("hidden"); $("result").classList.add("hidden"); $("dock").classList.add("hidden");
   $("prog").classList.remove("hidden");
+  stepList = [];
   $("pSteps").innerHTML = steps.map(s => `<li><i></i>${s}</li>`).join("");
   $("pWho").textContent = who || ""; $("pMsg").textContent = "";
-  $("pCanvas").classList.toggle("hidden", !lite); $("pBg").classList.toggle("hidden", lite);
-  progBar(null); progStep(0);
+  $("pCanvas").classList.toggle("hidden", !lite); $("pBg").classList.toggle("hidden", lite && !keepBg);
+  progBar(null); if (steps.length) progStep(0);
   const t0 = Date.now(); clearInterval(pTimer);
   pTimer = setInterval(() => $("pTime").textContent = fmtSec((Date.now() - t0) / 1000), 500);
   $("pTime").textContent = "0 ث";
   window.scrollTo({ top: 0, behavior: "smooth" });
+}
+let stepList = [];
+function stepUI(id, label, state, note, score) {
+  let st = stepList.find(x => x.id === id);
+  if (!st) { st = { id, label: label || "" }; stepList.push(st); }
+  if (label) st.label = label; if (state) st.state = state; if (note != null) st.note = note; if (score != null) st.score = score;
+  const ul = $("pSteps"); ul.replaceChildren();
+  for (const x of stepList) {
+    const li = document.createElement("li"); li.className = x.state || "";
+    const d = document.createElement("div"), t = document.createElement("span"), e = document.createElement("em");
+    t.textContent = x.label; e.textContent = x.note || ""; d.append(t); if (x.note) d.append(e);
+    li.append(document.createElement("i"), d);
+    if (x.score != null) { const sc = document.createElement("span"); sc.className = "sc"; sc.textContent = "⭐ " + x.score; li.append(sc); }
+    ul.append(li);
+  }
 }
 function progStep(i) {
   [...$("pSteps").children].forEach((li, k) => { li.className = k < i ? "done" : k === i ? "now" : ""; });
@@ -146,11 +170,12 @@ function progEnd() {
 }
 
 // ---------------- jobs (outbox) ----------------
-const busy = { running: null, fg: false, abort: null };
+const busy = { running: null, fg: false, abort: null, draftCtx: null };
+const newAudioCtx = () => { const c = new (window.AudioContext || window.webkitAudioContext)(); c.resume?.().catch(() => {}); return c; };
 
 async function enqueue() {
   const M = MODES[mode];
-  const job = { id: db.uid(), mode, created: Date.now(), status: "queued", files: {} };
+  const job = { id: db.uid(), mode, created: Date.now(), status: "queued", files: {}, quality: CAN_BEST.includes(mode) ? quality : "fast" };
   for (const k of M.needs) job.files[k] = files[k];
   job.thumb = files.img ? await thumbOf(files.img, "img") : files.video ? await thumbOf(files.video, "video") : null;
   await db.put("jobs", job);
@@ -160,10 +185,18 @@ async function enqueue() {
 $("go").onclick = async () => {
   haptic("medium");
   if (!MODES[mode].remote) return runLite();
+  const offline = !navigator.onLine;
+  if (offline && mode === "talk") busy.draftCtx = newAudioCtx();
+  else if (!offline && !busy.running && mode === "talk" && quality === "best") busy.draftCtx = newAudioCtx();
   const job = await enqueue();
-  if (!navigator.onLine) {
-    toast("📥 تسجّلت. تتبعث وحدها كي ترجع الكونكسيون (خلّي التطبيق محلول)."); haptic("warning");
-    await renderOutbox(); window.scrollTo({ top: 0, behavior: "smooth" }); return;
+  if (offline) {
+    await renderOutbox();
+    if (mode === "talk") { // a draft on the phone now, the big version later
+      await runLite({ audioCtx: busy.draftCtx, label: "مسودّة · النسخة الكبيرة تتبعث كي ترجع الكونكسيون" });
+      busy.draftCtx = null;
+      toast("📥 خذيت مسودّة على التلفون. النسخة الكبيرة تتبعث وحدها كي ترجع الكونكسيون.");
+    } else toast("📥 تسجّلت. تتبعث وحدها كي ترجع الكونكسيون (خلّي التطبيق محلول).");
+    haptic("warning"); window.scrollTo({ top: 0, behavior: "smooth" }); return;
   }
   if (busy.running) { toast("📥 تسجّلت. تبدا وحدها كي تكمل اللي قبلها."); renderOutbox(); return; }
   busy.fg = job.id; processQueue();
@@ -178,65 +211,105 @@ async function processQueue() {
   processQueue();
 }
 
+// what the remote status means, in words
+function stageText(s, etaRef) {
+  switch (s.kind) {
+    case "connect": return s.try > 1 ? `نجرّب موديل آخر (${s.try} من ${s.of})...` : "نفيّقو ونتصلو بيه...";
+    case "waking": return "😴 الموديل كان راقد وقاعد يفيق. ينجم ياخذ 1 لـ 3 دقايق، خلّيه...";
+    case "down": return "⚠️ الموديل هذا طافي توّا، نشوفو غيرو...";
+    case "fallback": return `🔁 «${s.from}» ما خدمش، نجرّب «${s.to}»...`;
+    case "upload": return "نبعث التصاور والصوت (حسب سرعة الكونكسيون)...";
+    case "queue": return `⏳ قدّامك ${s.position} في الصف${s.eta ? " · تقريبا " + fmtSec(s.eta) : ""}`;
+    case "work": {
+      if (s.eta && !etaRef.end) etaRef.end = Date.now() + s.eta * 1000;
+      return "🎬 الموديل يخدم" + (etaRef.end ? ` · باقي تقريبا ${fmtSec((etaRef.end - Date.now()) / 1000)}` : "...");
+    }
+    case "fetch": return "⬇️ نجيبو النتيجة لتلفونك...";
+  }
+  return "";
+}
+
 async function runJob(job) {
-  const { run, isQuota, isAsleep, isNetwork, errText } = await import("./js/remote.js");
+  const remote = await import("./js/remote.js");
+  const { isQuota, isAsleep, isNetwork, errText } = remote;
   busy.running = job.id; job.status = "running"; await db.put("jobs", job); renderOutbox();
   const fg = () => busy.fg === job.id;
   const M = MODES[job.mode];
-  if (fg()) progStart(REMOTE_STEPS, M.e + " " + M.name);
+  const best = job.quality === "best" && CAN_BEST.includes(job.mode);
   const ac = new AbortController(); busy.abort = ac;
-  const t0 = Date.now(); let etaEnd = null;
-  const say = (step, msg, bar = null) => { if (!fg()) return; if (step != null) progStep(step); if (msg != null) $("pMsg").textContent = msg; progBar(bar); };
-  const onStage = s => {
-    if (s.label && fg()) $("pWho").textContent = M.e + " " + s.label;
-    switch (s.kind) {
-      case "connect": say(0, s.try > 1 ? `نجرّب موديل آخر (${s.try} من ${s.of})...` : "نفيّقو ونتصلو بيه..."); break;
-      case "waking": say(0, "😴 الموديل كان راقد وقاعد يفيق. ينجم ياخذ 1 لـ 3 دقايق، خلّيه..."); break;
-      case "down": say(0, "⚠️ الموديل هذا طافي توّا، نشوفو غيرو..."); break;
-      case "fallback": say(0, `🔁 «${s.from}» ما خدمش، نجرّب «${s.to}»...`); break;
-      case "upload": say(1, "نبعث التصاور والصوت (حسب سرعة الكونكسيون)..."); break;
-      case "queue": say(2, `⏳ قدّامك ${s.position} في الصف${s.eta ? " · تقريبا " + fmtSec(s.eta) : ""}`); break;
-      case "work": {
-        if (s.eta && !etaEnd) etaEnd = Date.now() + s.eta * 1000;
-        const p = s.progress ?? (etaEnd ? Math.min(0.95, 1 - (etaEnd - Date.now()) / (s.eta * 1000 || 1)) : null);
-        say(3, "🎬 الموديل يخدم على الفيديو متاعك" + (etaEnd ? ` · باقي تقريبا ${fmtSec((etaEnd - Date.now()) / 1000)}` : "..."), p);
-        break;
-      }
-      case "fetch": say(4, "⬇️ نجيبو النتيجة لتلفونك..."); break;
-    }
-  };
+  const t0 = Date.now();
+  const token = localStorage.getItem("hf_token") || "";
+  const draftCtx = busy.draftCtx; busy.draftCtx = null;
+  if (fg()) progStart(best ? [] : REMOTE_STEPS, M.e + " " + M.name + (best ? " · 🏆 أحلى نتيجة" : ""), { lite: best && job.mode === "talk" && !!draftCtx, keepBg: true });
   try {
-    const out = await run(job.mode, job.files, { token: localStorage.getItem("hf_token") || "", onStage, signal: ac.signal });
-    onStage({ kind: "fetch" });
-    // keep a copy on the phone; if the Space blocks that, keep its link instead
-    let blob = null;
-    try { const r = await fetch(out.url); if (r.ok) blob = await r.blob(); } catch (e) { console.warn("result fetch", e); }
-    const kind = M.kind;
-    const rec = { id: db.uid(), mode: job.mode, provider: out.provider, created: Date.now(), blob,
-      mime: blob?.type || (kind === "model" ? "model/gltf-binary" : "video/mp4"), kind, remoteUrl: out.url,
-      secs: Math.round((Date.now() - t0) / 1000),
-      thumb: kind === "video" && blob ? (await thumbOf(blob, "video")) || job.thumb : job.thumb };
+    let rec;
+    if (best) {
+      const { runBest } = await import("./js/pipeline.js");
+      const lite = draftCtx && fg() ? await import("./js/lite.js") : null;
+      const eta = {}; let cur = null;
+      const res = await runBest(job, {
+        token, signal: ac.signal, lite,
+        draftOpts: lite ? { preview: $("pCanvas"), strength: +$("strength").value || 1, audioCtx: draftCtx } : null,
+        step: (id, label, state, note, score) => {
+          if (state === "now") { cur = id; eta.end = null; }
+          if (id === "draft" && (state === "done" || state === "fail")) $("pCanvas").classList.add("hidden");
+          if (fg()) stepUI(id, label, state, note, score);
+        },
+        onStage: (s, id) => {
+          if (!fg()) return;
+          if (typeof s === "string") { if (cur) stepUI(cur, null, null, s); return; }
+          const txt = stageText(s, eta); if (txt) stepUI(id || cur, null, null, txt);
+          progBar(s.kind === "work" && s.progress != null ? s.progress : null);
+        },
+      });
+      const w = res.winner;
+      rec = { id: db.uid(), mode: job.mode, provider: w.label, created: Date.now(), blob: w.blob, mime: w.mime || "video/mp4", kind: "video",
+        remoteUrl: w.url || null, secs: Math.round((Date.now() - t0) / 1000), score: w.score, notes: w.notes || [], quality: "best",
+        thumb: (await thumbOf(w.blob, "video")) || job.thumb,
+        alts: res.candidates.slice(1).map(c => ({ label: c.label, score: c.score, notes: c.notes || [], blob: c.blob, mime: c.mime || "video/mp4", url: c.url || null })) };
+    } else {
+      if (fg()) progStep(0);
+      const eta = {};
+      const out = await remote.run(job.mode, job.files, { token, signal: ac.signal, onStage: s => {
+        if (s.label && fg()) $("pWho").textContent = M.e + " " + s.label;
+        const idx = { connect: 0, waking: 0, down: 0, fallback: 0, upload: 1, queue: 2, work: 3, fetch: 4 }[s.kind];
+        if (fg()) { if (idx != null) progStep(idx); $("pMsg").textContent = stageText(s, eta);
+          progBar(s.kind === "work" ? (s.progress ?? (eta.end && s.eta ? Math.min(0.95, 1 - (eta.end - Date.now()) / (s.eta * 1000)) : null)) : null); }
+      } });
+      // keep a copy on the phone; if the Space blocks that, keep its link instead
+      let blob = null;
+      try { const r = await fetch(out.url); if (r.ok) blob = await r.blob(); } catch (e) { console.warn("result fetch", e); }
+      rec = { id: db.uid(), mode: job.mode, provider: out.provider, created: Date.now(), blob,
+        mime: blob?.type || (M.kind === "model" ? "model/gltf-binary" : "video/mp4"), kind: M.kind, remoteUrl: out.url,
+        secs: Math.round((Date.now() - t0) / 1000),
+        thumb: M.kind === "video" && blob ? (await thumbOf(blob, "video")) || job.thumb : job.thumb };
+    }
     await db.put("results", rec); await db.del("jobs", job.id);
     haptic("success"); updateCount();
     if (fg()) { progEnd(); showResult(rec); }
-    else toast(`✅ كمل «${M.name}». تلقاه في 🗂️`, () => openViewer(rec.id));
+    else toast(`✅ كمل «${M.name}»${rec.score != null ? " · ⭐ " + rec.score : ""}. تلقاه في 🗂️`, () => openViewer(rec.id));
   } catch (e) {
     const m = errText(e);
+    // a draft made before the connection dropped is still worth keeping
+    const draft = e?.partial?.find(c => c.draft);
+    if (draft) await db.put("results", { id: db.uid(), mode: "lite", provider: "مسودّة على التلفون", created: Date.now(), blob: draft.blob, mime: draft.mime, kind: "video", score: draft.score, thumb: job.thumb });
     if (e?.cancelled) { await db.del("jobs", job.id); if (fg()) { progEnd(); toast("✖️ بطّلناها"); } }
     else if (isNetwork(m) || !navigator.onLine) {
       job.status = "queued"; await db.put("jobs", job);
-      if (fg()) { progEnd(); }
-      toast("📶 ما وصلتش للموديلات (الكونكسيون ضعيفة ولا مقطوعة). الخدمة محفوظة ونعاودو وحدنا."); haptic("warning");
-      busy.running = null; busy.fg = false; refresh(); renderOutbox(); return "stop";
+      if (fg()) progEnd();
+      toast("📶 ما وصلتش للموديلات (الكونكسيون ضعيفة ولا مقطوعة). الخدمة محفوظة ونعاودو وحدنا." + (draft ? " المسودّة في 🗂️" : "")); haptic("warning");
+      busy.running = null; busy.fg = false; refresh(); renderOutbox(); updateCount(); return "stop";
     } else {
       job.status = "failed";
       job.error = isQuota(m) ? "⏳ الكوطة البلاش وفات. حطّ مفتاح Hugging Face في ⚙️ ولا عاود بعد شوية."
         : isAsleep(m) ? "😴 الموديلات راقدة ولا طافية توّا. عاود بعد دقيقة."
+        : e?.noFace ? "🙈 ما لقيتش وجه واضح في التصويرة."
         : "❌ صار مشكل: " + m.slice(0, 160);
       await db.put("jobs", job); haptic("error");
       if (fg()) { progEnd(); toast(job.error); if (isQuota(m)) openSheet("setSheet"); }
     }
   } finally {
+    if (draftCtx && draftCtx.state !== "closed") draftCtx.close().catch(() => {});
     if (busy.running === job.id) busy.running = null;
     if (busy.fg === job.id) busy.fg = false;
     busy.abort = null; refresh(); renderOutbox();
@@ -276,10 +349,10 @@ async function renderOutbox() {
 }
 
 // ---------------- offline lite mode ----------------
-async function runLite() {
+async function runLite({ audioCtx: given, label } = {}) {
   if (busy.fg) return;
   // made right on the tap, so the phone lets the voice play into the recording
-  const audioCtx = new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume?.().catch(() => {});
+  const audioCtx = given || newAudioCtx();
   busy.fg = "lite"; refresh();
   const lite = await import("./js/lite.js");
   progStart(LITE_STEPS, "⚡ يحكي خفيف · على تلفونك", { lite: true });
@@ -292,7 +365,7 @@ async function runLite() {
       onStage: s => { const k = Object.keys(steps).find(w => s.startsWith(w)); if (k != null) progStep(steps[k]); $("pMsg").textContent = s; },
       onProgress: p => progBar(p),
     });
-    const rec = { id: db.uid(), mode: "lite", provider: "على التلفون", created: Date.now(), blob: out.blob, mime: out.mime, kind: "video",
+    const rec = { id: db.uid(), mode: "lite", provider: label || "على التلفون", created: Date.now(), blob: out.blob, mime: out.mime, kind: "video",
       secs: Math.round((Date.now() - t0) / 1000), thumb: await thumbOf(files.img, "img") };
     await db.put("results", rec); updateCount(); haptic("success");
     progEnd(); showResult(rec);
@@ -324,13 +397,36 @@ async function mediaEl(rec) {
 const ext = rec => rec.kind === "model" ? "glb" : /webm/.test(rec.mime) ? "webm" : "mp4";
 const fname = rec => `taswira-${rec.mode}-${new Date(rec.created).toISOString().slice(0, 16).replace(/[:T]/g, "-")}.${ext(rec)}`;
 
+const scoreClass = n => n >= 75 ? "score" : n >= 55 ? "score mid" : "score low";
+// the winner and the other versions the models made, with their scores; tap one to watch it
+function renderCands(rec, box, media, onPick) {
+  const list = rec.score != null ? [{ label: rec.provider, score: rec.score, notes: rec.notes || [], blob: rec.blob, mime: rec.mime, url: rec.remoteUrl, win: true }, ...(rec.alts || [])] : [];
+  box.classList.toggle("hidden", list.length < 2 && rec.score == null);
+  box.replaceChildren();
+  list.forEach((c, i) => {
+    const b = document.createElement("button"); if (i === 0) b.className = "on";
+    const d = document.createElement("div"), t = document.createElement("b"), n = document.createElement("small");
+    t.textContent = (c.win ? "🏆 " : "") + c.label; n.textContent = c.notes?.length ? c.notes.join("، ") : (c.win ? "الأحلى بين النسخ" : "نسخة أخرى");
+    d.append(t, n);
+    const sc = document.createElement("span"); sc.className = scoreClass(c.score); sc.textContent = c.score + "/100";
+    b.append(d, sc);
+    b.onclick = async () => {
+      haptic(); box.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+      const view = { ...rec, blob: c.blob, mime: c.mime, remoteUrl: c.url, provider: c.label, kind: "video" };
+      const el = await mediaEl(view); media.replaceChildren(el); el.play?.().catch(() => {}); onPick(view);
+    };
+    box.append(b);
+  });
+}
+
 let current = null;
 async function showResult(rec) {
   current = rec;
   const M = MODES[rec.mode];
   $("rTitle").textContent = `${M.e} ${M.name} كمل!`;
-  $("rWho").textContent = `${rec.provider} · ${fmtSec(rec.secs || 0)}`;
+  $("rWho").textContent = `${rec.score != null ? "⭐ " + rec.score + "/100 · " : ""}${rec.provider} · ${fmtSec(rec.secs || 0)}`;
   const el = await mediaEl(rec); $("rMedia").replaceChildren(el);
+  renderCands(rec, $("rCands"), $("rMedia"), v => { current = v; });
   if (el.play) el.play().catch(() => {});
   $("result").classList.remove("hidden"); $("form").classList.add("hidden"); $("dock").classList.add("hidden");
   tgNote(rec, $("rTgNote"));
@@ -394,8 +490,9 @@ async function openViewer(id) {
   const r = await db.get("results", id); if (!r) return;
   viewing = r; const M = MODES[r.mode] || MODES.talk;
   $("vTitle").textContent = `${M.e} ${M.name}`;
-  $("vMeta").textContent = `${r.provider || ""} · ${new Date(r.created).toLocaleString("ar-TN")} · ${r.blob ? (r.blob.size / 1e6).toFixed(1) + " MB" : "رابط"}`;
+  $("vMeta").textContent = `${r.score != null ? "⭐ " + r.score + "/100 · " : ""}${r.provider || ""} · ${new Date(r.created).toLocaleString("ar-TN")} · ${r.blob ? (r.blob.size / 1e6).toFixed(1) + " MB" : "رابط"}`;
   const el = await mediaEl(r); $("vMedia").replaceChildren(el);
+  renderCands(r, $("vCands"), $("vMedia"), v => { viewing = { ...v, id: r.id }; });
   openSheet("viewSheet"); if (el.play) el.play().catch(() => {});
 }
 $("vSave").onclick = () => saveRec(viewing);
@@ -504,7 +601,7 @@ async function initSW() {
 
 // ---------------- start ----------------
 async function start() {
-  buildModes(); setMode(mode); netUI();
+  buildModes(); setQuality(quality); setMode(mode); netUI();
   initTelegram(); addEventListener("load", initTelegram); setTimeout(initTelegram, 1500);
   initSW(); db.persist();
   // jobs cut off when the app was closed go back in the queue
