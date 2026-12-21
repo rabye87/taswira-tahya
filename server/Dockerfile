@@ -1,6 +1,6 @@
 # تصويرة تحيا · your server: Rabyebot sends the videos, and the video engine works on the CPU when the free GPU is used up
 FROM python:3.11-slim
-RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 libegl1 libgles2 && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir fastapi==0.115.12 uvicorn==0.34.2 httpx==0.28.1 python-multipart==0.0.20
 # the video engine: Ampixa talkinghead (Apache-2.0) at the reviewed commit, CPU only (no PyTorch, no GPU)
 RUN pip install --no-cache-dir "ampixa-talkinghead @ git+https://github.com/Ampixa/talkinghead.git@7200e67e3522fb4875bd64d3024d58872ad36445"
