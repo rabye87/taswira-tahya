@@ -7,13 +7,14 @@ import os
 import urllib.request
 from pathlib import Path
 
-COMMIT = "ac23df0"
+COMMIT = "1bc54f8"
 REPO = "https://raw.githubusercontent.com/rabye87/taswira-tahya"
 FILES = {
-    "bot_sender.py": "94fac52f83beb11c1f788995eec2b668d8dd08f5fedb81cc7d8cf5a6ef78d345",
+    "bot_sender.py": "bb7c17c37b0e56f18c230feb9af09e991d765880a8e127878cc5e4c8a6f15764",
     "lipsync.py": "88f5ca97076cfbf051a3c91229b9af7070bb176bc1bc93696beea8d3b678e8d2",
     "latentsync_remote.py": "3d77ea82d16abc660eb65c6881906e8ac8d0a8e6254e162723b1317b9b1be40a",
-    "lipsync_agent.py": "b8549a9ac25cd0e80d74b0bf0cbb8febd9ea3d8f5d76834cefb35e84ae57c72d",
+    "lipsync_agent.py": "37ae5857b5e60aab267ae46768668fab58bff75894c7dff1134cf44990dd1923",
+    "mesh_lipsync.py": "cb907a353b5d74f314647ad1a977a213df029185ede949a29ec9b7230da201aa",
     "watch.html": "4cc3adbf15ce1e20657b7dec192e6bcb34e5ec9541025cd2fd05b4490d994712",
 }
 
