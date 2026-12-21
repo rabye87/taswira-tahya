@@ -39,7 +39,7 @@ WINDOW = 30.0           # seconds looked at, at one place in a film
 FPS = 12.5              # frames looked at per second (enough for a mouth, light on the CPU)
 PER_DAY = int(os.environ.get("AGENT_WATCH_PER_DAY", "120"))     # places looked at a day (3 a film)
 PAUSE = float(os.environ.get("AGENT_WATCH_PAUSE", "90"))
-SPEAKS = 0.35           # mouth-voice match over 4 s above which the face on screen is taken as the one speaking
+SPEAKS = 0.28           # mouth-voice match over 3 s above which the face on screen is taken as the one speaking
 UA = "taswira-agent/1.0 (learns mouth movements from public-domain films)"
 
 
@@ -74,7 +74,7 @@ def public_domain(meta):
 
 
 # ------------------------------------------------------------------ reading speech: numbers only
-def speaking_numbers(clip, x, min_face=70.0):
+def speaking_numbers(clip, x, min_face=48.0, info=None):
     """Frames of a clip where the face on screen is the one speaking: (A sound, Y mouth change, seconds kept).
     A 4-second stretch counts only when the face is found in most of it, faces the camera, is big enough, and its
     mouth opening follows the voice."""
@@ -84,21 +84,28 @@ def speaking_numbers(clip, x, min_face=70.0):
     ok = np.array([clip["M"][k] is not None for k in range(n)])
     size = np.array([np.linalg.norm(clip["L"][k][454] - clip["L"][k][234]) if ok[k] else 0.0 for k in range(n)])
     keepA, keepY = [], []
-    step = int(round(4 * fps))
+    step = int(round(3 * fps))
+    info = info if info is not None else {}
+    info.setdefault("face", 0.0)
+    info["face"] = max(info["face"], round(float((ok & (size >= min_face)).mean()), 2))
+    info.setdefault("best", -1.0)
+    info.setdefault("tested", 0)
     cuts = sorted(set(list(clip.get("cuts") or [0, n]) + [n]))
     kept = 0
     for a, b in zip(cuts[:-1], cuts[1:]):
         for s in range(a, b - step + 1, step // 2):
             idx = np.arange(s, s + step)
             good = ok[idx] & (size[idx] >= min_face) & (np.abs(clip["yaw"][idx]) < 0.35)
-            if good.mean() < 0.85:
+            if good.mean() < 0.75:
                 continue
             gi = idx[good]
             gap = D[gi, 0]
             e = A[gi, 100]
             if e.mean() < 0.15 or np.std(gap) < 0.008 or np.std(e) < 1e-3:
                 continue
-            best = max(float(np.corrcoef(np.roll(e, sh), gap)[0, 1]) for sh in (-1, 0, 1))
+            best = max(float(np.corrcoef(np.roll(e, sh), gap)[0, 1]) for sh in (-2, -1, 0, 1, 2))
+            info["tested"] += 1
+            info["best"] = round(max(info["best"], best), 2)
             if best < SPEAKS:
                 continue
             neutral = np.percentile(D[gi], 8, axis=0)
@@ -268,7 +275,7 @@ def watch_one(db, lib, tmp_root):
                        str(WINDOW), "-vn", "-ac", "1", "-ar", "16000", a])
                 clip = ML.read_clip(v, FPS)
                 x = L.load_voice(a)
-                A, Y, secs = speaking_numbers(clip, x)
+                A, Y, secs = speaking_numbers(clip, x, info=entry.setdefault("seen", {}))
                 entry["windows"] += 1
                 entry["at"].append(round(start))
                 if A is not None:
@@ -319,7 +326,7 @@ class Watcher(threading.Thread):
                     for _ in range(max(1, int(e.get("windows") or 0))):
                         w.count_today()
                     w.save()
-                    log(e.get("title"), e.get("kept"), e.get("skipped", ""))
+                    log(e.get("title"), e.get("kept"), e.get("seen", ""), e.get("skipped", ""))
                 if time.time() - pushed > 1800:      # the copy on Hugging Face, every half hour at most
                     db.push([], "watched films")
                     pushed = time.time()
