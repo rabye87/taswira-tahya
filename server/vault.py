@@ -46,11 +46,12 @@ def _api():
 
 
 def start():
-    """Opens the dataset (made private the first time) and reads its index. Safe to call more than once."""
+    """Opens the dataset (made private the first time) and reads its index. Safe to call more than once: when it
+    couldn't be opened, the next call tries again (at most once a minute)."""
     with _lock:
-        if S["started"]:
+        if S["started"] and (S["repo"] or time.time() - S.get("tried", 0) < 60):
             return
-        S["started"] = True
+        S["started"], S["tried"] = True, time.time()
     for d in (STAGE, CACHE):
         d.mkdir(parents=True, exist_ok=True)
     if not _token():
@@ -75,7 +76,10 @@ def start():
             S["remote"] = "error: " + type(e).__name__
             S["error"] = str(e)[:200]
             log("can't open the dataset:", e)
-    threading.Thread(target=_uploader, daemon=True).start()
+    with _lock:
+        if not S.get("uploader"):
+            S["uploader"] = True
+            threading.Thread(target=_uploader, daemon=True).start()
 
 
 def state():
@@ -120,9 +124,9 @@ def _seconds(video: Path) -> float:
 def keep(job: dict):
     """Called when a video is finished: copies its files aside at once (the server may sweep the job later) and
     sends them up in the background."""
-    if not S["started"]:
-        start()
+    start()
     if not S["repo"]:
+        log("dataset not open, video not kept:", job.get("id"), S["remote"])
         return False
     try:
         jid, uid = job["id"], int(job["user"])
@@ -172,11 +176,15 @@ def _write_index() -> Path:
 
 
 def _uploader():
-    from huggingface_hub import CommitOperationAdd, CommitOperationDelete
     while True:
         what, uid, jid = _q.get()
         for attempt in range(5):
             try:
+                from huggingface_hub import CommitOperationAdd, CommitOperationDelete
+                if not S["repo"]:
+                    start()
+                    if not S["repo"]:
+                        raise RuntimeError("the dataset isn't open: " + S["remote"])
                 api = _api()
                 d = STAGE / str(uid) / jid
                 if what == "add":

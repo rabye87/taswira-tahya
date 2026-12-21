@@ -47,6 +47,15 @@ from typing import Optional
 from urllib.parse import parse_qsl
 
 import httpx
+
+# huggingface_hub loads its parts lazily, and two threads loading them at once break it (circular import). The
+# server's threads (models, agent database, kept videos) all use it, so it is loaded once here, before any starts.
+try:
+    import huggingface_hub  # noqa: F401
+    from huggingface_hub import (CommitOperationAdd, CommitOperationDelete, HfApi,  # noqa: F401
+                                 hf_hub_download, snapshot_download)
+except Exception as _e:  # noqa: BLE001
+    print("huggingface_hub not loaded:", _e, flush=True)
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
