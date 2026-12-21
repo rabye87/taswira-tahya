@@ -35,7 +35,7 @@ const model = (d, space) => {
 // ---------- what kind of mistake was it ----------
 export function errorKind(msg = "") {
   if (/quota|exceeded|create a free account|sign.?in to|log.?in to|\b429\b/i.test(msg)) return "quota";
-  if (/no gpu was available|busy|queue is full|out of memory|timed? ?out|gpu task aborted/i.test(msg)) return "busy";
+  if (/no gpu was available|busy|queue is full|out of memory|timed? ?out|gpu task aborted|ما رجّع حتى نتيجة: \[null\]/i.test(msg)) return "busy";
   if (/failed to fetch|network|connection|metadata could not be loaded|offline/i.test(msg)) return "network";
   if (/endpoint missing|validation|field required|invalid|unsupported|duration|too long|too short|format/i.test(msg)) return "input";
   return "other";
@@ -55,10 +55,14 @@ export function recordModel(space, { score = null, failed = false, quota = false
     m.fails++; m.lastFail = Date.now();
     m.errors[kind] = (m.errors[kind] || 0) + 1;
     // ZeroGPU quota comes back with time: wait what the Space said, or 1 hour
-    if (kind === "quota") { m.cooldownUntil = Date.now() + (retryAfter(msg) || 3600e3); m.cooldownTok = token; }
+    if (kind === "quota") {
+      m.cooldownUntil = Date.now() + (retryAfter(msg) || 3600e3); m.cooldownTok = token;
+      // the free GPU is one budget for all the Spaces: remember when it comes back, so the app can say it and not try for nothing
+      try { localStorage.setItem("gpu_back", JSON.stringify({ t: m.cooldownUntil, tok: token, sure: !!retryAfter(msg) })); } catch {}
+    }
     // a model that keeps refusing our inputs waits longer (its API probably changed)
     if (kind === "input" && m.errors.input >= 2) m.cooldownUntil = Date.now() + 6 * 3600e3;
-  } else if (score != null) { m.sum += score; m.n++; m.fails = Math.max(0, m.fails - 1); }
+  } else if (score != null) { m.sum += score; m.n++; m.fails = Math.max(0, m.fails - 1); if (!space.startsWith("phone/")) try { localStorage.removeItem("gpu_back"); } catch {} }
   save(d);
 }
 
@@ -155,6 +159,10 @@ export function orderModels(list, key = x => x.p.space) {
 export function restUntil(space) { const m = load().models[space]; return m?.cooldownUntil || 0; }
 // after waiting for the quota, let a resting model try again
 export function wake(space) { const d = load(); const m = d.models[space]; if (m) { m.cooldownUntil = 0; m.fails = 0; save(d); } }
+// when the free GPU comes back (0 = it's there, or we don't know)
+export function gpuBackAt(hasToken = false) {
+  try { const g = JSON.parse(localStorage.getItem("gpu_back") || "null"); if (!g || g.t <= Date.now() || (hasToken && !g.tok)) return 0; return g.t; } catch { return 0; }
+}
 export function resting(space, hasToken = false) {
   const m = load().models[space];
   return !!m && (m.cooldownUntil || 0) > Date.now() && !(hasToken && !m.cooldownTok);
@@ -198,4 +206,4 @@ export function lessonsAr() {
 
 export function summary() { const d = load(); return { jobs: d.jobs, models: Object.keys(d.models).length }; }
 export const NAMES_AR = { "phone/talkinghead": "🎮 GPU التلفون", fix_lips: "تصليح الفم (LatentSync)", more_steps: "خطوات أكثر", other_model: "تبديل الموديل", teacher: "👨‍🏫 الأستاذ" };
-export function reset() { localStorage.removeItem(KEY); idb().then(db => db.transaction("kv", "readwrite").objectStore("kv").delete(KEY)).catch(() => {}); }
+export function reset() { localStorage.removeItem(KEY); localStorage.removeItem("gpu_back"); idb().then(db => db.transaction("kv", "readwrite").objectStore("kv").delete(KEY)).catch(() => {}); }

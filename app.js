@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "2.9.1";
+const VERSION = "2.9.2";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
@@ -199,10 +199,35 @@ async function enqueue() {
   return job;
 }
 
+// the free GPU of the person's Hugging Face account is used up: when it comes back (0 = it's there or unknown)
+function gpuBack() {
+  try {
+    const g = JSON.parse(localStorage.getItem("gpu_back") || "null"), tok = !!localStorage.getItem("hf_token");
+    return !g || g.t < Date.now() + 120e3 || (tok && !g.tok) ? 0 : g.t;
+  } catch { return 0; }
+}
+function fmtAt(t) {
+  const d = new Date(t), now = new Date(), hm = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return "اليوم على " + hm;
+  return (d.getHours() < 6 ? "الليلة على " : "غدوة على ") + hm;
+}
+const quotaMsg = t => `⏳ الـ GPU البلاش يرجع ${fmtAt(t)}. اضغط 🔁 عاود وقتها.`;
+
 $("go").onclick = async () => {
   haptic("medium"); busy.held = false;
   if (!MODES[mode].remote) return runLite();
   const offline = !navigator.onLine;
+  // the free GPU is used up for hours: don't send it for nothing. Keep the job for later, and for «يحكي» make the phone draft now
+  const back = offline ? 0 : gpuBack();
+  if (back) {
+    const ctx = mode === "talk" ? newAudioCtx() : null;
+    const job = await enqueue(); job.status = "paused"; job.error = quotaMsg(back); await db.put("jobs", job); await renderOutbox();
+    if (ctx) {
+      await runLite({ audioCtx: ctx, label: "مسودّة · الـ GPU البلاش يرجع " + fmtAt(back) });
+      toast("⚡ عملتلك مسودّة على التلفون. الـ GPU البلاش يرجع " + fmtAt(back) + "، والخدمة الكبيرة تستنّاك في «الخدمات اللي تستنى».", null);
+    } else toast(job.error);
+    haptic("warning"); window.scrollTo({ top: 0, behavior: "smooth" }); return;
+  }
   if (offline && mode === "talk") busy.draftCtx = newAudioCtx();
   else if (!offline && !busy.running && mode === "talk" && quality === "best") busy.draftCtx = newAudioCtx();
   const job = await enqueue();
@@ -343,13 +368,15 @@ async function runJob(job) {
       toast("📶 ما وصلتش للموديلات (الكونكسيون ضعيفة ولا مقطوعة). الخدمة محفوظة ونعاودو وحدنا." + (draft ? " المسودّة في 🗂️" : "")); haptic("warning");
       busy.running = null; busy.fg = false; refresh(); renderOutbox(); updateCount(); return "stop";
     } else {
-      job.status = "failed";
-      job.error = isQuota(m) ? "⏳ الكوطة البلاش وفات. حطّ مفتاح Hugging Face في ⚙️ ولا عاود بعد شوية."
+      const back = isQuota(m) ? (e?.quotaUntil || gpuBack()) : 0;
+      job.status = back ? "paused" : "failed";
+      job.error = back ? quotaMsg(back)
+        : isQuota(m) ? (token ? "⏳ الـ GPU البلاش متاع حسابك وفى. عاود بعد شوية." : "⏳ الكوطة البلاش وفات. حطّ مفتاح Hugging Face في ⚙️ ولا عاود بعد شوية.")
         : isAsleep(m) ? "😴 الموديلات راقدة ولا طافية توّا. عاود بعد دقيقة."
         : e?.noFace ? "🙈 ما لقيتش وجه واضح في التصويرة."
         : "❌ صار مشكل: " + m.slice(0, 160);
       await db.put("jobs", job); haptic("error");
-      if (fg()) { progEnd(); toast(job.error); if (isQuota(m)) openSet(); }
+      if (fg()) { progEnd(); toast(job.error); if (isQuota(m) && !token) openSet(); }
     }
   } finally {
     document.removeEventListener("visibilitychange", holdScreen); wake?.release().catch(() => {}); wake = null;
@@ -453,7 +480,13 @@ async function renderOutbox() {
     }
     if (j.status !== "running") {
       const retry = document.createElement("button"); retry.className = "pill ghost"; retry.textContent = j.status === "failed" || j.status === "paused" ? "🔁 عاود" : "▶️ توّا";
-      retry.onclick = async () => { if (!navigator.onLine) return toast("📴 ما ثماش كونكسيون توّا"); j.status = "queued"; j.error = null; await db.put("jobs", j); busy.fg = j.id; processQueue(); };
+      const go = async () => { j.status = "queued"; j.error = null; await db.put("jobs", j); busy.fg = j.id; processQueue(); };
+      retry.onclick = async () => {
+        if (!navigator.onLine) return toast("📴 ما ثماش كونكسيون توّا");
+        const back = MODES[j.mode].remote ? gpuBack() : 0;
+        if (back) return toast(`⏳ الـ GPU البلاش يرجع ${fmtAt(back)}. اضغط هوني كان تحب تجرّب على كل حال.`, () => { localStorage.removeItem("gpu_back"); go(); });
+        go();
+      };
       const rm = document.createElement("button"); rm.className = "pill ghost"; rm.textContent = "🗑️";
       rm.onclick = async () => { await db.del("jobs", j.id); renderOutbox(); };
       d.append(retry, rm);

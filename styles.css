@@ -108,7 +108,7 @@ audio{width:100%;margin-top:8px;height:40px}
 .job img{width:44px;height:44px;border-radius:10px;object-fit:cover;background:var(--soft)}
 .job div{flex:1;min-width:0}
 .job b{display:block;font-size:14px}
-.job small{display:block;color:var(--hint);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.job small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;color:var(--hint);font-size:12px;overflow:hidden;line-height:1.5}
 
 /* sheets */
 .sheet{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;justify-content:flex-end;background:rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:opacity .2s}

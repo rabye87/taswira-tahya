@@ -314,6 +314,12 @@ export async function runBest(job, ctx) {
         // the free GPU is used up (or the models are down): wait, then try again
         if (!navigator.onLine) throw Object.assign(new Error("الكونكسيون طاحت"), { partial: cands });
         if (emptyRounds >= 4) { warn.push("الموديلات الكبار ما يجاوبوش برشا مرّات توّا. هذي أحسن نسخة، عاود بعد شوية."); break; }
+        // the free GPU comes back in hours: don't keep the phone awake for nothing. Keep what we have and say when
+        const back = quotaHit ? learn.gpuBackAt(!!token) : 0;
+        if (back && back - Date.now() > 30 * 60e3) {
+          if (cands.some(c => !c.draft)) { warn.push("⏳ الـ GPU البلاش وفى لليوم. هذي أحسن نسخة طلعت قبل ما يوفى."); break; }
+          throw Object.assign(new Error("quota: the free GPU is used up"), { quotaUntil: back, partial: cands });
+        }
         await waitForGpu(round, quotaHit ? WAIT_QUOTA : WAIT_DOWN);
         quotaHit = false;
         continue;
