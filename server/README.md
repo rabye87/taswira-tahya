@@ -1,27 +1,30 @@
 # Your server (Hugging Face Space): Rabyebot + the video engine
 
-One free Space does two jobs:
+One Space does two jobs:
 - 📨 **Rabyebot** sends you each finished video in Telegram.
-- 🖥️ **The video engine** makes the talking video on the Space's CPU when the free GPU of Hugging Face is used up.
-  It is slower (a few minutes for a few seconds of voice) but has no daily limit, and the phone does nothing heavy.
+- 🖥️ **The video engine** makes the talking video on the Space's CPU. With 🪶 light (⚙️, on by default) every
+  talking video is made here and Rabyebot sends it to you, so the phone does nothing heavy and the app can be closed.
+  It is slower (minutes for a few seconds of voice) but has no daily limit.
 
 ## Set it up once
-1. huggingface.co → New → Space. Name `taswira-bot`, SDK **Docker** → Blank, hardware **CPU basic (free)**, Public.
-2. Files → Add file → Create a new file named `Dockerfile`, paste the `Dockerfile` from this folder, commit.
-   The first build takes a few minutes (it installs the engine).
+1. huggingface.co → New → Space. Name `taswira-bot`, SDK **Gradio** → Blank. Hardware: **CPU basic** (free; on a
+   free account, new Gradio Spaces start on ZeroGPU and switching to CPU basic needs PRO).
+2. Upload `app.py`, `bot_sender.py`, `requirements.txt` and `packages.txt` from this folder. The first build takes a few
+   minutes (it installs the engine); the engine's model files download once in the background after it starts.
 3. Settings → Variables and secrets → New secret `BOT_TOKEN` = Rabyebot's token from @BotFather.
    Optional variable `ALLOWED_USERS` = your Telegram user id, so only you can use it.
 4. When the Space says Running, copy its direct URL (`https://<user>-taswira-bot.hf.space`)
-   into the app: ⚙️ → 📨 سرفارك → paste → 🔎. It should say the video engine is there.
+   into the app, opened from Rabyebot: ⚙️ → 📨 سرفارك → paste → 🔎. It should say the video engine is there.
 
-Already made the Space for the bot? Replace its `Dockerfile` with the new one (step 2); the Space rebuilds by itself.
+A free Space sleeps after 48 hours with no use; the next request wakes it (about a minute).
+(`Dockerfile` is the same server for a paid Docker Space.)
 
 ## Safety
 - The bot token stays in the Space secret; the app never sees it.
 - Every request must carry Telegram's signed Mini App data for this bot: only people who open the app in Rabyebot
   can use the server, each video goes only to the person who made it, and nobody can see another person's videos.
 - Limits: one video at a time, two waiting per person, 20 a day per person, 15 MB per file, voice cut at 12 s
-  (variable `MAX_AUDIO_SEC`). Finished videos are deleted from the server after an hour.
+  (variable `MAX_AUDIO_SEC`). Finished videos are deleted from the server after six hours.
 - `ENGINE=off` (variable) turns the video engine off and keeps the bot.
 
 The engine is [Ampixa talkinghead](https://github.com/Ampixa/talkinghead) (Apache-2.0), pinned to the reviewed commit,

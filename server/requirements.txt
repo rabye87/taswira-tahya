@@ -1,0 +1,2 @@
+# fastapi, uvicorn, httpx and python-multipart come with the Space's Gradio
+ampixa-talkinghead @ git+https://github.com/Ampixa/talkinghead.git@7200e67e3522fb4875bd64d3024d58872ad36445

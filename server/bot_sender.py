@@ -12,8 +12,8 @@ Secrets / variables (Space settings):
   ENGINE         optional. "off" turns the video engine off (the bot still sends).
   MAX_AUDIO_SEC  optional. Longest voice the engine takes, in seconds (default 12; each second costs minutes of CPU).
 
-The engine is Ampixa talkinghead (Apache-2.0), pinned to the reviewed source commit in the Dockerfile, running its
-ONNX Runtime CPU renderer: the same networks the app runs on the phone's GPU. One video at a time.
+The engine is Ampixa talkinghead (Apache-2.0), pinned to the reviewed source commit. On a ZeroGPU Space each video is
+made on Hugging Face's GPU; when that can't be had it is made on the CPU with the ONNX Runtime renderer. One at a time.
 """
 import hashlib
 import hmac
@@ -126,7 +126,7 @@ ENGINE = os.environ.get("ENGINE", "on").strip().lower() != "off"
 MAX_AUDIO_SEC = float(os.environ.get("MAX_AUDIO_SEC", "12"))
 FAKE_RENDER = os.environ.get("FAKE_RENDER", "")       # only for local tests: a finished video to return
 MAX_IN = 15 * 1024 * 1024                             # photo or voice
-KEEP_S = 3600                                         # finished videos are deleted after an hour
+KEEP_S = 6 * 3600                                     # finished videos are deleted after six hours
 PER_DAY = 20                                          # videos per person per day
 WORK = Path(tempfile.gettempdir()) / "taswira-engine"
 WORK.mkdir(exist_ok=True)
@@ -159,6 +159,44 @@ def ffmpeg() -> str:
         return shutil.which("ffmpeg") or "ffmpeg"
 
 
+# ZeroGPU (the free hardware of Hugging Face Spaces): the video is made on Hugging Face's GPU inside this function.
+# When the GPU can't be had (its daily limit, or it is busy), the same video is made on this server's CPU instead.
+try:
+    import spaces  # only on Hugging Face Spaces
+except Exception:  # noqa: BLE001
+    spaces = None
+GPU_SECONDS = int(os.environ.get("GPU_SECONDS", "90"))
+
+
+def _speak(photo: str, wav: str, out: str, head: float, seed: int, renderer: str) -> str:
+    from ampixa_talkinghead import Avatar
+    Avatar(photo, renderer=renderer).speak(wav, out, head_motion=head, gestures="auto", seed=seed)
+    return out
+
+
+if spaces is not None:
+    @spaces.GPU(duration=GPU_SECONDS)
+    def speak_gpu(photo: str, wav: str, out: str, head: float, seed: int) -> str:
+        return _speak(photo, wav, out, head, seed, "auto")
+else:
+    speak_gpu = None
+
+
+def prefetch():
+    """Download the engine's model files once, in the background, so no GPU time is spent downloading."""
+    if FAKE_RENDER or not engine_ok():
+        return
+    try:
+        from ampixa_talkinghead import weights
+        from huggingface_hub import snapshot_download
+        local = Path(os.environ.get("AMPIXA_TH_CACHE", Path.home() / ".cache" / "ampixa_talkinghead" / "weights"))
+        snapshot_download(weights.HF_REPO, revision=weights.HF_REVISION, local_dir=local,
+                          allow_patterns=["MANIFEST.json", "common/*", "realtime/*", "web/*"])
+        _engine["ready"] = True
+    except Exception as e:  # noqa: BLE001
+        _engine["prefetch_error"] = str(e)[:200]
+
+
 def render(job: dict):
     d = Path(job["dir"])
     wav = d / "voice.wav"
@@ -173,26 +211,49 @@ def render(job: dict):
             if job.get("cancel"):
                 raise RuntimeError("cancelled")
         shutil.copy(FAKE_RENDER, out)
+        job["where"] = "fake"
         return out
+    head, seed = job.get("head", 1.0), job.get("seed", 1)
+    # 1. Hugging Face's GPU (fast). Progress is an estimate: the GPU works in another process.
+    if speak_gpu is not None and os.environ.get("SPACES_ZERO_GPU") and os.environ.get("USE_GPU", "on") != "off":
+        done = threading.Event()
+
+        def tick():
+            t0 = time.time()
+            while not done.wait(2):
+                job["progress"] = min(0.9, 0.05 + 0.85 * (time.time() - t0) / GPU_SECONDS)
+        threading.Thread(target=tick, daemon=True).start()
+        try:
+            speak_gpu(str(d / "photo.in"), str(wav), str(out), head, seed)
+            if out.exists() and out.stat().st_size > 1000:
+                job["where"] = "gpu"
+                return out
+        except Exception as e:  # noqa: BLE001  (daily GPU limit, GPU busy, ...): carry on with the CPU
+            job["gpu_error"] = str(e)[:200]
+        finally:
+            done.set()
+        if job.get("cancel"):
+            raise RuntimeError("cancelled")
+    # 2. this server's CPU (slow, no limit), counting frames for the progress
     from ampixa_talkinghead import Avatar
 
     class Counted(Avatar):
-        # counts rendered frames so the app can show how far the video is
         def _render_video(self, n, keypoints, out_path, audio=None):
-            done = [0]
+            count = [0]
 
             def kp(i, src):
                 if job.get("cancel"):
                     raise RuntimeError("cancelled")
-                done[0] += 1
-                job["progress"] = 0.1 + 0.9 * done[0] / max(1, n)
+                count[0] += 1
+                job["progress"] = 0.1 + 0.9 * count[0] / max(1, n)
                 return keypoints(i, src)
             return super()._render_video(n, kp, out_path, audio)
 
     job["progress"] = 0.02
+    job["where"] = "cpu"
     av = Counted(str(d / "photo.in"), renderer="onnx-cpu")
     job["progress"] = 0.1
-    av.speak(str(wav), str(out), head_motion=job.get("head", 1.0), gestures="auto", seed=job.get("seed", 1))
+    av.speak(str(wav), str(out), head_motion=head, gestures="auto", seed=seed)
     return out
 
 
@@ -208,9 +269,36 @@ def worker():
             job.update(state="done", progress=1.0, finished=time.time())
         except Exception as e:  # noqa: BLE001
             job.update(state="failed", error=str(e)[:300] if not job.get("cancel") else "cancelled", finished=time.time())
+            continue
+        if job.get("tg"):
+            send_done(job)
+
+
+def send_done(job: dict):
+    """Rabyebot sends the finished video to the person who made it, so the app can be closed while the server works."""
+    out = Path(job["out"])
+    if not BOT_TOKEN:
+        job["send_error"] = "no bot key"
+        return
+    if out.stat().st_size > MAX_BYTES:
+        job["send_error"] = "video over 50 MB"
+        return
+    try:
+        with httpx.Client(timeout=180) as client:
+            r = client.post(f"{TELEGRAM_API}/bot{BOT_TOKEN}/sendVideo",
+                            data={"chat_id": str(job["user"]), "caption": job.get("caption", "")[:1000], "supports_streaming": "true"},
+                            files={"video": ("taswira.mp4", out.read_bytes(), "video/mp4")})
+        j = r.json()
+        if j.get("ok"):
+            job["sent"] = True
+        else:  # never keep the URL (it has the key): Telegram's description is safe
+            job["send_error"] = str(j.get("description", r.status_code))[:200]
+    except Exception as e:  # noqa: BLE001
+        job["send_error"] = type(e).__name__
 
 
 threading.Thread(target=worker, daemon=True).start()
+threading.Thread(target=prefetch, daemon=True).start()
 
 
 def sweep():
@@ -230,7 +318,8 @@ def own(jid: str, uid: int) -> dict:
 
 @app.post("/render")
 async def render_start(request: Request, init_data: str = Form(...), photo: UploadFile = File(...),
-                       voice: UploadFile = File(...), seed: int = Form(1), head: float = Form(1.0)):
+                       voice: UploadFile = File(...), seed: int = Form(1), head: float = Form(1.0),
+                       tg: int = Form(0), caption: str = Form("")):
     uid = check_request(request, init_data)
     if not engine_ok():
         raise HTTPException(503, "the video engine is off on this server")
@@ -255,7 +344,8 @@ async def render_start(request: Request, init_data: str = Form(...), photo: Uplo
     (d / "photo.in").write_bytes(img)
     (d / "voice.in").write_bytes(aud)
     jobs[jid] = {"user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now,
-                 "seed": max(0, min(10**6, seed)), "head": max(0.0, min(1.5, head))}
+                 "seed": max(0, min(10**6, seed)), "head": max(0.0, min(1.5, head)),
+                 "tg": bool(tg), "caption": caption[:1000]}
     q.append(now)
     todo.put(jid)
     return {"id": jid}
@@ -267,7 +357,8 @@ def render_status(jid: str, request: Request, x_init_data: str = Header("")):
     ahead = sum(1 for k, o in jobs.items() if o["state"] == "queued" and o["created"] < j["created"])
     took = (j.get("finished") or time.time()) - j.get("started", time.time())
     return {"state": j["state"], "progress": round(j["progress"], 3), "ahead": ahead,
-            "seconds": round(took), "error": j.get("error")}
+            "seconds": round(took), "error": j.get("error"), "where": j.get("where"),
+            "sent": bool(j.get("sent")), "send_error": j.get("send_error")}
 
 
 @app.get("/render/{jid}/video")

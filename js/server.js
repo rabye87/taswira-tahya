@@ -26,15 +26,41 @@ export async function check(timeoutMs = 60000) {
 const WHY = { 401: "التطبيق لازمو يتحلّ من جديد من Rabyebot", 403: "السرفار ما قبلش (شوف ALLOWED_USERS)", 413: "التصويرة ولا الصوت كبار برشا",
   415: "التصويرة لازمها jpg ولا png", 429: "سرفارك عندو خدمتين يستنّاو ولا عمل برشا فيديوات اليوم", 503: "محرّك الفيديو موش مركّب في سرفارك" };
 
-export async function render(photo, voice, { signal, seed = 1, head = 1, onStage, onProgress } = {}) {
+const voiceName = v => "voice." + ((v.type || "").includes("wav") ? "wav" : (v.type || "").includes("mpeg") ? "mp3"
+  : (v.type || "").includes("mp4") || (v.type || "").includes("m4a") ? "m4a" : (v.type || "").includes("ogg") ? "ogg" : "webm");
+const H = () => ({ "X-Init-Data": initData() });
+
+// 🪶 light: hand the whole video to the server and return at once. With tg, Rabyebot sends it when it's done,
+// so the app can be closed meanwhile. The phone does nothing heavy.
+export async function start(photo, voice, { seed = 1, head = 1, tg = false, caption = "", signal } = {}) {
   const fd = new FormData();
   fd.append("init_data", initData()); fd.append("seed", String(seed)); fd.append("head", String(head));
+  fd.append("tg", tg ? "1" : "0"); fd.append("caption", caption);
   fd.append("photo", photo, "photo." + ((photo.type || "").split("/")[1] || "jpg"));
-  fd.append("voice", voice, "voice." + ((voice.type || "").includes("wav") ? "wav" : (voice.type || "").includes("mpeg") ? "mp3" : "webm"));
+  fd.append("voice", voice, voiceName(voice));
+  const r = await fetch(base() + "/render", { method: "POST", body: fd, signal });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(WHY[r.status] || d.detail || "HTTP " + r.status), { status: r.status, off: r.status === 503 || r.status === 403 }); }
+  return (await r.json()).id;
+}
+// where a video handed to the server stands (gone: the server restarted, or the video was kept longer than it keeps them)
+export async function status(id) {
+  const r = await fetch(`${base()}/render/${id}`, { headers: H(), cache: "no-store", signal: AbortSignal.timeout(20000) });
+  if (r.status === 404) return { state: "gone" };
+  const s = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(WHY[r.status] || s?.detail || "HTTP " + r.status), { status: r.status });
+  return s;
+}
+export async function video(id) {
+  const r = await fetch(`${base()}/render/${id}/video`, { headers: H() });
+  if (!r.ok) throw new Error("ما نجمناش نجيبو الفيديو من سرفارك");
+  return r.blob();
+}
+export const cancel = id => fetch(`${base()}/render/${id}`, { method: "DELETE", headers: H() }).catch(() => {});
+
+export async function render(photo, voice, { signal, seed = 1, head = 1, onStage, onProgress } = {}) {
   onStage?.("نبعثو التصويرة والصوت لسرفارك...");
-  let r = await fetch(base() + "/render", { method: "POST", body: fd, signal });
-  if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(WHY[r.status] || d.detail || "HTTP " + r.status), { off: r.status === 503 || r.status === 403 }); }
-  const { id } = await r.json();
+  const id = await start(photo, voice, { seed, head, signal });
+  let r;
   const H = { "X-Init-Data": initData() };
   const cancel = () => fetch(`${base()}/render/${id}`, { method: "DELETE", headers: H }).catch(() => {});
   signal?.addEventListener("abort", cancel, { once: true });

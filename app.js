@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "2.10.0";
+const VERSION = "2.11.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
@@ -213,12 +213,22 @@ function fmtAt(t) {
 }
 // 🖥️ the person's own server can make the video when the free GPU is used up (checked in ⚙️ or a while after opening)
 const srvOn = () => okUrl(botUrl()) && localStorage.getItem("server_engine") === "1" && !!tg()?.initData;
+// 🪶 light: with the server set, a talking video is made only there. The phone sends two files and rests;
+// Rabyebot brings the video to Telegram, so the app can be closed. (Off in ⚙️ = the phone helps as before.)
+const lightOn = () => srvOn() && localStorage.getItem("srv_light") !== "0";
 const quotaMsg = t => `⏳ الـ GPU البلاش يرجع ${fmtAt(t)}. اضغط 🔁 عاود وقتها.`;
 
 $("go").onclick = async () => {
   haptic("medium"); busy.held = false;
   if (!MODES[mode].remote) return runLite();
   const offline = !navigator.onLine;
+  if (mode === "talk" && !offline && lightOn()) {
+    const job = await enqueue(); job.srv = true; await db.put("jobs", job);
+    toast(botOn() ? "🖥️ سرفارك يعمل الفيديو. تنجم تسكّر التطبيق، Rabyebot يبعثهولك في Telegram كي يكمل." : "🖥️ سرفارك يعمل الفيديو. تشوف وين وصل في «الخدمات اللي تستنى».");
+    haptic("success"); window.scrollTo({ top: 0, behavior: "smooth" });
+    if (busy.running) { renderOutbox(); return; }
+    busy.fg = false; processQueue(); return;
+  }
   // the free GPU is used up for hours: don't send it for nothing. Keep the job for later, and for «يحكي» make the phone draft now
   const back = offline ? 0 : gpuBack();
   // the server can do it: send the job as usual, it goes straight to the server (with a phone draft first)
@@ -285,6 +295,7 @@ function stageText(s, etaRef) {
 }
 
 async function runJob(job) {
+  if (job.mode === "talk" && (job.srv || lightOn()) && srvOn()) return handToServer(job);
   const remote = await import("./js/remote.js");
   const { isQuota, isAsleep, isNetwork, errText } = remote;
   busy.running = job.id; job.status = "running"; await db.put("jobs", job); renderOutbox();
@@ -397,6 +408,73 @@ async function runJob(job) {
   }
 }
 
+// ---------------- 🪶 light: the server makes the whole video ----------------
+const srvLive = {};
+// a smaller photo is enough for the engine and uploads faster (no face model on the phone: the server finds the face)
+async function smallPhoto(f) {
+  try {
+    const b = await createImageBitmap(f, { imageOrientation: "from-image" }), k = Math.min(1, 1280 / Math.max(b.width, b.height));
+    if (k === 1 && /jpe?g|png/.test(f.type)) { b.close?.(); return f; }
+    const c = document.createElement("canvas"); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k);
+    c.getContext("2d").drawImage(b, 0, 0, c.width, c.height); b.close?.();
+    const out = await new Promise(r => c.toBlob(r, "image/jpeg", 0.9)); c.width = c.height = 0;
+    return out ? new File([out], "photo.jpg", { type: "image/jpeg" }) : f;
+  } catch { return f; }
+}
+async function handToServer(job) {
+  const S = await import("./js/server.js");
+  busy.running = job.id; job.status = "running"; await db.put("jobs", job); srvLive[job.id] = "📤 نبعثو التصويرة والصوت لسرفارك..."; renderOutbox();
+  try {
+    const M = MODES[job.mode];
+    job.tg = botOn();
+    job.srvId = await S.start(await smallPhoto(job.files.img), job.files.audio, { tg: job.tg, caption: `✅ ${M.e} ${M.name} · 🖥️ تعمل على سرفارك · تصويرة تحيا` });
+    job.status = "server"; job.srvAt = Date.now(); job.error = null; await db.put("jobs", job);
+    srvLive[job.id] = "🖥️ وصلت لسرفارك" + (job.tg ? " · تنجم تسكّر، الفيديو يجيك في Telegram" : "");
+  } catch (e) {
+    const m = String(e?.message || e); logErr("server", m);
+    job.status = /fetch|network|Failed/i.test(m) ? "queued" : "failed";
+    job.error = job.status === "queued" ? null : "🖥️ سرفارك ما قبلهاش: " + m.slice(0, 120);
+    await db.put("jobs", job); delete srvLive[job.id];
+    toast(job.status === "queued" ? "🖥️ سرفارك ما جاوبش (ينجم يكون راقد ويفيق). الخدمة محفوظة، اضغط ▶️ بعد دقيقة." : job.error); haptic("warning");
+    busy.running = null; renderOutbox(); return "stop";
+  }
+  busy.running = null; renderOutbox(); srvPoll();
+}
+// the phone only asks now and then how far the server is, and only while the app is on the screen
+let pollT = null;
+async function srvPoll() {
+  clearTimeout(pollT); pollT = null;
+  const mine = (await db.all("jobs").catch(() => [])).filter(j => j.status === "server");
+  if (!mine.length) return;
+  if (document.hidden || !navigator.onLine) return; // starts again when the app comes back
+  const S = await import("./js/server.js");
+  for (const j of mine) {
+    let s;
+    try { s = await S.status(j.srvId); } catch (e) { srvLive[j.id] = "🖥️ سرفارك ما جاوبش توّا، نعاودو نسألو بعد شوية"; continue; }
+    if (s.state === "queued") srvLive[j.id] = s.ahead ? `⏳ في الصف متاع سرفارك (${s.ahead} قبلك)` : "⏳ سرفارك يحضّر...";
+    else if (s.state === "working") srvLive[j.id] = `🖥️ سرفارك يخدم ${Math.round((s.progress || 0) * 100)}% · ${Math.round((s.seconds || 0) / 60)} دق` + (j.tg ? " · تنجم تسكّر، يجيك في Telegram" : "");
+    else if (s.state === "gone") {
+      j.status = "failed"; j.error = "🖥️ سرفارك تعاود شعل ونسى الخدمة. اضغط 🔁 عاود."; j.srvId = null; j.srv = true; await db.put("jobs", j); delete srvLive[j.id];
+    } else if (s.state === "failed") {
+      j.status = "failed"; j.error = "🖥️ سرفارك ما كمّلهاش: " + String(s.error || "").slice(0, 120); j.srvId = null; j.srv = true; await db.put("jobs", j); delete srvLive[j.id];
+      logErr("server", s.error || "failed");
+    } else if (s.state === "done") {
+      try {
+        const blob = await S.video(j.srvId), M = MODES[j.mode];
+        const rec = { id: db.uid(), mode: j.mode, provider: "🖥️ سرفارك", created: Date.now(), blob, mime: blob.type || "video/mp4", kind: "video",
+          secs: Math.round((Date.now() - (j.srvAt || j.created)) / 1000), thumb: j.thumb, sentTg: s.sent ? Date.now() : null,
+          warn: s.send_error ? ["📨 Rabyebot ما بعثوش: " + s.send_error] : [] };
+        await db.put("results", rec); await db.del("jobs", j.id); delete srvLive[j.id]; updateCount(); haptic("success");
+        if (!s.sent) { autoSave(rec); if (botOn() && botReady(rec)) sendToBot(rec, { quiet: true }); }
+        toast(`✅ كمل «${M.name}» على سرفارك${s.sent ? " وبعثهولك Rabyebot في Telegram" : ""}. تلقاه في 🗂️`, () => openViewer(rec.id));
+      } catch (e) { srvLive[j.id] = "⬇️ الفيديو حاضر في سرفارك، نجيبوه بعد شوية"; }
+    }
+  }
+  renderOutbox();
+  if ((await db.all("jobs").catch(() => [])).some(j => j.status === "server")) pollT = setTimeout(srvPoll, 20000);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) srvPoll(); });
+
 // the quiet progress card is redrawn at most once a second
 let liveTimer = null;
 function liveTick() { if (!liveTimer) liveTimer = setTimeout(() => { liveTimer = null; renderOutbox(); }, 1000); }
@@ -439,6 +517,8 @@ async function sendToBot(rec, { quiet = false } = {}) {
 $("botUrl").value = localStorage.getItem("bot_url") || "";
 $("botOn").checked = localStorage.getItem("bot_on") === "1";
 $("botUrl").onchange = () => { const v = $("botUrl").value.trim(); if (v && !okUrl(v)) { toast("📨 الرابط لازم يبدا بـ https://"); return; } localStorage.setItem("bot_url", v); toast("📨 تسجّل"); };
+$("srvLight").checked = localStorage.getItem("srv_light") !== "0";
+$("srvLight").onchange = () => { localStorage.setItem("srv_light", $("srvLight").checked ? "1" : "0"); haptic(); };
 $("botOn").onchange = () => { localStorage.setItem("bot_on", $("botOn").checked ? "1" : "0"); haptic(); };
 $("botTest").onclick = async () => {
   haptic(); const u = botUrl(); if (!u) return ($("botState").textContent = "حطّ الرابط متاع السيرفر قبل");
@@ -447,7 +527,7 @@ $("botTest").onclick = async () => {
     const r = await fetch(u + "/", { cache: "no-store" }); const j = await r.json();
     localStorage.setItem("server_engine", j.engine ? "1" : "0");
     $("botState").textContent = (j.ok ? "✅ السيرفر يخدم ومفتاح البوت محطوط." : "⚠️ السيرفر يخدم أما مفتاح البوت (BOT_TOKEN) مازال ما تحطّش.")
-      + (j.engine ? " 🖥️ محرّك الفيديو موجود: كي يوفى الـ GPU البلاش، الفيديو يتعمل هوني." : j.ok ? " محرّك الفيديو مازال موش مركّب (بدّل الـ Dockerfile بالجديد)." : "")
+      + (j.engine ? " 🖥️ محرّك الفيديو موجود." + (localStorage.getItem("srv_light") !== "0" ? " 🪶 الفيديو يتعمل الكل في سرفارك، والتلفون يرتاح." : " كي يوفى الـ GPU البلاش، الفيديو يتعمل هوني.") : j.ok ? " محرّك الفيديو مازال موش مركّب (بدّل الـ Dockerfile بالجديد)." : "")
       + (tg()?.initData ? "" : " (التجربة الكاملة تصير من داخل Rabyebot)");
   } catch { $("botState").textContent = "❌ السيرفر ما جاوبش. ثبّت في الرابط، ولا استنى دقيقة كان راقد."; }
 };
@@ -482,7 +562,7 @@ async function renderOutbox() {
   for (const j of jobs) {
     const M = MODES[j.mode], d = document.createElement("div"); d.className = "job";
     const live = j.status === "running" && busy.running === j.id ? busy.live : null;
-    const st = live ? `🔄 ${live.now || "يخدم..."}` : j.status === "running" ? "⏳ يخدم توّا..." : (j.status === "failed" || j.status === "paused") ? (j.error || "❌ ما خدمتش") : busy.held && navigator.onLine ? "⏸️ تستنّاك: اضغط ▶️ توّا" : "📥 تستنى الكونكسيون";
+    const st = j.status === "server" ? (srvLive[j.id] || "🖥️ سرفارك يخدم" + (j.tg ? " · تنجم تسكّر، الفيديو يجيك في Telegram" : "")) : live ? `🔄 ${live.now || "يخدم..."}` : j.status === "running" ? "⏳ يخدم توّا..." : (j.status === "failed" || j.status === "paused") ? (j.error || "❌ ما خدمتش") : busy.held && navigator.onLine ? "⏸️ تستنّاك: اضغط ▶️ توّا" : "📥 تستنى الكونكسيون";
     d.innerHTML = `<img alt=""><div><b>${M.e} ${M.name}</b><small></small><ul class="wins"></ul></div>`;
     if (j.thumb) { const u = URL.createObjectURL(j.thumb); thumbUrls.push(u); d.querySelector("img").src = u; }
     d.querySelector("small").textContent = st;
@@ -491,7 +571,11 @@ async function renderOutbox() {
       const items = [live.best != null ? `⭐ أحسن نسخة لحدّ توّا: ${live.best}/100 · ⏱️ ${fmtSec((Date.now() - live.t0) / 1000)}` : `⏱️ ${fmtSec((Date.now() - live.t0) / 1000)}`, ...live.wins.slice(-3).reverse()];
       d.querySelector(".wins").replaceChildren(...items.map(t => { const li = document.createElement("li"); li.textContent = t; return li; }));
     }
-    if (j.status !== "running") {
+    if (j.status === "server") {
+      const x = document.createElement("button"); x.className = "pill ghost"; x.textContent = "✖️";
+      x.onclick = async () => { (await import("./js/server.js")).cancel(j.srvId); await db.del("jobs", j.id); delete srvLive[j.id]; renderOutbox(); toast("✖️ بطّلناها"); };
+      d.append(x);
+    } else if (j.status !== "running") {
       const retry = document.createElement("button"); retry.className = "pill ghost"; retry.textContent = j.status === "failed" || j.status === "paused" ? "🔁 عاود" : "▶️ توّا";
       const go = async () => { j.status = "queued"; j.error = null; await db.put("jobs", j); busy.fg = j.id; processQueue(); };
       retry.onclick = async () => {
@@ -874,7 +958,7 @@ async function start() {
   for (const j of await db.all("jobs").catch(() => [])) if (j.status === "running") { j.status = "paused"; j.error = "⏸️ وقفت كي تسكّر التطبيق. اضغط 🔁 عاود باش تكمّل."; await db.put("jobs", j); }
   import("./js/learn.js").then(L => L.restore()).catch(() => {});
   import("./js/phonegpu.js").then(P => { if (P.crashedLastTime()) { logErr("phonegpu", "stopped while working (phone stuck or app closed); auto-use turned off"); toast("🎮 GPU التلفون وقف المرّة اللي فاتت، طفّيناه. تنجم تشعلو من ⚙️."); } }).catch(() => {});
-  updateCount(); renderOutbox();
+  updateCount(); renderOutbox(); setTimeout(srvPoll, 3000);
   // weak connection: try the waiting jobs again every 90 s while the app is open
   setInterval(async () => {
     if (!navigator.onLine || busy.running || document.hidden) return;
