@@ -753,7 +753,7 @@ def notify():
             elif j["state"] == "done" and j.get("sending"):
                 continue
             elif j["state"] == "done":
-                t = "✅ كمل! الفيديو تحت 👇" if j.get("sent") else "✅ كمل، أما ما نجّمتش نبعثو. حلّ التطبيق باش تنزّلو."
+                t = "✅ كمل! الفيديو تحت 👇" if j.get("sent") else "⚠️ الفيديو كمل، أما Telegram ما قبلش يبعثو. ابعث /new وعاود."
             else:
                 t = "❌ ما كمّلش: " + str(j.get("error", ""))[:120] if j.get("error") != "cancelled" else "✖️ تبطّل"
             if shown.get(jid) != t:
