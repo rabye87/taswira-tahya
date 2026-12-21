@@ -127,7 +127,7 @@ class Face:
         self.A = np.zeros((0, AUDIO_DIM), np.float16)
         self.has_a = np.zeros(0, bool)
         self.w = np.zeros(0, np.float32)
-        self.src = np.zeros(0, np.int8)            # 0 its own video, 1 LatentSync piece in sync
+        self.src = np.zeros(0, np.int8)            # 0 its own video, 1 LatentSync piece in sync, 2 its own speech
         self.seq = np.zeros(0, np.int64)           # consecutive frames of one clip have consecutive numbers
         self.job = []
         self.crops = []                            # JPEG bytes, canonical lower face
@@ -194,7 +194,7 @@ class Face:
         if n <= cap:
             return
         d = np.r_[np.inf, np.linalg.norm(np.diff(self.D * DW, axis=0), axis=1)]
-        score = d * (0.3 + self.w) * np.where(self.src == 1, 1.5, 1.0)
+        score = d * (0.3 + self.w) * np.where(self.src >= 1, 1.5, 1.0)
         keep = np.sort(np.argsort(-score)[:cap])
         self._take(keep)
 
@@ -232,7 +232,7 @@ class Face:
 
     def summary(self):
         ag = self.meta.get("agree") or []
-        return {"frames": len(self), "teacher_frames": int((self.src == 1).sum()),
+        return {"frames": len(self), "teacher_frames": int((self.src == 1).sum()), "own_speech_frames": int((self.src == 2).sum()),
                 "voice_frames": int(self.has_a.sum()), "teacher_pieces": self.meta.get("teacher_pieces", 0),
                 "open_max": round(self.range_open(), 3),
                 "agree": round(float(np.mean(ag[-6:])), 3) if ag else None, "jobs": len(self.meta.get("jobs", []))}
@@ -278,9 +278,10 @@ class DB:
                     p = os.path.join(d, name)
                     if os.path.exists(p):
                         ops.append(CommitOperationAdd(f"faces/{fid}/{name}", p))
-            idx = os.path.join(self.folder, "index.json")
-            if os.path.exists(idx):
-                ops.append(CommitOperationAdd("index.json", idx))
+            for rel in ("index.json", "global/watch.npz", "global/watched.json"):
+                p = os.path.join(self.folder, rel)
+                if os.path.exists(p):
+                    ops.append(CommitOperationAdd(rel, p))
             if ops:
                 api.create_commit(self.repo, ops, commit_message=note, repo_type="dataset")
             self.remote = "on"
@@ -450,8 +451,18 @@ class Mapper:
             Xs.append(face.A[m].astype(np.float32))
             Ys.append(face.D[m] - nt)
             Ws.append(face.w[m] * (3.0 if f == fid else 1.0))
+        try:     # what the agent learned by watching films and the owner's videos (numbers only)
+            z = np.load(os.path.join(db.folder, "global", "watch.npz"))
+            if len(z["A"]):
+                Xs.append(z["A"].astype(np.float32))
+                Ys.append(z["Y"].astype(np.float32))
+                Ws.append(np.full(len(z["A"]), 0.6, np.float32))
+                self.watched = int(len(z["A"]))
+        except (FileNotFoundError, KeyError, ValueError):
+            pass
         self.n = int(sum(len(x) for x in Xs))
         self.share = 0.0
+        self.watched = getattr(self, "watched", 0)
         if self.n < 60:
             self.W = None
             return
@@ -492,7 +503,7 @@ class Mapper:
             return base
         Z = np.hstack([(A - self.mu) / self.sd, np.ones((len(A), 1))])
         learned = (Z @ self.W).astype(np.float32)
-        a = self.n / (self.n + 3000.0)
+        a = min(0.85, self.n / (self.n + 3000.0))
         self.share = a
         return (1 - a) * base + a * learned
 

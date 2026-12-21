@@ -102,3 +102,8 @@ and the `libegl1 libgles2` packages already in `packages.txt`).
 - A face the code engine has proved itself on (owner's ratings 7+ on its last videos, or close to LatentSync on new
   sound with 400+ LatentSync frames) starts with the code engine and uses no GPU unless the result is below 7.5/10.
 - Health (`/`) shows `db`: the copy's state, faces and frames.
+- 👀 `watch_learn.py` (2.18): when no video is being made, the agent looks at 30 s of a public-domain film from the
+  Internet Archive (the item's own licence must say public domain), at most `AGENT_WATCH_PER_DAY` (120) a day, and keeps
+  numbers only (sound features + mouth shape change) from stretches where the face on screen is visibly speaking; the
+  clip is deleted once read. `AGENT_WATCH=0` turns it off. A video sent to the bot with «تعلّم» is learned from the
+  same way (and the face is kept). `/brain` tells what was learned. Health (`/`) shows `watch`.

@@ -99,9 +99,22 @@ def db_state():
         return "error: " + type(e).__name__
 
 
+def watch_state():
+    wl = sys.modules.get("watch_learn")
+    if not wl or wl._W is None:
+        return _watcher.get("state", "off")
+    try:
+        return dict(wl._W.summary(), state=_watcher["t"].state if _watcher.get("t") else "off")
+    except Exception as e:  # noqa: BLE001
+        return "error: " + type(e).__name__
+
+
+_watcher = {"state": "off"}
+
+
 @app.get("/")
 def health():
-    return {"db": db_state(), "ok": bool(BOT_TOKEN), "engine": bool(BOT_TOKEN) and engine_ok(), "service": "taswira-tahya server",
+    return {"db": db_state(), "watch": watch_state(), "ok": bool(BOT_TOKEN), "engine": bool(BOT_TOKEN) and engine_ok(), "service": "taswira-tahya server",
             "agent": bool(GEMINI_KEY), "lipsync": bool(BOT_TOKEN) and lipsync_ok(), "team": TEAM, "chat": BOT_CHAT and bridge_ok(), "telegram": bridge_ok(), "note": bot_state["note"]}
 
 
@@ -914,6 +927,65 @@ def queue_video(job: dict) -> bool:
 
 threading.Thread(target=worker, daemon=True).start()
 threading.Thread(target=prefetch, daemon=True).start()
+
+
+def server_idle() -> bool:
+    """No video waiting or being made: the agent may watch films then."""
+    return not any(j["state"] in ("queued", "working") for j in list(jobs.values()))
+
+
+def start_watcher():
+    """👀 the agent watches public-domain films when the server is free (AGENT_WATCH=0 turns it off)."""
+    if not LIPSYNC or os.environ.get("AGENT_WATCH", "1") == "0":
+        return
+    try:
+        import watch_learn
+        _watcher["t"] = watch_learn.Watcher(server_idle)
+        _watcher["t"].start()
+        _watcher["state"] = "started"
+    except Exception as e:  # noqa: BLE001
+        _watcher["state"] = "failed: " + str(e)[:80]
+
+
+threading.Thread(target=start_watcher, daemon=True).start()
+
+
+def tell(chat: int, text: str):
+    """A message to the chat outside a request (the bridge sends it)."""
+    outbox.append({"method": "sendMessage", "params": {"chat_id": chat, "text": text}})
+
+
+def brain(chat: int):
+    try:
+        import watch_learn
+        tell(chat, watch_learn.brain_text())
+    except Exception as e:  # noqa: BLE001
+        tell(chat, "⚠️ ما نجّمتش نقرا شنوّة تعلّم توّا: " + str(e)[:80])
+
+
+def learn_video(chat: int, data: bytes):
+    """The owner's video sent with «تعلّم»: the agent learns from it when no video is being made."""
+    try:
+        import watch_learn
+        d = Path(tempfile.mkdtemp(prefix="learn_"))
+        f = d / "in.mp4"
+        f.write_bytes(data)
+        while not server_idle():
+            time.sleep(10)
+        r = watch_learn.learn_own(str(f), "own" + secrets.token_hex(4))
+        shutil.rmtree(d, ignore_errors=True)
+        if not r.get("ok"):
+            tell(chat, "⚠️ الفيديو ما فيهش صوت، ما نجّمتش نتعلّم منو.")
+        elif r["speech_s"] < 1:
+            tell(chat, "🧠 قريت الفيديو، أما الصوت ما يمشيش مع الفم اللي في الفيديو (يمكن صوت من برّا ولا موسيقى)."
+                       + ("\nخزّنت صور الوجه برك." if r["face"] else ""))
+        else:
+            sec = lambda v: f"{v:.0f} " + ("ثواني" if 3 <= round(v) <= 10 else "ثانية")
+            tell(chat, f"🧠 تعلّمت من الفيديو متاعك: {sec(r['speech_s'])} كلام من {sec(r['dur'])}."
+                       + ("\nوجهك في الداتا: " + str(r["frames"]) + " صورة فم." if r["face"] else "")
+                       + "\n/brain باش تشوف شنوّة تعلّم الكل.")
+    except Exception as e:  # noqa: BLE001
+        tell(chat, "⚠️ ما نجّمتش نتعلّم من الفيديو: " + str(e)[:100])
 threading.Thread(target=lipsync_prefetch, daemon=True).start()
 
 
@@ -1171,8 +1243,9 @@ TXT_HELP = ("🧭 كيفاش:\n"
             "🎤 ومبعد رسالة صوتية حتى {sec} ثانية\n"
             "👄 ولا: ابعث فيديو (حتى 15 MB) ومبعد الصوت، والفم يمشي مع الصوت\n"
             "⏳ الفيديو ياخذ دقايق، ونكتبلك كل خطوة والنسبة المئوية\n"
-            "👁️📏 فريق العونين يتفرّج في كل فيديو ويعاودو كي ما يطلعش طبيعي\n\n"
-            "/new فيديو جديد · /help المعاونة")
+            "👁️📏 فريق العونين يتفرّج في كل فيديو ويعاودو كي ما يطلعش طبيعي\n"
+            "🧠 ابعث فيديو تحكي فيه واكتب معاه «تعلّم»: الـ agent يتعلّم منو\n\n"
+            "/new فيديو جديد · /brain شنوّة تعلّم الـ agent · /help المعاونة")
 
 
 def hook_key() -> str:
@@ -1228,6 +1301,14 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
     if text.startswith("/help"):
         say(acts, cid, TXT_HELP.format(sec=sec), app_button())
         return None
+    if text.startswith("/brain") or text in ("🧠", "شنوة تعلمت", "شنوّة تعلّمت"):
+        threading.Thread(target=brain, args=(cid,), daemon=True).start()
+        return None
+    if text.startswith("/learn"):
+        say(acts, cid, "🧠 ابعثلي فيديو تحكي فيه (حتى 15 MB) واكتب معاه في الكلام «تعلّم».\n"
+                       "الـ agent يتعلّم منو كيفاش الصوت يحلّ الفم، ويحفظ وجهك باش يرسمو خير.\n"
+                       "👀 وزيد يتفرّج وحدو على أفلام ووثائقيات ملك عام كي السرفار فارغ.")
+        return None
     if text.startswith("/new"):
         pending.pop(uid, None)
         say(acts, cid, "📸 ابعثلي تصويرة الوجه.")
@@ -1282,6 +1363,11 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         if (vid.get("file_size") or 0) > MAX_IN:
             say(acts, cid, "⚠️ الفيديو كبير برشا (أكثر من 15 MB). صغّرو ولا قصّو وابعثو مرّة أخرى.")
             return None
+        cap = re.sub("[\u064b-\u0652]", "", (m.get("caption") or "")).lower()
+        if "تعلم" in cap or "learn" in cap:
+            say(acts, cid, "🧠 الفيديو وصل، الـ agent باش يتعلّم منو ونقلّك كي يكمل.")
+            wanted[(uid, "learnvid")] = time.time()
+            return {"file_id": vid["file_id"], "kind": "learnvid", "uid": uid, "chat": cid}
         pending.pop(uid, None)
         say(acts, cid, "📥 الفيديو وصل، نثبّت فيه...")
         wanted[(uid, "video")] = time.time()
@@ -1299,6 +1385,12 @@ def on_file(uid: int, cid: int, kind: str, data: bytes, acts: list):
         return
     if kind == "talk":
         lipsync_talk(uid, cid, None, data, acts)
+        return
+    if kind == "learnvid":
+        if not is_video(data):
+            say(acts, cid, "⚠️ الفيديو لازمو mp4 ولا mov.")
+            return
+        threading.Thread(target=learn_video, args=(cid, data), daemon=True).start()
         return
     if kind == "video":
         if not is_video(data):

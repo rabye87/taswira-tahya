@@ -85,13 +85,13 @@ def promoted(face):
     r = face.meta.get("code_ratings") or []
     ag = face.meta.get("agree") or []
     by_rating = len(r) >= 3 and float(np.mean(r[-5:])) >= 7
-    by_agree = len(ag) >= 3 and float(np.mean(ag[-5:])) >= 0.6 and int((face.src == 1).sum()) >= 400
+    by_agree = len(ag) >= 3 and float(np.mean(ag[-5:])) >= 0.6 and int((face.src >= 1).sum()) >= 400
     return code_ready(face) and (by_rating or by_agree) and not (len(r) >= 2 and float(np.mean(r[-2:])) < 5)
 
 
 def code_ready(face):
     """Enough of this face to draw its mouth: open mouths seen, or a LatentSync piece learned."""
-    return len(face) >= 40 and (face.range_open() >= 0.045 or int((face.src == 1).sum()) >= 100)
+    return len(face) >= 40 and (face.range_open() >= 0.045 or int((face.src >= 1).sum()) >= 100)
 
 
 # ------------------------------------------------------------------ memory
@@ -618,7 +618,7 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
     best = max(cands, key=lambda c: c[0]) if cands else None
     if fid and code_ready(memory().face(fid)) and not any(c[2] == "code" for c in cands):
         face = memory().face(fid)
-        teacher = int((face.src == 1).sum())
+        teacher = int((face.src >= 1).sum())
         if best is None or (teacher >= 150 and best[0] < GOOD + 1.5):
             why = ("LatentSync ما نجمش يخدم" if best is None else f"تعلّم الوجه هذا من {teacher} صورة LatentSync")
             try:
