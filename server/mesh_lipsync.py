@@ -278,7 +278,7 @@ class DB:
                     p = os.path.join(d, name)
                     if os.path.exists(p):
                         ops.append(CommitOperationAdd(f"faces/{fid}/{name}", p))
-            for rel in ("index.json", "global/watch.npz", "global/watched.json"):
+            for rel in ("index.json", "global/watch.npz", "global/watched.json", "report.json"):
                 p = os.path.join(self.folder, rel)
                 if os.path.exists(p):
                     ops.append(CommitOperationAdd(rel, p))
@@ -387,7 +387,7 @@ def read_clip(path, fps=None, n=None, every=1):
 
 
 def jpeg(img):
-    return cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes()
+    return cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 94])[1].tobytes()
 
 
 def unjpeg(b):
@@ -588,6 +588,19 @@ def colour_to(src, ref, mask):
     return cv2.cvtColor(a.clip(0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR)
 
 
+def clearer(img, M):
+    """The database keeps each mouth at a fixed size (eyes 128 px apart). When the face in the video is bigger, the
+    mouth gets stretched and soft; this gives back edge detail (lips, teeth) in proportion to the stretch, gently,
+    so skin doesn't turn grainy."""
+    s = float(np.sqrt(abs(np.linalg.det(np.asarray(M, np.float64)[:, :2]))))   # database px per video px
+    amount = float(np.clip(0.3 + (1.0 / max(s, 1e-3) - 1.0) * 0.6, 0.3, 0.9))
+    f = img.astype(np.float32)
+    soft = cv2.GaussianBlur(f, (0, 0), 1.1)
+    edge = f - soft
+    edge = np.clip(edge, -24, 24)                                  # no halos around the lips
+    return np.clip(f + amount * edge, 0, 255).astype(np.uint8)
+
+
 def mouth_inside(img, C, gap_px):
     """When the mouth must open wider than any frame the database has, the space between the lips is painted dark,
     with the upper teeth showing under the upper lip."""
@@ -641,9 +654,10 @@ def choose(face, want, yaw_now, top=14):
     return [int(cand[k][path[k]]) for k in range(n)]
 
 
-def render(db, fid, timeline, voice, out, fps, offset=0, gain=1.35, progress=None, pieces=None, clip=None):
+def render(db, fid, timeline, voice, out, fps, offset=0, gain=1.35, progress=None, pieces=None, clip=None, sharp=True):
     """Draw the new mouth on every frame of `timeline` (a silent clip as long as the voice) and write `out` with the
-    voice. offset: frames to delay the mouth (+) or the voice (-). gain: how much the mouth moves (1 = learned)."""
+    voice. offset: frames to delay the mouth (+) or the voice (-). gain: how much the mouth moves (1 = learned).
+    sharp: give back the detail the database picture loses when the face in the video is bigger than it."""
     x = L.load_voice(voice)
     info = L.video_info(timeline)
     n = int(round(info["dur"] * fps))
@@ -705,8 +719,10 @@ def render(db, fid, timeline, voice, out, fps, offset=0, gain=1.35, progress=Non
             now_crop = cv2.warpAffine(frame, M, (CW, CH), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
             m = lower_mask(now, dst)
             moved = colour_to(moved, now_crop, m)
+            if sharp:
+                moved = clearer(moved, M)
             Mi = cv2.invertAffineTransform(M)
-            back = cv2.warpAffine(moved, Mi, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+            back = cv2.warpAffine(moved, Mi, (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
             mb = cv2.warpAffine(m, Mi, (W, H), flags=cv2.INTER_LINEAR)[..., None]
             frame = (frame * (1 - mb) + back * mb).astype(np.uint8)
         proc.stdin.write(frame.tobytes())

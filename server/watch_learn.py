@@ -37,8 +37,8 @@ TRIES = 3               # places looked at in one film
 FORMATS = ("512Kb MPEG4", "h.264", "h.264 IA", "MPEG4")
 WINDOW = 30.0           # seconds looked at, at one place in a film
 FPS = 12.5              # frames looked at per second (enough for a mouth, light on the CPU)
-PER_DAY = int(os.environ.get("AGENT_WATCH_PER_DAY", "120"))     # places looked at a day (3 a film)
-PAUSE = float(os.environ.get("AGENT_WATCH_PAUSE", "90"))
+PER_DAY = int(os.environ.get("AGENT_WATCH_PER_DAY", "300"))     # places looked at a day (3 a film)
+PAUSE = float(os.environ.get("AGENT_WATCH_PAUSE", "45"))
 SPEAKS = 0.28           # mouth-voice match over 3 s above which the face on screen is taken as the one speaking
 UA = "taswira-agent/1.0 (learns mouth movements from public-domain films)"
 

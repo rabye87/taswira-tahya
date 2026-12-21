@@ -981,6 +981,110 @@ def brain(chat: int):
         tell(chat, "⚠️ ما نجّمتش نقرا شنوّة تعلّم توّا: " + str(e)[:80])
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# 🧠 every evening the bot shows its owner what the agent learned, with a picture and a copy of its database
+# (brain_report.py). The owner is ALLOWED_USERS when set, else whoever last asked /brain or /report.
+# ---------------------------------------------------------------------------------------------------------------
+REPORT = os.environ.get("AGENT_REPORT", "on").strip().lower() != "off"
+REPORT_HOUR = int(os.environ.get("REPORT_HOUR", "21"))
+report_files: dict = {}                       # name -> path, served by /dl/r/{name}/{sig} for the bridge
+
+
+def _schedule():
+    import brain_report
+    import lipsync_agent as agent
+    return brain_report.Schedule(agent.memory().folder)
+
+
+def report_owner(uid: int):
+    try:
+        if not ALLOWED_USERS:
+            _schedule().set_owner(uid)
+    except Exception as e:  # noqa: BLE001
+        print("[report] owner not saved:", e, flush=True)
+
+
+def report_chats():
+    if ALLOWED_USERS:
+        return sorted(ALLOWED_USERS)
+    o = _schedule().owner()
+    return [o] if isinstance(o, int) else []
+
+
+def report_link(path: Path) -> str:
+    name = path.name
+    report_files[name] = str(path)
+    return f"/dl/r/{name}/{dl_sig('report:' + name)}"
+
+
+@app.get("/dl/r/{name}/{sig}")
+def report_file(name: str, sig: str):
+    p = report_files.get(name)
+    if not BOT_TOKEN or not p or not hmac.compare_digest(sig, dl_sig("report:" + name)) or not Path(p).exists():
+        raise HTTPException(404, "no such file")
+    return FileResponse(p, media_type="image/png" if name.endswith(".png") else "application/zip", filename=name)
+
+
+def send_report(chat: int, asked: bool = False) -> bool:
+    """Puts the report, its picture and the database copy in the outbox for the bridge."""
+    try:
+        import brain_report
+        import lipsync_agent as agent
+        import watch_learn
+        db = agent.memory()
+        w = watch_learn.watched(db)
+        st = db.stats()
+        v = sys.modules.get("vault")
+        vs = v.state() if v and v.S["started"] else None
+        stamp = brain_report.now().strftime("%Y-%m-%d")
+        sch = _schedule()
+        copy = asked or sch.copy_due(brain_report.folder_size(db.folder))
+        tell(chat, brain_report.text(w.summary(), w.log, st, vs, copy))
+        png = brain_report.chart(w.log, brain_report.OUT / f"agent-{stamp}.png") if brain_report.OUT.mkdir(
+            parents=True, exist_ok=True) is None else None
+        outbox.append({"method": "sendDocument", "params": {"chat_id": chat, "document": report_link(Path(png)),
+                                                            "caption": "📊 شنوّة تعلّم كل نهار، الجمعة هاذي"}})
+        if not copy:
+            return True
+        with db.lock:
+            parts, size = brain_report.db_zip(db.folder, stamp)
+            sch.copied(brain_report.folder_size(db.folder))
+        for i, p in enumerate(parts):
+            cap = f"💾 الداتابيز متاع الـ agent · {stamp} · {size / 1e6:.1f} MB"
+            if len(parts) > 1:
+                cap += f" · جزء {i + 1} من {len(parts)}"
+            outbox.append({"method": "sendDocument", "params": {"chat_id": chat, "document": report_link(p),
+                                                                "caption": cap}})
+        return True
+    except Exception as e:  # noqa: BLE001
+        print("[report] not sent:", e, flush=True)
+        if asked:
+            tell(chat, "⚠️ ما نجّمتش نعمل التقرير توّا: " + str(e)[:100])
+        return False
+
+
+def reporter():
+    """Every 10 minutes: once a day after REPORT_HOUR (Tunis time), the report goes to the owner."""
+    time.sleep(180)
+    while True:
+        try:
+            import brain_report  # noqa: F401
+            import lipsync_agent as agent
+            sch = _schedule()
+            chats = report_chats()
+            if chats and bridge_ok() and sch.due(REPORT_HOUR):
+                if all(send_report(c) for c in chats):
+                    sch.done()
+                    agent.db_push([], "daily report sent")
+        except Exception as e:  # noqa: BLE001
+            print("[report] loop:", e, flush=True)
+        time.sleep(600)
+
+
+if REPORT and LIPSYNC:
+    threading.Thread(target=reporter, daemon=True).start()
+
+
 def learn_video(chat: int, data: bytes):
     """The owner's video sent with «تعلّم»: the agent learns from it when no video is being made."""
     try:
@@ -1405,7 +1509,8 @@ TXT_HELP = ("🧭 كيفاش:\n"
             "👁️📏 فريق العونين يتفرّج في كل فيديو ويعاودو كي ما يطلعش طبيعي\n"
             "🧠 ابعث فيديو تحكي فيه واكتب معاه «تعلّم»: الـ agent يتعلّم منو\n"
             "📂 كل فيديو يكمل يتحفظ في بلاصة مسكّرة متاعك، ما يتفسخش\n\n"
-            "/new فيديو جديد · /videos خدماتي · /brain شنوّة تعلّم الـ agent · /help المعاونة")
+            "📊 كل ليلة على 9 نبعثلك شنوّة تعلّم الـ agent ونسخة من الداتابيز متاعو\n\n"
+            "/new فيديو جديد · /videos خدماتي · /brain شنوّة تعلّم · /report التقرير توّا · /help المعاونة")
 
 
 def hook_key() -> str:
@@ -1468,6 +1573,11 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         return None
     if text.startswith("/brain") or text in ("🧠", "شنوة تعلمت", "شنوّة تعلّمت"):
         threading.Thread(target=brain, args=(cid,), daemon=True).start()
+        threading.Thread(target=report_owner, args=(uid,), daemon=True).start()
+        return None
+    if text.startswith("/report") or text in ("تقرير", "📊"):
+        threading.Thread(target=report_owner, args=(uid,), daemon=True).start()
+        threading.Thread(target=send_report, args=(cid, True), daemon=True).start()
         return None
     if text.startswith("/videos") or text in ("📂", "خدماتي", "فيديواتي", "فيديوهاتي"):
         say(acts, cid, "📂 كل الفيديوات اللي عملتهم محفوظين في بلاصة مسكّرة في حساب Hugging Face متاعك، ما يتفسخو كان كي "
@@ -1734,6 +1844,7 @@ def hook_setup(x_hook_key: str = Header("")):
         {"method": "setMyCommands", "params": {"commands": [{"command": "start", "description": "ابدا"},
                                                             {"command": "new", "description": "فيديو جديد"},
                                                             {"command": "videos", "description": "📂 خدماتي وفيديواتي"},
+                                                            {"command": "report", "description": "📊 شنوّة تعلّم الـ agent + نسخة الداتابيز"},
                                                             {"command": "help", "description": "كيفاش"}]}},
         {"method": "setChatMenuButton", "params": {"menu_button": {"type": "web_app", "text": "🎬 تصويرة تحيا",
                                                                     "web_app": {"url": APP_URL}}}}]}
