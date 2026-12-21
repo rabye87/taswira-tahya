@@ -112,9 +112,14 @@ def watch_state():
 _watcher = {"state": "off"}
 
 
+def vault_state():
+    v = sys.modules.get("vault")
+    return v.state() if v and v.S["started"] else "not opened yet"
+
+
 @app.get("/")
 def health():
-    return {"db": db_state(), "watch": watch_state(), "ok": bool(BOT_TOKEN), "engine": bool(BOT_TOKEN) and engine_ok(), "service": "taswira-tahya server",
+    return {"db": db_state(), "watch": watch_state(), "vault": vault_state(), "ok": bool(BOT_TOKEN), "engine": bool(BOT_TOKEN) and engine_ok(), "service": "taswira-tahya server",
             "agent": bool(GEMINI_KEY), "lipsync": bool(BOT_TOKEN) and lipsync_ok(), "team": TEAM, "chat": BOT_CHAT and bridge_ok(), "telegram": bridge_ok(), "note": bot_state["note"]}
 
 
@@ -154,6 +159,7 @@ async def send(request: Request, init_data: str = Form(...), video: UploadFile =
     out.write_bytes(data)
     jobs[jid] = {"id": jid, "user": uid, "chat": uid, "state": "done", "progress": 1.0, "dir": str(d), "out": str(out),
                  "created": now, "finished": now, "tg": True, "caption": caption[:1000], "upload": True}
+    keep_video(jobs[jid])
     if not queue_video(jobs[jid]):
         raise HTTPException(503, "the bot bridge is not set up")
     q.append(now)
@@ -878,6 +884,8 @@ def caption_for(job: dict) -> str:
         c += f"\n🤖 ⭐ {r['score']:.0f}/10 · {r.get('note', '')}"
         if r.get("tries", 1) > 1:
             c += f"\n🔁 الفريق عمل {r['tries']} نسخ وخلّالك الأحلى"
+    if os.environ.get("VAULT", "on").strip().lower() != "off" and os.environ.get("HF_TOKEN", "").strip():
+        c += "\n📂 تحفظ في خدماتك، ما يتفسخش: /videos"
     return c
 
 
@@ -896,6 +904,7 @@ def worker():
                 step(job, "📤 نبعثلك الفيديو")
                 queue_video(job)
             job.update(state="done", progress=1.0, finished=time.time())
+            keep_video(job)
         except Exception as e:  # noqa: BLE001
             job.update(state="failed", error=str(e)[:300] if not job.get("cancel") else "cancelled", finished=time.time())
 
@@ -1211,6 +1220,147 @@ def render_cancel(jid: str, request: Request, x_init_data: str = Header("")):
     return {"ok": True}
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# 📂 «خدماتي»: every finished video is kept in a private dataset on the person's Hugging Face account (vault.py),
+# so it outlives the server's six hours and its restarts. The app lists them with the videos being made now, and can
+# watch, download, make again or delete each one. Only the person who made a video sees it.
+# ---------------------------------------------------------------------------------------------------------------
+def keep_video(job: dict):
+    if os.environ.get("VAULT", "on").strip().lower() == "off" or not job.get("out"):
+        return
+
+    def go():
+        try:
+            import vault
+            vault.keep(job)
+        except Exception as e:  # noqa: BLE001
+            print("[vault] not kept:", e, flush=True)
+    threading.Thread(target=go, daemon=True).start()
+
+
+def start_vault():
+    if os.environ.get("VAULT", "on").strip().lower() == "off":
+        return
+    try:
+        import vault
+        vault.start()
+    except Exception as e:  # noqa: BLE001
+        print("[vault] not started:", e, flush=True)
+
+
+threading.Thread(target=start_vault, daemon=True).start()
+
+
+def vault_sig(uid: int, jid: str) -> str:
+    return dl_sig(f"vault:{uid}:{jid}")
+
+
+def vault_links(uid: int, jid: str, meta: dict) -> dict:
+    base = f"/v/{uid}/{jid}/{vault_sig(uid, jid)}"
+    return {"video": base + "/video", "thumb": base + "/thumb" if meta.get("thumb") else None}
+
+
+JOB_TITLE = {"lipsync": "👄 يحكي فيديو", "lipsync_fix": "🔧 نسخة مصلّحة", "talk": "🗣️ تصويرة تحكي", "upload": "📤 من التطبيق"}
+
+
+@app.get("/mine")
+def mine(request: Request, x_init_data: str = Header("")):
+    uid = check_request(request, x_init_data)
+    import vault
+    vault.start()
+    kept = []
+    for jid, m in sorted(vault.items(uid).items(), key=lambda kv: -(kv[1].get("finished") or 0)):
+        kept.append(dict(m, **vault_links(uid, jid, m)))
+    now = []
+    for jid, j in sorted(jobs.items(), key=lambda kv: -kv[1].get("created", 0)):
+        if j["user"] != uid or vault.has(uid, jid) or j.get("hidden"):
+            continue
+        if j["state"] == "failed" and (j.get("error") == "cancelled" or time.time() - j.get("finished", 0) > KEEP_S):
+            continue
+        kind = j.get("kind") or ("upload" if j.get("upload") else "talk")
+        ahead = sum(1 for o in jobs.values() if o["state"] == "queued" and o["created"] < j["created"])
+        now.append({"id": jid, "kind": kind, "title": JOB_TITLE.get(kind, "🎬 فيديو"), "state": j["state"],
+                    "progress": round(j.get("progress", 0.0), 3), "step": j.get("now") or "", "ahead": ahead,
+                    "created": j.get("created"), "error": j.get("error"), "saving": j["state"] == "done",
+                    "score": (j.get("review") or {}).get("score"),
+                    "watch": watch_url(jid) if kind.startswith("lipsync") else None,
+                    "dl": f"/dl/{jid}/{dl_sig(jid)}" if j["state"] == "done" else None})
+    return JSONResponse({"now": now, "kept": kept, "vault": vault.state()}, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/v/{uid}/{jid}/{sig}/{what}")
+def vault_file(uid: int, jid: str, sig: str, what: str):
+    if not BOT_TOKEN or what not in ("video", "thumb") or not hmac.compare_digest(sig, vault_sig(uid, jid)):
+        raise HTTPException(404, "no such video")
+    import vault
+    m = vault.items(uid).get(jid)
+    if not m:
+        raise HTTPException(404, "no such video")
+    name = m.get("file", "out.mp4") if what == "video" else "thumb.jpg"
+    f = vault.local(uid, jid, name)
+    if not f:
+        raise HTTPException(503, "the video can't be brought from your dataset now, try again")
+    if what == "thumb":
+        return FileResponse(f, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+    webm = name.endswith(".webm")
+    return FileResponse(f, media_type="video/webm" if webm else "video/mp4",
+                        filename=f"taswira-{jid[:6]}.{'webm' if webm else 'mp4'}")
+
+
+@app.delete("/mine/{jid}")
+def mine_delete(jid: str, request: Request, x_init_data: str = Header("")):
+    uid = check_request(request, x_init_data)
+    import vault
+    gone = vault.remove(uid, jid)
+    j = jobs.get(jid)
+    if j and j["user"] == uid:
+        if j["state"] in ("queued", "working"):
+            j["cancel"] = True
+            if j["state"] == "queued":
+                j.update(state="failed", error="cancelled", finished=time.time())
+        j["hidden"] = True
+        gone = True
+    if not gone:
+        raise HTTPException(404, "no such video")
+    return {"ok": True}
+
+
+@app.post("/mine/{jid}/again")
+def mine_again(jid: str, request: Request, init_data: str = Form(...), tg: int = Form(0)):
+    """Makes a kept video again from the same photo or video and voice (a new try; the old one stays)."""
+    uid = check_request(request, init_data)
+    import vault
+    m = vault.items(uid).get(jid)
+    j = jobs.get(jid) if jobs.get(jid, {}).get("user") == uid else None
+    kind = (m or {}).get("kind") or (j or {}).get("kind") or "talk"
+    if kind == "upload":
+        raise HTTPException(409, "this video was made on the phone, it can't be made again here")
+    lip = kind.startswith("lipsync")
+    if lip and not lipsync_ok() or not lip and not engine_ok():
+        raise HTTPException(503, "the video engine is off on this server")
+    why = limit_reason(uid)
+    if why:
+        raise HTTPException(429, "two videos are already waiting" if why == "busy" else "too many videos today")
+    src_name = "video.in" if lip else "photo.in"
+
+    def bring(name):
+        if j:
+            d = Path(j.get("parent_dir") or j["dir"])
+            if (d / name).exists():
+                return (d / name).read_bytes()
+        f = vault.local(uid, jid, name) if m else None
+        return f.read_bytes() if f else None
+    a, v = bring(src_name), bring("voice.in")
+    if not a or not v:
+        raise HTTPException(410, "what this video was made from wasn't kept")
+    new = create_job(uid, a, v, seed=secrets.randbelow(10**6), tg=bool(tg), chat=uid if tg else None,
+                     kind="lipsync" if lip else "talk")
+    jobs[new]["log"].append("🔁 نعاودو من نفس الفيديو والصوت" if lip else "🔁 نعاودو من نفس التصويرة والصوت")
+    if lip:
+        last_lipsync[uid] = new
+    return {"id": new}
+
+
 
 # ---------------------------------------------------------------------------------------------------------------
 # 💬 Rabyebot in Telegram: answers, has a button that opens the app, and makes a video from a photo and a voice
@@ -1244,8 +1394,9 @@ TXT_HELP = ("🧭 كيفاش:\n"
             "👄 ولا: ابعث فيديو (حتى 15 MB) ومبعد الصوت، والفم يمشي مع الصوت\n"
             "⏳ الفيديو ياخذ دقايق، ونكتبلك كل خطوة والنسبة المئوية\n"
             "👁️📏 فريق العونين يتفرّج في كل فيديو ويعاودو كي ما يطلعش طبيعي\n"
-            "🧠 ابعث فيديو تحكي فيه واكتب معاه «تعلّم»: الـ agent يتعلّم منو\n\n"
-            "/new فيديو جديد · /brain شنوّة تعلّم الـ agent · /help المعاونة")
+            "🧠 ابعث فيديو تحكي فيه واكتب معاه «تعلّم»: الـ agent يتعلّم منو\n"
+            "📂 كل فيديو يكمل يتحفظ في بلاصة مسكّرة متاعك، ما يتفسخش\n\n"
+            "/new فيديو جديد · /videos خدماتي · /brain شنوّة تعلّم الـ agent · /help المعاونة")
 
 
 def hook_key() -> str:
@@ -1261,6 +1412,11 @@ def check_hook(key: str):
     if not BOT_TOKEN or not hmac.compare_digest(key or "", hook_key()):
         raise HTTPException(403, "not allowed")
     bot_state["seen"] = time.time()
+
+
+def mine_url() -> str:
+    host = os.environ.get("SPACE_HOST", "").strip()
+    return APP_URL + ("&" if "?" in APP_URL else "?") + "open=mine" + (f"&srv=https://{host}" if host else "")
 
 
 def app_button(text="🎬 حلّ التطبيق"):
@@ -1303,6 +1459,11 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         return None
     if text.startswith("/brain") or text in ("🧠", "شنوة تعلمت", "شنوّة تعلّمت"):
         threading.Thread(target=brain, args=(cid,), daemon=True).start()
+        return None
+    if text.startswith("/videos") or text in ("📂", "خدماتي", "فيديواتي", "فيديوهاتي"):
+        say(acts, cid, "📂 كل الفيديوات اللي عملتهم محفوظين في بلاصة مسكّرة في حساب Hugging Face متاعك، ما يتفسخو كان كي "
+                       "تفسخهم انت. حلّهم من هوني: تتفرّج، تنزّل، تعاود، ولا تفسخ.",
+            {"inline_keyboard": [[{"text": "📂 خدماتي", "web_app": {"url": mine_url()}}]]})
         return None
     if text.startswith("/learn"):
         say(acts, cid, "🧠 ابعثلي فيديو تحكي فيه (حتى 15 MB) واكتب معاه في الكلام «تعلّم».\n"
@@ -1563,6 +1724,7 @@ def hook_setup(x_hook_key: str = Header("")):
     return {"actions": [
         {"method": "setMyCommands", "params": {"commands": [{"command": "start", "description": "ابدا"},
                                                             {"command": "new", "description": "فيديو جديد"},
+                                                            {"command": "videos", "description": "📂 خدماتي وفيديواتي"},
                                                             {"command": "help", "description": "كيفاش"}]}},
         {"method": "setChatMenuButton", "params": {"menu_button": {"type": "web_app", "text": "🎬 تصويرة تحيا",
                                                                     "web_app": {"url": APP_URL}}}}]}

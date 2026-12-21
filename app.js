@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "2.16.0";
+const VERSION = "2.19.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
@@ -791,7 +791,124 @@ $("vDel").onclick = async () => {
   if (!viewing || !(await ask("نمسحو هالفيديو من تلفونك؟"))) return;
   await db.del("results", viewing.id); viewing = null; closeSheet(); renderHistory(); updateCount(); toast("🗑️ تمسح");
 };
-$("openHist").onclick = () => { haptic(); renderHistory(); openSheet("histSheet"); };
+$("openHist").onclick = () => { haptic(); openHist(); };
+
+// ---------------- 📂 the videos kept on the server ----------------
+// Every video the server finishes is kept in a private dataset on the person's own Hugging Face account, so it
+// isn't lost when the server forgets it or restarts. Here they are listed with the ones being made now, to watch,
+// download, make again or delete.
+let histTab = null, mineT = null, keptOpen = null;
+const srvOn = () => okUrl(botUrl()) && !!tg()?.initData;
+function openHist(tab) {
+  const on = srvOn();
+  $("histTabs").classList.toggle("hidden", !on);
+  setHistTab(on ? (tab || histTab || "srv") : "phone");
+  openSheet("histSheet");
+}
+function setHistTab(t) {
+  histTab = t;
+  $("histTabs").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+  $("srvPane").classList.toggle("hidden", t !== "srv");
+  $("phonePane").classList.toggle("hidden", t !== "phone");
+  clearTimeout(mineT);
+  if (t === "srv") loadMine(true); else renderHistory();
+}
+$("histTabs").querySelectorAll("button").forEach(b => b.onclick = () => { haptic(); setHistTab(b.dataset.t); });
+const mineH = () => ({ "X-Init-Data": tg()?.initData || "" });
+const stateTxt = j => j.state === "queued" ? (j.ahead ? `⏳ في الصف (${j.ahead} قبلك)` : "⏳ يحضّر")
+  : j.state === "working" ? (j.step || "🖥️ يخدم") : j.state === "done" ? "📂 كمل، قاعد يتحفظ في البلاصة المسكّرة"
+  : "⚠️ ما كمّلش: " + (j.error || "");
+async function loadMine(first) {
+  clearTimeout(mineT);
+  if (histTab !== "srv" || !$("histSheet").classList.contains("open") && !first) return;
+  if (first && !$("srvGrid").children.length) $("srvGrid").innerHTML = `<p class="empty2">⏳ نجيبو خدماتك من سرفارك...</p>`;
+  let d;
+  try {
+    const r = await fetch(botUrl() + "/mine", { headers: mineH(), cache: "no-store", signal: AbortSignal.timeout(30000) });
+    d = await r.json();
+    if (!r.ok) throw new Error(r.status === 401 ? "حلّ التطبيق من جديد من Rabyebot" : d.detail || "HTTP " + r.status);
+  } catch (e) {
+    $("srvNote").textContent = "⚠️ سرفارك ما جاوبش توّا (" + (e.message || e) + "). نعاودو بعد شوية.";
+    mineT = setTimeout(loadMine, 15000); return;
+  }
+  renderMine(d);
+  if (d.now.some(j => j.state !== "failed")) mineT = setTimeout(loadMine, 5000);
+}
+function renderMine(d) {
+  const box = $("srvNow"); box.replaceChildren();
+  for (const j of d.now) {
+    const el = document.createElement("div"); el.className = "job" + (j.state === "failed" ? " bad" : "");
+    const pct = j.state === "working" ? Math.round(j.progress * 100) : j.state === "done" ? 100 : 0;
+    el.innerHTML = `<div class="t"><span></span><span class="p"></span></div><p class="s"></p><div class="bar2"><i></i></div><div class="row2"></div>`;
+    el.querySelector(".t span").textContent = j.title;
+    el.querySelector(".p").textContent = j.state === "working" ? pct + "%" : j.score != null ? "⭐ " + Math.round(j.score) + "/10" : "";
+    el.querySelector(".s").textContent = stateTxt(j);
+    el.querySelector(".bar2 i").style.width = pct + "%";
+    const row = el.querySelector(".row2");
+    const btn = (t, f) => { const b = document.createElement("button"); b.textContent = t; b.onclick = () => { haptic(); f(); }; row.append(b); };
+    if (j.watch) btn("👀 المراحل", () => tg()?.openLink ? tg().openLink(j.watch) : open(j.watch, "_blank"));
+    if (j.state === "queued" || j.state === "working") btn("✖️ بطّل", async () => {
+      if (!(await ask("نبطّلو هالخدمة؟"))) return;
+      await fetch(botUrl() + "/mine/" + j.id, { method: "DELETE", headers: mineH() }).catch(() => {});
+      toast("✖️ بطّلناها"); loadMine();
+    });
+    if (j.state === "failed") btn("🗑️ نحّيها", async () => {
+      await fetch(botUrl() + "/mine/" + j.id, { method: "DELETE", headers: mineH() }).catch(() => {}); loadMine();
+    });
+    if (!row.children.length) row.remove();
+    box.append(el);
+  }
+  const g = $("srvGrid"); g.replaceChildren();
+  if (!d.kept.length && !d.now.length) g.innerHTML = `<p class="empty2">ما فمّا حتى فيديو محفوظ مازال.<br>كل فيديو يكمل من توّا يتحفظ هوني وحدو.</p>`;
+  for (const k of d.kept) {
+    const b = document.createElement("button"); b.className = "tile" + (k.thumb ? "" : " noimg");
+    b.innerHTML = k.thumb ? `<img alt="" loading="lazy"><em></em><span></span>` : `<em></em><span></span>`;
+    if (k.thumb) b.querySelector("img").src = botUrl() + k.thumb;
+    b.querySelector("em").textContent = k.title.split(" ")[0];
+    b.querySelector("span").textContent = `${k.title.split(" ").slice(1).join(" ")} · ${ago((k.finished || 0) * 1000)}`;
+    if (k.score != null) { const sc = document.createElement("i"); sc.className = "sc"; sc.textContent = "⭐ " + Math.round(k.score); b.append(sc); }
+    b.onclick = () => openKept(k);
+    g.append(b);
+  }
+  const v = d.vault || {};
+  $("srvNote").textContent = v.copy === "on" ? `🔒 ${d.kept.length} فيديو في البلاصة المسكّرة متاعك على Hugging Face (taswira-videos). ما يشوفهم حد غيرك.`
+    : "⚠️ البلاصة المسكّرة موش واصلة توّا (" + (v.copy || "") + "). الفيديوات تستنّى وتتحفظ كي ترجع.";
+}
+function openKept(k) {
+  keptOpen = k; haptic();
+  $("kTitle").textContent = k.title;
+  const when = new Date((k.finished || 0) * 1000).toLocaleString("ar-TN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  $("kMeta").textContent = [k.score != null ? "⭐ " + Math.round(k.score) + "/10" : "", k.seconds ? fmtSec(k.seconds) : "",
+    k.mb ? k.mb + " MB" : "", when, k.said ? "💬 " + k.said : ""].filter(Boolean).join(" · ");
+  const v = document.createElement("video"); v.controls = true; v.playsInline = true; v.preload = "metadata";
+  if (k.thumb) v.poster = botUrl() + k.thumb;
+  v.src = botUrl() + k.video;
+  $("kMedia").replaceChildren(v);
+  $("kAgain").classList.toggle("hidden", k.kind === "upload" || !(k.inputs || []).length);
+  openSheet("srvSheet");
+}
+$("kSave").onclick = () => keptOpen && saveRec({ remoteUrl: botUrl() + keptOpen.video, mode: "talk", created: (keptOpen.finished || 0) * 1000, mime: (keptOpen.file || "").endsWith(".webm") ? "video/webm" : "video/mp4" });
+$("kAgain").onclick = async () => {
+  const k = keptOpen; if (!k || !(await ask("نعاودو هالفيديو من نفس الحاجات؟ القديم يقعد كيف ما هو."))) return;
+  const fd = new FormData(); fd.append("init_data", tg()?.initData || ""); fd.append("tg", localStorage.getItem("bot_on") === "1" ? "1" : "0");
+  const r = await fetch(botUrl() + "/mine/" + k.id + "/again", { method: "POST", body: fd }).catch(() => null);
+  const d = r && await r.json().catch(() => ({}));
+  if (!r || !r.ok) { toast("⚠️ " + (r?.status === 429 ? "عندك خدمتين يستنّاو، استنّى يكملو" : r?.status === 410 ? "الحاجات اللي تعمل منهم ما تحفظوش" : (d?.detail || "سرفارك ما جاوبش"))); return; }
+  toast("🔁 بدينا نعاودوه"); closeSheet(); setTimeout(() => loadMine(), 400);
+};
+$("kDel").onclick = async () => {
+  const k = keptOpen; if (!k || !(await ask("نفسخو هالفيديو من البلاصة المسكّرة؟ ما يرجعش."))) return;
+  const r = await fetch(botUrl() + "/mine/" + k.id, { method: "DELETE", headers: mineH() }).catch(() => null);
+  if (!r || !r.ok) { toast("⚠️ ما تفسخش، عاود"); return; }
+  keptOpen = null; closeSheet(); toast("🗑️ تفسخ"); setTimeout(() => loadMine(), 400);
+};
+// Rabyebot's «📂 خدماتي» button opens the app straight on this list (and tells it where the server is the first time)
+(() => {
+  const q = new URLSearchParams(location.search);
+  const srv = (q.get("srv") || "").replace(/\/+$/, "");
+  if (srv && !localStorage.getItem("bot_url") && /^https:\/\/[a-z0-9-]+\.hf\.space$/.test(srv)) { localStorage.setItem("bot_url", srv); $("botUrl").value = srv; }
+  if (q.get("open") === "mine") setTimeout(() => openHist("srv"), 300);
+})();
 
 // ---------------- settings ----------------
 $("tok").value = localStorage.getItem("hf_token") || "";
@@ -895,6 +1012,8 @@ addEventListener("popstate", () => {
   const id = stack.pop(); if (!id) return;
   $(id).classList.remove("open");
   if (id === "viewSheet") $("vMedia").replaceChildren();
+  if (id === "srvSheet") $("kMedia").replaceChildren();
+  if (id === "histSheet") clearTimeout(mineT);
   if (!stack.length) tg()?.BackButton?.hide();
 });
 document.querySelectorAll(".sheet").forEach(s => {

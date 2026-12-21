@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>تصويرة تحيا</title>
+<meta name="description" content="حوّل تصويرة لفيديو يحكي، يقلّد، ولا موديل 3D. يخدم على التلفون.">
+<meta name="theme-color" content="#0f1117">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon-64.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preload" href="fonts/Cairo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+<script>
+// PREVIEW ONLY: a stand-in for Telegram and for the server, to show the «خدماتي» screen with made-up data
+const BASE = location.href.replace(/[^/]*$/, "") + "preview";
+localStorage.setItem("bot_url", BASE);
+const noop = () => {};
+window.Telegram = { WebApp: { initData: "preview", platform: "android", ready: noop, expand: noop, isVersionAtLeast: () => true,
+  BackButton: { show: noop, hide: noop, onClick: noop }, HapticFeedback: { impactOccurred: noop, notificationOccurred: noop, selectionChanged: noop },
+  showConfirm: (q, cb) => cb(true), openLink: noop, onEvent: noop, themeParams: {}, colorScheme: "dark", setHeaderColor: noop, setBackgroundColor: noop } };
+const now = Date.now() / 1000;
+const DATA = { vault: { copy: "on", videos: 4, waiting: 0 },
+  now: [
+    { id: "a1", kind: "lipsync", title: "👄 يحكي فيديو", state: "working", progress: 0.62, step: "🎨 الـ agent يرسم الفم بالكود", ahead: 0, watch: "https://x" },
+    { id: "a2", kind: "talk", title: "🗣️ تصويرة تحكي", state: "queued", progress: 0, step: "", ahead: 1 } ],
+  kept: [
+    { id: "k1", kind: "lipsync", title: "👄 يحكي فيديو", file: "out.mp4", thumb: "/t1.jpg", video: "/v1.mp4", inputs: ["video.in", "voice.in"], finished: now - 600, seconds: 10.3, mb: 14.3, score: 8 },
+    { id: "k2", kind: "lipsync_fix", title: "🔧 نسخة مصلّحة", file: "out.mp4", thumb: "/t4.jpg", video: "/v1.mp4", inputs: ["video.in", "voice.in"], finished: now - 5400, seconds: 8, mb: 6.1, score: 9, said: "الفم يتأخّر شوية" },
+    { id: "k3", kind: "talk", title: "🗣️ تصويرة تحكي", file: "out.mp4", thumb: "/t2.jpg", video: "/v1.mp4", inputs: ["photo.in", "voice.in"], finished: now - 86400 * 2, seconds: 6, mb: 2.2, score: 7 },
+    { id: "k4", kind: "upload", title: "📤 من التطبيق", file: "out.mp4", thumb: "/t3.jpg", video: "/v1.mp4", inputs: [], finished: now - 86400 * 4, seconds: 5, mb: 3.4 } ] };
+const realFetch = window.fetch.bind(window);
+window.fetch = (u, o) => String(u).startsWith(BASE + "/mine")
+  ? Promise.resolve(new Response(JSON.stringify(DATA), { status: 200, headers: { "content-type": "application/json" } }))
+  : realFetch(u, o);
+</script>
+</head>
+<body>
+  <header class="top">
+    <img src="icons/icon-192.png" alt="">
+    <h1>تصويرة تحيا</h1>
+    <button class="iconbtn" id="openHist" aria-label="اللي عملتهم">🗂️<span class="badge hidden" id="histCount"></span></button>
+    <button class="iconbtn" id="openSet" aria-label="الإعدادات">⚙️</button>
+  </header>
+
+  <div class="net" id="net"><i></i><span>متصل</span></div>
+
+  <div class="banner hidden" id="installBar">
+    <p>📲 ثبّت التطبيق على تلفونك باش يتحل كيف أي تطبيق ويخدم حتى بلا كونكسيون.</p>
+    <button class="pill" id="installBtn">ثبّت</button>
+  </div>
+
+  <div class="card hidden" id="outbox">
+    <p class="lbl">📥 الخدمات اللي تستنى <span class="muted" id="outboxHint"></span></p>
+    <div id="jobs"></div>
+  </div>
+
+  <section id="form">
+    <div class="modes" id="modes"></div>
+    <p class="tip" id="modeTip"></p>
+    <div class="banner hidden" id="tokHint">
+      <p>🔑 الموديلات الكبار يخدمو على GPU بلاش ومحدود، وبلا مفتاح الكوطة توفى بالفيسع. حطّ مفتاح Hugging Face (بلاش) باش يخدمو.</p>
+      <button class="pill" id="tokHintBtn">حطّو</button>
+    </div>
+    <div class="seg" id="qualSeg">
+      <button data-q="best"><b>🏆 أحلى نتيجة</b><small>يصلّحو ويتعلّمو حتى تطلع طبيعية، في الخفاء</small></button>
+      <button data-q="fast"><b>⚡ سريع</b><small>أول موديل يخدم</small></button>
+    </div>
+
+    <div class="card" id="imgCard">
+      <p class="lbl">📷 تصويرة شخص <span class="muted">الوجه يبان مليح وقدّام</span></p>
+      <button class="pick" id="pickImg"><span class="ic">📷</span><span>اضغط واختار تصويرة ولا صوّر</span></button>
+      <input id="img" type="file" accept="image/*" class="hidden">
+    </div>
+
+    <div class="card hidden" id="vidCard">
+      <p class="lbl" id="vidLbl"></p>
+      <button class="pick" id="pickVid"><span class="ic">🎬</span><span>اضغط واختار فيديو</span></button>
+      <input id="vid" type="file" accept="video/*" class="hidden">
+    </div>
+
+    <div class="card" id="audioCard">
+      <p class="lbl">🎙️ الكلام <span class="muted" id="audInfo">حتى 30 ثانية</span></p>
+      <div class="row">
+        <button class="btn ghost sm" id="recBtn">🎙️ سجّل صوتك</button>
+        <button class="btn ghost sm" id="audBtn">📁 ملف صوت</button>
+      </div>
+      <div class="meter hidden" id="recMeter"><i></i></div>
+      <input id="aud" type="file" accept="audio/*,video/*" class="hidden">
+      <audio id="audPrev" controls class="hidden"></audio>
+    </div>
+
+    <div class="card hidden" id="liteCard">
+      <p class="lbl">👄 قوّة حركة الفم <span class="muted" id="strVal">عادي</span></p>
+      <input class="range" id="strength" type="range" min="0.6" max="1.6" step="0.1" value="1">
+    </div>
+  </section>
+
+  <section class="card prog hidden" id="prog">
+    <div class="head"><span class="time" id="pTime">0 ث</span><span class="muted small" id="pWho"></span></div>
+    <ul class="steps" id="pSteps"></ul>
+    <div class="bar indet" id="pBar"><i></i></div>
+    <p class="msg" id="pMsg"></p>
+    <canvas class="prevc hidden" id="pCanvas"></canvas>
+    <div class="row">
+      <button class="btn ghost sm" id="pBg">📥 كمّل وحدك، نرجعلك</button>
+      <button class="btn ghost sm" id="pCancel">✖️ بطّل</button>
+    </div>
+  </section>
+
+  <section class="card result hidden" id="result">
+    <p class="lbl">✅ <span id="rTitle">كمل!</span> <span class="muted" id="rWho"></span></p>
+    <div id="rMedia"></div>
+    <p class="warnline hidden" id="rWarn"></p>
+    <div class="cands hidden" id="rCands"></div>
+    <details class="jlog hidden" id="rLog"><summary>📋 شنوّة صار خطوة بخطوة</summary><ol></ol></details>
+    <div class="acts">
+      <button class="btn sm" id="rSave">⬇️ نزّل</button>
+      <button class="btn ghost sm" id="rShare">📤 بارتاجي</button>
+      <button class="btn ghost sm hidden" id="rBot">📨 للبوت</button>
+      <button class="btn ghost sm" id="rNew">✨ جديد</button>
+    </div>
+    <p class="small muted hidden" id="rTgNote"></p>
+  </section>
+
+  <div class="dock" id="dock">
+    <button class="btn" id="go" disabled>✨ ابدا</button>
+    <small id="goHint"></small>
+  </div>
+
+  <!-- history -->
+  <div class="sheet" id="histSheet"><div class="panel">
+    <div class="grab"></div>
+    <h2>🗂️ اللي عملتهم <button class="iconbtn x" data-close>✕</button></h2>
+    <div class="tabs hidden" id="histTabs">
+      <button data-t="srv" class="on">☁️ في سرفارك<small>ما يتفسخو كان كي تفسخهم</small></button>
+      <button data-t="phone">📱 في التلفون<small>حتى بلا كونكسيون</small></button>
+    </div>
+    <div id="srvPane" class="hidden">
+      <div id="srvNow"></div>
+      <div class="grid" id="srvGrid"></div>
+      <p class="small muted" id="srvNote"></p>
+    </div>
+    <div id="phonePane">
+      <p class="small muted">محفوظين في تلفونك، تتفرّج فيهم حتى بلا كونكسيون.</p>
+      <div class="grid" id="histGrid"></div>
+    </div>
+  </div></div>
+
+  <!-- a video kept on the server -->
+  <div class="sheet" id="srvSheet"><div class="panel viewer">
+    <div class="grab"></div>
+    <h2><span id="kTitle"></span> <button class="iconbtn x" data-close>✕</button></h2>
+    <div id="kMedia"></div>
+    <p class="small muted" id="kMeta"></p>
+    <div class="acts">
+      <button class="btn sm" id="kSave">⬇️ نزّل</button>
+      <button class="btn ghost sm" id="kAgain">🔁 عاود</button>
+      <button class="btn ghost sm" id="kDel">🗑️ افسخ</button>
+    </div>
+  </div></div>
+
+  <!-- viewer -->
+  <div class="sheet" id="viewSheet"><div class="panel viewer">
+    <div class="grab"></div>
+    <h2><span id="vTitle"></span> <button class="iconbtn x" data-close>✕</button></h2>
+    <div id="vMedia"></div>
+    <div class="cands hidden" id="vCands"></div>
+    <details class="jlog hidden" id="vLog"><summary>📋 شنوّة صار خطوة بخطوة</summary><ol></ol></details>
+    <p class="small muted" id="vMeta"></p>
+    <div class="acts">
+      <button class="btn sm" id="vSave">⬇️ نزّل</button>
+      <button class="btn ghost sm" id="vShare">📤 بارتاجي</button>
+      <button class="btn ghost sm hidden" id="vBot">📨 للبوت</button>
+      <button class="btn ghost sm" id="vDel">🗑️ امسح</button>
+    </div>
+  </div></div>
+
+  <!-- settings -->
+  <div class="sheet" id="setSheet"><div class="panel">
+    <div class="grab"></div>
+    <h2>⚙️ الإعدادات <button class="iconbtn x" data-close>✕</button></h2>
+    <label class="field">
+      <p class="lbl">🔑 مفتاح Hugging Face <span class="muted">يزيد الكوطة البلاش</span></p>
+      <input id="tok" type="password" placeholder="hf_..." autocomplete="off" spellcheck="false">
+      <p class="small muted">الموديلات الكبار ياكلو الكوطة البلاش بالفيسع. اعمل حساب بلاش في huggingface.co، ادخل Settings ← Access Tokens ← Create new token، اختار Fine-grained وعلّم Make calls to Inference Providers، وحطّو هوني. يتخزّن في تلفونك برك وما يتبعث كان لـ Hugging Face.</p>
+    </label>
+    <label class="field">
+      <p class="lbl">🤖 مفتاح Google Gemini <span class="muted">دماغ العون والأستاذ، بلاش</span></p>
+      <input id="gkey" type="password" placeholder="AIza..." autocomplete="off" spellcheck="false">
+      <p class="small muted">حلّ aistudio.google.com بحساب Google متاعك، اضغط Get API key ← Create API key، انسخو وحطّو هوني. يتخزّن في تلفونك برك وما يتبعث كان لـ Google. ما تبعثو لحد.</p>
+    </label>
+    <div class="note">
+      <b>📴 شنوّة يخدم بلا كونكسيون؟</b>
+      <ul>
+        <li>التطبيق يتحل، وتتفرّج وتنزّل وتبارتاجي اللي عملتهم قبل.</li>
+        <li>«يحكي خفيف» يخدم كامل على التلفون.</li>
+        <li>الأوضاع الكبار تتسجّل وتتبعث وحدها كي ترجع الكونكسيون وانت حال التطبيق.</li>
+      </ul>
+    </div>
+    <div class="kv"><span>البلاصة المستعملة</span><span id="sUse">—</span></div>
+    <div class="kv"><span>عدد اللي عملتهم</span><span id="sCount">—</span></div>
+    <label class="kv"><span>⬇️ نزّل الفيديو وحدو كي يكمل</span><input type="checkbox" id="autoSave"></label>
+    <div class="pgpu" id="bot">
+      <p class="lbl">📨 سرفارك: Rabyebot و🖥️ محرّك الفيديو <span class="muted">يبعثلك الفيديو في Telegram، ويعمل الفيديو كي يوفى الـ GPU البلاش</span></p>
+      <input id="botUrl" type="url" placeholder="https://...hf.space" autocomplete="off" spellcheck="false" dir="ltr">
+      <label class="kv"><span>ابعثلي كل فيديو كي يكمل</span><input type="checkbox" id="botOn"></label>
+      <label class="kv"><span>🪶 خفيف: الفيديو يتعمل الكل في سرفارك، والتلفون يرتاح</span><input type="checkbox" id="srvLight" checked></label>
+      <div class="row"><button class="pill ghost" id="botTest">🔎 ثبّت في السيرفر</button></div>
+      <p class="small" id="botState"></p>
+      <p class="small muted">السيرفر الصغير اللي فيه مفتاح البوت، في حساب Hugging Face متاعك. المفتاح يقعد غادي برك، موش في التطبيق. الفيديو يمشي كان ليك انت، حتى 50 MB.</p>
+    </div>
+    <div class="pgpu" id="pg">
+      <p class="lbl">🎮 GPU التلفون <span class="muted">الفيديو يتعمل على تلفونك، بلا كوطة</span></p>
+      <p class="small" id="pgState">نثبّتو في تلفونك...</p>
+      <div class="pgbar hidden" id="pgBar"><i></i></div>
+      <label class="kv hidden" id="pgAutoRow"><span>خلّيه يخدم مرتاح مع «أحلى نتيجة»</span><input type="checkbox" id="pgAuto"></label>
+      <div class="row"><button class="pill" id="pgGet" disabled>⬇️ حمّل الموديل (172 MB، مرّة برك)</button> <button class="pill ghost hidden" id="pgDel">🗑️ نحّيه</button></div>
+      <p class="small muted">موديل Ampixa talkinghead (رخصة Apache-2.0). كل ملف يتثبّت فيه قبل ما يتخزّن، والتصاور والصوت ما يخرجوش من تلفونك. خيرلك بالـ Wi-Fi.</p>
+    </div>
+    <div class="kv"><span>🤖 دماغ العون والأستاذ</span><select id="sBrain" class="brain"></select></div>
+    <div class="kv"><span>🧠 اللي تعلّمو التطبيق</span><span><span id="sLearn">—</span> <button class="pill ghost" id="sLearnReset">ابدا من جديد</button></span></div>
+    <div class="board hidden" id="sBoard"><p class="lbl">🏅 لوحة المكافآت <span class="muted">كل موديل وكل تصليح ياخذ نقاط على قدّ ما نجح</span></p><div id="sBoardRows"></div></div>
+    <ul class="lessons small muted hidden" id="sLessons"></ul>
+    <div class="kv"><span>النسخة</span><span id="sVer"></span></div>
+    <div class="kv"><span>آخر الأخطاء <span class="muted small" id="sErrN"></span></span><button class="pill ghost" id="sErrCopy">📋 انسخهم</button></div>
+    <pre class="errbox hidden" id="sErrBox"></pre>
+    <div class="row" style="margin-top:12px">
+      <button class="btn ghost sm" id="sWarm">🔄 شوف كان فما نسخة جديدة</button>
+      <button class="btn ghost sm" id="sClear">🗑️ امسح الكل</button>
+    </div>
+  </div></div>
+
+  <div class="toast" id="toast"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
