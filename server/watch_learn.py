@@ -29,12 +29,15 @@ import lipsync as L
 import mesh_lipsync as ML
 
 IA = "https://archive.org"
-QUERY = ("mediatype:movies AND (collection:feature_films OR collection:prelinger OR collection:classic_tv "
-         "OR collection:newsandpublicaffairs OR collection:moviesandfilms) AND licenseurl:*publicdomain*")
+# feature films and old TV series: people talking on camera (narrated documentaries teach nothing: no one on screen
+# is the one speaking)
+QUERY = ("mediatype:movies AND (collection:feature_films OR collection:classic_tv OR collection:film_noir "
+         "OR collection:SciFi_Horror OR collection:Comedy_Films) AND licenseurl:*publicdomain*")
+TRIES = 3               # places looked at in one film
 FORMATS = ("512Kb MPEG4", "h.264", "h.264 IA", "MPEG4")
 WINDOW = 30.0           # seconds looked at, at one place in a film
 FPS = 12.5              # frames looked at per second (enough for a mouth, light on the CPU)
-PER_DAY = int(os.environ.get("AGENT_WATCH_PER_DAY", "120"))
+PER_DAY = int(os.environ.get("AGENT_WATCH_PER_DAY", "120"))     # places looked at a day (3 a film)
 PAUSE = float(os.environ.get("AGENT_WATCH_PAUSE", "90"))
 SPEAKS = 0.35           # mouth-voice match over 4 s above which the face on screen is taken as the one speaking
 UA = "taswira-agent/1.0 (learns mouth movements from public-domain films)"
@@ -224,7 +227,7 @@ def pick_file(meta):
 
 
 def watch_one(db, lib, tmp_root):
-    """Look at one place in one public-domain film; keep the numbers of whoever speaks on screen."""
+    """Look at TRIES places in one public-domain film; keep the numbers of whoever speaks on screen."""
     w = watched(db)
     iid = lib.next_id(set(w.log["items"]))
     if not iid:
@@ -250,23 +253,33 @@ def watch_one(db, lib, tmp_root):
         return entry
     url = f"{IA}/download/{urllib.parse.quote(iid)}/{urllib.parse.quote(name)}"
     tmp = tempfile.mkdtemp(dir=tmp_root)
+    entry["windows"], entry["at"] = 0, []
     try:
-        start = random.uniform(0.1, 0.85) * max(0.0, length - WINDOW)
-        v, a = os.path.join(tmp, "v.mp4"), os.path.join(tmp, "a.wav")
-        # only the 30 seconds looked at are fetched (HTTP range), at a small size, then deleted
-        L.run([L.FF, "-v", "error", "-y", "-rw_timeout", "30000000", "-ss", f"{start:.1f}", "-i", url, "-t",
-               str(WINDOW), "-an", "-vf", f"fps={FPS},scale=-2:480", "-c:v", "libx264", "-preset", "veryfast",
-               "-crf", "23", v])
-        L.run([L.FF, "-v", "error", "-y", "-rw_timeout", "30000000", "-ss", f"{start:.1f}", "-i", url, "-t",
-               str(WINDOW), "-vn", "-ac", "1", "-ar", "16000", a])
-        clip = ML.read_clip(v, FPS)
-        x = L.load_voice(a)
-        A, Y, secs = speaking_numbers(clip, x)
-        entry.update(at=round(start), kept=round(secs, 1))
-        if A is not None:
-            w.add(A, Y, iid, secs)
-    except Exception as e:  # noqa: BLE001
-        entry["skipped"] = "error: " + str(e)[:100]
+        # TRIES places spread over the film; only the 30 seconds looked at are fetched (HTTP range), then deleted
+        span = max(0.0, length - WINDOW)
+        starts = [span * (0.1 + 0.75 * (i + random.random()) / TRIES) for i in range(TRIES)]
+        for start in starts:
+            v, a = os.path.join(tmp, "v.mp4"), os.path.join(tmp, "a.wav")
+            try:
+                L.run([L.FF, "-v", "error", "-y", "-rw_timeout", "30000000", "-ss", f"{start:.1f}", "-i", url, "-t",
+                       str(WINDOW), "-an", "-vf", f"fps={FPS},scale=-2:480", "-c:v", "libx264", "-preset", "veryfast",
+                       "-crf", "23", v])
+                L.run([L.FF, "-v", "error", "-y", "-rw_timeout", "30000000", "-ss", f"{start:.1f}", "-i", url, "-t",
+                       str(WINDOW), "-vn", "-ac", "1", "-ar", "16000", a])
+                clip = ML.read_clip(v, FPS)
+                x = L.load_voice(a)
+                A, Y, secs = speaking_numbers(clip, x)
+                entry["windows"] += 1
+                entry["at"].append(round(start))
+                if A is not None:
+                    entry["kept"] = round(entry["kept"] + secs, 1)
+                    w.add(A, Y, iid, secs)
+            except Exception as e:  # noqa: BLE001
+                entry["skipped"] = "error: " + str(e)[:100]
+            finally:
+                for f in (v, a):
+                    if os.path.exists(f):
+                        os.remove(f)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     w.log["items"][iid] = entry
@@ -303,7 +316,8 @@ class Watcher(threading.Thread):
                 self.state = "watching"
                 e = watch_one(db, lib, tmp_root)
                 if e is not None:
-                    w.count_today()
+                    for _ in range(max(1, int(e.get("windows") or 0))):
+                        w.count_today()
                     w.save()
                     log(e.get("title"), e.get("kept"), e.get("skipped", ""))
                 if time.time() - pushed > 1800:      # the copy on Hugging Face, every half hour at most
