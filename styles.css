@@ -125,7 +125,7 @@ audio{width:100%;margin-top:8px;height:40px}
 .tile em{position:absolute;top:6px;right:6px;font-style:normal;font-size:15px}
 .empty{text-align:center;color:var(--hint);padding:30px 10px}
 .field{display:block;margin-bottom:14px}
-.field input[type=password],.field input[type=text]{width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card);direction:ltr;font-size:15px}
+.field input[type=password],.field input[type=text],#botUrl{width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card);direction:ltr;font-size:15px}
 .kv{display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
 .note{background:var(--soft);border-radius:14px;padding:10px 12px;font-size:13.5px;margin-bottom:12px}
 .note ul{margin:4px 0 0;padding-inline-start:18px}
