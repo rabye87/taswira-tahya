@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "2.12.0";
+const VERSION = "2.13.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
@@ -216,6 +216,8 @@ const srvOn = () => okUrl(botUrl()) && localStorage.getItem("server_engine") ===
 // 🪶 light: with the server set, a talking video is made only there. The phone sends two files and rests;
 // Rabyebot brings the video to Telegram, so the app can be closed. (Off in ⚙️ = the phone helps as before.)
 const lightOn = () => srvOn() && localStorage.getItem("srv_light") !== "0";
+// can the server reach Telegram to send the video? (Hugging Face blocks it unless the Cloudflare relay is set)
+const srvTg = () => botOn() && localStorage.getItem("server_tg") !== "0";
 const quotaMsg = t => `⏳ الـ GPU البلاش يرجع ${fmtAt(t)}. اضغط 🔁 عاود وقتها.`;
 
 $("go").onclick = async () => {
@@ -224,7 +226,8 @@ $("go").onclick = async () => {
   const offline = !navigator.onLine;
   if (mode === "talk" && !offline && lightOn()) {
     const job = await enqueue(); job.srv = true; await db.put("jobs", job);
-    toast(botOn() ? "🖥️ سرفارك يعمل الفيديو. تنجم تسكّر التطبيق، Rabyebot يبعثهولك في Telegram كي يكمل." : "🖥️ سرفارك يعمل الفيديو. تشوف وين وصل في «الخدمات اللي تستنى».");
+    toast(srvTg() ? "🖥️ سرفارك يعمل الفيديو. تنجم تسكّر التطبيق، Rabyebot يبعثهولك في Telegram كي يكمل."
+      : "🖥️ سرفارك يعمل الفيديو. تنجم تسكّر التطبيق، وكي تحلّو يتنزّل الفيديو لتلفونك وحدو.");
     haptic("success"); window.scrollTo({ top: 0, behavior: "smooth" });
     if (busy.running) { renderOutbox(); return; }
     busy.fg = false; processQueue(); return;
@@ -426,7 +429,7 @@ async function handToServer(job) {
   busy.running = job.id; job.status = "running"; await db.put("jobs", job); srvLive[job.id] = "📤 نبعثو التصويرة والصوت لسرفارك..."; renderOutbox();
   try {
     const M = MODES[job.mode];
-    job.tg = botOn();
+    job.tg = srvTg();
     job.srvId = await S.start(await smallPhoto(job.files.img), job.files.audio, { tg: job.tg, caption: `✅ ${M.e} ${M.name} · 🖥️ تعمل على سرفارك · تصويرة تحيا` });
     job.status = "server"; job.srvAt = Date.now(); job.error = null; await db.put("jobs", job);
     srvLive[job.id] = "🖥️ وصلت لسرفارك" + (job.tg ? " · تنجم تسكّر، الفيديو يجيك في Telegram" : "");
@@ -467,10 +470,12 @@ async function srvPoll() {
         const rec = { id: db.uid(), mode: j.mode, provider: "🖥️ سرفارك" + (rv.score != null ? " + 🤖 العون الذكي" : ""), created: Date.now(), blob, mime: blob.type || "video/mp4", kind: "video",
           score: rv.score != null ? Math.round(rv.score * 10) : undefined, notes: [rv.note, rv.tries > 1 ? `🔁 العون عمل ${rv.tries} نسخ وخلّالك الأحلى` : ""].filter(Boolean),
           secs: Math.round((Date.now() - (j.srvAt || j.created)) / 1000), thumb: j.thumb, sentTg: s.sent ? Date.now() : null,
-          warn: s.send_error ? ["📨 Rabyebot ما بعثوش: " + s.send_error] : [] };
+          remoteUrl: s.dl ? (await import("./js/server.js")).base_() + s.dl : null, // a link Telegram can download from
+          warn: s.send_error && !/unreachable/.test(s.send_error) ? ["📨 Rabyebot ما بعثوش: " + s.send_error] : [] };
         await db.put("results", rec); await db.del("jobs", j.id); delete srvLive[j.id]; updateCount(); haptic("success");
-        if (!s.sent) { autoSave(rec); if (botOn() && botReady(rec)) sendToBot(rec, { quiet: true }); }
-        toast(`✅ كمل «${M.name}» على سرفارك${s.sent ? " وبعثهولك Rabyebot في Telegram" : ""}. تلقاه في 🗂️`, () => openViewer(rec.id));
+        if (s.send_error && /unreachable/.test(s.send_error)) localStorage.setItem("server_tg", "0");
+        if (!s.sent) { autoSave(rec); if (srvTg() && botReady(rec)) sendToBot(rec, { quiet: true }); }
+        toast(`✅ كمل «${M.name}» على سرفارك${s.sent ? " وبعثهولك Rabyebot في Telegram" : rec.remoteUrl ? " ⬇️ يتنزّل لتلفونك" : ""}. تلقاه في 🗂️`, () => openViewer(rec.id));
       } catch (e) { srvLive[j.id] = "⬇️ الفيديو حاضر في سرفارك، نجيبوه بعد شوية"; }
     }
   }
@@ -530,10 +535,12 @@ $("botTest").onclick = async () => {
   try {
     const r = await fetch(u + "/", { cache: "no-store" }); const j = await r.json();
     localStorage.setItem("server_engine", j.engine ? "1" : "0");
+    if (typeof j.telegram === "boolean") localStorage.setItem("server_tg", j.telegram ? "1" : "0");
     $("botState").textContent = (j.ok ? "✅ السيرفر يخدم ومفتاح البوت محطوط." : "⚠️ السيرفر يخدم أما مفتاح البوت (BOT_TOKEN) مازال ما تحطّش.")
       + (j.engine ? " 🖥️ محرّك الفيديو موجود." + (localStorage.getItem("srv_light") !== "0" ? " 🪶 الفيديو يتعمل الكل في سرفارك، والتلفون يرتاح." : " كي يوفى الـ GPU البلاش، الفيديو يتعمل هوني.") : j.ok ? " محرّك الفيديو مازال موش مركّب (بدّل الـ Dockerfile بالجديد)." : "")
       + (j.engine && "agent" in j ? (j.agent ? " 🤖 العون الذكي يتفرّج في كل فيديو." : " 🤖 العون الذكي مطفي في سرفارك (يلزمو مفتاح Gemini).") : "")
       + (j.chat ? " 💬 Rabyebot يجاوب ويعمل الفيديو من وسط Telegram." : "")
+      + (j.telegram === false ? " ⚠️ سرفارك ما يوصلش لـ Telegram (Hugging Face يسكّر الطريق): الفيديو يتنزّل لتلفونك من التطبيق، والبوت يلزمو الجسر." : "")
       + (tg()?.initData ? "" : " (التجربة الكاملة تصير من داخل Rabyebot)");
   } catch { $("botState").textContent = "❌ السيرفر ما جاوبش. ثبّت في الرابط، ولا استنى دقيقة كان راقد."; }
 };
@@ -568,7 +575,7 @@ async function renderOutbox() {
   for (const j of jobs) {
     const M = MODES[j.mode], d = document.createElement("div"); d.className = "job";
     const live = j.status === "running" && busy.running === j.id ? busy.live : null;
-    const st = j.status === "server" ? (srvLive[j.id] || "🖥️ سرفارك يخدم" + (j.tg ? " · تنجم تسكّر، الفيديو يجيك في Telegram" : "")) : live ? `🔄 ${live.now || "يخدم..."}` : j.status === "running" ? "⏳ يخدم توّا..." : (j.status === "failed" || j.status === "paused") ? (j.error || "❌ ما خدمتش") : busy.held && navigator.onLine ? "⏸️ تستنّاك: اضغط ▶️ توّا" : "📥 تستنى الكونكسيون";
+    const st = j.status === "server" ? (srvLive[j.id] || "🖥️ سرفارك يخدم" + (j.tg ? " · تنجم تسكّر، الفيديو يجيك في Telegram" : " · تنجم تسكّر، يتنزّل كي تحلّ التطبيق")) : live ? `🔄 ${live.now || "يخدم..."}` : j.status === "running" ? "⏳ يخدم توّا..." : (j.status === "failed" || j.status === "paused") ? (j.error || "❌ ما خدمتش") : busy.held && navigator.onLine ? "⏸️ تستنّاك: اضغط ▶️ توّا" : "📥 تستنى الكونكسيون";
     d.innerHTML = `<img alt=""><div><b>${M.e} ${M.name}</b><small></small><ul class="wins"></ul></div>`;
     if (j.thumb) { const u = URL.createObjectURL(j.thumb); thumbUrls.push(u); d.querySelector("img").src = u; }
     d.querySelector("small").textContent = st;

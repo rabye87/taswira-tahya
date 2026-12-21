@@ -19,6 +19,7 @@ export async function check(timeoutMs = 60000) {
     const r = await fetch(base() + "/", { cache: "no-store", signal: AbortSignal.timeout(timeoutMs) });
     const j = await r.json();
     localStorage.setItem("server_engine", j.engine ? "1" : "0");
+    if (typeof j.telegram === "boolean") localStorage.setItem("server_tg", j.telegram ? "1" : "0"); // can it reach Telegram
     return !!j.engine;
   } catch { return localStorage.getItem("server_engine") === "1"; }
 }
@@ -56,6 +57,7 @@ export async function video(id) {
   if (!r.ok) throw new Error("ما نجمناش نجيبو الفيديو من سرفارك");
   return r.blob();
 }
+export const base_ = base;
 export const cancel = id => fetch(`${base()}/render/${id}`, { method: "DELETE", headers: H() }).catch(() => {});
 
 export async function render(photo, voice, { signal, seed = 1, head = 1, onStage, onProgress } = {}) {

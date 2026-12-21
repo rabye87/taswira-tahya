@@ -15,6 +15,8 @@ Secrets / variables (Space settings):
   AGENT_TRIES    optional. Most versions the agent makes of one video (default 2; each one costs minutes of CPU).
   APP_URL        optional. The app's address for the bot's buttons. Default https://rabye87.github.io/taswira-tahya/
   BOT_CHAT       optional. "off" stops the bot from answering in Telegram (it still sends the app's videos).
+  TELEGRAM_API   optional. Address of a relay to Telegram's Bot API (telegram-relay.js on Cloudflare), for hosts that
+                 block api.telegram.org, as Hugging Face Spaces do.
 
 The engine is Ampixa talkinghead (Apache-2.0), pinned to the reviewed source commit. On a ZeroGPU Space each video is
 made on Hugging Face's GPU; when that can't be had it is made on the CPU with the ONNX Runtime renderer. One at a time.
@@ -43,7 +45,7 @@ from fastapi.responses import FileResponse
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 ALLOWED_USERS = {int(x) for x in os.environ.get("ALLOWED_USERS", "").replace(" ", "").split(",") if x.isdigit()}
 ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").strip()
-TELEGRAM_API = os.environ.get("TELEGRAM_API", "https://api.telegram.org")  # only changed for local tests
+TELEGRAM_API = os.environ.get("TELEGRAM_API", "https://api.telegram.org").rstrip("/")  # a relay when the host blocks Telegram
 MAX_BYTES = 50 * 1024 * 1024        # Telegram bots can send videos up to 50 MB
 MAX_AGE = 24 * 3600                 # a long «أحلى نتيجة» job can finish hours after the app was opened
 PER_HOUR = 30                       # sends per person per hour
@@ -78,7 +80,7 @@ def check_init_data(init_data: str) -> dict:
 @app.get("/")
 def health():
     return {"ok": bool(BOT_TOKEN), "engine": bool(BOT_TOKEN) and engine_ok(), "service": "taswira-tahya server",
-            "agent": bool(GEMINI_KEY), "chat": bot_state["polling"]}
+            "agent": bool(GEMINI_KEY), "chat": bot_state["polling"], "telegram": bot_state.get("reach")}
 
 
 def check_request(request: Request, init_data: str) -> int:
@@ -463,6 +465,9 @@ def send_done(job: dict):
             job["sent"] = True
         else:  # never keep the URL (it has the key): Telegram's description is safe
             job["send_error"] = str(j.get("description", r.status_code))[:200]
+    except httpx.HTTPError:
+        bot_state["reach"] = False
+        job["send_error"] = "telegram unreachable"
     except Exception as e:  # noqa: BLE001
         job["send_error"] = type(e).__name__
 
@@ -540,7 +545,22 @@ def render_status(jid: str, request: Request, x_init_data: str = Header("")):
     return {"state": j["state"], "progress": round(j["progress"], 3), "ahead": ahead,
             "seconds": round(took), "error": j.get("error"), "where": j.get("where"),
             "sent": bool(j.get("sent")), "send_error": j.get("send_error"), "review": j.get("review"), "try": j.get("try", 1), "sending": bool(j.get("sending")),
-            "tries": j.get("tries", 1)}
+            "tries": j.get("tries", 1), "dl": f"/dl/{jid}/{dl_sig(jid)}" if j["state"] == "done" else None}
+
+
+def dl_sig(jid: str) -> str:
+    """A link the phone's Telegram can download the video from without the app's headers (Telegram.WebApp.downloadFile).
+    Unguessable, made from the bot key; it works as long as the server keeps the video (six hours)."""
+    key = hashlib.sha256(b"taswira-dl:" + BOT_TOKEN.encode()).digest()
+    return hmac.new(key, jid.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+@app.get("/dl/{jid}/{sig}")
+def download(jid: str, sig: str):
+    j = jobs.get(jid)
+    if not BOT_TOKEN or not j or j["state"] != "done" or not hmac.compare_digest(sig, dl_sig(jid)):
+        raise HTTPException(404, "no such video")
+    return FileResponse(j["out"], media_type="video/mp4", filename="taswira.mp4")
 
 
 @app.get("/render/{jid}/video")
@@ -569,7 +589,7 @@ def render_cancel(jid: str, request: Request, x_init_data: str = Header("")):
 APP_URL = os.environ.get("APP_URL", "https://rabye87.github.io/taswira-tahya/").strip()
 BOT_CHAT = os.environ.get("BOT_CHAT", "on").strip().lower() != "off"
 pending: dict = {}                                    # user -> {"photo": bytes, "t": time}
-bot_state = {"polling": False, "note": ""}
+bot_state = {"polling": False, "note": "", "reach": None}  # reach: could the last call get to Telegram
 
 TXT_START = ("👋 مرحبا بيك في «تصويرة تحيا»!\n\n"
              "نردّ أي تصويرة وجه تحكي بصوتك:\n"
@@ -587,11 +607,16 @@ TXT_HELP = ("🧭 كيفاش:\n"
 
 def tg_call(method: str, data: Optional[dict] = None, files=None, timeout: float = 30):
     """One call to the Bot API. Never logs the URL (it has the key)."""
-    with httpx.Client(timeout=timeout) as client:
-        if files:
-            r = client.post(f"{TELEGRAM_API}/bot{BOT_TOKEN}/{method}", data=data or {}, files=files)
-        else:
-            r = client.post(f"{TELEGRAM_API}/bot{BOT_TOKEN}/{method}", json=data or {})
+    try:
+        with httpx.Client(timeout=timeout) as client:
+            if files:
+                r = client.post(f"{TELEGRAM_API}/bot{BOT_TOKEN}/{method}", data=data or {}, files=files)
+            else:
+                r = client.post(f"{TELEGRAM_API}/bot{BOT_TOKEN}/{method}", json=data or {})
+    except httpx.HTTPError as e:
+        bot_state["reach"] = False
+        return {"ok": False, "description": "unreachable: " + type(e).__name__}
+    bot_state["reach"] = True
     try:
         return r.json()
     except ValueError:
@@ -701,7 +726,14 @@ def poll():
     """Asks Telegram for new messages (long polling) and answers them, one at a time."""
     if not BOT_TOKEN or not BOT_CHAT:
         return
-    info = tg_call("getWebhookInfo")
+    wait = 10
+    while True:  # Telegram may be out of reach (some hosts block it): try again, slower each time
+        info = tg_call("getWebhookInfo")
+        if info.get("ok"):
+            break
+        bot_state["note"] = "telegram out of reach, trying again"
+        time.sleep(wait)
+        wait = min(600, wait * 2)
     if (info.get("result") or {}).get("url"):
         bot_state["note"] = "webhook set elsewhere: the bot doesn't answer chats here"
         return

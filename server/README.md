@@ -19,6 +19,12 @@ One Space does three jobs:
 4. When the Space says Running, copy its direct URL (`https://<user>-taswira-bot.hf.space`)
    into the app, opened from Rabyebot: ⚙️ → 📨 سرفارك → paste → 🔎. It should say the video engine is there.
 
+5. Hugging Face Spaces can't reach api.telegram.org, so the bot needs a small relay. Cloudflare (free) → Workers →
+   Create → paste `telegram-relay.js` → Deploy. Then in the Space: Settings → New variable `TELEGRAM_API` =
+   the Worker's address (`https://<name>.<you>.workers.dev`). The relay only passes the few Telegram calls the bot
+   uses; optional Worker variable `ALLOWED_BOT` = the bot's number (the part of the token before `:`).
+   Without the relay the app still gets each video: it downloads to the phone when you open the app.
+
 A free Space sleeps after 48 hours with no use; the next request wakes it (about a minute).
 (`Dockerfile` is the same server for a paid Docker Space.)
 
