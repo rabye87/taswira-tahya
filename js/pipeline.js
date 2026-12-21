@@ -22,7 +22,7 @@ async function fetchBlob(url) {
 
 export async function runBest(job, ctx) {
   const { token, signal, step, onStage, lite, draftOpts, onError = () => {} } = ctx;
-  const cands = [], warn = [];
+  const cands = [], warn = []; let brainDown = false;
   let lastErr = null, quotaHit = false, useAI = !!token;
   if (!token) warn.push("🤖 العون الذكي يلزمو مفتاح Hugging Face. بلاش بيه، القرارات تتاخذ بالقواعد متاع التلفون.");
   const check = () => { if (signal?.aborted) throw new Cancelled(); };
@@ -72,7 +72,7 @@ export async function runBest(job, ctx) {
       try { r = await aiReview({ token, photo: photo?.file || job.files.img, video: c.blob, mode: job.mode, label: c.label, metrics: s.parts, lessons: learn.lessons(), signal }); }
       catch (e) {
         if (e?.name === "AbortError" || signal?.aborted) throw new Cancelled();
-        onError("agent", errText(e));
+        onError("agent", errText(e)); brainDown = true;
         if (e?.fatal) { useAI = false; warn.push("🤖 " + e.message + "، كمّلنا بالقواعد متاع التلفون."); }
       }
     }
@@ -159,7 +159,7 @@ export async function runBest(job, ctx) {
         return true;
       } catch (e) {
         if (e?.name === "AbortError" || signal?.aborted) throw new Cancelled();
-        onError("teacher", errText(e));
+        onError("teacher", errText(e)); brainDown = true;
         if (e?.fatal) { useAI = false; warn.push("🤖 " + e.message + "، كمّلنا بالقواعد متاع التلفون."); }
         step(id, null, "fail", "الأستاذ ما جاوبش، نكمّلو بالتعليمات العادية");
         return false;
@@ -219,6 +219,7 @@ export async function runBest(job, ctx) {
   }
 
   if (!cands.length) throw lastErr || new Error("ما خدم حتى موديل");
+  if (brainDown && useAI) warn.push("🤖 دماغ العون ما جاوبش هالمرّة، فقرّرنا بالقواعد متاع التلفون. السبب مكتوب في ⚙️ «آخر الأخطاء».");
   if (quotaHit) warn.push("الموديلات الكبار ما خدموش: كوطة GPU البلاش متاع Hugging Face وفات. حطّ مفتاح Hugging Face في ⚙️ ولا عاود غدوة.");
   else if (cands.every(c => c.draft)) warn.push("الموديلات الكبار ما خدموش توّا، هذي النسخة اللي تعملت على التلفون.");
   cands.sort((a, b) => b.score - a.score);

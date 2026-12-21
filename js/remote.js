@@ -51,7 +51,8 @@ export function buildArgs(p, files, info) {
     if (name && p.set && name in p.set) v = p.set[name];
     else if (comp === "image") v = files.img ? handle_file(files.img) : null;
     else if (comp === "audio") v = files.audio ? handle_file(files.audio) : null;
-    else if (comp === "video" || /video\s*:/.test(py)) v = files.video ? { video: handle_file(files.video), subtitles: null } : null;
+    // Gradio 4/5 videos are {video, subtitles}; Gradio 6 takes the file itself. The Space's own type decides.
+    else if (comp === "video" || /video\s*:/.test(py)) v = files.video ? (/video\s*:/.test(py) ? { video: handle_file(files.video), subtitles: null } : handle_file(files.video)) : null;
     else if (comp === "file" || comp === "model3d") v = files.video ? handle_file(files.video) : files.img ? handle_file(files.img) : null;
     else if (comp === "checkbox" && p.flags) v = true;
     else if (prm.parameter_has_default) v = prm.parameter_default;
@@ -62,7 +63,18 @@ export function buildArgs(p, files, info) {
   return allNamed ? named : out;
 }
 
-const urlOf = x => x?.url || x?.video?.url || x?.value?.url || x?.path || (typeof x === "string" ? x : null);
+// find the result file wherever the Space put it (FileData, {video}, {value}, nested lists...)
+function urlOf(x, depth = 0) {
+  if (x == null || depth > 5) return null;
+  if (typeof x === "string") return /^https?:\/\/|^\/|\.(mp4|webm|mov|glb|gltf|obj)(\?|$)/i.test(x) ? x : null;
+  if (Array.isArray(x)) { for (const y of x) { const u = urlOf(y, depth + 1); if (u) return u; } return null; }
+  if (typeof x === "object") {
+    if (typeof x.url === "string" && x.url) return x.url;
+    for (const k of ["video", "value", "file", "model", "path"]) { const u = urlOf(x[k], depth + 1); if (u) return u; }
+    for (const y of Object.values(x)) { const u = urlOf(y, depth + 1); if (u) return u; }
+  }
+  return null;
+}
 // ZeroGPU Spaces share one free GPU quota per person (or per connection without a token)
 export const isQuota = m => /quota|exceeded|rate.?limit|too many requests|\b429\b|sign.?in to|log.?in to|create a free account|pro subscription/i.test(m);
 export const isBusy = m => /no gpu was available|gpu task aborted|queue is full|busy|cuda out of memory|out of memory/i.test(m);
@@ -113,8 +125,8 @@ export async function runOne(p, files, { token, onStage = () => {}, signal } = {
     }
   } finally { signal?.removeEventListener("abort", onAbort); }
   if (signal?.aborted) throw new Cancelled();
-  const url = urlOf(p.pick(data || []));
-  if (!url) throw new Error("الموديل ما رجّع حتى نتيجة");
+  const url = urlOf(p.pick(data || [])) || urlOf(data);
+  if (!url) throw new Error("الموديل ما رجّع حتى نتيجة: " + JSON.stringify(data).slice(0, 220));
   return { url, provider: p.label, space: p.space };
 }
 

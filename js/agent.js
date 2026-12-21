@@ -5,7 +5,10 @@
 
 const ROUTER = "https://router.huggingface.co/v1/chat/completions";
 // tried in order; Hugging Face changes which models are served, so more than one
-export const VLM_MODELS = ["Qwen/Qwen2.5-VL-7B-Instruct", "zai-org/GLM-4.5V", "Qwen/Qwen2.5-VL-3B-Instruct", "google/gemma-3-27b-it"];
+export const VLM_MODELS = ["deepseek-ai/DeepSeek-V4-Flash-Vision-Exp", "meta-models/Muse-Glimmer-30B", "Qwen/Qwen2.5-VL-7B-Instruct",
+  "zai-org/GLM-4.5V", "Qwen/Qwen2.5-VL-3B-Instruct", "google/gemma-3-27b-it"];
+export const BRAINS = { auto: "تلقائي (الأحسن اللي يخدم)", "deepseek-ai/DeepSeek-V4-Flash-Vision-Exp": "DeepSeek V4 Flash Vision",
+  "meta-models/Muse-Glimmer-30B": "Muse Glimmer (Meta)", "Qwen/Qwen2.5-VL-7B-Instruct": "Qwen 2.5 VL", "zai-org/GLM-4.5V": "GLM-4.5V" };
 export const ACTIONS = ["accept", "fix_lips", "more_steps", "other_model"];
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -56,9 +59,11 @@ function parseJson(text) {
 // one call to a vision model on Hugging Face; tries the models in order; returns parsed JSON
 async function callVLM(token, content, signal, maxTokens = 400) {
   if (!token) throw Object.assign(new Error("no token"), { noToken: true });
-  let lastErr;
-  const preferred = localStorage.getItem("vlm_model");
-  const models = preferred ? [preferred, ...VLM_MODELS.filter(m => m !== preferred)] : VLM_MODELS;
+  let lastErr; const errs = [];
+  // the brain the person chose goes first, then the one that answered last time, then the rest
+  const chosen = localStorage.getItem("vlm_choice"), last = localStorage.getItem("vlm_model");
+  const first = [chosen && chosen !== "auto" ? chosen : null, last].filter(Boolean);
+  const models = [...new Set([...first, ...VLM_MODELS])];
   for (const model of models) {
     try {
       const r = await fetch(ROUTER, {
@@ -68,18 +73,19 @@ async function callVLM(token, content, signal, maxTokens = 400) {
       });
       if (r.status === 401 || r.status === 403) throw Object.assign(new Error("المفتاح ما يخدمش مع العون (" + r.status + ")، شوف إلّي علّمت Make calls to Inference Providers"), { fatal: true });
       if (r.status === 402) throw Object.assign(new Error("الرصيد البلاش متاع العون الذكي كمل هالشهر"), { fatal: true, credits: true });
-      if (!r.ok) { lastErr = new Error(model + " " + r.status + " " + (await r.text()).slice(0, 160)); continue; }
+      if (!r.ok) { const t = (await r.text()).slice(0, 120); errs.push(`${model.split("/")[1]} ${r.status} ${t}`); lastErr = new Error(model + " " + r.status); continue; }
       const j = await r.json();
       const out = parseJson(j.choices?.[0]?.message?.content);
-      if (!out) { lastErr = new Error(model + ": جواب موش مفهوم"); continue; }
+      if (!out) { errs.push(`${model.split("/")[1]}: bad JSON`); lastErr = new Error(model + ": جواب موش مفهوم"); continue; }
       localStorage.setItem("vlm_model", model);
       return { out, model };
     } catch (e) {
       if (e?.name === "AbortError" || e?.fatal) throw e;
-      lastErr = e;
+      errs.push(`${model.split("/")[1]}: ${e?.message || e}`); lastErr = e;
     }
   }
-  throw lastErr || new Error("العون ما جاوبش");
+  // every brain failed: say why for each one, so it can be fixed
+  throw new Error("العون ما جاوبش | " + (errs.join(" | ") || lastErr?.message || ""));
 }
 
 // returns { score10, action, problems, note, model } or throws

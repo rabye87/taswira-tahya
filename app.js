@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "2.4.0";
+const VERSION = "2.5.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
@@ -550,6 +550,11 @@ $("sErrCopy").onclick = async () => {
 $("openSet").onclick = () => { haptic(); openSet(); };
 async function openSet() {
   $("sVer").textContent = VERSION; showErrs();
+  import("./js/agent.js").then(A => {
+    const sel = $("sBrain"), cur = localStorage.getItem("vlm_choice") || "auto";
+    sel.replaceChildren(...Object.entries(A.BRAINS).map(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; o.selected = v === cur; return o; }));
+    sel.onchange = () => { localStorage.setItem("vlm_choice", sel.value); if (sel.value !== "auto") localStorage.removeItem("vlm_model"); haptic(); toast("🤖 " + A.BRAINS[sel.value]); };
+  });
   import("./js/learn.js").then(L => {
     const x = L.summary(); $("sLearn").textContent = x.jobs ? `من ${x.jobs} خدمات` : "مازال";
     const rows = L.board(), medal = ["🥇", "🥈", "🥉"];
