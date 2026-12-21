@@ -107,3 +107,11 @@ and the `libegl1 libgles2` packages already in `packages.txt`).
   numbers only (sound features + mouth shape change) from stretches where the face on screen is visibly speaking; the
   clip is deleted once read. `AGENT_WATCH=0` turns it off. A video sent to the bot with «تعلّم» is learned from the
   same way (and the face is kept). `/brain` tells what was learned. Health (`/`) shows `watch`.
+
+## 2.19 · «📂 خدماتي»: videos kept for good
+- Every finished video, with the photo or video and the voice it was made from, is kept in a private dataset on the
+  owner's Hugging Face account, `<owner>/taswira-videos` (or `VAULT_REPO`), by `vault.py`. It outlives the server's
+  six hours and its restarts; only the person deletes it. `VAULT=off` turns it off. Needs a Write `HF_TOKEN`.
+- `GET /mine` lists the person's videos being made and kept (Mini App signed data); `/v/{uid}/{jid}/{sig}/video|thumb`
+  serve a kept one by an unguessable link; `DELETE /mine/{jid}` deletes; `POST /mine/{jid}/again` makes it again.
+- The app's 🗂️ has «☁️ في سرفارك» and «📱 في التلفون»; Rabyebot's /videos opens it.

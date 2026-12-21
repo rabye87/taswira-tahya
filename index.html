@@ -110,8 +110,32 @@
   <div class="sheet" id="histSheet"><div class="panel">
     <div class="grab"></div>
     <h2>🗂️ اللي عملتهم <button class="iconbtn x" data-close>✕</button></h2>
-    <p class="small muted">محفوظين في تلفونك، تتفرّج فيهم حتى بلا كونكسيون.</p>
-    <div class="grid" id="histGrid"></div>
+    <div class="tabs hidden" id="histTabs">
+      <button data-t="srv" class="on">☁️ في سرفارك<small>ما يتفسخو كان كي تفسخهم</small></button>
+      <button data-t="phone">📱 في التلفون<small>حتى بلا كونكسيون</small></button>
+    </div>
+    <div id="srvPane" class="hidden">
+      <div id="srvNow"></div>
+      <div class="grid" id="srvGrid"></div>
+      <p class="small muted" id="srvNote"></p>
+    </div>
+    <div id="phonePane">
+      <p class="small muted">محفوظين في تلفونك، تتفرّج فيهم حتى بلا كونكسيون.</p>
+      <div class="grid" id="histGrid"></div>
+    </div>
+  </div></div>
+
+  <!-- a video kept on the server -->
+  <div class="sheet" id="srvSheet"><div class="panel viewer">
+    <div class="grab"></div>
+    <h2><span id="kTitle"></span> <button class="iconbtn x" data-close>✕</button></h2>
+    <div id="kMedia"></div>
+    <p class="small muted" id="kMeta"></p>
+    <div class="acts">
+      <button class="btn sm" id="kSave">⬇️ نزّل</button>
+      <button class="btn ghost sm" id="kAgain">🔁 عاود</button>
+      <button class="btn ghost sm" id="kDel">🗑️ افسخ</button>
+    </div>
   </div></div>
 
   <!-- viewer -->
