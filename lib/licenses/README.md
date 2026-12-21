@@ -8,3 +8,10 @@ They are stored here so the app works without internet.
 | `lib/model-viewer.min.js` | @google/model-viewer 4.4.0 | Apache-2.0 |
 | `lib/human/human.esm.js`, `lib/human/models/*` | @vladmandic/human 3.3.6 (BlazeFace + FaceMesh models) | MIT |
 | `fonts/Cairo.woff2` | Cairo by Mohamed Gaber, Arabic + Latin subset | SIL Open Font License 1.1 |
+| `lib/talkinghead/engine.js`, `lib/talkinghead/py/**` | Ampixa talkinghead (git 7200e67), the browser engine and its Python ops, adapted: local copies of its libraries and a SHA-256 check on every model file | Apache-2.0, see `ampixa-talkinghead-LICENSE.txt` and `ampixa-talkinghead-NOTICE.txt` (derived from Ditto, Apache-2.0, and LivePortrait, MIT) |
+| `lib/talkinghead/vendor/ort/*` | onnxruntime-web 1.31.1 (WebGPU build) | MIT |
+| `lib/talkinghead/vendor/pyodide/*` | Pyodide 0.29.0 core | MPL-2.0 (unmodified) |
+| `lib/talkinghead/vendor/mediapipe/*` | @mediapipe/tasks-vision 1.2.3 | Apache-2.0 |
+| `lib/talkinghead/vendor/mp4-muxer.mjs` | mp4-muxer 5.2.2 | MIT |
+
+The talkinghead model weights (8 ONNX files, 167.9 MB, Apache-2.0) are not stored here: the phone downloads them once from huggingface.co/ampixa/talkinghead at commit 4e02c98, checks each file's SHA-256 against the list in `engine.js`, and keeps them in its own storage. numpy and opencv-python for Pyodide come from the Pyodide CDN, version-pinned, and Pyodide checks their SHA-256 against `pyodide-lock.json`.

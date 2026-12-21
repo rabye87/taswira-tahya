@@ -27,6 +27,7 @@
 - **🏅 مكافآت:** كل موديل وكل تصليح ياخذ نقاط على قدّ ما حسّن النتيجة. العون يعطي الفرص الأولى للّي عندو أكثر نقاط، ويخلّي شوية فرص للباقين باش يتعلّم (UCB). اللوحة في ⚙️.
 - قائمة الأخطاء في ⚙️ تنجم تنسخها وتبعثها باش تتصلّح.
 - **🎯 حتى تطلع طبيعية:** في «أحلى نتيجة» ما يرجعلكش بأوّل نسخة. يعاود جولة ورا جولة (الأستاذ يكتب تعليمات جديدة من الغلطة، تصليح الفم، خطوات أكثر، موديل آخر) حتى تطلع طبيعية (⭐ 85 وأكثر والعون يقبلها)، حتى 3 سوايع. كي كوطة GPU البلاش توفى، يستنى ويكمّل وحدو. خلّي التطبيق محلول، والشاشة تقعد شاعلة.
+- **🎮 GPU التلفون:** موديل Ampixa talkinghead (Apache-2.0) يعمل الفيديو اللي يحكي على الـ GPU متاع تلفونك (WebGPU)، بلا كوطة Hugging Face. تحمّلو مرّة برك من ⚙️ (172 MB)، وكل ملف يتثبّت في البصمة (SHA-256) متاعو قبل ما يتخزّن. «أحلى نتيجة» تستعملو كيف موديل آخر، وكي توفى كوطة GPU البلاش يخدم هو. يلزمو تلفون فيه WebGPU (Chrome الجديد).
 - **دماغ العون:** Gemini هو الأوّل (بلاش). Hugging Face (DeepSeek، Muse، Qwen…) يخدم كان كي يكون عندك رصيد، على خاطر من أكتوبر 2026 الحسابات البلاش ما عادش عندها رصيد للموديلات هاذي.
 
 التقييم تقريبي (يقيس حركة الفم مع علوّ الصوت وشكل الوجه)، موش حكم إنسان. «أحلى نتيجة» تاكل كوطة أكثر وتاخذ وقت أطول من «سريع».
@@ -51,6 +52,8 @@ Telegram ما يخلّيش الصفحات تحفظ فيديو مصنوع على 
 ---
 
 ## English
+
+Phone GPU engine: Ampixa talkinghead (Apache-2.0) runs on the phone's own GPU via WebGPU. Its libraries are copied into `lib/talkinghead` (checked against their npm packages, see `lib/talkinghead/SHA256SUMS`); its 8 model files download once from Hugging Face at a pinned commit and are checked against their SHA-256 before they are stored.
 
 The AI reviewer and teacher use Google Gemini first (free key from aistudio.google.com, entered in ⚙️), then Hugging Face Inference Providers if the account has credit (free accounts have none since Oct 2026).
 

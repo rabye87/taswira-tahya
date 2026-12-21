@@ -168,7 +168,7 @@ export function lessonsAr() {
   const d = load(), out = [];
   for (const [space, m] of Object.entries(d.models)) {
     const a = avg(m), errs = Object.entries(m.errors || {}).map(([k, v]) => `${ERR_AR[k] || k} ×${v}`).join("، ");
-    let line = `${space.split("/")[1]}: ${m.tries} مرّات${a != null ? `، معدّل ${Math.round(a)}/100` : ""}${errs ? ` · أخطاء: ${errs}` : ""}`;
+    let line = `${NAMES_AR[space] || space.split("/")[1]}: ${m.tries} مرّات${a != null ? `، معدّل ${Math.round(a)}/100` : ""}${errs ? ` · أخطاء: ${errs}` : ""}`;
     if ((m.cooldownUntil || 0) > Date.now()) line += ` · يرتاح حتى ${new Date(m.cooldownUntil).toLocaleTimeString("ar-TN", { hour: "2-digit", minute: "2-digit" })}`;
     out.push(line);
   }
@@ -178,5 +178,5 @@ export function lessonsAr() {
 }
 
 export function summary() { const d = load(); return { jobs: d.jobs, models: Object.keys(d.models).length }; }
-export const NAMES_AR = { fix_lips: "تصليح الفم (LatentSync)", more_steps: "خطوات أكثر", other_model: "تبديل الموديل", teacher: "👨‍🏫 الأستاذ" };
+export const NAMES_AR = { "phone/talkinghead": "🎮 GPU التلفون", fix_lips: "تصليح الفم (LatentSync)", more_steps: "خطوات أكثر", other_model: "تبديل الموديل", teacher: "👨‍🏫 الأستاذ" };
 export function reset() { localStorage.removeItem(KEY); }

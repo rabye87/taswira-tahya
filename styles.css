@@ -176,3 +176,7 @@ audio{width:100%;margin-top:8px;height:40px}
 .jlog li small{display:block;color:var(--hint);font-size:12px}
 
 .brain{background:var(--card2,rgba(127,127,127,.12));border:1px solid rgba(127,127,127,.3);border-radius:10px;padding:6px 8px;max-width:58%}
+.pgpu{border:1px solid rgba(127,127,127,.25);border-radius:14px;padding:12px;margin:10px 0}
+.pgpu .row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.pgbar{height:6px;border-radius:4px;background:rgba(127,127,127,.2);overflow:hidden;margin:6px 0}
+.pgbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#8b5cf6,#f97360)}

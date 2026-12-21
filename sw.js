@@ -8,7 +8,7 @@ const PRECACHE = [
   "js/media.js", "js/db.js", "js/remote.js", "js/lite.js", "js/quality.js", "js/pipeline.js", "js/agent.js", "js/learn.js",
   "fonts/Cairo.woff2",
   "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/apple-touch-icon.png", "icons/favicon-64.png",
-  "lib/gradio-client.js", "lib/model-viewer.min.js",
+  "js/phonegpu.js", "lib/gradio-client.js", "lib/model-viewer.min.js",
   "lib/human/human.esm.js",
   "lib/human/models/blazeface.json", "lib/human/models/blazeface.bin",
   "lib/human/models/facemesh.json", "lib/human/models/facemesh.bin",
@@ -29,6 +29,15 @@ self.addEventListener("activate", e => {
 
 self.addEventListener("message", e => { if (e.data === "skip") self.skipWaiting(); });
 
+async function cacheFirst(req, name) {
+  const cache = await caches.open(name);
+  const hit = await cache.match(req);
+  if (hit) return hit;
+  const res = await fetch(req);
+  if (res.ok) cache.put(req, res.clone()).catch(() => {});
+  return res;
+}
+
 self.addEventListener("fetch", e => {
   const req = e.request;
   if (req.method !== "GET") return;
@@ -39,7 +48,17 @@ self.addEventListener("fetch", e => {
     e.respondWith(staleWhileRevalidate(req, RUNTIME));
     return;
   }
+  // Pyodide's numpy / opencv for the phone-GPU engine: pinned version, checked by Pyodide; kept so it works offline
+  if (url.hostname === "cdn.jsdelivr.net" && url.pathname.startsWith("/pyodide/v0.29.0/")) {
+    e.respondWith(cacheFirst(req, RUNTIME));
+    return;
+  }
   if (url.origin !== self.location.origin) return; // Hugging Face etc.: straight to the network
+  // the phone-GPU engine's big libraries: kept once fetched, never re-downloaded (their names carry the version)
+  if (url.pathname.includes("/lib/talkinghead/vendor/")) {
+    e.respondWith(cacheFirst(req, RUNTIME));
+    return;
+  }
 
   if (req.mode === "navigate") {
     e.respondWith((async () => {

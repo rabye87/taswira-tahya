@@ -159,7 +159,29 @@ export async function runBest(job, ctx) {
   };
 
   if (job.mode === "talk") {
-    const models = learn.orderModels([{ p: PROVIDERS.talk[0], voice: voiceShort }, { p: PROVIDERS.talk[1], voice: voiceFull }]);
+    // 🎮 the phone's own GPU is one more model, once its files are on the phone: no quota, and it learns its place like the others
+    const PHONE = "phone/talkinghead";
+    let phone = null;
+    try { const ph = await import("./phonegpu.js"); if (ph.ready() && !(await ph.check()).length) phone = ph; } catch {}
+    const models = learn.orderModels([{ p: PROVIDERS.talk[0], voice: voiceShort }, { p: PROVIDERS.talk[1], voice: voiceFull },
+      ...(phone ? [{ p: { space: PHONE, label: "🎮 على GPU التلفون" }, voice: voiceFull, local: true }] : [])]);
+    const phoneM = models.find(x => x.local);
+    const tryPhone = async (a, sid, extra) => {
+      const label = a.m.p.label;
+      step(sid, label, "now", "نحضّرو GPU التلفون...");
+      try {
+        const out = await phone.render(photo.file, a.m.voice.file, { signal, seed: round, headMotion: round > 2 ? 0.8 : 1,
+          onStage: m => step(sid, null, "now", m), onProgress: pr => onStage?.({ kind: "work", label, progress: pr }, sid) });
+        return { id: sid, label, provider: label, blob: out.blob, mime: out.mime, space: PHONE, ...extra };
+      } catch (e) {
+        if (e?.cancelled || signal?.aborted) throw new Cancelled();
+        const m = errText(e); lastErr = e; onError(PHONE, m);
+        learn.recordModel(PHONE, { failed: true, msg: m });
+        step(sid, null, "fail", "GPU التلفون ما خدمش: " + m.slice(0, 120));
+        if (e?.unsupported || e?.badFile) { phone = null; models.splice(models.indexOf(phoneM), 1); }
+        return null;
+      }
+    };
     if (models[0].p !== PROVIDERS.talk[0]) step("learn", "🧠 تعلّمنا من المرّات اللي فاتو", "done", `نبداو بـ ${models[0].p.label} خاطر خرّج نتايج أحسن معاك`);
     // ---- 👨‍🏫 the teacher writes the models' instructions (and rewrites them after a weak video) ----
     const OMNI = PROVIDERS.talk[0].space, MODA = PROVIDERS.talk[1].space;
@@ -218,17 +240,22 @@ export async function runBest(job, ctx) {
       const before = cands.length;
       let rcalls = 0;
       const nextModel = base => { const m = models.find(x => !tried.has(x.p.space) && !learn.resting(x.p.space, !!token)); return m ? { kind: "model", m, base } : null; };
-      while (plan.length && rcalls < BUDGET && !quotaHit) {
+      while (plan.length && rcalls < BUDGET) {
         check();
         const a = plan.shift();
         if (a.kind === "model" && tried.has(a.m.p.space + (a.steps ? "#more" : ""))) continue;
+        const isPhone = a.kind === "model" && a.m.local;
+        if (isPhone && !phone) continue;
+        // the free GPU is used up: only the phone's own GPU can still work this round
+        if (quotaHit && !isPhone) { if (phoneM && phone && !tried.has(PHONE) && !plan.some(x => x.m?.local)) plan.unshift({ kind: "model", m: phoneM }); continue; }
         rcalls++;
         const sid = round === 1 ? `m${rcalls}` : `r${round}m${rcalls}`;
         let c = null;
         if (a.kind === "model") {
           tried.add(a.m.p.space + (a.steps ? "#more" : "")); if (!a.steps) tried.add(a.m.p.space);
           const p = a.steps ? { ...a.m.p, label: a.m.p.label + " · خطوات أكثر", set: { ...a.m.p.set, num_steps: a.steps } } : a.m.p;
-          c = await tryRemote(p, { img: photo.file, audio: a.m.voice.file }, sid, { voice: a.m.voice, space: a.m.p.space, more: !!a.steps, teach: teach && { ...teach }, ...(a.base ? { base: a.base, fixKind: a.steps ? "more_steps" : "other_model" } : {}) });
+          if (isPhone) c = await tryPhone(a, sid, { voice: a.m.voice, ...(a.base ? { base: a.base, fixKind: "other_model" } : {}) });
+          else c = await tryRemote(p, { img: photo.file, audio: a.m.voice.file }, sid, { voice: a.m.voice, space: a.m.p.space, more: !!a.steps, teach: teach && { ...teach }, ...(a.base ? { base: a.base, fixKind: a.steps ? "more_steps" : "other_model" } : {}) });
         } else if (a.kind === "fix") {
           c = await tryRemote({ ...PROVIDERS.sync[0], label: "تصليح الفم (LatentSync)" },
             { video: asFile(a.base.blob, "base.mp4"), audio: a.base.voice.file }, sid, { voice: a.base.voice, fixed: true, base: a.base, fixKind: "fix_lips" });
@@ -238,7 +265,11 @@ export async function runBest(job, ctx) {
           c = await tryRemote({ ...PROVIDERS.sync[0], label: "تصليح الفم على المسودّة" },
             { video: asFile(draft.blob, "draft.mp4"), audio: voiceFull.file }, sid, { voice: voiceFull, fixed: true });
         }
-        if (!c) { if (a.kind === "model" && round === 1) { const n = nextModel(); if (n) plan.push(n); } continue; }
+        if (!c) {
+          if (quotaHit && phoneM && phone && !tried.has(PHONE)) plan.unshift({ kind: "model", m: phoneM });
+          else if (a.kind === "model" && round === 1) { const n = nextModel(); if (n) plan.push(n); }
+          continue;
+        }
         await score(c, { audio: c.voice.file, expectSec: voiceFull.duration });
         if (natural(c) || (!PATIENT && (c.score >= GOOD || c.review.action === "accept"))) break;
         const act = c.review.action;

@@ -557,6 +557,7 @@ $("sErrCopy").onclick = async () => {
 $("openSet").onclick = () => { haptic(); openSet(); };
 async function openSet() {
   $("sVer").textContent = VERSION; showErrs();
+  pgUI();
   import("./js/agent.js").then(A => {
     const sel = $("sBrain"), cur = localStorage.getItem("vlm_choice") || "auto";
     sel.replaceChildren(...Object.entries(A.BRAINS).map(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; o.selected = v === cur; return o; }));
@@ -581,6 +582,36 @@ async function openSet() {
   openSheet("setSheet");
 }
 $("sWarm").onclick = async () => { haptic(); const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); toast(r?.waiting || r?.installing ? "🔄 نسخة جديدة تتحضّر..." : "✅ عندك آخر نسخة"); };
+// 🎮 the phone's own GPU: say whether this phone can run it, and download its model only when asked
+const NEED_AR = { WebGPU: "WebGPU", WebCodecs: "WebCodecs (تسجيل الفيديو)", JSPI: "JSPI (متاع Chrome الجديد)", "GPU adapter": "GPU ينجم يخدم" };
+async function pgUI(err = "") {
+  const P = await import("./js/phonegpu.js");
+  const miss = await P.check();
+  $("pgDel").classList.toggle("hidden", !P.ready());
+  if (miss.length) {
+    $("pgState").textContent = "❌ تلفونك (ولا Telegram هوني) ما فيهش: " + miss.map(m => NEED_AR[m] || m).join("، ") + ". جرّب تحلّ التطبيق في Chrome الجديد.";
+    $("pgGet").disabled = true; return;
+  }
+  $("pgState").textContent = P.ready() ? "✅ جاهز: «أحلى نتيجة» تستعملو وحدها مع الموديلات الأخرى." : "✅ تلفونك ينجم يخدمو. حمّل الموديل مرّة برك.";
+  $("pgGet").disabled = P.ready(); $("pgGet").textContent = P.ready() ? "✅ محمّل" : "⬇️ عاود حمّل الموديل (172 MB، مرّة برك)".replace("عاود ", err ? "عاود " : "");
+  if (err) $("pgState").textContent = "❌ " + err + " · اللي تحمّل يقعد، والمرّة الجاية يكمّل.";
+}
+const pgErrAr = m => /fingerprint|failed its check/i.test(m) ? "ملف من الموديل ما تعدّاش التثبيت، ما خزّنّاهش"
+  : /fetch|network|HTTP/i.test(m) ? "الكونكسيون ما خلاتش نحمّل الموديل" : /quota|storage/i.test(m) ? "البلاصة في التلفون ما كفاتش" : m;
+$("pgGet").onclick = async () => {
+  haptic(); const P = await import("./js/phonegpu.js");
+  $("pgGet").disabled = true; $("pgBar").classList.remove("hidden");
+  try {
+    await P.prepare({ onStage: m => { $("pgState").textContent = m; },
+      onDownload: (d, t) => { if (t) { $("pgBar").firstElementChild.style.width = Math.round(100 * d / t) + "%"; $("pgState").textContent = `⬇️ ${(d / 1e6).toFixed(0)} / ${(t / 1e6).toFixed(0)} MB · كل ملف يتثبّت فيه`; } } });
+    haptic("success"); toast("🎮 GPU التلفون جاهز");
+    $("pgBar").classList.add("hidden"); pgUI();
+  } catch (e) { const m = String(e?.message || e); logErr("phonegpu", m); haptic("error"); $("pgBar").classList.add("hidden"); pgUI(pgErrAr(m)); }
+};
+$("pgDel").onclick = async () => {
+  if (!(await ask("نفسخو موديل GPU التلفون (172 MB) من تلفونك؟"))) return;
+  await (await import("./js/phonegpu.js")).forget(); toast("🗑️ تفسخ"); pgUI();
+};
 $("sLearnReset").onclick = async () => {
   if (!(await ask("ننساو اللي تعلّمو التطبيق على الموديلات ونبداو من جديد؟"))) return;
   (await import("./js/learn.js")).reset(); $("sLearn").textContent = "مازال"; $("sLessons").classList.add("hidden"); $("sBoard").classList.add("hidden"); toast("🧠 بدينا من جديد");
