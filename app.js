@@ -323,6 +323,7 @@ async function runJob(job) {
     }
     await db.put("results", rec); await db.del("jobs", job.id);
     haptic("success"); updateCount();
+    autoSave(rec);
     if (botOn() && botReady(rec)) sendToBot(rec, { quiet: true });
     if (fg()) { progEnd(); showResult(rec); }
     else toast(`✅ كمل «${M.name}»${rec.score != null ? " · ⭐ " + rec.score : ""}. تلقاه في 🗂️`, () => openViewer(rec.id));
@@ -408,6 +409,17 @@ $("botTest").onclick = async () => {
   } catch { $("botState").textContent = "❌ السيرفر ما جاوبش. ثبّت في الرابط، ولا استنى دقيقة كان راقد."; }
 };
 $("rBot").onclick = () => sendToBot(current);
+// ⬇️ the finished video goes straight to the phone (on unless turned off in ⚙️)
+const autoOn = () => localStorage.getItem("auto_save") !== "0";
+function autoSave(rec) {
+  if (!autoOn() || !rec || (rec.kind !== "video" && rec.kind !== "model")) return;
+  const t = tg();
+  // inside Telegram only a video with a web address can be saved; one made on the phone needs Chrome or the bot
+  if (t && !rec.remoteUrl) { if (!botOn()) toast("ℹ️ الفيديو هذا تعمل على التلفون، وTelegram ما يخلّيش يتنزّل وحدو. اضغط ⬇️ نزّل في Chrome، ولا شعّل 📨 Rabyebot في ⚙️."); return; }
+  setTimeout(() => saveRec(rec), 600);
+}
+$("autoSave").checked = autoOn();
+$("autoSave").onchange = () => { localStorage.setItem("auto_save", $("autoSave").checked ? "1" : "0"); haptic(); };
 $("vBot").onclick = () => sendToBot(viewing);
 
 $("pCancel").onclick = () => { haptic(); busy.abort?.abort(); };
@@ -469,6 +481,7 @@ async function runLite({ audioCtx: given, label } = {}) {
       secs: Math.round((Date.now() - t0) / 1000), thumb: await thumbOf(files.img, "img") };
     await db.put("results", rec); updateCount(); haptic("success");
     progEnd(); showResult(rec);
+    autoSave(rec);
     if (botOn() && botReady(rec)) sendToBot(rec, { quiet: true });
   } catch (e) {
     if (!e?.cancelled) logErr("lite", e?.message || e);
