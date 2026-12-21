@@ -166,7 +166,10 @@ export async function scoreVideo(blob, { audio, ref, expectSec = 0, useSync = tr
       v.currentTime = times[i];
       await new Promise(r => { v.onseeked = r; setTimeout(r, 2500); });
       x.drawImage(v, 0, 0, W, H);
+      const t0 = performance.now();
       meshes.push(await detect(human, c));
+      // rest as long as the picture took (at least a little), so the phone's graphics chip is busy half the time at most
+      await new Promise(r => setTimeout(r, Math.max(30, Math.min(800, performance.now() - t0))));
       if (i === Math.floor(times.length / 2) && meshes[i]) meshes.sharp = sharpness(c, faceBox(meshes[i]));
       onStage?.(`نقيّم النتيجة... ${Math.round(((i + 1) / times.length) * 100)}%`);
     }

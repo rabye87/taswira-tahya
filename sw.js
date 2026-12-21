@@ -1,6 +1,6 @@
 // Service worker: keeps the whole app on the phone so it opens without internet.
 // The AI models themselves run on Hugging Face and are never cached here.
-const VERSION = "v2.9.0";
+const VERSION = "v2.9.1";
 const SHELL = `taswira-shell-${VERSION}`;
 const RUNTIME = "taswira-runtime";
 const PRECACHE = [
@@ -8,10 +8,17 @@ const PRECACHE = [
   "js/media.js", "js/db.js", "js/remote.js", "js/lite.js", "js/quality.js", "js/pipeline.js", "js/agent.js", "js/learn.js",
   "fonts/Cairo.woff2",
   "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/apple-touch-icon.png", "icons/favicon-64.png",
-  "js/phonegpu.js", "lib/gradio-client.js", "lib/model-viewer.min.js",
+  "js/phonegpu.js", "lib/gradio-client.js",
+];
+// The big libraries (the face model, the 3D viewer) are not downloaded again at every update: that made the
+// first open after an update heavy. They are kept once in their own cache, when first used or a while after
+// opening, quietly, one at a time. Their names never change, so they never need refreshing.
+const LIBS = "taswira-libs-v1";
+const BIG = [
   "lib/human/human.esm.js",
   "lib/human/models/blazeface.json", "lib/human/models/blazeface.bin",
   "lib/human/models/facemesh.json", "lib/human/models/facemesh.bin",
+  "lib/model-viewer.min.js",
 ];
 
 self.addEventListener("install", e => {
@@ -27,7 +34,17 @@ self.addEventListener("activate", e => {
   })());
 });
 
-self.addEventListener("message", e => { if (e.data === "skip") self.skipWaiting(); });
+self.addEventListener("message", e => {
+  if (e.data === "skip") self.skipWaiting();
+  if (e.data === "warm") e.waitUntil((async () => {
+    const c = await caches.open(LIBS);
+    for (const u of BIG) {
+      const url = new URL(u, self.registration.scope).href;
+      if (await c.match(url)) continue;
+      try { const r = await fetch(url); if (r.ok) await c.put(url, r); } catch { return; }
+    }
+  })());
+});
 
 async function cacheFirst(req, name) {
   const cache = await caches.open(name);
@@ -55,6 +72,10 @@ self.addEventListener("fetch", e => {
   }
   if (url.origin !== self.location.origin) return; // Hugging Face etc.: straight to the network
   // the phone-GPU engine's big libraries: kept once fetched, never re-downloaded (their names carry the version)
+  if (url.pathname.includes("/lib/human/") || url.pathname.endsWith("/lib/model-viewer.min.js")) {
+    e.respondWith(cacheFirst(req, LIBS));
+    return;
+  }
   if (url.pathname.includes("/lib/talkinghead/vendor/")) {
     e.respondWith(cacheFirst(req, RUNTIME));
     return;

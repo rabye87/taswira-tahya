@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "2.9.0";
+const VERSION = "2.9.1";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
@@ -187,7 +187,7 @@ function progEnd() {
 }
 
 // ---------------- jobs (outbox) ----------------
-const busy = { running: null, fg: false, abort: null, draftCtx: null };
+const busy = { running: null, fg: false, abort: null, draftCtx: null, held: true };
 const newAudioCtx = () => { const c = new (window.AudioContext || window.webkitAudioContext)(); c.resume?.().catch(() => {}); return c; };
 
 async function enqueue() {
@@ -200,7 +200,7 @@ async function enqueue() {
 }
 
 $("go").onclick = async () => {
-  haptic("medium");
+  haptic("medium"); busy.held = false;
   if (!MODES[mode].remote) return runLite();
   const offline = !navigator.onLine;
   if (offline && mode === "talk") busy.draftCtx = newAudioCtx();
@@ -221,6 +221,9 @@ $("go").onclick = async () => {
 
 async function processQueue() {
   if (busy.running || !navigator.onLine) return renderOutbox();
+  // right after opening, nothing heavy starts by itself: waiting jobs start on a tap, so the app opens light
+  if (busy.held && !busy.fg) return renderOutbox();
+  busy.held = false;
   const jobs = (await db.all("jobs")).filter(j => j.status === "queued").reverse(); // oldest first
   const next = jobs.find(j => j.id === busy.fg) || jobs[0];
   if (!next) { busy.fg = false; refresh(); return renderOutbox(); }
@@ -428,18 +431,20 @@ $("pBg").onclick = () => {
   toast("👍 تكمّل وحدها. خلّي التطبيق محلول، ونقلّك كي تكمل.");
 };
 
+const thumbUrls = [];
 async function renderOutbox() {
   const jobs = (await db.all("jobs").catch(() => [])).filter(j => !(j.id === busy.fg && j.status === "running"));
   $("outbox").classList.toggle("hidden", !jobs.length);
   if (!jobs.length) return;
   $("outboxHint").textContent = navigator.onLine ? "" : "تتبعث وحدها كي ترجع الكونكسيون";
   $("jobs").innerHTML = "";
+  for (const u of thumbUrls.splice(0)) URL.revokeObjectURL(u);
   for (const j of jobs) {
     const M = MODES[j.mode], d = document.createElement("div"); d.className = "job";
     const live = j.status === "running" && busy.running === j.id ? busy.live : null;
-    const st = live ? `🔄 ${live.now || "يخدم..."}` : j.status === "running" ? "⏳ يخدم توّا..." : (j.status === "failed" || j.status === "paused") ? (j.error || "❌ ما خدمتش") : "📥 تستنى الكونكسيون";
+    const st = live ? `🔄 ${live.now || "يخدم..."}` : j.status === "running" ? "⏳ يخدم توّا..." : (j.status === "failed" || j.status === "paused") ? (j.error || "❌ ما خدمتش") : busy.held && navigator.onLine ? "⏸️ تستنّاك: اضغط ▶️ توّا" : "📥 تستنى الكونكسيون";
     d.innerHTML = `<img alt=""><div><b>${M.e} ${M.name}</b><small></small><ul class="wins"></ul></div>`;
-    if (j.thumb) d.querySelector("img").src = URL.createObjectURL(j.thumb);
+    if (j.thumb) { const u = URL.createObjectURL(j.thumb); thumbUrls.push(u); d.querySelector("img").src = u; }
     d.querySelector("small").textContent = st;
     // what it achieved so far, newest first: the person sees the work without waiting on a screen
     if (live) {
@@ -802,6 +807,12 @@ async function initSW() {
       if (busy.fg || busy.running) { toast("🔄 فما نسخة جديدة. اضغط هوني كي تكمل باش تحدّث", () => location.reload()); return; }
       reloaded = true; location.reload();
     });
+    // a while after opening, when the phone is idle, keep the offline face model on the phone (download only, once)
+    setTimeout(() => {
+      const c = navigator.connection;
+      if (document.hidden || !navigator.onLine || c?.saveData || /2g/.test(c?.effectiveType || "")) return;
+      navigator.serviceWorker.ready.then(r => r.active?.postMessage("warm")).catch(() => {});
+    }, 45000);
   } catch (e) { console.warn("sw", e); }
 }
 
@@ -816,7 +827,6 @@ async function start() {
   import("./js/learn.js").then(L => L.restore()).catch(() => {});
   import("./js/phonegpu.js").then(P => { if (P.crashedLastTime()) { logErr("phonegpu", "stopped while working (phone stuck or app closed); auto-use turned off"); toast("🎮 GPU التلفون وقف المرّة اللي فاتت، طفّيناه. تنجم تشعلو من ⚙️."); } }).catch(() => {});
   updateCount(); renderOutbox();
-  if (navigator.onLine) setTimeout(processQueue, 1200);
   // weak connection: try the waiting jobs again every 90 s while the app is open
   setInterval(async () => {
     if (!navigator.onLine || busy.running || document.hidden) return;

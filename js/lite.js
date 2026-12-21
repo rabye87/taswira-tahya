@@ -27,10 +27,13 @@ export async function getHuman(onStage) {
       catch (e) { console.warn("human backend", backend, "failed", e); h = null; }
     }
     if (!h) throw new Error("ما نجمتش نشغّل موديل الوجه على هالتلفون");
+    // give the phone's graphics memory back as soon as each picture is done, instead of keeping it
+    try { h.tf.env().set("WEBGL_DELETE_TEXTURE_THRESHOLD", 0); } catch {}
     return h;
   })().catch(e => { humanP = null; throw e; });
   return humanP;
 }
+
 
 // landmark sets (MediaPipe face mesh, 468 points)
 const LOW_IN = [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308];
