@@ -12,7 +12,8 @@ Secrets / variables (Space settings):
   ENGINE         optional. "off" turns the video engine off (the bot still sends).
   MAX_AUDIO_SEC  optional. Longest voice the engine takes, in seconds (default 12; each second costs minutes of CPU).
   GEMINI_API_KEY optional secret. Turns on the AI agent: it watches each video and makes it again when it isn't good.
-  AGENT_TRIES    optional. Most versions the agent makes of one video (default 2; each one costs minutes of CPU).
+  TEAM           optional. "off" stops the two agents that need no key (the eye and the measurer, on by default).
+  AGENT_TRIES    optional. Most versions the agents make of one video (default 2; each one costs minutes of CPU).
   APP_URL        optional. The app's address for the bot's buttons. Default https://rabye87.github.io/taswira-tahya/
   BOT_CHAT       optional. "off" stops the bot from answering in Telegram (it still sends the app's videos).
 
@@ -82,7 +83,7 @@ def check_init_data(init_data: str) -> dict:
 @app.get("/")
 def health():
     return {"ok": bool(BOT_TOKEN), "engine": bool(BOT_TOKEN) and engine_ok(), "service": "taswira-tahya server",
-            "agent": bool(GEMINI_KEY), "chat": BOT_CHAT and bridge_ok(), "telegram": bridge_ok(), "note": bot_state["note"]}
+            "agent": bool(GEMINI_KEY), "team": TEAM, "chat": BOT_CHAT and bridge_ok(), "telegram": bridge_ok(), "note": bot_state["note"]}
 
 
 def check_request(request: Request, init_data: str) -> int:
@@ -366,6 +367,272 @@ def review(video: Path, photo: Path) -> dict:
     return {"error": "gemini no answer"}
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# 👁️📏 the team: two agents that need no key and run on this server, one look each at every video (TEAM=off: none).
+#   👁️ the eye: Google's face model (MediaPipe face landmarker, the one the engine already uses) on every frame:
+#      the face is still there, the mouth opens with the voice, the face keeps the photo's shape.
+#   📏 the measurer: plain numbers (OpenCV): head shake, a frozen head, the mouth opening with the voice,
+#      the face staying sharp and itself.
+# Each answers like the Gemini agent (score 0-10, accept / calmer / livelier / retake, a short note). The worst problem
+# either one saw decides the fix. With the GEMINI_API_KEY secret, Gemini looks too and has the last word.
+# ---------------------------------------------------------------------------------------------------------------
+TEAM = os.environ.get("TEAM", "on").strip().lower() != "off"
+
+
+def _frames(video: Path, most: int = 180, width: int = 320):
+    """Frames spread over the video (BGR, width px), their times, and the frames per second kept."""
+    import cv2
+    import numpy as np
+    cap = cv2.VideoCapture(str(video))
+    fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+    n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    every = max(1, int(np.ceil(n / most))) if n > 0 else 1
+    frames, times, i = [], [], 0
+    while True:
+        ok, f = cap.read()
+        if not ok:
+            break
+        if i % every == 0:
+            h, w = f.shape[:2]
+            frames.append(cv2.resize(f, (width, max(2, int(h * width / w))), interpolation=cv2.INTER_AREA))
+            times.append(i / fps)
+        i += 1
+    cap.release()
+    return frames, np.array(times), fps / every
+
+
+def _voice(video: Path, times):
+    """How loud the voice is at each frame time (0..1), or None when the video has no voice."""
+    import numpy as np
+    raw = subprocess.run([ffmpeg(), "-loglevel", "error", "-i", str(video), "-vn", "-af", "aresample=async=1:first_pts=0",
+                          "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], capture_output=True, timeout=60).stdout
+    a = np.frombuffer(raw, np.int16).astype(np.float32) / 32768.0
+    if a.size < 16000 * 0.5:
+        return None
+    env = []
+    for t in times:
+        c = int(t * 16000)
+        w = a[max(0, c - 640): c + 640]
+        env.append(float(np.sqrt(np.mean(w * w))) if w.size else 0.0)
+    env = np.array(env)
+    return env if env.max() > 0.01 else None
+
+
+def _sync(mouth, voice, most_lag: int = 3) -> float:
+    """Best correlation between the mouth and the voice, allowing a small delay either way (-1..1)."""
+    import numpy as np
+    m = np.asarray(mouth, np.float64)
+    v = np.asarray(voice, np.float64)
+    best = -1.0
+    for lag in range(-most_lag, most_lag + 1):
+        a, b = (m[lag:], v[:len(v) - lag]) if lag >= 0 else (m[:lag], v[-lag:])
+        if len(a) < 8 or a.std() < 1e-9 or b.std() < 1e-9:
+            continue
+        best = max(best, float(np.corrcoef(a, b)[0, 1]))
+    return best
+
+
+def _scale(x, bad, good):
+    """x from bad (0) to good (10), straight line, kept in 0..10."""
+    return max(0.0, min(10.0, 10.0 * (x - bad) / (good - bad)))
+
+
+def _face_box(frame):
+    """(x, y, w, h) of the biggest face in a frame, or the usual place of a face in a portrait."""
+    import cv2
+    g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    cas = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+    faces = cas.detectMultiScale(g, 1.1, 5, minSize=(g.shape[1] // 8, g.shape[1] // 8))
+    if len(faces):
+        return tuple(int(v) for v in max(faces, key=lambda f: f[2] * f[3])), True
+    h, w = g.shape
+    return (int(w * 0.25), int(h * 0.15), int(w * 0.5), int(w * 0.5)), False
+
+
+def measure(video: Path) -> dict:
+    """📏 the measurer: numbers only. {} when it can't measure."""
+    import cv2
+    import numpy as np
+    frames, times, fps = _frames(video)
+    if len(frames) < 8:
+        return {}
+    gray = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY).astype(np.float32) for f in frames]
+    H, W = gray[0].shape
+    (fx, fy, fw, fh), found = _face_box(frames[0])
+    # the head: where the face is in each frame (phase correlation of the face area, frame to frame)
+    x0, y0 = max(0, fx - fw // 8), max(0, fy - fh // 8)
+    x1, y1 = min(W, fx + fw + fw // 8), min(H, fy + fh + fh // 8)
+    win = cv2.createHanningWindow((x1 - x0, y1 - y0), cv2.CV_32F)
+    pos = [np.zeros(2)]
+    for a, b in zip(gray, gray[1:]):
+        (dx, dy), _ = cv2.phaseCorrelate(a[y0:y1, x0:x1], b[y0:y1, x0:x1], win)
+        pos.append(pos[-1] + np.array([dx, dy]))
+    pos = np.array(pos) / fw                                       # in face widths
+    per_s = max(1.0, fps)
+    moved = float(np.percentile(np.linalg.norm(pos - np.median(pos, 0), axis=1), 90))
+    shake = float(np.median(np.linalg.norm(pos[2:] - 2 * pos[1:-1] + pos[:-2], axis=1))) * per_s
+    # the mouth area, following the head; and the face without the mouth (eyes, nose) to see it stays itself
+    mx0, mx1 = fx + int(fw * 0.3), fx + int(fw * 0.7)
+    my0, my1 = fy + int(fh * 0.66), min(H, fy + int(fh * 0.9))
+    ux0, ux1, uy0, uy1 = fx + int(fw * 0.15), fx + int(fw * 0.85), fy + int(fh * 0.15), fy + int(fh * 0.55)
+    mouth, same, sharp = [], [], []
+    ref_up = gray[0][uy0:uy1, ux0:ux1]
+    sharp0 = cv2.Laplacian(gray[0][fy:fy + fh, fx:fx + fw], cv2.CV_32F).var() + 1e-6
+    for g, p in zip(gray, pos * fw):
+        M = np.float32([[1, 0, -p[0]], [0, 1, -p[1]]])            # undo the head's move
+        g2 = cv2.warpAffine(g, M, (W, H), borderMode=cv2.BORDER_REPLICATE)
+        mouth.append(g2[my0:my1, mx0:mx1])
+        up = g2[uy0:uy1, ux0:ux1]
+        a, b = up - up.mean(), ref_up - ref_up.mean()
+        same.append(float((a * b).sum() / (np.sqrt((a * a).sum() * (b * b).sum()) + 1e-6)))
+        sharp.append(cv2.Laplacian(g2[fy:fy + fh, fx:fx + fw], cv2.CV_32F).var() / sharp0)
+    voice = _voice(video, times)
+    # the mouth's opening: how much of it is dark (the open mouth), and how far it is from its look when the voice
+    # is quietest (a closed mouth); each one followed against the voice
+    quiet = mouth[int(np.argmin(voice))] if voice is not None else mouth[0]
+    dark_line = np.percentile(quiet, 25)
+    dark = np.array([float((m < dark_line).mean()) for m in mouth])
+    away = np.array([float(np.abs(m - quiet).mean()) for m in mouth])
+    sync = (_sync(dark, voice) + _sync(away, voice)) / 2 if voice is not None else None
+    same_low = float(np.percentile(same, 5))
+    sharp_mid = float(np.median(sharp))
+    talk = float(away.std() / (quiet.mean() + 1e-6))
+
+    s_art = min(_scale(same_low, 0.45, 0.85), _scale(sharp_mid, 0.25, 0.7))
+    s_mov = min(_scale(moved, 0.0, 0.008), _scale(-shake, -0.6, -0.15), _scale(-moved, -0.35, -0.15))
+    s_mouth = None if sync is None else min(_scale(sync, 0.25, 0.7), _scale(talk, 0.0, 0.02))
+    parts = [s_art, s_mov] + ([s_mouth] if s_mouth is not None else [])
+    score = round(min(sum(parts) / len(parts), min(parts) + 3), 1)
+    if s_art < 5:
+        act, note = "retake", "الوجه تبدّل ولا تغبّش في بعض اللقطات"
+    elif shake > 0.6 or moved > 0.35:
+        act, note = "calmer", "الراس يترعش ولا يتحرّك برشا"
+    elif s_mouth is not None and s_mouth < 5:
+        act, note = "retake", "الفم ما يمشيش مع الصوت"
+    elif moved < 0.004:
+        act, note = "livelier", "الراس واقف كيف التصويرة"
+    else:
+        act, note = "accept", "الحركة والفم والوجه يمشيو مع بعضهم"
+    return {"who": "measurer", "score": score, "action": act, "note": note,
+            "n": {"sync": None if sync is None else round(sync, 2), "talk": round(talk, 4),
+                  "moved": round(moved, 4), "shake": round(shake, 3), "same": round(same_low, 3),
+                  "sharp": round(sharp_mid, 3), "face": found, "frames": len(frames)}}
+
+
+# 👁️ the eye ------------------------------------------------------------------------------------------------------
+_eye = {"fl": None}
+KEEP = [33, 133, 362, 263, 1, 168, 6, 10, 234, 454, 70, 300]       # eyes, nose, forehead, cheeks, brows: not the mouth
+
+
+def _look(rgb):
+    """MediaPipe's look at one picture: (478x3 landmarks, {blendshape: score}) or (None, {})."""
+    import mediapipe as mp
+    import numpy as np
+    if _eye["fl"] is None:
+        from ampixa_talkinghead.detector import FaceLandmarks
+        _eye["fl"] = FaceLandmarks()
+    res = _eye["fl"].landmarker.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb)))
+    if not res.face_landmarks:
+        return None, {}
+    lm = np.array([[p.x, p.y, p.z] for p in res.face_landmarks[0]], np.float32)
+    bs = {c.category_name: float(c.score) for c in (res.face_blendshapes[0] if res.face_blendshapes else [])}
+    return lm, bs
+
+
+def _shape(lm, wh):
+    """The face's shape from steady points, without place, size and turn (so only the shape is compared)."""
+    import numpy as np
+    p = lm[KEEP, :2] * np.array(wh, np.float32)
+    p = p - p.mean(0)
+    return p / (np.linalg.norm(p) + 1e-9)
+
+
+def _shape_gap(a, b) -> float:
+    """How far two face shapes are after the best turn (Procrustes), 0 = the same."""
+    import numpy as np
+    u, _, vt = np.linalg.svd(a.T @ b)
+    return float(np.linalg.norm(a @ (u @ vt) - b))
+
+
+def eye(video: Path, photo: Path, look=None) -> dict:
+    """👁️ the eye: {} when the face model can't be had."""
+    import cv2
+    import numpy as np
+    look = look or _look
+    frames, times, fps = _frames(video, most=120, width=384)
+    if len(frames) < 8:
+        return {}
+    ph = cv2.imread(str(photo))
+    if ph is None:
+        return {}
+    ph = cv2.resize(ph, (640, max(2, int(ph.shape[0] * 640 / ph.shape[1]))), interpolation=cv2.INTER_AREA)
+    lm0, _ = look(cv2.cvtColor(ph, cv2.COLOR_BGR2RGB))
+    ref = _shape(lm0, (ph.shape[1], ph.shape[0])) if lm0 is not None else None
+    jaw, blink, gaps, seen = [], [], [], 0
+    for f in frames:
+        lm, bs = look(cv2.cvtColor(f, cv2.COLOR_BGR2RGB))
+        if lm is None:
+            jaw.append(np.nan)
+            continue
+        seen += 1
+        jaw.append(bs.get("jawOpen", 0.0))
+        blink.append((bs.get("eyeBlinkLeft", 0.0) + bs.get("eyeBlinkRight", 0.0)) / 2)
+        if ref is not None:
+            gaps.append(_shape_gap(ref, _shape(lm, (f.shape[1], f.shape[0]))))
+    found = seen / len(frames)
+    jaw = np.array(jaw, np.float64)
+    if np.isnan(jaw).all():
+        return {"who": "eye", "score": 2.0, "action": "retake", "note": "ما لقيتش الوجه في الفيديو",
+                "n": {"found": 0.0}}
+    jaw = np.where(np.isnan(jaw), np.nanmedian(jaw), jaw)
+    voice = _voice(video, times)
+    sync = _sync(jaw, voice) if voice is not None else None
+    jaw_range = float(np.percentile(jaw, 90) - np.percentile(jaw, 10))
+    gap = float(np.percentile(gaps, 95)) if gaps else None
+    blinked = bool(blink) and max(blink) > 0.35
+    s_found = _scale(found, 0.6, 0.95)
+    s_same = 10.0 if gap is None else _scale(-gap, -0.12, -0.04)
+    s_mouth = None if sync is None else min(_scale(sync, 0.25, 0.7), _scale(jaw_range, 0.0, 0.06))
+    parts = [s_found, s_same] + ([s_mouth] if s_mouth is not None else [])
+    score = sum(parts) / len(parts)
+    if times[-1] > 4 and not blinked:
+        score -= 0.5
+    score = round(max(0.0, min(min(parts) + 3, score)), 1)
+    if s_found < 5:
+        act, note = "retake", "الوجه يضيع في بعض اللقطات"
+    elif s_same < 5:
+        act, note = "retake", "الوجه ما عادش يشبه التصويرة"
+    elif s_mouth is not None and s_mouth < 5:
+        act, note = "retake", "الفم ما يتحلّش مع الكلام" if jaw_range < 0.02 else "الفم ما يمشيش مع الصوت"
+    else:
+        act, note = "accept", "الوجه هو هو والفم يحكي مع الصوت" + ("" if blinked or times[-1] <= 4 else "، أما ما يرمشش")
+    return {"who": "eye", "score": score, "action": act, "note": note,
+            "n": {"found": round(found, 2), "sync": None if sync is None else round(sync, 2),
+                  "jaw": round(jaw_range, 3), "gap": None if gap is None else round(gap, 3), "blink": blinked}}
+
+
+def team_review(video: Path, photo: Path) -> dict:
+    """The team's word on one video: each agent's look, then one score and one action for the next step."""
+    looks = []
+    for who, fn in (("eye", lambda: eye(video, photo)), ("measurer", lambda: measure(video))):
+        try:
+            r = fn()
+        except Exception as e:  # noqa: BLE001  one agent failing never stops the video
+            r = {"who": who, "error": type(e).__name__ + ": " + str(e)[:120]}
+        looks.append(r)
+    ok = [r for r in looks if "score" in r]
+    if not ok:
+        return {"looks": looks}
+    score = round(sum(r["score"] for r in ok) / len(ok), 1)
+    # the worst problem either agent saw decides the fix: broken > shaking > frozen
+    order = {"retake": 0, "calmer": 1, "livelier": 2, "accept": 3}
+    worst = min(ok, key=lambda r: (order[r["action"]], r["score"]))
+    act = worst["action"]
+    if act != "accept" and worst["score"] >= 7:                     # a small doubt from one agent: keep it
+        act = "accept"
+    return {"score": score, "action": act, "note": worst["note"], "looks": looks}
+
+
 def start_head() -> float:
     """Head motion to start from: what the agent accepted before, or the engine's default."""
     h = list(learned["heads"])
@@ -385,21 +652,50 @@ def next_fix(r: dict, head: float, seed: int):
     return "retake", head, seed + 7
 
 
+def look_at(job: dict, out: Path) -> dict:
+    """Everyone's look at one version, each shown in the chat; one word back: score, action, note."""
+    photo = Path(job["dir"]) / "photo.in"
+    t, g = {}, {}
+    if TEAM:
+        step(job, "👁️📏 الفريق يتفرّج في الفيديو")
+        t = team_review(out, photo)
+        lines = [f"{'👁️ العين' if x['who'] == 'eye' else '📏 المقياس'}: "
+                 + (f"⭐ {x['score']:.0f}/10 · {x['note']}" if "score" in x else "ما نجمتش نتفرّج المرّة هاذي")
+                 for x in t.get("looks", []) if x]
+        for i, line in enumerate(lines):
+            if i == 0:
+                job["now"] = line
+            else:
+                step(job, line)
+    if GEMINI_KEY:
+        step(job, "🤖 الأستاذ Gemini يتفرّج في الفيديو")
+        g = review(out, photo)
+        if "score" in g:
+            job["now"] = f"🤖 الأستاذ Gemini: ⭐ {g['score']:.0f}/10" + (f" · {g['note']}" if g.get("note") else "")
+    if "score" in g:                                      # Gemini has the last word, the team's numbers count too
+        r = dict(g)
+        if "score" in t:
+            r["score"] = round((g["score"] + t["score"]) / 2, 1)
+            if t["action"] == "retake" and t["score"] < 5 and g["action"] == "accept":
+                r["action"], r["note"] = "retake", t["note"]
+        return r
+    if "score" in t:
+        return {k: t[k] for k in ("score", "action", "note")}
+    return g
+
+
 def make_best(job: dict) -> Path:
-    """One video, or several when the agent asks for a fix; the best one wins."""
+    """One video, or several when the agents ask for a fix; the best one wins."""
     head = job.get("head") if job.get("head") is not None else start_head()
     seed = job.get("seed", 1)
-    tries = AGENT_TRIES if GEMINI_KEY else 1
+    agents = TEAM or bool(GEMINI_KEY)
+    tries = AGENT_TRIES if agents else 1
     job["tries"] = tries
     best, best_r, last_fix, last_score = None, {}, None, None
     for t in range(1, tries + 1):
         job.update(**{"try": t, "head_now": head, "seed_now": seed, "p0": (t - 1) / tries, "pw": 1 / tries})
         out = render(job)
-        if GEMINI_KEY:
-            step(job, "🤖 العون الذكي يتفرّج في الفيديو")
-        r = review(out, Path(job["dir"]) / "photo.in") if GEMINI_KEY else {}
-        if "score" in r:  # the look becomes its result
-            job["now"] = f"🤖 العون عطاه ⭐ {r['score']:.0f}/10" + (f": {r['note']}" if r.get("note") else "")
+        r = look_at(job, out) if agents else {}
         if last_fix and "score" in r and last_score is not None:
             f = learned["fixes"][last_fix]
             f[0] += 1
@@ -430,7 +726,7 @@ def caption_for(job: dict) -> str:
     if "score" in r:
         c += f"\n🤖 ⭐ {r['score']:.0f}/10 · {r.get('note', '')}"
         if r.get("tries", 1) > 1:
-            c += f"\n🔁 العون عمل {r['tries']} نسخ وخلّالك الأحلى"
+            c += f"\n🔁 الفريق عمل {r['tries']} نسخ وخلّالك الأحلى"
     return c
 
 
@@ -613,7 +909,7 @@ TXT_HELP = ("🧭 كيفاش:\n"
             "📸 ابعث تصويرة الوجه (قدّام، ضوء باهي، فم مسكّر)\n"
             "🎤 ومبعد رسالة صوتية حتى {sec} ثانية\n"
             "⏳ الفيديو ياخذ دقايق، ونكتبلك كل خطوة والنسبة المئوية\n"
-            "🤖 العون الذكي يتفرّج فيه ويعاودو كي ما يطلعش طبيعي\n\n"
+            "👁️📏 فريق العونين يتفرّج في كل فيديو ويعاودو كي ما يطلعش طبيعي\n\n"
             "/new فيديو جديد · /help المعاونة")
 
 

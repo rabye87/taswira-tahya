@@ -14,8 +14,10 @@ One Space does three jobs:
    minutes (it installs the engine); the engine's model files download once in the background after it starts.
 3. Settings → Variables and secrets → New secret `BOT_TOKEN` = Rabyebot's token from @BotFather.
    Optional variable `ALLOWED_USERS` = your Telegram user id, so only you can use it.
-   Optional secret `GEMINI_API_KEY` (free, Google AI Studio) turns on 🤖 the AI agent: it watches each video and makes it
-   again with a fix when it isn't natural (`AGENT_TRIES`, default 2).
+   👁️📏 Two agents need no key and are on by default (`TEAM=off` stops them): the eye (Google's MediaPipe face model,
+   the one the engine already uses) and the measurer (OpenCV numbers: head shake, frozen head, mouth with the voice,
+   face sharp and itself). They look at each video and make it again with a fix when it isn't natural
+   (`AGENT_TRIES`, default 2). Optional secret `GEMINI_API_KEY` (free, Google AI Studio) adds 🤖 Gemini, with the last word.
 4. When the Space says Running, copy its direct URL (`https://<user>-taswira-bot.hf.space`)
    into the app, opened from Rabyebot: ⚙️ → 📨 سرفارك → paste → 🔎. It should say the video engine is there.
 
