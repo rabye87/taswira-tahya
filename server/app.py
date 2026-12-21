@@ -7,14 +7,15 @@ import os
 import urllib.request
 from pathlib import Path
 
-COMMIT = "b6da881"
+COMMIT = "e971b22"
 REPO = "https://raw.githubusercontent.com/rabye87/taswira-tahya"
 FILES = {
-    "bot_sender.py": "bb7c17c37b0e56f18c230feb9af09e991d765880a8e127878cc5e4c8a6f15764",
+    "bot_sender.py": "ab01713257dcaab33ea016ee099ad2c2101053dffffc12821d2a586f51ca9925",
     "lipsync.py": "88f5ca97076cfbf051a3c91229b9af7070bb176bc1bc93696beea8d3b678e8d2",
     "latentsync_remote.py": "3d77ea82d16abc660eb65c6881906e8ac8d0a8e6254e162723b1317b9b1be40a",
-    "lipsync_agent.py": "6a272bc8f38424ea64460894a2c07a3fbfd84b4dbb6fdf5a5a049f233647eaae",
-    "mesh_lipsync.py": "cb907a353b5d74f314647ad1a977a213df029185ede949a29ec9b7230da201aa",
+    "lipsync_agent.py": "096d3b81ef773a2964525a264e758c698154eb31af5470bde6651d1bcbba92c9",
+    "mesh_lipsync.py": "55b0d2a212b6b829db58bdf39a530062d47334f2a853d5322ad6f239e61c1f43",
+    "watch_learn.py": "6e70f08561a373f5b7c140a6ed3382361db747dcbcbce0847556a43631b95f2c",
     "watch.html": "4cc3adbf15ce1e20657b7dec192e6bcb34e5ec9541025cd2fd05b4490d994712",
 }
 
