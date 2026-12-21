@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>👄 يحكي فيديو · الـ agent يخدم</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0f1115;--panel:#171a21;--panel2:#1f232c;--line:#2a2f3a;--text:#e9edf5;--mute:#8b93a5;--acc:#6c8cff;
+--ok:#36c690;--work:#ffb547;--fix:#b07cff;--warn:#ff6b6b;--wait:#3a404d}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:Cairo,system-ui,sans-serif}
+header{position:sticky;top:0;z-index:5;background:rgba(15,17,21,.92);backdrop-filter:blur(8px);padding:10px 14px 8px;
+border-bottom:1px solid var(--line)}
+.top{display:flex;align-items:center;gap:10px}
+.top h1{font-size:17px;margin:0;font-weight:800;flex:1}
+.pct{font-weight:800;font-size:15px;color:var(--acc)}
+.bar{height:5px;background:var(--wait);border-radius:4px;margin-top:8px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--ok));transition:width .6s}
+.now{font-size:13px;color:var(--mute);margin-top:4px;min-height:20px}
+main{max-width:980px;margin:0 auto;padding:12px}
+.monitor{position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/10;display:flex;
+align-items:center;justify-content:center;border:1px solid var(--line)}
+.monitor img,.monitor video{max-width:100%;max-height:100%;display:block}
+.badge{position:absolute;top:10px;left:10px;font-size:12px;font-weight:800;padding:2px 8px;border-radius:6px;
+background:var(--warn);color:#fff;direction:ltr}
+.badge.done{background:var(--ok)}
+.cap{position:absolute;bottom:0;left:0;right:0;padding:8px 12px;font-size:13px;background:linear-gradient(transparent,rgba(0,0,0,.8))}
+.empty{color:var(--mute);font-size:14px}
+.tlwrap{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 10px 12px}
+.tlhead{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);margin-bottom:6px}
+.tl{direction:ltr;position:relative}
+.ruler{position:relative;height:16px;margin-left:62px;font-size:10px;color:var(--mute)}
+.ruler span{position:absolute;top:0;transform:translateX(-50%)}
+.track{display:flex;align-items:stretch;margin-top:6px}
+.lab{width:56px;flex:none;margin-right:6px;font-size:11px;color:var(--mute);display:flex;align-items:center;
+justify-content:center;background:var(--panel2);border-radius:8px;text-align:center;line-height:1.2}
+.lane{position:relative;flex:1;height:46px;background:var(--panel2);border-radius:8px;overflow:hidden}
+.lane.v{height:54px}.lane.p{height:58px}
+.lane.v img{width:100%;height:100%;object-fit:cover;display:block;opacity:.9}
+canvas{width:100%;height:100%;display:block}
+.clip{position:absolute;top:4px;bottom:4px;border-radius:7px;overflow:hidden;border:2px solid transparent;
+display:flex;align-items:flex-end;font-size:11px;font-weight:800;color:#fff;background:var(--wait)}
+.clip img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.55}
+.clip b{position:relative;padding:1px 5px;background:rgba(0,0,0,.55);border-radius:0 6px 0 0}
+.clip.work{border-color:var(--work);background:repeating-linear-gradient(45deg,#4a3a1d 0 8px,#5c4722 8px 16px);
+animation:mv 1s linear infinite;background-size:22px 22px}
+.clip.done{border-color:var(--ok)}
+.clip.fixed{border-color:var(--fix)}
+.clip.bad{border-color:var(--warn)}
+@keyframes mv{to{background-position:22px 0}}
+.play{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--warn);left:62px;pointer-events:none;
+transition:left .5s;box-shadow:0 0 6px var(--warn)}
+.agent{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px}
+.agent h2{font-size:15px;margin:0 0 8px;font-weight:800}
+.card{display:flex;gap:10px;padding:10px;border-radius:12px;background:var(--panel2);margin-top:8px;
+border-right:4px solid var(--line);animation:in .35s ease}
+@keyframes in{from{opacity:0;transform:translateY(6px)}}
+.card.now{border-right-color:var(--work)}.card.done{border-right-color:var(--ok)}
+.card.fix{border-right-color:var(--fix)}.card.warn{border-right-color:var(--warn)}
+.ic{width:26px;height:26px;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;
+font-size:14px;background:var(--line)}
+.card.now .ic{border:3px solid var(--work);border-top-color:transparent;animation:sp 1s linear infinite;background:none}
+@keyframes sp{to{transform:rotate(360deg)}}
+.body{flex:1;min-width:0}
+.ti{font-weight:800;font-size:14px}
+.tx{font-size:13px;color:var(--mute);margin-top:2px}
+.nums{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.nums span{font-size:12px;background:var(--line);border-radius:6px;padding:1px 8px}
+.nums span b{color:var(--text)}
+.imgs{display:flex;gap:6px;margin-top:8px;overflow-x:auto;align-items:flex-start}
+.imgs img{flex:none;max-height:150px;max-width:100%;width:auto;height:auto;object-fit:contain;border-radius:8px;display:block;cursor:zoom-in;background:#000}
+.tag{font-size:11px;color:var(--mute);margin-right:auto}
+.legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--mute);margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-left:4px;vertical-align:-1px}
+#zoom{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;align-items:center;justify-content:center;z-index:9}
+#zoom img{max-width:96vw;max-height:92vh}
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><h1>👄 يحكي فيديو · الـ agent يخدم</h1><span class="pct" id="pct">0%</span></div>
+  <div class="bar"><i id="bar"></i></div>
+  <div class="now" id="now">…</div>
+</header>
+<main>
+  <div class="monitor" id="mon"><div class="empty">نستنّاو أوّل صورة…</div></div>
+
+  <div class="tlwrap">
+    <div class="tlhead"><span>🎞️ الـ timeline</span><span id="dur"></span></div>
+    <div class="tl" id="tl">
+      <div class="ruler" id="ruler"></div>
+      <div class="track"><div class="lab">🎬<br>فيديو</div><div class="lane v" id="vlane"></div></div>
+      <div class="track"><div class="lab">🎤<br>صوت</div><div class="lane"><canvas id="wave"></canvas></div></div>
+      <div class="track"><div class="lab">👄<br>قطع</div><div class="lane p" id="plane"></div></div>
+      <div class="play" id="play"></div>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--wait)"></i>تستنّى</span>
+      <span><i style="background:var(--work)"></i>تتخدم</span>
+      <span><i style="background:var(--ok)"></i>كملت</span>
+      <span><i style="background:var(--fix)"></i>صلّحها الـ agent</span>
+      <span><i style="background:var(--warn)"></i>الفم ما مشاش مع الصوت</span>
+    </div>
+  </div>
+
+  <div class="agent">
+    <h2>🤖 الـ agent: شنوّة يعمل</h2>
+    <div id="cards"></div>
+  </div>
+</main>
+<div id="zoom" onclick="this.style.display='none'"><img id="zimg" alt=""></div>
+<script>
+const base = location.pathname.replace(/\/$/, "");
+const icon = {done: "✓", fix: "🔧", warn: "⚠️", now: ""};
+let last = "", shownVideo = false;
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c])); }
+function img(n) { return `${base}/img/${encodeURIComponent(n)}`; }
+function zoom(src) { document.getElementById("zimg").src = src; document.getElementById("zoom").style.display = "flex"; }
+
+function drawWave(t) {
+  const c = document.getElementById("wave"), r = c.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  c.width = r.width * dpr; c.height = r.height * dpr;
+  const g = c.getContext("2d"), w = c.width, h = c.height, wave = t.wave || [], dur = t.dur || 1;
+  g.clearRect(0, 0, w, h);
+  const cols = ["#6c8cff", "#36c690", "#ffb547", "#b07cff", "#4fd1e0", "#ff8fa3"];
+  const cuts = t.cuts || [0, dur];
+  for (let i = 0; i < cuts.length - 1; i++) {
+    g.fillStyle = cols[i % 6] + "22"; g.fillRect(cuts[i] / dur * w, 0, (cuts[i + 1] - cuts[i]) / dur * w, h);
+  }
+  for (let i = 0; i < wave.length; i++) {
+    const x = i / wave.length * w, y = Math.max(1, wave[i] * (h / 2 - 3));
+    const t0 = i / wave.length * dur; let k = 0; while (k < cuts.length - 2 && t0 >= cuts[k + 1]) k++;
+    g.fillStyle = cols[k % 6]; g.fillRect(x, h / 2 - y, Math.max(1, w / wave.length - 1), y * 2);
+  }
+  g.fillStyle = "#ff6b6b";
+  for (let i = 1; i < cuts.length - 1; i++) g.fillRect(cuts[i] / dur * w - dpr, 0, 2 * dpr, h);
+}
+
+function render(s) {
+  const t = s.timeline || {}, dur = t.dur || 0;
+  const pct = s.state === "done" ? 100 : Math.min(99, Math.round((s.progress || 0) * 100));
+  document.getElementById("pct").textContent = s.state === "failed" ? "❌" : pct + "%";
+  document.getElementById("bar").style.width = pct + "%";
+  document.getElementById("now").textContent = s.state === "failed" ? "❌ ما كمّلش: " + (s.error || "") :
+    s.state === "done" ? "✅ كمل! الفيديو في التلغرام وهوني فوق" : s.state === "queued" ? "⏳ يستنّى دورو…" : (s.now || "…");
+  document.getElementById("dur").textContent = dur ? dur.toFixed(1) + " ثانية" : "";
+  // ruler
+  if (dur) {
+    const step = dur > 20 ? 5 : dur > 8 ? 2 : 1; let h = "";
+    for (let x = 0; x <= dur + 0.01; x += step) h += `<span style="left:${x / dur * 100}%">${x}s</span>`;
+    document.getElementById("ruler").innerHTML = h;
+  }
+  if (t.strip) document.getElementById("vlane").innerHTML = `<img src="${img(t.strip)}" alt="">`;
+  drawWave(t);
+  // pieces
+  const cuts = t.cuts || [], P = t.pieces || [];
+  let ph = "";
+  P.forEach((p, i) => {
+    const a = cuts[i], b = cuts[i + 1]; if (a == null || b == null) return;
+    const bad = p.state !== "work" && p.sync != null && (p.talk ?? 1) > 0.4 && p.sync < 0.35;
+    const cls = p.state + (bad ? " bad" : "");
+    ph += `<div class="clip ${cls}" style="left:${a / dur * 100}%;width:calc(${(b - a) / dur * 100}% - 3px)">` +
+      (p.img ? `<img src="${img(p.img)}" alt="">` : "") +
+      `<b>${i + 1}${p.sync != null && (p.talk ?? 1) > 0.4 ? " · " + p.sync.toFixed(2) : p.sync != null ? " · سكات" : ""}</b></div>`;
+  });
+  document.getElementById("plane").innerHTML = ph;
+  const lane = document.getElementById("plane").getBoundingClientRect(), tl = document.getElementById("tl").getBoundingClientRect();
+  const play = document.getElementById("play");
+  play.style.display = s.state === "working" && dur ? "block" : "none";
+  if (dur) play.style.left = (lane.left - tl.left + (t.playhead || 0) / dur * lane.width) + "px";
+  // agent cards
+  let ch = "";
+  for (const it of s.items || []) {
+    const nums = Object.entries(it.nums || {}).map(([k, v]) => `<span>${esc(k)}: <b>${esc(v)}</b></span>`).join("");
+    const ims = (it.images || []).map(n => `<img src="${img(n)}" onclick="zoom(this.src)" alt="">`).join("");
+    ch += `<div class="card ${it.state}"><div class="ic">${icon[it.state] ?? ""}</div><div class="body">` +
+      `<div class="ti">${esc(it.title)}</div>${it.text ? `<div class="tx">${esc(it.text)}</div>` : ""}` +
+      (nums ? `<div class="nums">${nums}</div>` : "") + (ims ? `<div class="imgs">${ims}</div>` : "") + `</div></div>`;
+  }
+  const cards = document.getElementById("cards");
+  if (cards.innerHTML !== ch) { cards.innerHTML = ch; }
+  // monitor: the finished video, else the newest picture
+  const mon = document.getElementById("mon");
+  if (s.state === "done" && s.video && !shownVideo) {
+    shownVideo = true;
+    mon.innerHTML = `<video src="${base}/video" controls playsinline preload="metadata"></video><span class="badge done">FINAL</span>`;
+  } else if (!shownVideo) {
+    let newest = null, cap = "";
+    for (const it of s.items || []) if ((it.images || []).length) { newest = it.images[it.images.length - 1]; cap = it.title; }
+    if (newest) mon.innerHTML = `<img src="${img(newest)}" alt=""><span class="badge">LIVE</span><div class="cap">${esc(cap)}</div>`;
+  }
+}
+
+async function tick() {
+  try {
+    const r = await fetch(base + "/stages.json", {cache: "no-store"});
+    if (r.ok) {
+      const s = await r.json(), k = JSON.stringify(s);
+      if (k !== last) { last = k; render(s); }
+      if (s.state === "done" || s.state === "failed") return;
+    }
+  } catch (e) {}
+  setTimeout(tick, 1500);
+}
+addEventListener("resize", () => last && render(JSON.parse(last)));
+tick();
+</script>
+</body>
+</html>

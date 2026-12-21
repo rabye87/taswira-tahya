@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "2.14.0";
+const VERSION = "2.16.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
@@ -28,7 +28,7 @@ const MODES = {
            tip: "يخدم كامل على تلفونك: يلقى الوجه ويحرّك الفم والعينين والراس مع صوتك. أسرع وبلا إنترنت، أما الحركة أبسط من «يحكي»." },
   sync:  { e: "👄", name: "يحكي فيديو", sub: "فيديو + صوت ← lip-sync", needs: ["video", "audio"], remote: true, kind: "video",
            vid: "🎬 فيديو حقيقي لشخص", vidHint: "وجهو يبان، 3 لـ 10 ثواني",
-           tip: "الحركة حقيقية من الفيديو، والموديل يبدّل الفم برك باش يحكي بالصوت الجديد. يلزمو إنترنت." },
+           tip: "الحركة حقيقية من الفيديو، والموديل يبدّل الفم برك باش يحكي بالصوت الجديد. مع سرفارك: يتعمل غادي (حتى 30 ثانية صوت، دقيقة خدمة لكل ثانية) والفيديو يجيك في Telegram. يلزمو إنترنت." },
   mimic: { e: "🎭", name: "يقلّد", sub: "تصويرة + فيديو حركة", needs: ["img", "video"], remote: true, kind: "video",
            vid: "🎬 فيديو وجه يتحرّك", vidHint: "صوّر روحك، 3 لـ 10 ثواني",
            tip: "التصويرة تعاود نفس حركات الوجه اللي في الفيديو. كل ما الفيديو أوضح، الحركة أطبع. يلزمو إنترنت." },
@@ -216,6 +216,8 @@ const srvOn = () => okUrl(botUrl()) && localStorage.getItem("server_engine") ===
 // 🪶 light: with the server set, a talking video is made only there. The phone sends two files and rests;
 // Rabyebot brings the video to Telegram, so the app can be closed. (Off in ⚙️ = the phone helps as before.)
 const lightOn = () => srvOn() && localStorage.getItem("srv_light") !== "0";
+// 👄 «يحكي فيديو» on the person's own server (no GPU quota): used whenever the server has it
+const srvSync = () => okUrl(botUrl()) && localStorage.getItem("server_lipsync") === "1" && !!tg()?.initData;
 // can the server reach Telegram to send the video? (Hugging Face blocks it unless the Cloudflare relay is set)
 const srvTg = () => botOn() && localStorage.getItem("server_tg") !== "0";
 const quotaMsg = t => `⏳ الـ GPU البلاش يرجع ${fmtAt(t)}. اضغط 🔁 عاود وقتها.`;
@@ -299,6 +301,7 @@ function stageText(s, etaRef) {
 
 async function runJob(job) {
   if (job.mode === "talk" && (job.srv || lightOn()) && srvOn()) return handToServer(job);
+  if (job.mode === "sync" && srvSync()) return handToServer(job);
   const remote = await import("./js/remote.js");
   const { isQuota, isAsleep, isNetwork, errText } = remote;
   busy.running = job.id; job.status = "running"; await db.put("jobs", job); renderOutbox();
@@ -426,11 +429,13 @@ async function smallPhoto(f) {
 }
 async function handToServer(job) {
   const S = await import("./js/server.js");
-  busy.running = job.id; job.status = "running"; await db.put("jobs", job); srvLive[job.id] = "📤 نبعثو التصويرة والصوت لسرفارك..."; renderOutbox();
+  busy.running = job.id; job.status = "running"; await db.put("jobs", job); srvLive[job.id] = job.mode === "sync" ? "📤 نبعثو الفيديو والصوت لسرفارك..." : "📤 نبعثو التصويرة والصوت لسرفارك..."; renderOutbox();
   try {
     const M = MODES[job.mode];
     job.tg = srvTg();
-    job.srvId = await S.start(await smallPhoto(job.files.img), job.files.audio, { tg: job.tg, caption: `✅ ${M.e} ${M.name} · 🖥️ تعمل على سرفارك · تصويرة تحيا` });
+    const cap = `✅ ${M.e} ${M.name} · 🖥️ تعمل على سرفارك · تصويرة تحيا`;
+    job.srvId = job.mode === "sync" ? await S.startSync(job.files.video, job.files.audio, { tg: job.tg, caption: cap })
+      : await S.start(await smallPhoto(job.files.img), job.files.audio, { tg: job.tg, caption: cap });
     job.status = "server"; job.srvAt = Date.now(); job.error = null; await db.put("jobs", job);
     srvLive[job.id] = "🖥️ وصلت لسرفارك" + (job.tg ? " · تنجم تسكّر، الفيديو يجيك في Telegram" : "");
   } catch (e) {
@@ -454,6 +459,7 @@ async function srvPoll() {
   for (const j of mine) {
     let s;
     try { s = await S.status(j.srvId); } catch (e) { srvLive[j.id] = "🖥️ سرفارك ما جاوبش توّا، نعاودو نسألو بعد شوية"; continue; }
+    if (s.watch && !j.watch && /^\/watch\/[\w-]+\/[0-9a-f]+$/.test(s.watch)) { j.watch = botUrl() + s.watch; await db.put("jobs", j); renderOutbox(); }
     if (s.state === "queued") srvLive[j.id] = s.ahead ? `⏳ في الصف متاع سرفارك (${s.ahead} قبلك)` : "⏳ سرفارك يحضّر...";
     else if (s.state === "working") srvLive[j.id] = `🖥️ سرفارك يخدم ${Math.round((s.progress || 0) * 100)}% · ${Math.round((s.seconds || 0) / 60)} دق`
       + (s.tries > 1 ? ` · 🤖 نسخة ${s.try} من ${s.tries}` : "") + (j.tg ? " · تنجم تسكّر، يجيك في Telegram" : "");
@@ -588,6 +594,11 @@ async function renderOutbox() {
     if (j.status === "server") {
       const x = document.createElement("button"); x.className = "pill ghost"; x.textContent = "✖️";
       x.onclick = async () => { (await import("./js/server.js")).cancel(j.srvId); await db.del("jobs", j.id); delete srvLive[j.id]; renderOutbox(); toast("✖️ بطّلناها"); };
+      if (j.watch) {
+        const w = document.createElement("button"); w.className = "pill"; w.textContent = "👀 المراحل";
+        w.onclick = () => { haptic(); const t = tg(); t?.openLink ? t.openLink(j.watch) : window.open(j.watch, "_blank"); };
+        d.append(w);
+      }
       d.append(x);
     } else if (j.status !== "running") {
       const retry = document.createElement("button"); retry.className = "pill ghost"; retry.textContent = j.status === "failed" || j.status === "paused" ? "🔁 عاود" : "▶️ توّا";

@@ -19,13 +19,14 @@ export async function check(timeoutMs = 60000) {
     const r = await fetch(base() + "/", { cache: "no-store", signal: AbortSignal.timeout(timeoutMs) });
     const j = await r.json();
     localStorage.setItem("server_engine", j.engine ? "1" : "0");
+    localStorage.setItem("server_lipsync", j.lipsync ? "1" : "0"); // «👄 يحكي فيديو» on the server
     if (typeof j.telegram === "boolean") localStorage.setItem("server_tg", j.telegram ? "1" : "0"); // can it reach Telegram
     return !!j.engine;
   } catch { return localStorage.getItem("server_engine") === "1"; }
 }
 
 const WHY = { 401: "التطبيق لازمو يتحلّ من جديد من Rabyebot", 403: "السرفار ما قبلش (شوف ALLOWED_USERS)", 413: "التصويرة ولا الصوت كبار برشا",
-  415: "التصويرة لازمها jpg ولا png", 429: "سرفارك عندو خدمتين يستنّاو ولا عمل برشا فيديوات اليوم", 503: "محرّك الفيديو موش مركّب في سرفارك" };
+  415: "التصويرة لازمها jpg ولا png، والفيديو mp4 ولا mov", 429: "سرفارك عندو خدمتين يستنّاو ولا عمل برشا فيديوات اليوم", 503: "محرّك الفيديو موش مركّب في سرفارك" };
 
 const voiceName = v => "voice." + ((v.type || "").includes("wav") ? "wav" : (v.type || "").includes("mpeg") ? "mp3"
   : (v.type || "").includes("mp4") || (v.type || "").includes("m4a") ? "m4a" : (v.type || "").includes("ogg") ? "ogg" : "webm");
@@ -42,6 +43,16 @@ export async function start(photo, voice, { seed = 1, head, tg = false, caption 
   fd.append("voice", voice, voiceName(voice));
   const r = await fetch(base() + "/render", { method: "POST", body: fd, signal });
   if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(WHY[r.status] || d.detail || "HTTP " + r.status), { status: r.status, off: r.status === 503 || r.status === 403 }); }
+  return (await r.json()).id;
+}
+// 👄 a video + a voice: the server redraws the mouth so it speaks the voice (no GPU, no daily limit)
+export async function startSync(video, voice, { tg = false, caption = "", signal } = {}) {
+  const fd = new FormData();
+  fd.append("init_data", initData()); fd.append("tg", tg ? "1" : "0"); fd.append("caption", caption);
+  fd.append("video", video, "video." + (/webm/.test(video.type || "") ? "webm" : /quicktime/.test(video.type || "") ? "mov" : "mp4"));
+  fd.append("voice", voice, voiceName(voice));
+  const r = await fetch(base() + "/lipsync", { method: "POST", body: fd, signal });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(r.status === 413 ? "الفيديو فوق 40 MB ولا الصوت فوق 15 MB" : WHY[r.status] || d.detail || "HTTP " + r.status), { status: r.status }); }
   return (await r.json()).id;
 }
 // where a video handed to the server stands (gone: the server restarted, or the video was kept longer than it keeps them)

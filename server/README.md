@@ -42,3 +42,49 @@ A free Space sleeps after 48 hours with no use; the next request wakes it (about
 
 The engine is [Ampixa talkinghead](https://github.com/Ampixa/talkinghead) (Apache-2.0), pinned to the reviewed commit,
 with its ONNX Runtime CPU renderer; its weights come from its own Hugging Face repo at the version the package pins.
+
+## 👄 يحكي فيديو: a video + a voice → the same video speaking the voice
+
+Upload `lipsync.py`, `latentsync_remote.py`, `lipsync_agent.py` and `watch.html` next to `bot_sender.py` (nothing else to install: `gradio_client` comes
+with the Space's Gradio; the CPU engine uses the onnxruntime, mediapipe, opencv and scipy the server already brings,
+and the `libegl1 libgles2` packages already in `packages.txt`).
+
+- **In Rabyebot:** send a video with a face (up to 15 MB), then a voice message or an audio file. The progress message
+  shows each step; the video comes back in the chat.
+- **In the app:** mode 👄 يحكي فيديو goes to this server whenever it has the mode (🔎 in ⚙️ checks it).
+- **Engine 1, GPU: LatentSync** (ByteDance, Apache-2.0) on a Hugging Face ZeroGPU Space, paid with the owner's daily
+  GPU minutes (PRO: 40 min a day). The voice is cut at its pauses into pieces of at most 7.5 s, each piece goes to
+  LatentSync with the matching piece of the video, the pieces are joined and the original voice goes on top.
+  About 0.7 GPU minute per 5 s of voice: roughly 25 videos of 10 s, or 8 of 30 s, a day.
+  - `HF_TOKEN` (**secret**): a Hugging Face token of the owner (read access). Without it, engine 1 is off.
+  - `LATENTSYNC_SPACE` (variable, optional): default `fffiloni/LatentSync`. A private copy in the owner's account
+    (e.g. `Rabye/latentsync`, ZeroGPU hardware) keeps the videos off a public Space.
+- **Engine 2, CPU (fallback):** when the GPU minutes are used up or the GPU Space does not answer, the same job runs on
+  the CPU and the caption says so. MediaPipe finds the face in every frame (small and moving faces too, the biggest
+  face at each new shot); EDTalk 256 (Apache-2.0) redraws the lower face from the voice; GFPGAN 1.4 sharpens it; the
+  original skin, beard and light are put back wherever they still fit. About 3 s of CPU per frame at 25 frames a
+  second (a 10 s voice takes 12 to 15 minutes); `LIPSYNC_QUALITY=fast` is about 4 times faster, softer mouth.
+- Footage shorter than the voice plays forward then backward; longer footage is cut to the voice.
+- **Limits:** voice cut at 30 s (`LIPSYNC_SEC`), the app's video up to 40 MB; `LIPSYNC=off` turns the mode off.
+- **CPU model files** (about 590 MB, downloaded once from FaceFusion's GitHub releases and Google's MediaPipe storage,
+  each checked against its SHA-256 before use): edtalk_256, gfpgan_1.4, face_landmarker.
+
+### 🤖 The agent (lipsync_agent.py)
+- **Chooses** the engine: LatentSync first; the CPU when the GPU minutes are used up, or when the owner's ratings say
+  the CPU does better for that kind of face (small or normal).
+- **Measures** every result on the server (MediaPipe on each frame: the mouth opening against the voice, piece by
+  piece, the mouth in pauses). With the `GEMINI_API_KEY` secret, Gemini also looks at frames (natural mouth, teeth,
+  artefacts, same person).
+- **Fixes**: voice early/late → moves the voice; a piece whose mouth doesn't follow the voice → another take of that
+  piece only; the face left out → the CPU engine; the best version is kept.
+- **Talks**: after the video, the bot shows 👍 ممتاز / 😐 متوسّط / 👎 خايب. The owner can also write (or, with
+  `GEMINI_API_KEY`, say in a voice message) what to change, in Darija: «الفم يتأخّر», «الفم يسبق», «عاود اللخر»,
+  «مضبّب في الثانية 5», «جرّب الـ CPU»… The agent says what it understood and sends a fixed copy.
+- **Learns** (`learned.json` next to the models, `LIPSYNC_LEARN` to move it): which engine the owner rates better per
+  kind of face, which fixes help (a fix that never helps stops being tried), an offset the owner asked for twice
+  becomes the default, the CPU mouth size he prefers. On a Space without persistent storage it starts over after a
+  restart.
+- **The stages page** (button «👀 شوف الـ agent يخدم» under the progress message, `/watch/<job>/<key>`): like an editing
+  app: the picture, a timeline (film strip, voice with its cuts, the pieces coloured as they are made and fixed), and
+  the agent's cards with before/after pictures and its numbers. Updates live; needs Hugging Face's `SPACE_HOST`
+  (set by the Space itself).
