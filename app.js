@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "2.7.0";
+const VERSION = "2.8.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
@@ -253,6 +253,10 @@ async function runJob(job) {
   const t0 = Date.now();
   const token = localStorage.getItem("hf_token") || "";
   const draftCtx = busy.draftCtx; busy.draftCtx = null;
+  // a long «أحلى نتيجة» job keeps the screen on, so the phone doesn't stop it halfway
+  let wake = null;
+  const holdScreen = async () => { if (best && document.visibilityState === "visible" && !wake) try { wake = await navigator.wakeLock?.request("screen"); wake?.addEventListener("release", () => { wake = null; }); } catch {} };
+  document.addEventListener("visibilitychange", holdScreen); holdScreen();
   if (fg()) progStart(best ? [] : REMOTE_STEPS, M.e + " " + M.name + (best ? " · 🏆 أحلى نتيجة" : ""), { lite: best && job.mode === "talk" && !!draftCtx, keepBg: true });
   try {
     let rec;
@@ -324,6 +328,7 @@ async function runJob(job) {
       if (fg()) { progEnd(); toast(job.error); if (isQuota(m)) openSet(); }
     }
   } finally {
+    document.removeEventListener("visibilitychange", holdScreen); wake?.release().catch(() => {}); wake = null;
     if (draftCtx && draftCtx.state !== "closed") draftCtx.close().catch(() => {});
     if (busy.running === job.id) busy.running = null;
     if (busy.fg === job.id) busy.fg = false;

@@ -77,17 +77,20 @@ function urlOf(x, depth = 0) {
 }
 // ZeroGPU Spaces share one free GPU quota per person (or per connection without a token)
 export const isQuota = m => /quota|exceeded|rate.?limit|too many requests|\b429\b|sign.?in to|log.?in to|create a free account|pro subscription/i.test(m);
-export const isBusy = m => /no gpu was available|gpu task aborted|queue is full|busy|cuda out of memory|out of memory/i.test(m);
+export const isBusy = m => /stalled|connect timeout|no gpu was available|gpu task aborted|queue is full|busy|cuda out of memory|out of memory/i.test(m);
 export const isAsleep = m => /paused|sleep|build|runtime_error|starting|not running|space_error/i.test(m);
 export const isNetwork = m => /failed to fetch|networkerror|load failed|network|err_internet|connection errored|offline|metadata could not be loaded|could not get space status|could not resolve app config|timed? ?out/i.test(m);
 
 class Cancelled extends Error { constructor() { super("cancelled"); this.cancelled = true; } }
 export { Cancelled };
 
+const withTimeout = (pr, ms, msg) => Promise.race([pr, new Promise((_, j) => setTimeout(() => j(Object.assign(new Error(msg), { stalled: true })), ms))]);
+const STALL_MS = (+globalThis.localStorage?.getItem("dev_stall_ms")) || 6 * 60e3; // the free GPU queue sends news at least this often while a call is alive
+const CONNECT_MS = 10 * 60e3; // a sleeping Space can take minutes to wake up, but not forever
 // runOne(provider, files, opts) -> { url, provider }: one Space, with live status
 export async function runOne(p, files, { token, onStage = () => {}, signal } = {}) {
   if (signal?.aborted) throw new Cancelled();
-  const app = await Client.connect(p.space, {
+  const app = await withTimeout(Client.connect(p.space, {
     ...(token ? { token } : {}), events: ["data", "status"],
     status_callback: s => {
       if (s.status === "sleeping" || s.status === "starting" || s.status === "building")
@@ -95,7 +98,13 @@ export async function runOne(p, files, { token, onStage = () => {}, signal } = {
       else if (s.status === "paused" || s.status === "space_error" || s.status === "error")
         onStage({ kind: "down", label: p.label, detail: s.status });
     },
-  });
+  }), CONNECT_MS, "الموديل ما فاقش (connect timeout)");
+  // each call closes its connection when done: open ones pile up during a long job and block new calls
+  try { return await runOnApp(app, p, files, { onStage, signal }); }
+  finally { try { app.close(); } catch {} }
+}
+
+async function runOnApp(app, p, files, { onStage, signal }) {
   // skip a Space that changed its API instead of sending it wrong inputs
   let info = null;
   try {
@@ -109,8 +118,18 @@ export async function runOne(p, files, { token, onStage = () => {}, signal } = {
   const onAbort = () => { try { job.cancel(); } catch {} };
   signal?.addEventListener("abort", onAbort, { once: true });
   let data = null;
+  // a call that goes silent (no queue news, no progress) for too long is dropped, so a long job never hangs on it
+  let beat = Date.now(), stallTimer = null;
+  const stalled = new Promise((_, rej) => { stallTimer = setInterval(() => {
+    if (Date.now() - beat > STALL_MS) rej(Object.assign(new Error("الموديل علق وما عادش يجاوب (stalled)"), { stalled: true }));
+  }, 5000); });
+  stalled.catch(() => {});
+  const it = job[Symbol.asyncIterator]();
   try {
-    for await (const msg of job) {
+    while (true) {
+      const { value: msg, done } = await Promise.race([it.next(), stalled]);
+      if (done) break;
+      beat = Date.now();
       if (signal?.aborted) throw new Cancelled();
       if (msg.type === "status") {
         if (msg.stage === "error") throw new Error(msg.message || "Space error");
@@ -123,7 +142,8 @@ export async function runOne(p, files, { token, onStage = () => {}, signal } = {
         }
       } else if (msg.type === "data") { data = msg.data; break; }
     }
-  } finally { signal?.removeEventListener("abort", onAbort); }
+  } catch (e) { if (e?.stalled) try { job.cancel(); } catch {} throw e; }
+  finally { clearInterval(stallTimer); signal?.removeEventListener("abort", onAbort); }
   if (signal?.aborted) throw new Cancelled();
   const url = urlOf(p.pick(data || [])) || urlOf(data);
   if (!url) throw new Error("الموديل ما رجّع حتى نتيجة: " + JSON.stringify(data).slice(0, 220));

@@ -133,6 +133,9 @@ export function orderModels(list, key = x => x.p.space) {
   return list.map((x, i) => ({ x, i, r: rank(x) })).sort((a, b) => b.r - a.r || a.i - b.i).map(o => o.x);
 }
 // resting after its quota ran out; a key added since then gives new quota, so it may go again
+export function restUntil(space) { const m = load().models[space]; return m?.cooldownUntil || 0; }
+// after waiting for the quota, let a resting model try again
+export function wake(space) { const d = load(); const m = d.models[space]; if (m) { m.cooldownUntil = 0; m.fails = 0; save(d); } }
 export function resting(space, hasToken = false) {
   const m = load().models[space];
   return !!m && (m.cooldownUntil || 0) > Date.now() && !(hasToken && !m.cooldownTok);

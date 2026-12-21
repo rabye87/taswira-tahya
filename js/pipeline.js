@@ -12,6 +12,12 @@ import * as learn from "./learn.js";
 const GOOD = 82;            // stop trying more models when a result scores this high
 const BUDGET = 4;           // most calls to the big models for one job (they share a small free GPU quota)
 const DRAFT_FACTOR = 0.8;   // the offline draft only wins when the big models do worse
+// «أحلى نتيجة» doesn't stop at the first good try: it keeps fixing until the video looks natural
+const NATURAL = 85;         // natural = this score and the reviewer says "accept"
+const GREAT = 93;           // or a score this high
+const MAX_MIN = 180;        // gives up after this many minutes with the best version so far
+const WAIT_QUOTA = 20;      // minutes to wait when the free GPU quota is used up
+const WAIT_DOWN = 5;        // minutes to wait when the models don't answer
 
 const asFile = (blob, name) => new File([blob], name, { type: blob.type || "video/mp4" });
 
@@ -33,6 +39,24 @@ export async function runBest(job, ctx) {
   let lastErr = null, quotaHit = false, useAI = hasBrain(token);
   if (!useAI) warn.push("🤖 العون الذكي يلزمو مفتاح Gemini (بلاش) في ⚙️. بلاش بيه، القرارات تتاخذ بالقواعد متاع التلفون.");
   const check = () => { if (signal?.aborted) throw new Cancelled(); };
+  const PATIENT = job.quality === "best" && job.mode === "talk";
+  const deadline = Date.now() + MAX_MIN * 60e3;
+  const sleep = ms => new Promise((r, j) => { const t = setTimeout(r, ms); signal?.addEventListener("abort", () => { clearTimeout(t); j(new Cancelled()); }, { once: true }); });
+  const waitForGpu = async (round, mins) => {
+    // wait until the earliest model is rested, but never more than `mins`, and not past the deadline
+    const spaces = [...PROVIDERS.talk, ...PROVIDERS.sync].map(p => p.space);
+    const scale = +localStorage.getItem("dev_wait_scale") || 1; // only for testing the long wait quickly
+    const until = Math.min(Date.now() + mins * 60e3 * scale, deadline, ...spaces.map(s => learn.restUntil(s)).filter(t => t > Date.now()));
+    const id = `wait${round}`;
+    step(id, "⏳ نستناو الـ GPU البلاش يرجع", "now");
+    while (Date.now() < until) {
+      const left = Math.ceil((until - Date.now()) / 60e3);
+      step(id, null, "now", `باقي تقريبا ${left} دقيقة ومبعد نكمّلو وحدنا · خلّي التطبيق محلول والشاشة شاعلة`);
+      await sleep(Math.min(15e3, until - Date.now()));
+    }
+    spaces.forEach(s => learn.wake(s));
+    step(id, null, "done", "رجعنا نخدمو");
+  };
 
   // ---- 1. clean the inputs ----
   step("prep", "نحسّنو التصويرة والصوت", "now");
@@ -175,40 +199,83 @@ export async function runBest(job, ctx) {
     }
     if (teachP) await teachP;
     // ---- 3. the agent loop: make, measure, review, fix ----
-    const tried = new Set(), plan = [{ kind: "model", m: models[0] }];
-    let calls = 0;
-    const nextModel = base => { const m = models.find(x => !tried.has(x.p.space) && !learn.resting(x.p.space, !!token)); return m ? { kind: "model", m, base } : null; };
-    while (plan.length && calls < BUDGET && !quotaHit) {
-      check();
-      const a = plan.shift(); calls++;
-      let c = null;
-      if (a.kind === "model") {
-        tried.add(a.m.p.space + (a.steps ? "#more" : "")); if (!a.steps) tried.add(a.m.p.space);
-        const p = a.steps ? { ...a.m.p, label: a.m.p.label + " · خطوات أكثر", set: { ...a.m.p.set, num_steps: a.steps } } : a.m.p;
-        c = await tryRemote(p, { img: photo.file, audio: a.m.voice.file }, `m${calls}`, { voice: a.m.voice, space: a.m.p.space, more: !!a.steps, teach: teach && { ...teach }, ...(a.base ? { base: a.base, fixKind: a.steps ? "more_steps" : "other_model" } : {}) });
-      } else if (a.kind === "fix") {
-        c = await tryRemote({ ...PROVIDERS.sync[0], label: "تصليح الفم (LatentSync)" },
-          { video: asFile(a.base.blob, "base.mp4"), audio: a.base.voice.file }, `m${calls}`, { voice: a.base.voice, fixed: true, base: a.base, fixKind: "fix_lips" });
-        if (c) c.label = `${a.base.label} + تصليح الفم`;
+    // ---- 3. the agent loop: make, measure, review, fix; round after round until the video looks natural ----
+    const natural = c => !!c && !c.draft && (c.score >= NATURAL && c.review?.action === "accept" || c.score >= GREAT);
+    const bestReal = () => cands.filter(c => !c.draft).sort((a, b) => b.score - a.score)[0];
+    let round = 0, emptyRounds = 0;
+    while (true) {
+      round++; check();
+      const tried = new Set(), plan = [];
+      const best = bestReal();
+      if (round === 1) plan.push({ kind: "model", m: models[0] });
+      else {
+        // a new round starts from what was learned: lips on the best try, then each model again with the new instructions
+        if (best && !best.fixed && learn.fixHelps("fix_lips")) plan.push({ kind: "fix", base: best });
+        for (const m of learn.orderModels(models.map(x => ({ ...x })), x => x.p.space))
+          plan.push({ kind: "model", m: models.find(x => x.p.space === m.p.space), steps: m.p.space === OMNI && round > 2 ? Math.min(10, 4 + 2 * round) : 0, base: best });
+        if (!best && cands.some(c => c.draft)) plan.push({ kind: "fixdraft" });
       }
-      if (!c) { const n = nextModel(); if (n) plan.push(n); continue; }
-      await score(c, { audio: c.voice.file, expectSec: voiceFull.duration });
-      if (c.score >= GOOD || c.review.action === "accept") break;
-      const act = c.review.action;
-      const omni = models.find(x => x.p.space === OMNI);
-      // the teacher rewrites the instructions from what went wrong before the next try
-      if (useAI && (act === "more_steps" || act === "other_model") && calls < BUDGET)
-        await doTeach(`teach${calls}`, [c.review.note, ...(c.review.problems || [])].filter(Boolean).join("; "));
-      if (act === "fix_lips" && !c.fixed && learn.fixHelps("fix_lips")) plan.push({ kind: "fix", base: c });
-      else if (act === "more_steps" && c.space === omni.p.space && !c.more && !tried.has(omni.p.space + "#more") && learn.fixHelps("more_steps")) plan.push({ kind: "model", m: omni, steps: Math.min(10, Math.max(8, teach?.steps || 8)), base: c });
-      else { const n = nextModel(c); if (n) plan.push(n); else if (!c.fixed && act !== "accept") plan.push({ kind: "fix", base: c }); }
-    }
-    // every big model failed (not the quota): let LatentSync put real lips on the phone draft
-    const draft = cands.find(c => c.draft);
-    if (!cands.some(c => !c.draft) && draft && !quotaHit && navigator.onLine && calls < BUDGET + 1) {
-      const c = await tryRemote({ ...PROVIDERS.sync[0], label: "تصليح الفم على المسودّة" },
-        { video: asFile(draft.blob, "draft.mp4"), audio: voiceFull.file }, "fixdraft", { voice: voiceFull, fixed: true });
-      if (c) await score(c, { audio: voiceFull.file, expectSec: voiceFull.duration });
+      const before = cands.length;
+      let rcalls = 0;
+      const nextModel = base => { const m = models.find(x => !tried.has(x.p.space) && !learn.resting(x.p.space, !!token)); return m ? { kind: "model", m, base } : null; };
+      while (plan.length && rcalls < BUDGET && !quotaHit) {
+        check();
+        const a = plan.shift();
+        if (a.kind === "model" && tried.has(a.m.p.space + (a.steps ? "#more" : ""))) continue;
+        rcalls++;
+        const sid = round === 1 ? `m${rcalls}` : `r${round}m${rcalls}`;
+        let c = null;
+        if (a.kind === "model") {
+          tried.add(a.m.p.space + (a.steps ? "#more" : "")); if (!a.steps) tried.add(a.m.p.space);
+          const p = a.steps ? { ...a.m.p, label: a.m.p.label + " · خطوات أكثر", set: { ...a.m.p.set, num_steps: a.steps } } : a.m.p;
+          c = await tryRemote(p, { img: photo.file, audio: a.m.voice.file }, sid, { voice: a.m.voice, space: a.m.p.space, more: !!a.steps, teach: teach && { ...teach }, ...(a.base ? { base: a.base, fixKind: a.steps ? "more_steps" : "other_model" } : {}) });
+        } else if (a.kind === "fix") {
+          c = await tryRemote({ ...PROVIDERS.sync[0], label: "تصليح الفم (LatentSync)" },
+            { video: asFile(a.base.blob, "base.mp4"), audio: a.base.voice.file }, sid, { voice: a.base.voice, fixed: true, base: a.base, fixKind: "fix_lips" });
+          if (c) c.label = `${a.base.label} + تصليح الفم`;
+        } else if (a.kind === "fixdraft") {
+          const draft = cands.find(x => x.draft);
+          c = await tryRemote({ ...PROVIDERS.sync[0], label: "تصليح الفم على المسودّة" },
+            { video: asFile(draft.blob, "draft.mp4"), audio: voiceFull.file }, sid, { voice: voiceFull, fixed: true });
+        }
+        if (!c) { if (a.kind === "model" && round === 1) { const n = nextModel(); if (n) plan.push(n); } continue; }
+        await score(c, { audio: c.voice.file, expectSec: voiceFull.duration });
+        if (natural(c) || (!PATIENT && (c.score >= GOOD || c.review.action === "accept"))) break;
+        const act = c.review.action;
+        const omni = models.find(x => x.p.space === OMNI);
+        // the teacher rewrites the instructions from what went wrong before the next try
+        if (useAI && (act === "more_steps" || act === "other_model") && rcalls < BUDGET)
+          await doTeach(`teach${sid}`, [c.review.note, ...(c.review.problems || [])].filter(Boolean).join("; "));
+        if (act === "fix_lips" && !c.fixed && learn.fixHelps("fix_lips")) plan.unshift({ kind: "fix", base: c });
+        else if (act === "more_steps" && c.space === omni.p.space && !c.more && !tried.has(omni.p.space + "#more") && learn.fixHelps("more_steps")) plan.unshift({ kind: "model", m: omni, steps: Math.min(10, Math.max(8, teach?.steps || 8)), base: c });
+        else { const n = nextModel(c); if (n) plan.unshift(n); else if (!c.fixed && act !== "accept") plan.unshift({ kind: "fix", base: c }); }
+      }
+      // ---- is it natural yet? if not, and the person asked for the best, keep going ----
+      if (natural(bestReal())) break;
+      if (!PATIENT) {
+        // every big model failed (not the quota): let LatentSync put real lips on the phone draft
+        const draft = cands.find(c => c.draft);
+        if (!cands.some(c => !c.draft) && draft && !quotaHit && navigator.onLine) {
+          const c = await tryRemote({ ...PROVIDERS.sync[0], label: "تصليح الفم على المسودّة" },
+            { video: asFile(draft.blob, "draft.mp4"), audio: voiceFull.file }, "fixdraft", { voice: voiceFull, fixed: true });
+          if (c) await score(c, { audio: voiceFull.file, expectSec: voiceFull.duration });
+        }
+        break;
+      }
+      if (Date.now() > deadline) { warn.push(`⏳ خدمنا ${MAX_MIN / 60} سوايع وما وصلناش لنتيجة طبيعية 100%. هذي أحسن نسخة طلعت، والتطبيق تعلّم من كل محاولة.`); break; }
+      emptyRounds = cands.length === before && !quotaHit ? emptyRounds + 1 : 0;
+      if (quotaHit || emptyRounds) {
+        // the free GPU is used up (or the models are down): wait, then try again
+        if (!navigator.onLine) throw Object.assign(new Error("الكونكسيون طاحت"), { partial: cands });
+        if (emptyRounds >= 4) { warn.push("الموديلات الكبار ما يجاوبوش برشا مرّات توّا. هذي أحسن نسخة، عاود بعد شوية."); break; }
+        await waitForGpu(round, quotaHit ? WAIT_QUOTA : WAIT_DOWN);
+        quotaHit = false;
+        continue;
+      }
+      // the teacher writes better instructions from the best try's problems, then a new round
+      const b2 = bestReal();
+      step(`round${round}`, `🔁 جولة ${round + 1}: مازالت موش طبيعية 100%`, "done", b2 ? `أحسن وحدة ⭐ ${b2.score}/100 · ${[b2.review?.note, ...(b2.review?.problems || [])].filter(Boolean).join("، ")}` : "نعاودو بتعليمات جديدة");
+      if (useAI) await doTeach(`teachR${round}`, b2 ? [b2.review?.note, ...(b2.review?.problems || [])].filter(Boolean).join("; ") : "");
     }
   }
 
@@ -229,9 +296,11 @@ export async function runBest(job, ctx) {
 
   if (!cands.length) throw lastErr || new Error("ما خدم حتى موديل");
   if (brainDown && useAI) warn.push("🤖 دماغ العون ما جاوبش هالمرّة، فقرّرنا بالقواعد متاع التلفون. السبب مكتوب في ⚙️ «آخر الأخطاء».");
-  if (quotaHit) warn.push("الموديلات الكبار ما خدموش: كوطة GPU البلاش متاع Hugging Face وفات. حطّ مفتاح Hugging Face في ⚙️ ولا عاود غدوة.");
+  if (quotaHit && !PATIENT) warn.push("الموديلات الكبار ما خدموش: كوطة GPU البلاش متاع Hugging Face وفات. حطّ مفتاح Hugging Face في ⚙️ ولا عاود غدوة.");
   else if (cands.every(c => c.draft)) warn.push("الموديلات الكبار ما خدموش توّا، هذي النسخة اللي تعملت على التلفون.");
   cands.sort((a, b) => b.score - a.score);
+  // after a long job, keep the best few versions (and the phone draft), not all of them
+  if (cands.length > 6) { const keep = cands.filter(c => !c.draft).slice(0, 5); const d = cands.find(c => c.draft); cands.splice(0, cands.length, ...keep, ...(d ? [d] : [])); cands.sort((a, b) => b.score - a.score); }
   learn.recordJob();
   step("pick", "نختارو الأحلى", "done", `${cands[0].label} · ⭐ ${cands[0].score}/100`);
   return { winner: cands[0], candidates: cands, warn };
