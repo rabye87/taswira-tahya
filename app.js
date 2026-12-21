@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "2.2.0";
+const VERSION = "2.3.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
@@ -538,7 +538,20 @@ $("sErrCopy").onclick = async () => {
 $("openSet").onclick = () => { haptic(); openSet(); };
 async function openSet() {
   $("sVer").textContent = VERSION; showErrs();
-  import("./js/learn.js").then(L => { const x = L.summary(); $("sLearn").textContent = x.jobs ? `من ${x.jobs} خدمات` : "مازال"; });
+  import("./js/learn.js").then(L => {
+    const x = L.summary(); $("sLearn").textContent = x.jobs ? `من ${x.jobs} خدمات` : "مازال";
+    const rows = L.board(), medal = ["🥇", "🥈", "🥉"];
+    $("sBoardRows").replaceChildren(...rows.map((w, i) => {
+      const d = document.createElement("div"); d.className = "brow";
+      const b = document.createElement("b"); b.textContent = `${medal[i] || "▫️"} ${L.NAMES_AR[w.name] || w.name.split("/").pop()}`;
+      const sm = document.createElement("small"); sm.textContent = `${w.plays} مرّات · ربح ${w.wins}`;
+      const pt = document.createElement("span"); pt.className = "pts" + (w.points < 0 ? " neg" : ""); pt.textContent = (w.points >= 0 ? "+" : "") + w.points.toFixed(1);
+      d.append(b, sm, pt); return d;
+    }));
+    $("sBoard").classList.toggle("hidden", !rows.length);
+    const ls = L.lessonsAr(); $("sLessons").replaceChildren(...ls.map(t => { const li = document.createElement("li"); li.textContent = t; return li; }));
+    $("sLessons").classList.toggle("hidden", !ls.length);
+  });
   const u = await db.usage(); $("sUse").textContent = u ? `${(u.used / 1e6).toFixed(1)} MB` : "—";
   $("sCount").textContent = await updateCount();
   openSheet("setSheet");
@@ -546,7 +559,7 @@ async function openSet() {
 $("sWarm").onclick = async () => { haptic(); const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); toast(r?.waiting || r?.installing ? "🔄 نسخة جديدة تتحضّر..." : "✅ عندك آخر نسخة"); };
 $("sLearnReset").onclick = async () => {
   if (!(await ask("ننساو اللي تعلّمو التطبيق على الموديلات ونبداو من جديد؟"))) return;
-  (await import("./js/learn.js")).reset(); $("sLearn").textContent = "مازال"; toast("🧠 بدينا من جديد");
+  (await import("./js/learn.js")).reset(); $("sLearn").textContent = "مازال"; $("sLessons").classList.add("hidden"); $("sBoard").classList.add("hidden"); toast("🧠 بدينا من جديد");
 };
 $("sClear").onclick = async () => {
   if (!(await ask("نمسحو كل الفيديوات والموديلات اللي عملتهم من تلفونك؟"))) return;

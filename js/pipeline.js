@@ -80,8 +80,23 @@ export async function runBest(job, ctx) {
     else r = ruleReview(c);
     if (c.draft) c.score = Math.round(c.score * DRAFT_FACTOR);
     c.review = { ai: !!r.model, action: r.action, note: r.note, problems: r.problems || [] };
-    if (c.space) learn.recordModel(c.space, { score: c.score });
-    if (c.base) learn.recordFix(c.fixKind, c.score - c.base.score);
+    c.buckets = learn.problemBuckets([r.note, ...(r.problems || [])], s.parts);
+    // learn from earlier mistakes: if this fix didn't help for this problem before, use the one that did
+    if (!c.draft && c.review.action !== "accept") {
+      const allowed = job.mode === "talk" ? ["fix_lips", "more_steps", "other_model"] : ["other_model"];
+      const best = learn.bestFixFor(c.buckets, allowed);
+      if (learn.fixFailedBefore(c.buckets, c.review.action) || (!r.model && best && best.action !== c.review.action)) {
+        const AR = { fix_lips: "تصليح الفم", more_steps: "خطوات أكثر", other_model: "موديل آخر" };
+        const alt = best?.action || allowed.find(x => x !== c.review.action && !learn.fixFailedBefore(c.buckets, x));
+        if (alt) { r.note = `${r.note || ""} · 🧠 تعلّمنا من المرّات اللي فاتو: «${AR[c.review.action] || c.review.action}» ما نفعش، نجرّبو «${AR[alt]}»`; c.review.action = alt; c.review.learned = true; }
+      }
+    }
+    if (c.space) { learn.recordModel(c.space, { score: c.score }); learn.reward(c.space, learn.modelReward(c.score), c.score >= 75); }
+    if (c.base) {
+      const gain = c.score - c.base.score;
+      learn.recordFix(c.fixKind, gain); learn.recordProblemFix(c.base.buckets, c.fixKind, gain);
+      learn.reward(c.fixKind, learn.fixReward(gain, c.score), gain > 0 && c.score >= 75);
+    }
     if (!c.draft) c.notes = r.model ? [r.note, ...(r.problems || [])].filter(Boolean) : [...(c.notes || []), r.note].filter(Boolean);
     const said = c.draft ? (s.notes.join("، ") || "مسودّة") : `🤖 ${r.model ? "" : "(بلا عون ذكي) "}${r.note || ""}${r.problems?.length ? " · " + r.problems.join("، ") : ""}`;
     step(c.id, null, "done", said, c.score);
@@ -90,6 +105,7 @@ export async function runBest(job, ctx) {
   };
   const tryRemote = async (p, files, id, extra = {}) => {
     if (quotaHit) { step(id, p.label, "skip", "ما جرّبناهش: كوطة GPU البلاش وفات"); return null; }
+    if (learn.resting(p.space, !!token)) { step(id, p.label, "skip", "🧠 يرتاح: الكوطة متاعو وفات قبل شوية"); return null; }
     step(id, p.label, "now", "نتصل بالموديل...");
     try {
       const out = await runOne(p, files, { token, signal, onStage: s => onStage?.(s, id) });
@@ -100,7 +116,8 @@ export async function runBest(job, ctx) {
       if (e?.cancelled || signal?.aborted) throw new Cancelled();
       lastErr = e; const m = errText(e);
       onError(p.space, m);
-      learn.recordModel(p.space, { failed: true, quota: isQuota(m) });
+      learn.recordModel(p.space, { failed: true, quota: isQuota(m), msg: m, token: !!token });
+      if (!isNetwork(m)) learn.reward(p.space, isQuota(m) ? -0.1 : -0.5);
       // the free GPU quota is shared by all these Spaces: once it's used up, the others will refuse too
       if (isQuota(m)) quotaHit = true;
       step(id, null, "fail", isQuota(m) ? "كوطة GPU البلاش وفات" : isBusy(m) ? "الموديل مشغول توّا" : isNetwork(m) ? "ما وصلناش للموديل" : "ما خدمش: " + m.slice(0, 90));
@@ -124,7 +141,7 @@ export async function runBest(job, ctx) {
     if (models[0].p !== PROVIDERS.talk[0]) step("learn", "🧠 تعلّمنا من المرّات اللي فاتو", "done", `نبداو بـ ${models[0].p.label} خاطر خرّج نتايج أحسن معاك`);
     const tried = new Set(), plan = [{ kind: "model", m: models[0] }];
     let calls = 0;
-    const nextModel = () => { const m = models.find(x => !tried.has(x.p.space)); return m ? { kind: "model", m } : null; };
+    const nextModel = base => { const m = models.find(x => !tried.has(x.p.space) && !learn.resting(x.p.space, !!token)); return m ? { kind: "model", m, base } : null; };
     while (plan.length && calls < BUDGET && !quotaHit) {
       check();
       const a = plan.shift(); calls++;
@@ -132,7 +149,7 @@ export async function runBest(job, ctx) {
       if (a.kind === "model") {
         tried.add(a.m.p.space + (a.steps ? "#more" : "")); if (!a.steps) tried.add(a.m.p.space);
         const p = a.steps ? { ...a.m.p, label: a.m.p.label + " · خطوات أكثر", set: { ...a.m.p.set, num_steps: a.steps } } : a.m.p;
-        c = await tryRemote(p, { img: photo.file, audio: a.m.voice.file }, `m${calls}`, { voice: a.m.voice, space: a.m.p.space, more: !!a.steps, ...(a.steps ? { base: a.base, fixKind: "more_steps" } : {}) });
+        c = await tryRemote(p, { img: photo.file, audio: a.m.voice.file }, `m${calls}`, { voice: a.m.voice, space: a.m.p.space, more: !!a.steps, ...(a.base ? { base: a.base, fixKind: a.steps ? "more_steps" : "other_model" } : {}) });
       } else if (a.kind === "fix") {
         c = await tryRemote({ ...PROVIDERS.sync[0], label: "تصليح الفم (LatentSync)" },
           { video: asFile(a.base.blob, "base.mp4"), audio: a.base.voice.file }, `m${calls}`, { voice: a.base.voice, fixed: true, base: a.base, fixKind: "fix_lips" });
@@ -145,7 +162,7 @@ export async function runBest(job, ctx) {
       const omni = models.find(x => x.p === PROVIDERS.talk[0]);
       if (act === "fix_lips" && !c.fixed && learn.fixHelps("fix_lips")) plan.push({ kind: "fix", base: c });
       else if (act === "more_steps" && c.space === omni.p.space && !c.more && !tried.has(omni.p.space + "#more") && learn.fixHelps("more_steps")) plan.push({ kind: "model", m: omni, steps: 8, base: c });
-      else { const n = nextModel(); if (n) plan.push(n); else if (!c.fixed && act !== "accept") plan.push({ kind: "fix", base: c }); }
+      else { const n = nextModel(c); if (n) plan.push(n); else if (!c.fixed && act !== "accept") plan.push({ kind: "fix", base: c }); }
     }
     // every big model failed (not the quota): let LatentSync put real lips on the phone draft
     const draft = cands.find(c => c.draft);
