@@ -21,7 +21,14 @@ async function fetchBlob(url) {
 }
 
 export async function runBest(job, ctx) {
-  const { token, signal, step, onStage, lite, draftOpts, onError = () => {} } = ctx;
+  const { token, signal, step: rawStep, onStage, lite, draftOpts, onError = () => {} } = ctx;
+  // every step says how long it took, so a slow one is easy to spot
+  const t0 = {};
+  const step = (id, label, st, msg) => {
+    if (st === "now" && !t0[id]) t0[id] = Date.now();
+    if ((st === "done" || st === "fail") && t0[id]) { const s = Math.round((Date.now() - t0[id]) / 1000); msg = `${msg || ""} · ⏱️ ${s} ث`; delete t0[id]; }
+    return rawStep(id, label, st, msg);
+  };
   const cands = [], warn = []; let brainDown = false;
   let lastErr = null, quotaHit = false, useAI = hasBrain(token);
   if (!useAI) warn.push("🤖 العون الذكي يلزمو مفتاح Gemini (بلاش) في ⚙️. بلاش بيه، القرارات تتاخذ بالقواعد متاع التلفون.");
@@ -128,16 +135,6 @@ export async function runBest(job, ctx) {
   };
 
   if (job.mode === "talk") {
-    // ---- 2. draft on the phone ----
-    if (lite && draftOpts && !photo.noFace) {
-      step("draft", "مسودّة على التلفون (يحكي خفيف)", "now", "نحرّكو الفم مع الصوت...");
-      try {
-        const d = await lite.render(photo.file, voiceFull.file, { ...draftOpts, signal, onStage: m => step("draft", null, "now", m) });
-        await score({ id: "draft", label: "مسودّة على التلفون", provider: "على التلفون", blob: d.blob, mime: d.mime, draft: true, voice: voiceFull },
-          { audio: voiceFull.file, expectSec: voiceFull.duration });
-      } catch (e) { if (e?.cancelled) throw new Cancelled(); onError("draft", errText(e)); step("draft", null, "fail", "المسودّة ما خدمتش"); }
-    }
-    // ---- 3. the agent loop: make, measure, review, fix ----
     const models = learn.orderModels([{ p: PROVIDERS.talk[0], voice: voiceShort }, { p: PROVIDERS.talk[1], voice: voiceFull }]);
     if (models[0].p !== PROVIDERS.talk[0]) step("learn", "🧠 تعلّمنا من المرّات اللي فاتو", "done", `نبداو بـ ${models[0].p.label} خاطر خرّج نتايج أحسن معاك`);
     // ---- 👨‍🏫 the teacher writes the models' instructions (and rewrites them after a weak video) ----
@@ -165,7 +162,19 @@ export async function runBest(job, ctx) {
         return false;
       }
     };
-    if (useAI) await doTeach("teach");
+    // the teacher reads the photo while the phone makes the draft: no waiting for each other
+    const teachP = useAI ? doTeach("teach") : null; teachP?.catch(() => {});
+    // ---- 2. draft on the phone (the teacher reads the photo at the same time) ----
+    if (lite && draftOpts && !photo.noFace) {
+      step("draft", "مسودّة على التلفون (يحكي خفيف)", "now", "نحرّكو الفم مع الصوت...");
+      try {
+        const d = await lite.render(photo.file, voiceFull.file, { ...draftOpts, signal, onStage: m => step("draft", null, "now", m) });
+        await score({ id: "draft", label: "مسودّة على التلفون", provider: "على التلفون", blob: d.blob, mime: d.mime, draft: true, voice: voiceFull },
+          { audio: voiceFull.file, expectSec: voiceFull.duration });
+      } catch (e) { if (e?.cancelled) throw new Cancelled(); onError("draft", errText(e)); step("draft", null, "fail", "المسودّة ما خدمتش"); }
+    }
+    if (teachP) await teachP;
+    // ---- 3. the agent loop: make, measure, review, fix ----
     const tried = new Set(), plan = [{ kind: "model", m: models[0] }];
     let calls = 0;
     const nextModel = base => { const m = models.find(x => !tried.has(x.p.space) && !learn.resting(x.p.space, !!token)); return m ? { kind: "model", m, base } : null; };

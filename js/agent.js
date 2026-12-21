@@ -11,6 +11,17 @@ const GEMINI = "https://generativelanguage.googleapis.com/v1beta/models/";
 // Google renames its models now and then; the "-latest" names follow the newest ones
 export const GEMINI_MODELS = ["gemini-flash-latest", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-2.5-flash"];
 
+// names Google said don't exist for this key: skipped for a week so nobody waits on them again
+const deadGemini = () => { try { const d = JSON.parse(localStorage.getItem("gemini_dead") || "{}"); return Object.keys(d).filter(k => Date.now() - d[k] < 7 * 864e5); } catch { return []; } };
+const markDeadGemini = m => { try { const d = JSON.parse(localStorage.getItem("gemini_dead") || "{}"); d[m] = Date.now(); localStorage.setItem("gemini_dead", JSON.stringify(d)); } catch {} };
+// a brain that hangs is dropped after a while, so the next one gets its turn
+function timeoutSignal(signal, ms) {
+  const c = new AbortController(); const t = setTimeout(() => c.abort(new DOMException("timeout", "TimeoutError")), ms);
+  signal?.addEventListener("abort", () => c.abort(signal.reason), { once: true });
+  c.signal.addEventListener("abort", () => clearTimeout(t), { once: true });
+  return c.signal;
+}
+
 // if none of the known names answers, ask Google which Flash models this key can use
 async function listGemini(key, signal) {
   try {
@@ -111,18 +122,25 @@ async function callGemini(key, content, signal, maxTokens, errs) {
   });
   const last = localStorage.getItem("gemini_model");
   const models = [...new Set([last, ...GEMINI_MODELS].filter(Boolean))];
+  if (models.every(m => deadGemini().includes(m))) localStorage.removeItem("gemini_dead");
   let lastErr, listed = false;
   for (let i = 0; i < models.length; i++) {
     const model = models[i];
     try {
-      const r = await fetch(GEMINI + model + ":generateContent", {
-        method: "POST", signal,
+      if (deadGemini().includes(model)) continue;
+      // no long "thinking": the answer is a short JSON, so thinking only makes it slow
+      const think = /^gemini-2\.5/.test(model) ? { thinkingBudget: model.includes("lite") ? 0 : 0 } : { thinkingLevel: "minimal" };
+      const send = withThink => fetch(GEMINI + model + ":generateContent", {
+        method: "POST", signal: timeoutSignal(signal, 30000),
         headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
         body: JSON.stringify({ contents: [{ role: "user", parts }],
-          generationConfig: { temperature: 0.2, maxOutputTokens: Math.max(maxTokens, 800), responseMimeType: "application/json" } }),
+          generationConfig: { temperature: 0.2, maxOutputTokens: Math.max(maxTokens, 800), responseMimeType: "application/json", ...(withThink ? { thinkingConfig: think } : {}) } }),
       });
+      let r = await send(true);
+      if (r.status === 400) { const t = await r.clone().text(); if (/thinking/i.test(t)) r = await send(false); }
       if (!r.ok) {
         const t = (await r.text()).slice(0, 160);
+        if (r.status === 404) markDeadGemini(model);
         errs.push(`gemini/${model} ${r.status} ${t}`);
         if (r.status === 400 && /API_KEY_INVALID|API key not valid/i.test(t) || r.status === 401 || r.status === 403)
           throw Object.assign(new Error("مفتاح Gemini ما يخدمش (" + r.status + ")، ثبّت فيه في ⚙️"), { fatal: true });
@@ -138,8 +156,8 @@ async function callGemini(key, content, signal, maxTokens, errs) {
       localStorage.setItem("gemini_model", model);
       return { out, model: "gemini/" + model };
     } catch (e) {
-      if (e?.name === "AbortError" || e?.fatal) throw e;
-      errs.push(`gemini/${model}: ${e?.message || e}`); lastErr = e;
+      if (signal?.aborted || e?.fatal) throw e;
+      errs.push(`gemini/${model}: ${e?.name === "TimeoutError" || e?.name === "AbortError" ? "ما جاوبش في 30 ث" : e?.message || e}`); lastErr = e;
     }
   }
   throw lastErr || new Error("Gemini ما جاوبش");
@@ -157,7 +175,7 @@ async function callVLM(token, content, signal, maxTokens = 400) {
   for (const b of brains) {
     try { return b === "gemini" ? await callGemini(gkey, content, signal, maxTokens, errs) : await callHF(token, content, signal, maxTokens, errs); }
     catch (e) {
-      if (e?.name === "AbortError") throw e;
+      if (signal?.aborted) throw e;
       if (e?.fatal) { fatal.push(e); errs.push(e.message); }
     }
   }
