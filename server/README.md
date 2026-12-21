@@ -115,3 +115,11 @@ and the `libegl1 libgles2` packages already in `packages.txt`).
 - `GET /mine` lists the person's videos being made and kept (Mini App signed data); `/v/{uid}/{jid}/{sig}/video|thumb`
   serve a kept one by an unguessable link; `DELETE /mine/{jid}` deletes; `POST /mine/{jid}/again` makes it again.
 - The app's 🗂️ has «☁️ في سرفارك» and «📱 في التلفون»; Rabyebot's /videos opens it.
+
+## 2.20 · a clearer mouth, more watching, an evening report in Telegram
+- The code engine gives back lip and teeth detail when the face in the video is bigger than the database's
+  (`mesh_lipsync.clearer`), and keeps new database pictures at JPEG 94.
+- The agent watches up to 300 places a day (AGENT_WATCH_PER_DAY), 45 s apart (AGENT_WATCH_PAUSE).
+- `brain_report.py`: every evening at REPORT_HOUR (21, Tunis time) Rabyebot sends its owner what the agent learned,
+  a 7-day picture, and a copy of the database (zip in parts under 20 MB) when it grew 2% or a week went by.
+  The owner is ALLOWED_USERS, or whoever last sent /brain or /report. `/report` sends it now. AGENT_REPORT=off stops it.
