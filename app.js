@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "2.9.2";
+const VERSION = "2.10.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
@@ -211,6 +211,8 @@ function fmtAt(t) {
   if (d.toDateString() === now.toDateString()) return "اليوم على " + hm;
   return (d.getHours() < 6 ? "الليلة على " : "غدوة على ") + hm;
 }
+// 🖥️ the person's own server can make the video when the free GPU is used up (checked in ⚙️ or a while after opening)
+const srvOn = () => okUrl(botUrl()) && localStorage.getItem("server_engine") === "1" && !!tg()?.initData;
 const quotaMsg = t => `⏳ الـ GPU البلاش يرجع ${fmtAt(t)}. اضغط 🔁 عاود وقتها.`;
 
 $("go").onclick = async () => {
@@ -219,6 +221,14 @@ $("go").onclick = async () => {
   const offline = !navigator.onLine;
   // the free GPU is used up for hours: don't send it for nothing. Keep the job for later, and for «يحكي» make the phone draft now
   const back = offline ? 0 : gpuBack();
+  // the server can do it: send the job as usual, it goes straight to the server (with a phone draft first)
+  if (back && mode === "talk" && srvOn()) {
+    busy.draftCtx = newAudioCtx();
+    const job = await enqueue(); job.quality = "best"; await db.put("jobs", job);
+    toast("🖥️ الـ GPU البلاش وفى، فالفيديو يتعمل على سرفارك (ياخذ دقايق). تنجم تسكّر، يوصلك في Telegram.");
+    if (busy.running) { renderOutbox(); return; }
+    busy.fg = job.id; processQueue(); return;
+  }
   if (back) {
     const ctx = mode === "talk" ? newAudioCtx() : null;
     const job = await enqueue(); job.status = "paused"; job.error = quotaMsg(back); await db.put("jobs", job); await renderOutbox();
@@ -435,7 +445,10 @@ $("botTest").onclick = async () => {
   $("botState").textContent = "نثبّتو...";
   try {
     const r = await fetch(u + "/", { cache: "no-store" }); const j = await r.json();
-    $("botState").textContent = j.ok ? "✅ السيرفر يخدم ومفتاح البوت محطوط." + (tg()?.initData ? "" : " (التجربة الكاملة تصير من داخل Rabyebot)") : "⚠️ السيرفر يخدم أما مفتاح البوت (BOT_TOKEN) مازال ما تحطّش.";
+    localStorage.setItem("server_engine", j.engine ? "1" : "0");
+    $("botState").textContent = (j.ok ? "✅ السيرفر يخدم ومفتاح البوت محطوط." : "⚠️ السيرفر يخدم أما مفتاح البوت (BOT_TOKEN) مازال ما تحطّش.")
+      + (j.engine ? " 🖥️ محرّك الفيديو موجود: كي يوفى الـ GPU البلاش، الفيديو يتعمل هوني." : j.ok ? " محرّك الفيديو مازال موش مركّب (بدّل الـ Dockerfile بالجديد)." : "")
+      + (tg()?.initData ? "" : " (التجربة الكاملة تصير من داخل Rabyebot)");
   } catch { $("botState").textContent = "❌ السيرفر ما جاوبش. ثبّت في الرابط، ولا استنى دقيقة كان راقد."; }
 };
 $("rBot").onclick = () => sendToBot(current);
@@ -484,6 +497,7 @@ async function renderOutbox() {
       retry.onclick = async () => {
         if (!navigator.onLine) return toast("📴 ما ثماش كونكسيون توّا");
         const back = MODES[j.mode].remote ? gpuBack() : 0;
+        if (back && j.mode === "talk" && srvOn()) { j.quality = "best"; return go(); }
         if (back) return toast(`⏳ الـ GPU البلاش يرجع ${fmtAt(back)}. اضغط هوني كان تحب تجرّب على كل حال.`, () => { localStorage.removeItem("gpu_back"); go(); });
         go();
       };
@@ -840,6 +854,7 @@ async function initSW() {
       if (busy.fg || busy.running) { toast("🔄 فما نسخة جديدة. اضغط هوني كي تكمل باش تحدّث", () => location.reload()); return; }
       reloaded = true; location.reload();
     });
+    if (okUrl(botUrl())) setTimeout(() => { if (!document.hidden && navigator.onLine) import("./js/server.js").then(S => S.check(20000)).catch(() => {}); }, 15000);
     // a while after opening, when the phone is idle, keep the offline face model on the phone (download only, once)
     setTimeout(() => {
       const c = navigator.connection;

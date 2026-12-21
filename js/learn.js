@@ -62,7 +62,7 @@ export function recordModel(space, { score = null, failed = false, quota = false
     }
     // a model that keeps refusing our inputs waits longer (its API probably changed)
     if (kind === "input" && m.errors.input >= 2) m.cooldownUntil = Date.now() + 6 * 3600e3;
-  } else if (score != null) { m.sum += score; m.n++; m.fails = Math.max(0, m.fails - 1); if (!space.startsWith("phone/")) try { localStorage.removeItem("gpu_back"); } catch {} }
+  } else if (score != null) { m.sum += score; m.n++; m.fails = Math.max(0, m.fails - 1); if (!/^(phone|server)\//.test(space)) try { localStorage.removeItem("gpu_back"); } catch {} }
   save(d);
 }
 
@@ -205,5 +205,5 @@ export function lessonsAr() {
 }
 
 export function summary() { const d = load(); return { jobs: d.jobs, models: Object.keys(d.models).length }; }
-export const NAMES_AR = { "phone/talkinghead": "🎮 GPU التلفون", fix_lips: "تصليح الفم (LatentSync)", more_steps: "خطوات أكثر", other_model: "تبديل الموديل", teacher: "👨‍🏫 الأستاذ" };
+export const NAMES_AR = { "phone/talkinghead": "🎮 GPU التلفون", "server/talkinghead": "🖥️ سرفارك", fix_lips: "تصليح الفم (LatentSync)", more_steps: "خطوات أكثر", other_model: "تبديل الموديل", teacher: "👨‍🏫 الأستاذ" };
 export function reset() { localStorage.removeItem(KEY); localStorage.removeItem("gpu_back"); idb().then(db => db.transaction("kv", "readwrite").objectStore("kv").delete(KEY)).catch(() => {}); }

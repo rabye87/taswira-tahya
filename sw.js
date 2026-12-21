@@ -1,6 +1,6 @@
 // Service worker: keeps the whole app on the phone so it opens without internet.
 // The AI models themselves run on Hugging Face and are never cached here.
-const VERSION = "v2.9.2";
+const VERSION = "v2.10.0";
 const SHELL = `taswira-shell-${VERSION}`;
 const RUNTIME = "taswira-runtime";
 const PRECACHE = [
@@ -8,7 +8,7 @@ const PRECACHE = [
   "js/media.js", "js/db.js", "js/remote.js", "js/lite.js", "js/quality.js", "js/pipeline.js", "js/agent.js", "js/learn.js",
   "fonts/Cairo.woff2",
   "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/apple-touch-icon.png", "icons/favicon-64.png",
-  "js/phonegpu.js", "lib/gradio-client.js",
+  "js/phonegpu.js", "js/server.js", "lib/gradio-client.js",
 ];
 // The big libraries (the face model, the 3D viewer) are not downloaded again at every update: that made the
 // first open after an update heavy. They are kept once in their own cache, when first used or a while after

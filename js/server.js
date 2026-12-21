@@ -1,0 +1,60 @@
+// 🖥️ the person's own server (the same free Hugging Face Space as the bot): it makes the talking video on its CPU
+// when the free GPU is used up. Slower (minutes), but no daily limit, and the phone does nothing heavy meanwhile.
+// Every request carries Telegram's signed Mini App data: the server only works for the person who opened the app.
+const base = () => (localStorage.getItem("bot_url") || "").trim().replace(/\/+$/, "");
+const okUrl = u => /^https:\/\//.test(u) || /^http:\/\/localhost(:\d+)?$/.test(u);
+const initData = () => window.Telegram?.WebApp?.initData
+  || (location.hostname === "localhost" ? localStorage.getItem("dev_init_data") || "" : ""); // tests only
+export const configured = () => okUrl(base()) && !!initData(); // whether its engine is there: check()
+
+const sleep = (ms, signal) => new Promise((res, rej) => {
+  const t = setTimeout(res, ms);
+  signal?.addEventListener("abort", () => { clearTimeout(t); rej(Object.assign(new Error("cancelled"), { cancelled: true })); }, { once: true });
+});
+
+// is the engine there? (a sleeping Space can take a minute to wake up)
+export async function check(timeoutMs = 60000) {
+  if (!okUrl(base())) return false;
+  try {
+    const r = await fetch(base() + "/", { cache: "no-store", signal: AbortSignal.timeout(timeoutMs) });
+    const j = await r.json();
+    localStorage.setItem("server_engine", j.engine ? "1" : "0");
+    return !!j.engine;
+  } catch { return localStorage.getItem("server_engine") === "1"; }
+}
+
+const WHY = { 401: "التطبيق لازمو يتحلّ من جديد من Rabyebot", 403: "السرفار ما قبلش (شوف ALLOWED_USERS)", 413: "التصويرة ولا الصوت كبار برشا",
+  415: "التصويرة لازمها jpg ولا png", 429: "سرفارك عندو خدمتين يستنّاو ولا عمل برشا فيديوات اليوم", 503: "محرّك الفيديو موش مركّب في سرفارك" };
+
+export async function render(photo, voice, { signal, seed = 1, head = 1, onStage, onProgress } = {}) {
+  const fd = new FormData();
+  fd.append("init_data", initData()); fd.append("seed", String(seed)); fd.append("head", String(head));
+  fd.append("photo", photo, "photo." + ((photo.type || "").split("/")[1] || "jpg"));
+  fd.append("voice", voice, "voice." + ((voice.type || "").includes("wav") ? "wav" : (voice.type || "").includes("mpeg") ? "mp3" : "webm"));
+  onStage?.("نبعثو التصويرة والصوت لسرفارك...");
+  let r = await fetch(base() + "/render", { method: "POST", body: fd, signal });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(WHY[r.status] || d.detail || "HTTP " + r.status), { off: r.status === 503 || r.status === 403 }); }
+  const { id } = await r.json();
+  const H = { "X-Init-Data": initData() };
+  const cancel = () => fetch(`${base()}/render/${id}`, { method: "DELETE", headers: H }).catch(() => {});
+  signal?.addEventListener("abort", cancel, { once: true });
+  let misses = 0;
+  // the server works alone; the phone only asks every few seconds how far it is
+  while (true) {
+    await sleep(misses ? 15000 : 6000, signal);
+    let s;
+    try { r = await fetch(`${base()}/render/${id}`, { headers: H, cache: "no-store", signal }); s = await r.json(); misses = 0; }
+    catch (e) { if (signal?.aborted) throw Object.assign(new Error("cancelled"), { cancelled: true }); if (++misses > 12) throw new Error("سرفارك ما عادش يجاوب"); continue; }
+    if (r.status === 404) throw new Error("سرفارك نسى الخدمة (ينجم يكون تعاود شعل)");
+    if (!r.ok) throw new Error(WHY[r.status] || s?.detail || "HTTP " + r.status);
+    if (s.state === "failed") throw new Error("سرفارك ما كمّلش: " + (s.error || ""));
+    if (s.state === "queued") onStage?.(s.ahead ? `⏳ في الصف متاع سرفارك (${s.ahead} قبلك)` : "⏳ سرفارك يحضّر...");
+    if (s.state === "working") { onProgress?.(s.progress); onStage?.(`🖥️ سرفارك يخدم... ${Math.round(s.progress * 100)}% · ${Math.round(s.seconds / 60)} دق`); }
+    if (s.state === "done") break;
+  }
+  onStage?.("⬇️ نجيبو الفيديو من سرفارك...");
+  r = await fetch(`${base()}/render/${id}/video`, { headers: H, signal });
+  if (!r.ok) throw new Error("ما نجمناش نجيبو الفيديو من سرفارك");
+  const blob = await r.blob();
+  return { blob, mime: blob.type || "video/mp4" };
+}

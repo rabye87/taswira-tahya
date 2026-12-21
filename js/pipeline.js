@@ -168,6 +168,30 @@ export async function runBest(job, ctx) {
     const phoneM0 = phone ? { p: { space: PHONE, label: "🎮 على GPU التلفون" }, voice: voiceFull, local: true } : null;
     const models = learn.orderModels([{ p: PROVIDERS.talk[0], voice: voiceShort }, { p: PROVIDERS.talk[1], voice: voiceFull }, ...(phoneM0 ? [phoneM0] : [])]);
     const phoneM = phoneM0;
+    // 🖥️ the person's own server: slow but with no daily limit. Used only when the free GPU is used up
+    const SERVER = "server/talkinghead";
+    let srv = null;
+    try { const S = await import("./server.js"); if (S.configured() && await S.check()) srv = S; } catch {}
+    const serverM = srv ? { p: { space: SERVER, label: "🖥️ على سرفارك (بلا حدّ)" }, voice: voiceShort || voiceFull, local: true, server: true } : null;
+    const tryServer = async (a, sid, extra) => {
+      const label = a.m.p.label;
+      step(sid, label, "now", "نبعثو لسرفارك: الـ GPU البلاش وفى، وسرفارك يخدم بلا حدّ (ياخذ دقايق)");
+      try {
+        const out = await srv.render(photo.file, a.m.voice.file, { signal, seed: round, head: round > 2 ? 0.8 : 1,
+          onStage: m => step(sid, null, "now", m), onProgress: pr => onStage?.({ kind: "work", label, progress: pr }, sid) });
+        return { id: sid, label, provider: label, blob: out.blob, mime: out.mime, space: SERVER, ...extra };
+      } catch (e) {
+        if (e?.cancelled || signal?.aborted) throw new Cancelled();
+        const m = errText(e); lastErr = e; onError(SERVER, m);
+        learn.recordModel(SERVER, { failed: true, msg: m });
+        step(sid, null, "fail", "سرفارك ما خدمش: " + m.slice(0, 120));
+        if (e?.off) srv = null;
+        return null;
+      }
+    };
+    // what can still work when the free GPU is used up: the phone's GPU (if turned on), then the person's server
+    const freeNext = tried => phoneM && phone && !tried.has(PHONE) ? { kind: "model", m: phoneM }
+      : serverM && srv && !tried.has(SERVER) ? { kind: "model", m: serverM } : null;
     const tryPhone = async (a, sid, extra) => {
       const label = a.m.p.label;
       step(sid, label, "now", "نحضّرو GPU التلفون...");
@@ -234,6 +258,8 @@ export async function runBest(job, ctx) {
     const natural = c => !!c && !c.draft && (c.score >= NATURAL && c.review?.action === "accept" || c.score >= GREAT);
     const bestReal = () => cands.filter(c => !c.draft).sort((a, b) => b.score - a.score)[0];
     let round = 0, emptyRounds = 0; const bestByRound = [];
+    // the free GPU is already known to be used up: don't knock on the models' door, go straight to what still works
+    if (learn.gpuBackAt(!!token)) quotaHit = true;
     while (true) {
       round++; check();
       const tried = new Set(), plan = [];
@@ -253,10 +279,11 @@ export async function runBest(job, ctx) {
         check();
         const a = plan.shift();
         if (a.kind === "model" && tried.has(a.m.p.space + (a.steps ? "#more" : ""))) continue;
-        const isPhone = a.kind === "model" && a.m.local;
+        const isFree = a.kind === "model" && a.m.local, isServer = isFree && !!a.m.server, isPhone = isFree && !isServer;
         if (isPhone && !phone) continue;
-        // the free GPU is used up: only the phone's own GPU can still work this round
-        if (quotaHit && !isPhone) { if (phoneM && phone && !tried.has(PHONE) && !plan.some(x => x.m?.local)) plan.unshift({ kind: "model", m: phoneM }); continue; }
+        if (isServer && !srv) continue;
+        // the free GPU is used up: only the phone's own GPU and the person's server can still work
+        if (quotaHit && !isFree) { const f = freeNext(tried); if (f && !plan.some(x => x.m?.local)) plan.unshift(f); continue; }
         rcalls++;
         const sid = round === 1 ? `m${rcalls}` : `r${round}m${rcalls}`;
         let c = null;
@@ -264,6 +291,7 @@ export async function runBest(job, ctx) {
           tried.add(a.m.p.space + (a.steps ? "#more" : "")); if (!a.steps) tried.add(a.m.p.space);
           const p = a.steps ? { ...a.m.p, label: a.m.p.label + " · خطوات أكثر", set: { ...a.m.p.set, num_steps: a.steps } } : a.m.p;
           if (isPhone) c = await tryPhone(a, sid, { voice: a.m.voice, ...(a.base ? { base: a.base, fixKind: "other_model" } : {}) });
+          else if (isServer) c = await tryServer(a, sid, { voice: a.m.voice, ...(a.base ? { base: a.base, fixKind: "other_model" } : {}) });
           else c = await tryRemote(p, { img: photo.file, audio: a.m.voice.file }, sid, { voice: a.m.voice, space: a.m.p.space, more: !!a.steps, teach: teach && { ...teach }, ...(a.base ? { base: a.base, fixKind: a.steps ? "more_steps" : "other_model" } : {}) });
         } else if (a.kind === "fix") {
           c = await tryRemote({ ...PROVIDERS.sync[0], label: "تصليح الفم (LatentSync)" },
@@ -275,7 +303,7 @@ export async function runBest(job, ctx) {
             { video: asFile(draft.blob, "draft.mp4"), audio: voiceFull.file }, sid, { voice: voiceFull, fixed: true });
         }
         if (!c) {
-          if (quotaHit && phoneM && phone && !tried.has(PHONE)) plan.unshift({ kind: "model", m: phoneM });
+          if (quotaHit && freeNext(tried)) plan.unshift(freeNext(tried));
           else if (a.kind === "model" && round === 1) { const n = nextModel(); if (n) plan.push(n); }
           continue;
         }
@@ -317,7 +345,7 @@ export async function runBest(job, ctx) {
         // the free GPU comes back in hours: don't keep the phone awake for nothing. Keep what we have and say when
         const back = quotaHit ? learn.gpuBackAt(!!token) : 0;
         if (back && back - Date.now() > 30 * 60e3) {
-          if (cands.some(c => !c.draft)) { warn.push("⏳ الـ GPU البلاش وفى لليوم. هذي أحسن نسخة طلعت قبل ما يوفى."); break; }
+          if (cands.some(c => !c.draft)) { warn.push(cands.some(c => c.space === "server/talkinghead") ? "🖥️ الـ GPU البلاش وفى لليوم، فعملناها على سرفارك." : "⏳ الـ GPU البلاش وفى لليوم. هذي أحسن نسخة طلعت قبل ما يوفى."); break; }
           throw Object.assign(new Error("quota: the free GPU is used up"), { quotaUntil: back, partial: cands });
         }
         await waitForGpu(round, quotaHit ? WAIT_QUOTA : WAIT_DOWN);
