@@ -8,7 +8,25 @@
 const KEY = "learn_v1";
 const blank = () => ({ models: {}, fixes: {}, problems: {}, rewards: {}, prompts: [], jobs: 0 });
 const load = () => { try { return { ...blank(), ...JSON.parse(localStorage.getItem(KEY)) }; } catch { return blank(); } };
-const save = d => { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch {} };
+const save = d => { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch {} backup(d); };
+// what the app learned is also kept in IndexedDB: Telegram can clear localStorage, and the lessons must not be lost
+const IDB = "taswira-learn";
+function idb() { return new Promise((res, rej) => { const r = indexedDB.open(IDB, 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+let backupTimer = null;
+function backup(d) {
+  clearTimeout(backupTimer);
+  backupTimer = setTimeout(async () => { try { const db = await idb(); db.transaction("kv", "readwrite").objectStore("kv").put(JSON.stringify(d), KEY); } catch {} }, 500);
+}
+// at start: if localStorage lost the lessons, bring them back from IndexedDB
+export async function restore() {
+  if (localStorage.getItem(KEY)) return false;
+  try {
+    const db = await idb();
+    const v = await new Promise((res, rej) => { const r = db.transaction("kv").objectStore("kv").get(KEY); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    if (v) { localStorage.setItem(KEY, v); return true; }
+  } catch {}
+  return false;
+}
 const model = (d, space) => {
   const m = d.models[space] ??= { tries: 0, sum: 0, n: 0, fails: 0, lastFail: 0 };
   m.errors ??= {}; m.cooldownUntil ??= 0; return m;
@@ -61,16 +79,17 @@ export function reward(name, r, won = false) {
 export const modelReward = score => clampR(score / 100 + (score >= 75 ? 0.5 : 0));
 export const fixReward = (gain, score) => clampR(gain / 25 + (score >= 75 ? 0.5 : 0));
 // the teacher's instructions and the reward each one earned
-export function recordPrompt(text, r) {
+export function recordPrompt(text, r, extra = {}) {
   if (!text) return;
   const d = load(); let p = d.prompts.find(x => x.text === text);
   if (!p) { p = { text, points: 0, plays: 0 }; d.prompts.push(p); }
+  if (extra.steps) p.steps = extra.steps; if (extra.cfg) p.cfg = extra.cfg;
   p.points += clampR(r); p.plays++;
   d.prompts = d.prompts.sort((a, b) => b.points / b.plays - a.points / a.plays).slice(0, 12);
   save(d);
 }
 export function bestPrompts(n = 3) {
-  return load().prompts.filter(p => p.plays).map(p => ({ text: p.text, avg: p.points / p.plays })).sort((a, b) => b.avg - a.avg).slice(0, n);
+  return load().prompts.filter(p => p.plays).map(p => ({ text: p.text, avg: p.points / p.plays, plays: p.plays, steps: p.steps, cfg: p.cfg })).sort((a, b) => b.avg - a.avg).slice(0, n);
 }
 export function board() {
   return Object.entries(load().rewards).map(([name, w]) => ({ name, ...w, avg: w.plays ? w.points / w.plays : 0 }))
@@ -179,4 +198,4 @@ export function lessonsAr() {
 
 export function summary() { const d = load(); return { jobs: d.jobs, models: Object.keys(d.models).length }; }
 export const NAMES_AR = { "phone/talkinghead": "🎮 GPU التلفون", fix_lips: "تصليح الفم (LatentSync)", more_steps: "خطوات أكثر", other_model: "تبديل الموديل", teacher: "👨‍🏫 الأستاذ" };
-export function reset() { localStorage.removeItem(KEY); }
+export function reset() { localStorage.removeItem(KEY); idb().then(db => db.transaction("kv", "readwrite").objectStore("kv").delete(KEY)).catch(() => {}); }

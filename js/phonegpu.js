@@ -20,6 +20,25 @@ export async function check() {
   return missing;
 }
 export const ready = () => localStorage.getItem(KEY) === "1";
+// off unless the person turns it on: it takes the whole phone while it works
+export const auto = () => localStorage.getItem("phonegpu_auto") === "1";
+export const setAuto = on => localStorage.setItem("phonegpu_auto", on ? "1" : "0");
+// set while the engine works; still set at the next start means the phone was stuck and closed: turn it off
+export function crashedLastTime() {
+  const t = +localStorage.getItem("phonegpu_busy") || 0;
+  localStorage.removeItem("phonegpu_busy");
+  if (t) setAuto(false);
+  return !!t;
+}
+// a smaller photo is plenty for a phone screen and needs far less memory
+async function shrink(file, max = 512) {
+  const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  if (k >= 1) { bmp.close?.(); return file; }
+  const c = new OffscreenCanvas(Math.round(bmp.width * k / 2) * 2, Math.round(bmp.height * k / 2) * 2);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+  return new File([await c.convertToBlob({ type: "image/jpeg", quality: 0.92 })], "photo.jpg", { type: "image/jpeg" });
+}
 
 function loadOrt() {
   return ortPromise ??= new Promise((res, rej) => {
@@ -74,18 +93,30 @@ export async function render(imgFile, audioFile, { onStage = () => {}, onProgres
     for (let i = 1; i <= 5; i++) { await new Promise(r => setTimeout(r, 300)); onStage(`نرسمو الصورة ${i * 20} من 100 على GPU التلفون...`); onProgress(i / 5); }
     const blob = await (await fetch(FAKE())).blob(); return { blob, mime: "video/mp4", timings: {} };
   }
-  const eng = await prepare({ onStage, onDownload: (d, t) => t && onStage(`⬇️ نحمّلو موديل التلفون ${(d / 1e6).toFixed(0)} / ${(t / 1e6).toFixed(0)} MB (مرّة برك)`) });
-  if (signal?.aborted) throw Object.assign(new Error("cancelled"), { cancelled: true });
-  onStage("نلوّجو على الوجه...");
-  await eng.register(imgFile);
-  const blob = await eng.speak(audioFile, {
-    seed, headMotion,
-    onFrame: (i, n) => {
-      if (signal?.aborted) throw Object.assign(new Error("cancelled"), { cancelled: true });
-      onProgress((i + 1) / n);
-    },
-  });
-  return { blob, mime: "video/mp4", timings: eng.timings.speak };
+  localStorage.setItem("phonegpu_busy", String(Date.now()));
+  try {
+    const eng = await prepare({ onStage, onDownload: (d, t) => t && onStage(`⬇️ نحمّلو موديل التلفون ${(d / 1e6).toFixed(0)} / ${(t / 1e6).toFixed(0)} MB (مرّة برك)`) });
+    if (signal?.aborted) throw Object.assign(new Error("cancelled"), { cancelled: true });
+    // relaxed: after each frame it rests twice as long as the frame took, so the GPU works about a third of the
+    // time, like an ordinary app, and the phone stays cool and usable
+    eng.restMs = ms => Math.max(60, Math.min(3000, 2 * ms));
+    onStage("نلوّجو على الوجه...");
+    await eng.register(await shrink(imgFile));
+    const blob = await eng.speak(audioFile, {
+      seed, headMotion,
+      onFrame: (i, n) => {
+        if (signal?.aborted) throw Object.assign(new Error("cancelled"), { cancelled: true });
+        onProgress((i + 1) / n);
+      },
+    });
+    return { blob, mime: "video/mp4", timings: eng.timings.speak };
+  } finally {
+    // the GPU and the memory go back to the phone; the files stay stored, so next time only the setup is redone
+    try { const eng = await enginePromise; await eng?.release(); } catch {}
+    enginePromise = null;
+    localStorage.removeItem("phonegpu_busy");
+  }
 }
 
-export function forget() { localStorage.removeItem(KEY); return caches.delete("ampixa-talkinghead-4e02c98"); }
+export async function releaseNow() { try { const eng = await enginePromise; await eng?.release(); } catch {} enginePromise = null; }
+export function forget() { localStorage.removeItem(KEY); setAuto(false); return caches.delete("ampixa-talkinghead-4e02c98"); }

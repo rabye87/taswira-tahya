@@ -180,3 +180,5 @@ audio{width:100%;margin-top:8px;height:40px}
 .pgpu .row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
 .pgbar{height:6px;border-radius:4px;background:rgba(127,127,127,.2);overflow:hidden;margin:6px 0}
 .pgbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#8b5cf6,#f97360)}
+.job .wins{list-style:none;margin:4px 0 0;padding:0;font-size:.8em;opacity:.85}
+.job .wins li{margin:2px 0}

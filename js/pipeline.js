@@ -15,7 +15,8 @@ const DRAFT_FACTOR = 0.8;   // the offline draft only wins when the big models d
 // «أحلى نتيجة» doesn't stop at the first good try: it keeps fixing until the video looks natural
 const NATURAL = 85;         // natural = this score and the reviewer says "accept"
 const GREAT = 93;           // or a score this high
-const MAX_MIN = 180;        // gives up after this many minutes with the best version so far
+const MAX_MIN = 180;        // gives up after this many minutes with the best version so far (the phone's GPU is slow on purpose)
+const PLATEAU = 2;          // stops early when this many rounds in a row didn't beat the best by 3 points
 const WAIT_QUOTA = 20;      // minutes to wait when the free GPU quota is used up
 const WAIT_DOWN = 5;        // minutes to wait when the models don't answer
 
@@ -123,7 +124,7 @@ export async function runBest(job, ctx) {
       }
     }
     if (c.space) { learn.recordModel(c.space, { score: c.score }); learn.reward(c.space, learn.modelReward(c.score), c.score >= 75); }
-    if (c.teach?.prompt && c.space) { learn.recordPrompt(c.teach.prompt, learn.modelReward(c.score)); learn.reward("teacher", learn.modelReward(c.score), c.score >= 75); }
+    if (c.teach?.prompt && c.space) { learn.recordPrompt(c.teach.prompt, learn.modelReward(c.score), { steps: c.teach.steps, cfg: c.teach.cfg }); learn.reward("teacher", learn.modelReward(c.score), c.score >= 75); }
     if (c.base) {
       const gain = c.score - c.base.score;
       learn.recordFix(c.fixKind, gain); learn.recordProblemFix(c.base.buckets, c.fixKind, gain);
@@ -159,13 +160,14 @@ export async function runBest(job, ctx) {
   };
 
   if (job.mode === "talk") {
-    // 🎮 the phone's own GPU is one more model, once its files are on the phone: no quota, and it learns its place like the others
+    // 🎮 the phone's own GPU: only when the person turned it on; it works slowly on purpose (about a quarter of the
+    // GPU) and takes part like the other models, and it carries on alone when the free GPU quota is used up
     const PHONE = "phone/talkinghead";
     let phone = null;
-    try { const ph = await import("./phonegpu.js"); if (ph.ready() && !(await ph.check()).length) phone = ph; } catch {}
-    const models = learn.orderModels([{ p: PROVIDERS.talk[0], voice: voiceShort }, { p: PROVIDERS.talk[1], voice: voiceFull },
-      ...(phone ? [{ p: { space: PHONE, label: "🎮 على GPU التلفون" }, voice: voiceFull, local: true }] : [])]);
-    const phoneM = models.find(x => x.local);
+    try { const ph = await import("./phonegpu.js"); if (ph.ready() && ph.auto() && !(await ph.check()).length) phone = ph; } catch {}
+    const phoneM0 = phone ? { p: { space: PHONE, label: "🎮 على GPU التلفون" }, voice: voiceFull, local: true } : null;
+    const models = learn.orderModels([{ p: PROVIDERS.talk[0], voice: voiceShort }, { p: PROVIDERS.talk[1], voice: voiceFull }, ...(phoneM0 ? [phoneM0] : [])]);
+    const phoneM = phoneM0;
     const tryPhone = async (a, sid, extra) => {
       const label = a.m.p.label;
       step(sid, label, "now", "نحضّرو GPU التلفون...");
@@ -178,7 +180,7 @@ export async function runBest(job, ctx) {
         const m = errText(e); lastErr = e; onError(PHONE, m);
         learn.recordModel(PHONE, { failed: true, msg: m });
         step(sid, null, "fail", "GPU التلفون ما خدمش: " + m.slice(0, 120));
-        if (e?.unsupported || e?.badFile) { phone = null; models.splice(models.indexOf(phoneM), 1); }
+        if (e?.unsupported || e?.badFile) { phone = null; const i = models.indexOf(phoneM); if (i >= 0) models.splice(i, 1); }
         return null;
       }
     };
@@ -209,7 +211,14 @@ export async function runBest(job, ctx) {
       }
     };
     // the teacher reads the photo while the phone makes the draft: no waiting for each other
-    const teachP = useAI ? doTeach("teach") : null; teachP?.catch(() => {});
+    // 🧠 instructions from the teacher that already won twice are applied straight away: no waiting for the teacher
+    const proven = learn.bestPrompts(1)[0];
+    let teachP = null;
+    if (proven && proven.avg >= 1.2 && proven.plays >= 2) {
+      teach = { prompt: proven.text, steps: proven.steps || 4, cfg: proven.cfg || 1.2, note: "🧠 طبّقنا تعليمات الأستاذ اللي نجحت قبل" };
+      applyTeach(teach);
+      step("teach", "👨‍🏫 تعليمات الأستاذ", "done", `${teach.note} · «${teach.prompt.slice(0, 70)}…» · ربحت ${proven.plays} مرّات`);
+    } else if (useAI) { teachP = doTeach("teach"); teachP.catch(() => {}); }
     // ---- 2. draft on the phone (the teacher reads the photo at the same time) ----
     if (lite && draftOpts && !photo.noFace) {
       step("draft", "مسودّة على التلفون (يحكي خفيف)", "now", "نحرّكو الفم مع الصوت...");
@@ -224,7 +233,7 @@ export async function runBest(job, ctx) {
     // ---- 3. the agent loop: make, measure, review, fix; round after round until the video looks natural ----
     const natural = c => !!c && !c.draft && (c.score >= NATURAL && c.review?.action === "accept" || c.score >= GREAT);
     const bestReal = () => cands.filter(c => !c.draft).sort((a, b) => b.score - a.score)[0];
-    let round = 0, emptyRounds = 0;
+    let round = 0, emptyRounds = 0; const bestByRound = [];
     while (true) {
       round++; check();
       const tried = new Set(), plan = [];
@@ -283,6 +292,12 @@ export async function runBest(job, ctx) {
       }
       // ---- is it natural yet? if not, and the person asked for the best, keep going ----
       if (natural(bestReal())) break;
+      bestByRound.push(bestReal()?.score ?? 0);
+      const k = bestByRound.length;
+      if (PATIENT && k > PLATEAU && !quotaHit && bestByRound[k - 1] < bestByRound[k - 1 - PLATEAU] + 3) {
+        warn.push(`🧠 وقفنا بعد ${round} جولات: الجولات الأخيرة ما حسّنتش (أحسن ⭐ ${bestByRound[k - 1]}). اللي تعلّمناه يتطبّق المرّة الجاية.`);
+        break;
+      }
       if (!PATIENT) {
         // every big model failed (not the quota): let LatentSync put real lips on the phone draft
         const draft = cands.find(c => c.draft);
@@ -293,7 +308,7 @@ export async function runBest(job, ctx) {
         }
         break;
       }
-      if (Date.now() > deadline) { warn.push(`⏳ خدمنا ${MAX_MIN / 60} سوايع وما وصلناش لنتيجة طبيعية 100%. هذي أحسن نسخة طلعت، والتطبيق تعلّم من كل محاولة.`); break; }
+      if (Date.now() > deadline) { warn.push(`⏳ خدمنا ${MAX_MIN} دقيقة وما وصلناش لنتيجة طبيعية 100%. هذي أحسن نسخة طلعت، والتطبيق تعلّم من كل محاولة.`); break; }
       emptyRounds = cands.length === before && !quotaHit ? emptyRounds + 1 : 0;
       if (quotaHit || emptyRounds) {
         // the free GPU is used up (or the models are down): wait, then try again

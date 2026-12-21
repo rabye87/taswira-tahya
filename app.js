@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "2.8.0";
+const VERSION = "2.9.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
@@ -159,10 +159,14 @@ function progStart(steps, who, { lite = false, keepBg = false } = {}) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 let stepList = [];
-function stepUI(id, label, state, note, score) {
-  let st = stepList.find(x => x.id === id);
-  if (!st) { st = { id, label: label || "" }; stepList.push(st); }
+// the steps are always recorded (also while a job works quietly), so «شنوّة صار خطوة بخطوة» is complete
+function stepRecord(id, label, state, note, score, list = stepList) {
+  let st = list.find(x => x.id === id);
+  if (!st) { st = { id, label: label || "" }; list.push(st); }
   if (label) st.label = label; if (state) st.state = state; if (note != null) st.note = note; if (score != null) st.score = score;
+}
+function stepUI(id, label, state, note, score) {
+  stepRecord(id, label, state, note, score);
   const ul = $("pSteps"); ul.replaceChildren();
   for (const x of stepList) {
     const li = document.createElement("li"); li.className = x.state || "";
@@ -263,19 +267,34 @@ async function runJob(job) {
     if (best) {
       const { runBest } = await import("./js/pipeline.js");
       const lite = draftCtx && fg() ? await import("./js/lite.js") : null;
-      const eta = {}; let cur = null;
+      const eta = {}; let cur = null; const labels = {}; const jobSteps = [];
+      busy.live = { now: "", best: null, wins: [], t0 };
       const res = await runBest(job, {
         token, signal: ac.signal, lite, onError: (w, m) => logErr(job.mode + ":" + w, m),
         draftOpts: lite ? { preview: $("pCanvas"), strength: +$("strength").value || 1, audioCtx: draftCtx } : null,
         step: (id, label, state, note, score) => {
           if (state === "now") { cur = id; eta.end = null; }
-          if (id === "draft" && (state === "done" || state === "fail")) $("pCanvas").classList.add("hidden");
+          if (label) labels[id] = label;
+          const name = labels[id] || "";
+          if (state === "now") busy.live.now = `${name}${note ? " · " + String(note).slice(0, 70) : ""}`;
+          if (state === "done" && score != null && !/نختارو/.test(name)) {
+            if (busy.live.best == null || score > busy.live.best) { busy.live.wins.push(`${name}: ⭐ ${score}${busy.live.best != null ? ` (كانت ${busy.live.best})` : ""}`); busy.live.best = score; }
+          }
+          if (state === "done" && /🧠|👨‍🏫|🔁/.test(name + (note || ""))) busy.live.wins.push(`${name}${note ? ": " + String(note).replace(/ · ⏱️.*$/, "").slice(0, 60) : ""}`);
+          if (id === "draft" && (state === "done" || state === "fail")) {
+            $("pCanvas").classList.add("hidden");
+            // the draft needed the screen; the rest works quietly while the person uses the app
+            if (fg() && job.mode === "talk") { busy.fg = false; progEnd(); refresh(); toast("🤫 يكمّل وحدو في الخفاء. تشوف شنوّة يعمل وشنوّة حقّق فوق في «الخدمات اللي تستنى»."); }
+          }
+          stepRecord(id, label, state, note, score, jobSteps); // the job's own record, whatever the screen shows
           if (fg()) stepUI(id, label, state, note, score);
+          else liveTick();
         },
         onStage: (s, id) => {
-          if (!fg()) return;
+          if (!fg()) { if (typeof s !== "string") { const t = stageText(s, eta); if (t) { busy.live.now = `${labels[id || cur] || ""} · ${t}${s.progress != null ? " " + Math.round(s.progress * 100) + "%" : ""}`; liveTick(); } } else { busy.live.now = `${labels[cur] || ""} · ${s}`; liveTick(); } return; }
           if (typeof s === "string") { if (cur) stepUI(cur, null, null, s); return; }
           const txt = stageText(s, eta); if (txt) stepUI(id || cur, null, null, txt);
+          if (txt && !fg()) { busy.live.now = `${labels[id || cur] || ""} · ${txt}`; liveTick(); }
           progBar(s.kind === "work" && s.progress != null ? s.progress : null);
         },
       });
@@ -283,7 +302,7 @@ async function runJob(job) {
       rec = { id: db.uid(), mode: job.mode, provider: w.label, created: Date.now(), blob: w.blob, mime: w.mime || "video/mp4", kind: "video",
         remoteUrl: w.url || null, secs: Math.round((Date.now() - t0) / 1000), score: w.score, notes: w.notes || [], quality: "best", warn: res.warn || [],
         thumb: (await thumbOf(w.blob, "video")) || job.thumb,
-        log: stepList.map(x => ({ label: x.label, note: x.note || "", score: x.score ?? null, state: x.state || "" })),
+        log: jobSteps.map(x => ({ label: x.label, note: x.note || "", score: x.score ?? null, state: x.state || "" })),
         alts: res.candidates.slice(1).map(c => ({ label: c.label, score: c.score, notes: c.notes || [], blob: c.blob, mime: c.mime || "video/mp4", url: c.url || null })) };
     } else {
       if (fg()) progStep(0);
@@ -330,11 +349,15 @@ async function runJob(job) {
   } finally {
     document.removeEventListener("visibilitychange", holdScreen); wake?.release().catch(() => {}); wake = null;
     if (draftCtx && draftCtx.state !== "closed") draftCtx.close().catch(() => {});
-    if (busy.running === job.id) busy.running = null;
+    if (busy.running === job.id) { busy.running = null; busy.live = null; }
     if (busy.fg === job.id) busy.fg = false;
     busy.abort = null; refresh(); renderOutbox();
   }
 }
+
+// the quiet progress card is redrawn at most once a second
+let liveTimer = null;
+function liveTick() { if (!liveTimer) liveTimer = setTimeout(() => { liveTimer = null; renderOutbox(); }, 1000); }
 
 $("pCancel").onclick = () => { haptic(); busy.abort?.abort(); };
 $("pBg").onclick = () => {
@@ -350,12 +373,18 @@ async function renderOutbox() {
   $("jobs").innerHTML = "";
   for (const j of jobs) {
     const M = MODES[j.mode], d = document.createElement("div"); d.className = "job";
-    const st = j.status === "running" ? "⏳ يخدم توّا..." : j.status === "failed" ? (j.error || "❌ ما خدمتش") : "📥 تستنى الكونكسيون";
-    d.innerHTML = `<img alt=""><div><b>${M.e} ${M.name}</b><small></small></div>`;
+    const live = j.status === "running" && busy.running === j.id ? busy.live : null;
+    const st = live ? `🔄 ${live.now || "يخدم..."}` : j.status === "running" ? "⏳ يخدم توّا..." : (j.status === "failed" || j.status === "paused") ? (j.error || "❌ ما خدمتش") : "📥 تستنى الكونكسيون";
+    d.innerHTML = `<img alt=""><div><b>${M.e} ${M.name}</b><small></small><ul class="wins"></ul></div>`;
     if (j.thumb) d.querySelector("img").src = URL.createObjectURL(j.thumb);
     d.querySelector("small").textContent = st;
+    // what it achieved so far, newest first: the person sees the work without waiting on a screen
+    if (live) {
+      const items = [live.best != null ? `⭐ أحسن نسخة لحدّ توّا: ${live.best}/100 · ⏱️ ${fmtSec((Date.now() - live.t0) / 1000)}` : `⏱️ ${fmtSec((Date.now() - live.t0) / 1000)}`, ...live.wins.slice(-3).reverse()];
+      d.querySelector(".wins").replaceChildren(...items.map(t => { const li = document.createElement("li"); li.textContent = t; return li; }));
+    }
     if (j.status !== "running") {
-      const retry = document.createElement("button"); retry.className = "pill ghost"; retry.textContent = j.status === "failed" ? "🔁 عاود" : "▶️ توّا";
+      const retry = document.createElement("button"); retry.className = "pill ghost"; retry.textContent = j.status === "failed" || j.status === "paused" ? "🔁 عاود" : "▶️ توّا";
       retry.onclick = async () => { if (!navigator.onLine) return toast("📴 ما ثماش كونكسيون توّا"); j.status = "queued"; j.error = null; await db.put("jobs", j); busy.fg = j.id; processQueue(); };
       const rm = document.createElement("button"); rm.className = "pill ghost"; rm.textContent = "🗑️";
       rm.onclick = async () => { await db.del("jobs", j.id); renderOutbox(); };
@@ -592,7 +621,8 @@ async function pgUI(err = "") {
     $("pgState").textContent = "❌ تلفونك (ولا Telegram هوني) ما فيهش: " + miss.map(m => NEED_AR[m] || m).join("، ") + ". جرّب تحلّ التطبيق في Chrome الجديد.";
     $("pgGet").disabled = true; return;
   }
-  $("pgState").textContent = P.ready() ? "✅ جاهز: «أحلى نتيجة» تستعملو وحدها مع الموديلات الأخرى." : "✅ تلفونك ينجم يخدمو. حمّل الموديل مرّة برك.";
+  $("pgState").textContent = P.ready() ? (P.auto() ? "✅ مشعول: يخدم مرتاح، ثلث الـ GPU برك، ويرتاح بين صورة وصورة. أبطأ، أما التلفون يقعد يخدم عادي." : "✅ محمّل، أما مطفي: شعلو من تحت كي تحبّ.") : "✅ تلفونك ينجم يخدمو. حمّل الموديل مرّة برك.";
+  $("pgAutoRow").classList.toggle("hidden", !P.ready()); $("pgAuto").checked = P.auto();
   $("pgGet").disabled = P.ready(); $("pgGet").textContent = P.ready() ? "✅ محمّل" : "⬇️ عاود حمّل الموديل (172 MB، مرّة برك)".replace("عاود ", err ? "عاود " : "");
   if (err) $("pgState").textContent = "❌ " + err + " · اللي تحمّل يقعد، والمرّة الجاية يكمّل.";
 }
@@ -604,10 +634,12 @@ $("pgGet").onclick = async () => {
   try {
     await P.prepare({ onStage: m => { $("pgState").textContent = m; },
       onDownload: (d, t) => { if (t) { $("pgBar").firstElementChild.style.width = Math.round(100 * d / t) + "%"; $("pgState").textContent = `⬇️ ${(d / 1e6).toFixed(0)} / ${(t / 1e6).toFixed(0)} MB · كل ملف يتثبّت فيه`; } } });
-    haptic("success"); toast("🎮 GPU التلفون جاهز");
+    await P.releaseNow(); // the GPU and the memory go back to the phone right after the check
+    haptic("success"); toast("🎮 GPU التلفون محمّل. شعلو من ⚙️ كي تحبّ يخدم.");
     $("pgBar").classList.add("hidden"); pgUI();
   } catch (e) { const m = String(e?.message || e); logErr("phonegpu", m); haptic("error"); $("pgBar").classList.add("hidden"); pgUI(pgErrAr(m)); }
 };
+$("pgAuto").onchange = async () => { (await import("./js/phonegpu.js")).setAuto($("pgAuto").checked); haptic(); pgUI(); };
 $("pgDel").onclick = async () => {
   if (!(await ask("نفسخو موديل GPU التلفون (172 MB) من تلفونك؟"))) return;
   await (await import("./js/phonegpu.js")).forget(); toast("🗑️ تفسخ"); pgUI();
@@ -712,7 +744,10 @@ async function start() {
   initTelegram(); addEventListener("load", initTelegram); setTimeout(initTelegram, 1500);
   initSW(); db.persist();
   // jobs cut off when the app was closed go back in the queue
-  for (const j of await db.all("jobs").catch(() => [])) if (j.status === "running") { j.status = "queued"; await db.put("jobs", j); }
+  // a job cut off when the app was closed waits for a tap: if the phone got stuck, it must not start again by itself
+  for (const j of await db.all("jobs").catch(() => [])) if (j.status === "running") { j.status = "paused"; j.error = "⏸️ وقفت كي تسكّر التطبيق. اضغط 🔁 عاود باش تكمّل."; await db.put("jobs", j); }
+  import("./js/learn.js").then(L => L.restore()).catch(() => {});
+  import("./js/phonegpu.js").then(P => { if (P.crashedLastTime()) { logErr("phonegpu", "stopped while working (phone stuck or app closed); auto-use turned off"); toast("🎮 GPU التلفون وقف المرّة اللي فاتت، طفّيناه. تنجم تشعلو من ⚙️."); } }).catch(() => {});
   updateCount(); renderOutbox();
   if (navigator.onLine) setTimeout(processQueue, 1200);
   // weak connection: try the waiting jobs again every 90 s while the app is open

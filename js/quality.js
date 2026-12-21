@@ -147,7 +147,8 @@ function corr(a, b) {
   return sa && sb ? s / Math.sqrt(sa * sb) : 0;
 }
 
-export async function scoreVideo(blob, { audio, ref, expectSec = 0, useSync = true, onStage, fps = 10, maxSec = 8, signal } = {}) {
+// light on the phone: 8 frames a second over 6 seconds at 288 px is enough to judge the mouth, the face and the sharpness
+export async function scoreVideo(blob, { audio, ref, expectSec = 0, useSync = true, onStage, fps = 8, maxSec = 6, signal } = {}) {
   const human = await getHuman(onStage);
   const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto";
   const url = URL.createObjectURL(blob); v.src = url;
@@ -156,7 +157,7 @@ export async function scoreVideo(blob, { audio, ref, expectSec = 0, useSync = tr
     let dur = v.duration;
     if (!isFinite(dur)) { v.currentTime = 1e6; await new Promise(r => { v.onseeked = r; setTimeout(r, 3000); }); dur = v.duration; v.currentTime = 0; }
     if (!isFinite(dur) || !dur) dur = expectSec || 5;
-    const W = 360, H = Math.round(W * (v.videoHeight || 640) / (v.videoWidth || 360));
+    const W = 288, H = Math.round(W * (v.videoHeight || 640) / (v.videoWidth || 360));
     const c = canvas(W, H), x = c.getContext("2d", { willReadFrequently: true });
     const times = []; for (let t = 0.1; t < Math.min(dur, maxSec) - 0.05; t += 1 / fps) times.push(t);
     const meshes = [];
