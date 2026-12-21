@@ -881,8 +881,10 @@ function openKept(k) {
   keptOpen = k; haptic();
   $("kTitle").textContent = k.title;
   const when = new Date((k.finished || 0) * 1000).toLocaleString("ar-TN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  $("kMeta").textContent = [k.score != null ? "⭐ " + Math.round(k.score) + "/10" : "", k.seconds ? fmtSec(k.seconds) : "",
-    k.mb ? k.mb + " MB" : "", when, k.said ? "💬 " + k.said : ""].filter(Boolean).join(" · ");
+  // each part in its own <bdi>, so numbers and "MB" keep their order inside the Arabic line
+  $("kMeta").replaceChildren(...[k.score != null ? "⭐ " + Math.round(k.score) + "/10" : "", k.seconds ? fmtSec(k.seconds) : "",
+    k.mb ? k.mb + " MB" : "", when, k.said ? "💬 " + k.said : ""].filter(Boolean).flatMap((t, i) => {
+    const b = document.createElement("bdi"); b.textContent = t; return i ? [" · ", b] : [b]; }));
   const v = document.createElement("video"); v.controls = true; v.playsInline = true; v.preload = "metadata";
   if (k.thumb) v.poster = botUrl() + k.thumb;
   v.src = botUrl() + k.video;
