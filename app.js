@@ -858,6 +858,12 @@ function renderMine(d) {
     if (!row.children.length) row.remove();
     box.append(el);
   }
+  const v = d.vault || {};
+  $("srvNote").textContent = v.copy === "on" ? `🔒 ${d.kept.length} فيديو في البلاصة المسكّرة متاعك على Hugging Face (taswira-videos). ما يشوفهم حد غيرك.`
+    : "⚠️ البلاصة المسكّرة موش واصلة توّا (" + (v.copy || "") + "). الفيديوات تستنّى وتتحفظ كي ترجع.";
+  const sig = JSON.stringify(d.kept.map(k => [k.id, k.score, k.thumb])) + d.now.length;
+  if (sig === renderMine.sig) return; // the same videos: leave the grid alone, so a tap on it isn't lost
+  renderMine.sig = sig;
   const g = $("srvGrid"); g.replaceChildren();
   if (!d.kept.length && !d.now.length) g.innerHTML = `<p class="empty2">ما فمّا حتى فيديو محفوظ مازال.<br>كل فيديو يكمل من توّا يتحفظ هوني وحدو.</p>`;
   for (const k of d.kept) {
@@ -870,9 +876,6 @@ function renderMine(d) {
     b.onclick = () => openKept(k);
     g.append(b);
   }
-  const v = d.vault || {};
-  $("srvNote").textContent = v.copy === "on" ? `🔒 ${d.kept.length} فيديو في البلاصة المسكّرة متاعك على Hugging Face (taswira-videos). ما يشوفهم حد غيرك.`
-    : "⚠️ البلاصة المسكّرة موش واصلة توّا (" + (v.copy || "") + "). الفيديوات تستنّى وتتحفظ كي ترجع.";
 }
 function openKept(k) {
   keptOpen = k; haptic();
@@ -900,7 +903,7 @@ $("kDel").onclick = async () => {
   const k = keptOpen; if (!k || !(await ask("نفسخو هالفيديو من البلاصة المسكّرة؟ ما يرجعش."))) return;
   const r = await fetch(botUrl() + "/mine/" + k.id, { method: "DELETE", headers: mineH() }).catch(() => null);
   if (!r || !r.ok) { toast("⚠️ ما تفسخش، عاود"); return; }
-  keptOpen = null; closeSheet(); toast("🗑️ تفسخ"); setTimeout(() => loadMine(), 400);
+  keptOpen = null; renderMine.sig = ""; closeSheet(); toast("🗑️ تفسخ"); setTimeout(() => loadMine(), 400);
 };
 // Rabyebot's «📂 خدماتي» button opens the app straight on this list (and tells it where the server is the first time)
 (() => {
