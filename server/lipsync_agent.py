@@ -79,6 +79,16 @@ def db_push(fids, note):
     threading.Thread(target=go, daemon=True).start()
 
 
+def promoted(face):
+    """The code engine has proved itself on this face: the owner rated its videos 7+ (last ones), or it comes close
+    to LatentSync on new sound and has learned plenty. Then the agent starts with it and leaves the GPU alone."""
+    r = face.meta.get("code_ratings") or []
+    ag = face.meta.get("agree") or []
+    by_rating = len(r) >= 3 and float(np.mean(r[-5:])) >= 7
+    by_agree = len(ag) >= 3 and float(np.mean(ag[-5:])) >= 0.6 and int((face.src == 1).sum()) >= 400
+    return code_ready(face) and (by_rating or by_agree) and not (len(r) >= 2 and float(np.mean(r[-2:])) < 5)
+
+
 def code_ready(face):
     """Enough of this face to draw its mouth: open mouths seen, or a LatentSync piece learned."""
     return len(face) >= 40 and (face.range_open() >= 0.045 or int((face.src == 1).sum()) >= 100)
@@ -414,13 +424,47 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
     g_look, g_n = look(d, "gpu", kind)
     c_look, c_n = look(d, "cpu", kind)
     first = "gpu" if gpu_ok and (g_look >= c_look - 0.5 or c_n < 3) else "cpu"
+    try:     # a face the code engine has already proved itself on: start with it, no GPU
+        pre = ML.face_for(memory(), ML.read_clip(probe, 10.0), make=False)
+        if pre and promoted(memory().face(pre)):
+            first = "code"
+    except Exception as e:  # noqa: BLE001
+        log.append("face check failed: " + str(e)[:120])
     log.append(f"choose:{first} (gpu {g_look:.1f}/{g_n}, cpu {c_look:.1f}/{c_n}, face {kind})")
-    why = ("LatentSync على الـ GPU" if first == "gpu" else
+    why = ("المحرّك متاعو: تعلّم الوجه هذا وثبت روحو، ما يلزموش GPU" if first == "code" else
+           "LatentSync على الـ GPU" if first == "gpu" else
            "محرّك الـ CPU: دقايق الـ GPU كملت" if not gpu_ok else "محرّك الـ CPU: تقييماتك قالت إنو أحسن لهالنوع من الوجوه")
     st.set("choose", "🤖 الـ agent يختار المحرّك", why + (" · وجه صغير" if kind == "small" else ""),
            nums={"GPU": round(g_look, 1), "CPU": round(c_look, 1)})
     ctx = None
     fread = None
+    tl_code = None
+    if first == "code":
+        try:
+            tl_code = L.build_timeline(video, dur, gpu.FPS, os.makedirs(os.path.join(tmp, "codetl"), exist_ok=True)
+                                       or os.path.join(tmp, "codetl"))[0]
+            fread = FaceRead(jid, tl_code, gpu.FPS)
+            fread.start()
+            st.set("db", "🧠 الـ agent يدوّر الوجه في قاعدة الداتا متاعو", "")
+            fread.join()
+            show_face(st, fread)
+            if fread.fid:
+                cand, rep_ = try_code(d, jid, fread.fid, fread.clip, tl_code, voice, x, tmp, kind,
+                                      d.get("offset_bias", 0), st, tell, "الوجه هذا تعلّمو وثبت روحو")
+                cands.append(cand)
+                log.append(f"code first: {cand[0]} ({rep_})")
+                ok_ = cand[0] >= GOOD
+                st.set("code", "🧩 المحرّك بالكود متاع الـ agent",
+                       "الوجه هذا تعلّمو وثبت روحو" + (" · خرج باهي، ما استعملناش الـ GPU" if ok_ else
+                                                       " · ما خرجش كيف لازم، نجرّبو LatentSync"),
+                       state="done" if ok_ else "warn", nums={"بالكود": cand[0]},
+                       images=[st.img("code", chart_img(cand[3], x, gpu.FPS, cand[1]))])
+                if not ok_ and gpu_ok:
+                    first = "gpu"
+        except Exception as e:  # noqa: BLE001
+            log.append("code first failed: " + str(e)[:160])
+            st.set("code", "🧩 المحرّك بالكود متاع الـ agent", "ما خدمش هالمرّة، نجرّبو LatentSync", state="warn")
+            first = "gpu" if gpu_ok else "cpu"
     if first == "gpu":
         try:
             tell("👄 LatentSync يرسم الفم (GPU)")
@@ -553,7 +597,8 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
         if not did:
             break
     # 🧠 the face in the database (read while the GPU worked, or now)
-    tl_code = ctx["tl"] if ctx else None
+    if tl_code is None:
+        tl_code = ctx["tl"] if ctx else None
     if tl_code is None:
         try:
             tl_code = L.build_timeline(video, dur, gpu.FPS, os.makedirs(os.path.join(tmp, "codetl"), exist_ok=True)
@@ -571,7 +616,7 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
     fid = fread.fid if fread is not None else None
     # 🧩 the code engine: in place of LatentSync when it could not be used, or competing once it has learned the face
     best = max(cands, key=lambda c: c[0]) if cands else None
-    if fid and code_ready(memory().face(fid)):
+    if fid and code_ready(memory().face(fid)) and not any(c[2] == "code" for c in cands):
         face = memory().face(fid)
         teacher = int((face.src == 1).sum())
         if best is None or (teacher >= 150 and best[0] < GOOD + 1.5):

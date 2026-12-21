@@ -99,4 +99,6 @@ and the `libegl1 libgles2` packages already in `packages.txt`).
   or set `AGENT_DB_REPO`); without it the database lives on the Space only and resets on restart.
 - The agent runs the code engine next to LatentSync once it has learned a face (≥150 LatentSync frames), and before the
   CPU engine when the GPU can't be used. The best score wins; the owner's ratings decide how much it is trusted.
+- A face the code engine has proved itself on (owner's ratings 7+ on its last videos, or close to LatentSync on new
+  sound with 400+ LatentSync frames) starts with the code engine and uses no GPU unless the result is below 7.5/10.
 - Health (`/`) shows `db`: the copy's state, faces and frames.
