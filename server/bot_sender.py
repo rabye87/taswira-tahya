@@ -915,8 +915,56 @@ def worker():
                 queue_video(job)
             job.update(state="done", progress=1.0, finished=time.time())
             keep_video(job)
+            if job.get("kind") == "lipsync":
+                threading.Thread(target=team_review, args=(job,), daemon=True).start()
+            if job.get("team_talk"):
+                stages_note(job, "team", "🧠🤖 الفريق تناقش على كلامك", job["team_talk"])
         except Exception as e:  # noqa: BLE001
             job.update(state="failed", error=str(e)[:300] if not job.get("cancel") else "cancelled", finished=time.time())
+
+
+def stages_note(job: dict, key: str, title: str, talk: list):
+    """The agents' talk as one more card on the job's stages page."""
+    try:
+        import agents_team
+        p = Path(job["dir"]) / "stages" / "stages.json"
+        st = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {"items": [], "timeline": {}}
+        st["items"] = [i for i in st.get("items", []) if i.get("key") != key] + [
+            {"key": key, "title": title, "text": agents_team.talk_text(talk, most=8), "state": "done", "t": round(time.time())}]
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".part")
+        tmp.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, p)
+    except Exception as e:  # noqa: BLE001
+        print("[team] stages note:", str(e)[:120], flush=True)
+
+
+def team_review(job: dict):
+    """🧠🤖 2.22: the two agents look at a finished video (numbers + frames), talk, and fix it once when both agree."""
+    try:
+        import agents_team
+        import lipsync_agent as agent
+        if not (agent.GEMINI_KEY or agents_team.OA.ready()):
+            return
+        while not server_idle():
+            time.sleep(15)
+        qc = job.get("qc") or {}
+        dur = float(media_seconds(Path(job["out"])) or 10)
+        v = agents_team.judge(job["out"], qc.get("measure") or {}, dur)
+        if not v:
+            return
+        job["team"] = v
+        stages_note(job, "team", f"🧠🤖 الفريق تفرّج وتناقش: {v['score']}/10", v["talk"])
+        msg = "🧠🤖 الفريق تفرّج في الفيديو وتناقش:\n" + agents_team.talk_text(v["talk"])
+        fix = v["actions"] and v["score"] < 6.5 and v["decided"] != "differ" and not limit_reason(job["user"])
+        if fix:
+            msg += "\n\n🔧 اتّفقو: " + agent.describe(v["actions"]) + ". نبعثلك نسخة مصلّحة وحدها."
+        tell(job["chat"], msg)
+        if fix:
+            jid = create_fix_job(job["user"], job["chat"], job, v["actions"], "الفريق: " + agent.describe(v["actions"]))
+            jobs[jid]["team_talk"] = v["talk"]
+    except Exception as e:  # noqa: BLE001
+        print("[team] review:", str(e)[:160], flush=True)
 
 
 def step(job: dict, text: str):
@@ -1090,6 +1138,51 @@ if REPORT and LIPSYNC:
     threading.Thread(target=reporter, daemon=True).start()
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# 🧠🤖🏗️ 2.22: the open agent (an open model on this server, no key) sets itself up when the server is free; the two
+# agents talk over his words and every video (agents_team.py) and meet once a day as contractors (contractors.py).
+# ---------------------------------------------------------------------------------------------------------------
+def team_meeting(chat: int, asked: bool = False):
+    try:
+        import contractors
+        import lipsync_agent as agent
+        if asked:
+            while not server_idle():
+                time.sleep(15)
+        talk, props = contractors.meeting(agent.memory())
+        outbox.append({"method": "sendMessage", "params": {"chat_id": chat, "text": contractors.message(talk, props)[:3900],
+                                                           "reply_markup": contractors.keyboard(props)}})
+        agent.db_push([], "contractors met")
+    except Exception as e:  # noqa: BLE001
+        print("[team] meeting:", str(e)[:160], flush=True)
+        if asked:
+            tell(chat, "⚠️ المقاولين ما تلاقاوش توّا: " + str(e)[:100])
+
+
+def team_loop():
+    time.sleep(300)
+    while True:
+        try:
+            import contractors
+            import lipsync_agent as agent
+            chats = report_chats()
+            if chats and bridge_ok() and server_idle() and contractors.due(agent.memory()):
+                for c in chats:
+                    team_meeting(c)
+        except Exception as e:  # noqa: BLE001
+            print("[team] loop:", str(e)[:120], flush=True)
+        time.sleep(900)
+
+
+if LIPSYNC:
+    try:
+        import open_agent
+        open_agent.start(server_idle)
+    except Exception as e:  # noqa: BLE001
+        print("[team] open agent not started:", str(e)[:120], flush=True)
+    threading.Thread(target=team_loop, daemon=True).start()
+
+
 def learn_job_video(src: Path, jid: str):
     """2.21.2: the video of every lip sync job teaches the agent too (his face, and his own voice with his own mouth
     where the video has them), in the background once no video is being made."""
@@ -1196,10 +1289,14 @@ def lipsync_talk(uid: int, cid: int, text: Optional[str], audio: Optional[bytes]
                          info.get("engine", "gpu"))
     if u.get("rating"):
         agent.rate(lj["id"], u["rating"])
+    talk = ""
+    if u.get("talk"):
+        import agents_team
+        talk = agents_team.talk_text(u["talk"]) + "\n\n"
     if not u["actions"]:
         if text is not None and not u.get("rating") and not audio and len(text) < 3:
             return False
-        say(acts, cid, "🤖 " + u["reply"])
+        say(acts, cid, talk + "🤖 " + u["reply"])
         return True
     why = limit_reason(uid)
     if why:
@@ -1207,8 +1304,9 @@ def lipsync_talk(uid: int, cid: int, text: Optional[str], audio: Optional[bytes]
         return True
     jid = create_fix_job(uid, cid, lj, u["actions"], text or "(رسالة صوتية)")
     jobs[jid]["status_wait"] = True
+    jobs[jid]["team_talk"] = u.get("talk") or []
     shown[jid] = progress_text(jobs[jid])
-    say(acts, cid, "🤖 " + u["reply"])
+    say(acts, cid, talk + "🤖 " + u["reply"])
     say(acts, cid, shown[jid], watch_button(jid), ack=f"status:{jid}")
     return True
 
@@ -1537,8 +1635,10 @@ TXT_HELP = ("🧭 كيفاش:\n"
             "👁️📏 فريق العونين يتفرّج في كل فيديو ويعاودو كي ما يطلعش طبيعي\n"
             "🧠 ابعث فيديو تحكي فيه واكتب معاه «تعلّم»: الـ agent يتعلّم منو\n"
             "📂 كل فيديو يكمل يتحفظ في بلاصة مسكّرة متاعك، ما يتفسخش\n\n"
-            "📊 كل ليلة على 9 نبعثلك شنوّة تعلّم الـ agent ونسخة من الداتابيز متاعو\n\n"
-            "/new فيديو جديد · /videos خدماتي · /brain شنوّة تعلّم · /report التقرير توّا · /help المعاونة")
+            "📊 كل ليلة على 9 نبعثلك شنوّة تعلّم الـ agent ونسخة من الداتابيز متاعو\n"
+            "🧠🤖 زوز agents (واحد مفتوح المصدر في السرفار وGemini) يتناقشو على كلامك وعلى كل فيديو\n"
+            "🏗️ كل نهار يتلاقاو كيف المقاولين ويبعثولك اقتراحات: ما يتطبّق شي بلا «✅ موافق»\n\n"
+            "/new فيديو جديد · /videos خدماتي · /brain شنوّة تعلّم · /report التقرير توّا · /team المقاولين · /help المعاونة")
 
 
 def hook_key() -> str:
@@ -1607,6 +1707,21 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         threading.Thread(target=report_owner, args=(uid,), daemon=True).start()
         threading.Thread(target=send_report, args=(cid, True), daemon=True).start()
         return None
+    if text.startswith("/team") or text in ("🏗️", "المقاولين"):
+        threading.Thread(target=team_meeting, args=(cid, True), daemon=True).start()
+        threading.Thread(target=report_owner, args=(uid,), daemon=True).start()
+        say(acts, cid, "🏗️ نعيّط للمقاولين: يقراو الجديد في النات ويتناقشو. نكتبلك كيف يكملو.")
+        return None
+    if text and (text.startswith("✅") or text.startswith("❌") or text.startswith("موافق") or text.startswith("لا ")):
+        try:
+            import contractors
+            import lipsync_agent as agent
+            r = contractors.answer(agent.memory(), text)
+        except Exception as e:  # noqa: BLE001
+            r = "⚠️ ما نجّمتش نقرا الاقتراحات: " + str(e)[:80]
+        if r:
+            say(acts, cid, r, {"remove_keyboard": True})
+            return None
     if text.startswith("/videos") or text in ("📂", "خدماتي", "فيديواتي", "فيديوهاتي"):
         say(acts, cid, "📂 كل الفيديوات اللي عملتهم محفوظين في بلاصة مسكّرة في حساب Hugging Face متاعك، ما يتفسخو كان كي "
                        "تفسخهم انت. حلّهم من هوني: تتفرّج، تنزّل، تعاود، ولا تفسخ.",

@@ -1011,7 +1011,15 @@ def describe(acts, past=False):
 
 
 def understand(text=None, audio=None, mime="audio/ogg", dur=10.0, engine="gpu"):
-    """The owner's words (text, or a voice message with GEMINI_API_KEY) -> actions, a rating, a reply in Darija."""
+    """The owner's words (text, or a voice message with GEMINI_API_KEY) -> actions, a rating, a reply in Darija.
+    2.22: the two agents (open model on this server + Gemini) talk it over first (agents_team.py); "talk" holds what
+    they said to each other."""
+    try:
+        import agents_team
+        if GEMINI_KEY or agents_team.OA.ready():
+            return agents_team.understand(text, audio, mime, dur, engine, understand_rules)
+    except Exception as e:  # noqa: BLE001
+        print("[team] understand failed, the old way:", str(e)[:160], flush=True)
     if GEMINI_KEY:
         import httpx
         parts = [{"text": UNDERSTAND.format(dur=dur, engine=engine) + (text or "(voice message attached)")}]
