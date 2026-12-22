@@ -7,10 +7,10 @@ import os
 import urllib.request
 from pathlib import Path
 
-COMMIT = "e0c62d6"
+COMMIT = "30036eb"
 REPO = "https://raw.githubusercontent.com/rabye87/taswira-tahya"
 FILES = {
-    "bot_sender.py": "81588c65bd52b556c5c1d57f74ae52ac57ab77ffe6be32ea5e6910052894799d",
+    "bot_sender.py": "8e691db800c30eeff4d29afb7184a6d9202a3c308246619eae5676ba24d3da3c",
     "lipsync.py": "88f5ca97076cfbf051a3c91229b9af7070bb176bc1bc93696beea8d3b678e8d2",
     "latentsync_remote.py": "3d77ea82d16abc660eb65c6881906e8ac8d0a8e6254e162723b1317b9b1be40a",
     "lipsync_agent.py": "d7bb537d8d38c58ed9d8e8b361cb0c69019b92d3c5b74f835e73509f7391f1f9",
@@ -22,11 +22,11 @@ FILES = {
     "director_agent.py": "99c64cb6bb651e6e61cf06cc6ac815ca7990a7e4c4033d083981e45ce78538f4",
     "open_agent.py": "0c4cc107fafa563d049a620d53fcf7a1f5ddec45e6194e93a04dc0167be7fa24",
     "agents_team.py": "09815e95a171e9201a0a1757929ed17002661a5553e81f92d770eaa86257f569",
-    "contractors.py": "a624d5687a493f4edce6f8ef86095f45dd1f7213f1c15a957ce0c649870b9aed",
-    "neural_lipsync.py": "aaac4f3535931f53a64ee23d08104a24dd9b63faab3317ed05944f6dee60931c",
+    "contractors.py": "2d3835209cae9d5dd56b006265d828d83f2fc2724e524b21659577ce2b4eeadb",
+    "neural_lipsync.py": "80b5663252406d66ca44dc489a56445093e58b9f53065bbb1061e7b4a3e6b873",
     "nl_phones.py": "e0527187bc65642f7ab1fca9b89fccb21da9292f53f6e2d52cf9afc12f97041f",
     "nl_lp.py": "a6218592cf96987368655718793ecf1d76df5e73a51eec86d9923e1b309fffaf",
-    "nl_render.py": "222508399f3393aab5e6feb680e48e2855faea34b91cb82931a832fda7446aa9",
+    "nl_render.py": "af72d2d70f2dd158112f2243488cd2d58e1799e0bce804d10ed85ab37618937e",
     "nl_finish.py": "51f78297ed9352e204df309d2211b8e4a2ed2a04ef3470cc68013e81b01495e9",
     "nl_bank.py": "3ecae007fdc22157f231b311e060f4dab9cda17e883a130583dd6c0870bcd0a0",
     "nl_warp.py": "90631e054ee4b548e6b63adc79ac68af71f78b36f9d6f17ba3ad652f4ad36797",
@@ -34,7 +34,7 @@ FILES = {
     "nl_model3.npz": "21bc58738e578a1db1a3f1f58e2de025d5ad6f7e40cceabda49099bbc6d34be8",
     "nl_moves.npz": "0c0f0785fbbaae708ac4910f6aa5add3c6a374974e78d75f3c9f5e46fe423154",
     "Cairo-Bold.ttf": "cad8564334938a5867e2b8200e9b882067811bc09e26314f2d3aa95ccfe54015",
-    "watch.html": "916e62d13ad8eca994ea73370c18db5eddcf31ec8cc94042c0ffb4e6118ef56b",
+    "watch.html": "dc7e9c213c21a498c3a608ba2b87e06ea211dac1462be0266cf029f8ebbb9df7",
 }
 
 
