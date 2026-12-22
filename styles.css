@@ -358,3 +358,4 @@ audio{width:100%;margin-top:10px;height:40px}
 .props .prop{border-inline-start:0;border-radius:var(--r2)}
 .dock{background:var(--bg);box-shadow:0 -1px 0 var(--line)}
 .dock .btn:disabled{background:var(--card2);color:var(--hint)}
+#lookSeg{grid-template-columns:repeat(3,1fr)}

@@ -129,7 +129,7 @@ def vault_state():
 @app.get("/")
 def health():
     return {"db": db_state(), "watch": watch_state(), "vault": vault_state(), "ok": bool(BOT_TOKEN), "engine": bool(BOT_TOKEN) and engine_ok(), "service": "taswira-tahya server",
-            "agent": bool(GEMINI_KEY), "lipsync": bool(BOT_TOKEN) and lipsync_ok(), "team": TEAM, "chat": BOT_CHAT and bridge_ok(), "telegram": bridge_ok(), "note": bot_state["note"]}
+            "agent": bool(GEMINI_KEY), "lipsync": bool(BOT_TOKEN) and lipsync_ok(), "enhance": bool(BOT_TOKEN) and enhance_ok(), "team": TEAM, "chat": BOT_CHAT and bridge_ok(), "telegram": bridge_ok(), "note": bot_state["note"]}
 
 
 def check_request(request: Request, init_data: str) -> int:
@@ -316,6 +316,87 @@ def run_lipsync(job: dict) -> Path:
     return out
 
 
+ENH_SEC = float(os.environ.get("ENH_MAX_SEC", "30"))
+ENH_WORDS = {"حسن", "حسنو", "حسنها", "حسنه", "حسنلي", "4k", "2k", "hd", "جودة", "جوده", "enhance", "upscale", "/enhance", "/hd"}
+ENH_LOOK = {"سينما": "cinema", "cinema": "cinema", "دافي": "warm", "warm": "warm"}
+
+
+def enh_wanted(cap: str) -> bool:
+    """«حسّن» asked in so many words (a word of its own: «أحسن» is not an ask)."""
+    c = re.sub("[\u064b-\u0652\u0640]", "", cap or "").lower()
+    return any(t in ENH_WORDS for t in re.findall(r"[/\w]+", c))
+
+
+def enh_opts(cap: str) -> dict:
+    c = re.sub("[\u064b-\u0652]", "", cap or "").lower()
+    size = "2k" if "2k" in c else "hd" if re.search(r"\bhd\b|1080", c) else "4k"
+    look = next((v for k, v in ENH_LOOK.items() if k in c), "natural")
+    return {"size": size, "look": look}
+
+
+def create_enh_job(uid: int, data: bytes, photo: bool, size="4k", look="natural", tg=False, chat=None, caption="",
+                   parent=None) -> str:
+    """✨ 3.1 «حسّن»: a photo or a video, up to 4K, graded, the face and the compression fixed."""
+    jid = secrets.token_urlsafe(12)
+    d = WORK / jid
+    d.mkdir()
+    (d / ("photo.in" if photo else "video.in")).write_bytes(data)
+    now = time.time()
+    jobs[jid] = {"user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now, "seed": 1, "head": None,
+                 "tg": bool(tg), "caption": caption[:1000], "chat": chat, "status_msg": None, "id": jid, "kind": "enhance",
+                 "photo": photo, "size": size if size in ("4k", "2k", "hd") else "4k",
+                 "look": look if look in ("natural", "cinema", "warm") else "natural", "parent": parent,
+                 "log": ["📥 وصلت التصويرة" if photo else "📥 وصل الفيديو"]}
+    made[uid].append(now)
+    todo.put(jid)
+    return jid
+
+
+def run_enhance(job: dict) -> Path:
+    import enhance as E
+    import lipsync_agent as agent
+    d = Path(job["dir"])
+    photo = job.get("photo")
+    src = d / ("photo.in" if photo else "video.in")
+    out = d / ("out.jpg" if photo else "out.mp4")
+    st = agent.Stages(d / "stages")
+    size, look = job.get("size", "4k"), job.get("look", "natural")
+    LOOK_AR = {"natural": "طبيعي", "cinema": "سينما", "warm": "دافي"}
+    names = {"prepare": ("prep", "🧹 ننظّفو الضغط والنويز", "نقراو الفيديو في قياس الخدمة، ونفسخو المربّعات متاع الضغط والنويز"),
+             "track": ("face", "🙂 نلقاو الوجه في كل تصويرة", "باش نصلّحوه وحدو (GFPGAN)، ونخلّيو نصّو من الوجه الأصلي"),
+             "face": ("face", "🙂 نصلّحو الوجه", "GFPGAN يعاود يرسمو، ونخلّيو نصّو من الوجه الأصلي"),
+             "upscale": ("up", "🔎 نكبّرو", "Clear Reality x4 يرسم التصويرة أكبر بأربعة مرّات"),
+             "render": ("up", "🔎 نصلّحو ونكبّرو كل تصويرة", f"الوجه، الضوء المحلّي، وClear Reality x4 · {size.upper()}"),
+             "grade": ("grade", "🎨 نلوّنو", f"توازن الأبيض، الأسود والأبيض، الضوء، curve كيف السينما، والبشرة ما تتمسّش · look {LOOK_AR[look]}"),
+             "mux": ("mux", "🎧 نركّبو الصوت كيف ما كان", "")}
+    seen = set()
+
+    def progress(stage, frac, note=""):
+        if job.get("cancel"):
+            raise RuntimeError("cancelled")
+        job["progress"] = max(job.get("progress", 0.0), min(0.97, float(frac)))
+        if stage in names:
+            key, title, text = names[stage]
+            if stage not in seen:
+                seen.add(stage)
+                step(job, title)
+                job["now_pct"] = stage == "render"
+            st.set(key, title, (text + (" · " + note if note and stage != "render" else "")).strip(" ·"))
+    if photo:
+        r = E.photo(str(src), str(out), size=size, look=look, progress=progress)
+        st.set("done", "✨ التصويرة حاضرة", f"{r['w']}x{r['h']}" + (" · الوجه تصلّح" if r["face"] else ""), state="done")
+    else:
+        if media_seconds(src) > ENH_SEC + 0.5:
+            job["caption"] = (job.get("caption") or "") + f"\n✂️ الفيديو طويل: حسّنّا أول {int(ENH_SEC)} ثانية"
+        r = E.video(str(src), str(out), size=size, look=look, progress=progress, live=str(d / "stages" / "live"))
+        st.set("done", "✨ الفيديو حاضر", f"{r['w']}x{r['h']} · {r['mb']} MB · {r['per_frame']} ث لكل تصويرة"
+               + (f" · الوجه تصلّح {r['face_runs']} مرّة" if r.get("face") else ""), state="done")
+    st.close()
+    job["enh"] = r
+    job["caption"] = (job.get("caption") or "✨ حسّن · تصويرة تحيا") + f"\n📐 {r['w']}x{r['h']} · 🎨 {LOOK_AR[look]}"
+    return out
+
+
 def watch_sig(jid: str) -> str:
     return dl_sig("watch:" + jid)
 
@@ -331,6 +412,8 @@ def watch_button(jid: str):
 
 
 RATE_KEYS = {"👍 ممتاز": 9, "😐 متوسّط": 6, "👎 خايب": 3}
+ENH_KEY = "✨ حسّنو 4K"
+enh_req: dict = {}                                     # user -> the size and look asked with the file on its way
 
 
 def ffmpeg() -> str:
@@ -912,14 +995,17 @@ def worker():
             continue
         job.update(state="working", started=time.time(), progress=0.0)
         step(job, "📼 نقراو الفيديو والصوت" if job.get("kind") == "lipsync" else "🤖 الـ agent يحضّر التصليح"
-                   if job.get("kind") == "lipsync_fix" else "🎧 نحضّر الصوت")
+                   if job.get("kind") == "lipsync_fix" else "✨ نحضّرو التحسين" if job.get("kind") == "enhance"
+                   else "🎧 نحضّر الصوت")
         try:
-            job["out"] = str(run_lipsync(job) if job.get("kind") in ("lipsync", "lipsync_fix") else make_best(job))
+            job["out"] = str(run_lipsync(job) if job.get("kind") in ("lipsync", "lipsync_fix") else
+                             run_enhance(job) if job.get("kind") == "enhance" else make_best(job))
             if job.get("tg"):
-                step(job, "📤 نبعثلك الفيديو")
+                step(job, "📤 نبعثلك التصويرة" if job.get("photo") else "📤 نبعثلك الفيديو")
                 queue_video(job)
             job.update(state="done", progress=1.0, finished=time.time())
-            keep_video(job)
+            if not (job.get("kind") == "enhance" and job.get("photo")):
+                keep_video(job)
             if job.get("kind") == "lipsync":
                 threading.Thread(target=agents_review, args=(job,), daemon=True).start()
             if job.get("team_talk"):
@@ -994,13 +1080,13 @@ def queue_video(job: dict) -> bool:
         job["send_error"] = "unreachable: the bot bridge is not set up"
         return False
     jid = job["id"]
-    webm = str(job["out"]).endswith(".webm")
+    webm = str(job["out"]).endswith((".webm", ".jpg"))          # a 4K photo goes as a file: Telegram keeps it whole
     job["sending"], job["queued_at"] = True, time.time()
     outbox.append({"method": "sendDocument" if webm else "sendVideo", "ack": f"sent:{jid}",
                    "params": {"chat_id": job.get("chat") or job["user"], "caption": caption_for(job)[:1000],
                               ("document" if webm else "video"): f"/dl/{jid}/{dl_sig(jid)}",
                               **({} if webm else {"supports_streaming": True}),
-                              **({"reply_markup": {"keyboard": [[{"text": k} for k in RATE_KEYS]], "resize_keyboard": True,
+                              **({"reply_markup": {"keyboard": [[{"text": k} for k in RATE_KEYS], [{"text": ENH_KEY}]], "resize_keyboard": True,
                                                    "one_time_keyboard": True, "input_field_placeholder": "قلّي شنوّة نصلّح…"}}
                                  if str(job.get("kind", "")).startswith("lipsync") else {})}})
     return True
@@ -1669,6 +1755,34 @@ async def lipsync_start(request: Request, init_data: str = Form(...), video: Upl
     return {"id": create_job(uid, vid, aud, tg=bool(tg), caption=caption, kind="lipsync")}
 
 
+@app.post("/enhance")
+async def enhance_start(request: Request, init_data: str = Form(...), media: UploadFile = File(...), tg: int = Form(0),
+                        size: str = Form("4k"), look: str = Form("natural"), caption: str = Form("")):
+    """✨ 3.1 the app's «حسّن»: one photo or one video, made up to 4K on this server."""
+    uid = check_request(request, init_data)
+    if not enhance_ok():
+        raise HTTPException(503, "«حسّن» is off on this server")
+    sweep()
+    why = limit_reason(uid)
+    if why:
+        raise HTTPException(429, "two videos are already waiting" if why == "busy" else "too many videos today")
+    data = await media.read(MAX_VIDEO + 1)
+    if len(data) > MAX_VIDEO:
+        raise HTTPException(413, "over 40 MB")
+    photo = is_image(data)
+    if not photo and not is_video(data):
+        raise HTTPException(415, "a jpg/png photo or an mp4/mov/webm video")
+    return {"id": create_enh_job(uid, data, photo, size=size, look=look, tg=bool(tg), caption=caption)}
+
+
+def enhance_ok() -> bool:
+    try:
+        import enhance  # noqa: F401
+        return lipsync_ok()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def limit_reason(uid: int) -> str:
     """Why this person can't start a video now ('' = they can)."""
     if sum(1 for j in jobs.values() if j["user"] == uid and j["state"] in ("queued", "working")) >= 2:
@@ -1706,7 +1820,8 @@ def render_status(jid: str, request: Request, x_init_data: str = Header("")):
             "seconds": round(took), "error": j.get("error"), "where": j.get("where"),
             "sent": bool(j.get("sent")), "send_error": j.get("send_error"), "review": j.get("review"), "try": j.get("try", 1), "sending": bool(j.get("sending")),
             "tries": j.get("tries", 1), "dl": f"/dl/{jid}/{dl_sig(jid)}" if j["state"] == "done" else None,
-            "watch": f"/watch/{jid}/{watch_sig(jid)}" if str(j.get("kind", "")).startswith("lipsync") else None}
+            "watch": f"/watch/{jid}/{watch_sig(jid)}" if str(j.get("kind", "")).startswith("lipsync")
+            or (j.get("kind") == "enhance" and not j.get("photo")) else None}
 
 
 def dl_sig(jid: str) -> str:
@@ -1721,6 +1836,8 @@ def download(jid: str, sig: str):
     j = jobs.get(jid)
     if not BOT_TOKEN or not j or j["state"] != "done" or not hmac.compare_digest(sig, dl_sig(jid)):
         raise HTTPException(404, "no such video")
+    if str(j["out"]).endswith(".jpg"):
+        return FileResponse(j["out"], media_type="image/jpeg", filename="taswira-4k.jpg")
     webm = str(j["out"]).endswith(".webm")
     return FileResponse(j["out"], media_type="video/webm" if webm else "video/mp4", filename="taswira.webm" if webm else "taswira.mp4")
 
@@ -1730,6 +1847,8 @@ def render_video(jid: str, request: Request, x_init_data: str = Header("")):
     j = own(jid, check_request(request, x_init_data))
     if j["state"] != "done":
         raise HTTPException(409, "not ready")
+    if str(j["out"]).endswith(".jpg"):
+        return FileResponse(j["out"], media_type="image/jpeg", filename="taswira-4k.jpg")
     return FileResponse(j["out"], media_type="video/mp4", filename="taswira.mp4")
 
 
@@ -1916,13 +2035,14 @@ TXT_HELP = ("🧭 كيفاش:\n"
             "👄 ولا: ابعث فيديو (حتى 15 MB) ومبعد الصوت، والفم يمشي مع الصوت\n"
             "⏳ الفيديو ياخذ دقايق، ونكتبلك كل خطوة والنسبة المئوية\n"
             "👁️📏 فريق العونين يتفرّج في كل فيديو ويعاودو كي ما يطلعش طبيعي\n"
+            "✨ ابعث تصويرة ولا فيديو واكتب معاه «حسّن»: يطلع حتى 4K، ملوّن، والوجه مصلّح\n"
             "🧠 ابعث فيديو تحكي فيه واكتب معاه «تعلّم»: الـ agent يتعلّم منو\n"
             "📂 كل فيديو يكمل يتحفظ في بلاصة مسكّرة متاعك، ما يتفسخش\n\n"
             "📊 كل ليلة على 9 نبعثلك شنوّة تعلّم الـ agent ونسخة من الداتابيز متاعو\n"
             "🎬🧠🤖📏 أربعة agents (المخرج، الـ agent المفتوح، Gemini والقيّاس) يتناقشو على كلامك وعلى كل فيديو\n"
             "💬 احكي معاهم: «/team كلامك» هوني، ولا 🏗️ الفريق في التطبيق، ولا تحت المراحل متاع كل فيديو\n"
             "🏗️ كل نهار يتلاقاو كيف المقاولين ويبعثولك اقتراحات: ما يتطبّق شي بلا «✅ موافق»\n\n"
-            "/new فيديو جديد · /videos خدماتي · /brain شنوّة تعلّم · /report التقرير توّا · /team المقاولين · /work الورشة · /help المعاونة")
+            "/new فيديو جديد · /enhance حسّن 4K · /videos خدماتي · /brain شنوّة تعلّم · /report التقرير توّا · /team المقاولين · /work الورشة · /help المعاونة")
 
 
 def hook_key() -> str:
@@ -1961,6 +2081,36 @@ def say(acts: list, chat: int, text: str, markup=None, ack: Optional[str] = None
 
 def is_image(b: bytes) -> bool:
     return b[:3] == b"\xff\xd8\xff" or b[:8] == b"\x89PNG\r\n\x1a\n" or (b[:4] == b"RIFF" and b[8:12] == b"WEBP")
+
+
+def enh_go(uid: int, cid: int, data: bytes, photo: bool, opts: dict, acts: list, parent=None):
+    sweep()
+    why = limit_reason(uid)
+    if why:
+        say(acts, cid, "⏳ عندك جوج خدمات يتعملو توّا. استنّى يكملو." if why == "busy" else "⏳ عملت برشا خدمات اليوم. نكمّلو غدوة.")
+        return
+    size = opts.get("size", "4k")
+    jid = create_enh_job(uid, data, photo, size=size, look=opts.get("look", "natural"), tg=True, chat=cid, parent=parent,
+                         caption="✅ ✨ حسّن " + size.upper() + " · 🖥️ تعمل على سرفارك · تصويرة تحيا")
+    jobs[jid]["status_wait"] = True
+    shown[jid] = progress_text(jobs[jid])
+    say(acts, cid, shown[jid], None if photo else watch_button(jid), ack=f"status:{jid}")
+
+
+def enh_chat(uid: int, cid: int, text: str, acts: list):
+    """✨ «حسّن» by its button or its word: the video just made, else how to send one."""
+    if not enhance_ok():
+        say(acts, cid, "⚠️ «حسّن» موش خدّام توّا في السرفار.")
+        return
+    lj = jobs.get(last_lipsync.get(uid, ""))
+    if text != "/enhance" and not text.startswith("/hd") and lj and lj["state"] == "done" and lj.get("out") \
+            and Path(lj["out"]).exists() and time.time() - lj.get("finished", 0) < 6 * 3600:
+        enh_go(uid, cid, Path(lj["out"]).read_bytes(), False, enh_opts(text), acts, parent=lj["id"])
+        return
+    say(acts, cid, "✨ «حسّن»: ابعثلي تصويرة ولا فيديو (حتى 15 MB) واكتب معاه «حسّن».\n"
+                   "نطلّعوه حتى 4K، نلوّنوه تلوين احترافي، ونصلّحو الوجه والضغط والنويز.\n"
+                   "🎨 تحب look آخر؟ زيد «سينما» ولا «دافي» في الكلام. «2K» ولا «HD» أسرع.\n"
+                   f"⏱️ الفيديو 4K ياخذ حوالي دقيقتين ونص لكل ثانية (حتى {int(ENH_SEC)} ثانية). الـ 2K قريب النص.")
 
 
 def on_message(m: dict, acts: list) -> Optional[dict]:
@@ -2040,6 +2190,10 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         return None
     if text in PV_KEYS and preview_answer(uid, cid, text, acts):
         return None
+    if text.startswith("/enhance") or text.startswith("/hd") or text == ENH_KEY or (
+            text and len(text.split()) <= 4 and enh_wanted(text)):
+        enh_chat(uid, cid, text, acts)
+        return None
     if text and not text.startswith("/") and lipsync_talk(uid, cid, text, None, acts):
         return None
     photo = None
@@ -2051,6 +2205,14 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         if (photo.get("file_size") or 0) > MAX_IN:
             say(acts, cid, "⚠️ التصويرة كبيرة برشا (أكثر من 15 MB).")
             return None
+        if enh_wanted(m.get("caption") or ""):
+            if not enhance_ok():
+                say(acts, cid, "⚠️ «حسّن» موش خدّام توّا في السرفار.")
+                return None
+            enh_req[uid] = enh_opts(m.get("caption") or "")
+            say(acts, cid, "📥 التصويرة وصلت، نحسّنوها...")
+            wanted[(uid, "enhphoto")] = time.time()
+            return {"file_id": photo["file_id"], "kind": "enhphoto", "uid": uid, "chat": cid}
         pending.pop(uid, None)
         say(acts, cid, "📥 التصويرة وصلت، نثبّت فيها...")
         wanted[(uid, "photo")] = time.time()
@@ -2091,6 +2253,11 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
             say(acts, cid, "⚠️ الفيديو كبير برشا (أكثر من 15 MB). صغّرو ولا قصّو وابعثو مرّة أخرى.")
             return None
         cap = re.sub("[\u064b-\u0652]", "", (m.get("caption") or "")).lower()
+        if enh_wanted(cap):
+            enh_req[uid] = enh_opts(cap)
+            say(acts, cid, "📥 الفيديو وصل، نحسّنوه...")
+            wanted[(uid, "enhvid")] = time.time()
+            return {"file_id": vid["file_id"], "kind": "enhvid", "uid": uid, "chat": cid}
         if "تعلم" in cap or "learn" in cap:
             say(acts, cid, "🧠 الفيديو وصل، الـ agent باش يتعلّم منو ونقلّك كي يكمل.")
             wanted[(uid, "learnvid")] = time.time()
@@ -2112,6 +2279,13 @@ def on_file(uid: int, cid: int, kind: str, data: bytes, acts: list):
         return
     if kind == "talk":
         lipsync_talk(uid, cid, None, data, acts)
+        return
+    if kind in ("enhphoto", "enhvid"):
+        photo = kind == "enhphoto"
+        if not (is_image(data) if photo else is_video(data)):
+            say(acts, cid, "⚠️ التصويرة لازمها jpg ولا png." if photo else "⚠️ الفيديو لازمو mp4 ولا mov.")
+            return
+        enh_go(uid, cid, data, photo, enh_req.pop(uid, {}), acts)
         return
     if kind == "learnvid":
         if not is_video(data):
@@ -2160,12 +2334,13 @@ def progress_text(j: dict) -> str:
         head = "✖️ تبطّل" if j.get("error") == "cancelled" else "❌ ما كمّلش"
         pct = None
     elif j["state"] == "done" and j.get("sent"):
-        head, pct = "✅ كمل! الفيديو تحت 👇", 100
+        head, pct = ("✅ كملت! التصويرة تحت 👇" if j.get("photo") else "✅ كمل! الفيديو تحت 👇"), 100
     elif j["state"] == "done" and j.get("send_error"):
-        head, pct = "⚠️ الفيديو كمل، أما Telegram ما قبلش يبعثو. ابعث /new وعاود.", 100
+        head, pct = ("⚠️ التصويرة كملت، أما Telegram ما قبلش يبعثها. ابعثها مرّة أخرى." if j.get("photo") else
+                     "⚠️ الفيديو كمل، أما Telegram ما قبلش يبعثو. ابعث /new وعاود."), 100
     else:
         pct = min(99, int(j["progress"] * 100)) if j["state"] == "working" else (99 if j["state"] == "done" else 0)
-        head = f"{'👄 يحكي فيديو' if str(j.get('kind', '')).startswith('lipsync') else '🎬 تصويرة تحيا'} · {pct}%"
+        head = f"{'👄 يحكي فيديو' if str(j.get('kind', '')).startswith('lipsync') else '✨ حسّن ' + j.get('size', '4k').upper() if j.get('kind') == 'enhance' else '🎬 تصويرة تحيا'} · {pct}%"
     lines = [head]
     if pct is not None:
         full = pct // 10
@@ -2190,7 +2365,7 @@ def progress_text(j: dict) -> str:
         lines.append("✱ " + now)
     if not (j["state"] in ("done", "failed") and (j.get("sent") or j.get("send_error") or j["state"] == "failed")):
         if not (j.get("now") or "").startswith("📤"):
-            lines.append("○ 📤 نبعثلك الفيديو")
+            lines.append("○ 📤 نبعثلك التصويرة" if j.get("photo") else "○ 📤 نبعثلك الفيديو")
     t0 = j.get("started") or j["created"]
     mins = round(((j.get("finished") or time.time()) - t0) / 60)
     lines += ["", f"⏱️ {mins} دق" + (" · تنجم تسكّر Telegram" if j["state"] in ("queued", "working") else "")]

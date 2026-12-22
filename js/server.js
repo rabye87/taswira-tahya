@@ -20,6 +20,7 @@ export async function check(timeoutMs = 60000) {
     const j = await r.json();
     localStorage.setItem("server_engine", j.engine ? "1" : "0");
     localStorage.setItem("server_lipsync", j.lipsync ? "1" : "0"); // «👄 يحكي فيديو» on the server
+    localStorage.setItem("server_enh", j.enhance ? "1" : "0");       // ✨ «حسّن» on the server
     if (typeof j.telegram === "boolean") localStorage.setItem("server_tg", j.telegram ? "1" : "0"); // can it reach Telegram
     return !!j.engine;
   } catch { return localStorage.getItem("server_engine") === "1"; }
@@ -53,6 +54,17 @@ export async function startSync(video, voice, { tg = false, caption = "", signal
   fd.append("voice", voice, voiceName(voice));
   const r = await fetch(base() + "/lipsync", { method: "POST", body: fd, signal });
   if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(r.status === 413 ? "الفيديو فوق 40 MB ولا الصوت فوق 15 MB" : WHY[r.status] || d.detail || "HTTP " + r.status), { status: r.status }); }
+  return (await r.json()).id;
+}
+// ✨ 3.1 «حسّن»: one photo or one video, made up to 4K on the server (graded, the face and the compression fixed)
+export async function startEnh(media, { tg = false, caption = "", size = "4k", look = "natural", signal } = {}) {
+  const fd = new FormData();
+  fd.append("init_data", initData()); fd.append("tg", tg ? "1" : "0"); fd.append("caption", caption);
+  fd.append("size", size); fd.append("look", look);
+  const t = media.type || "", ext = /png/.test(t) ? "png" : /image/.test(t) ? "jpg" : /webm/.test(t) ? "webm" : /quicktime/.test(t) ? "mov" : "mp4";
+  fd.append("media", media, "media." + ext);
+  const r = await fetch(base() + "/enhance", { method: "POST", body: fd, signal });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(r.status === 413 ? "الملف فوق 40 MB" : r.status === 503 ? "«حسّن» موش مركّب في سرفارك" : WHY[r.status] || d.detail || "HTTP " + r.status), { status: r.status }); }
   return (await r.json()).id;
 }
 // where a video handed to the server stands (gone: the server restarted, or the video was kept longer than it keeps them)

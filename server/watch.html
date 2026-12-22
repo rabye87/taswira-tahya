@@ -271,9 +271,15 @@ function play(t) {
     }
     const st = LV.st || {}, n = st.n || 1, got = LV.frames.length;
     const cap = document.getElementById("lcap"), lst = document.getElementById("lstat");
+    if (st.kind === "enhance") {        // 3.1 «حسّن»: before | after, as each frame is finished
+      if (cap) cap.textContent = got >= n ? "✓ التحسين كمل: توّا نركّبو الفيديو والصوت" :
+        `✨ يتحسّن توّا: ${got} تصويرة من ${n} · قبل | بعد`;
+      if (lst) lst.textContent = `${st.w}x${st.h} · الوجه تصلّح ${st.face ?? 0} مرّة`;
+    } else {
     if (cap) cap.textContent = got >= n ? "✓ الرسم كمل: توّا الطبقات، والفيديو النهائي يجي هوني" :
       `🎨 يترسم توّا: ${got} تصويرة من ${n} (${(got / 25).toFixed(1)} من ${(n / 25).toFixed(1)} ثانية)`;
     if (lst) lst.textContent = `رسم كامل ${st.drawn ?? 0} · حركة الوجه ${st.motion ?? 0} · من جيرانها ${st.made ?? 0}`;
+    }
   }
   requestAnimationFrame(play);
 }

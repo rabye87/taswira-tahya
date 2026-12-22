@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "3.0.0";
+const VERSION = "3.1.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
@@ -32,6 +32,8 @@ const MODES = {
   mimic: { ic: "mirror", e: "🎭", name: "يقلّد", sub: "تصويرة + فيديو حركة", needs: ["img", "video"], remote: true, kind: "video",
            vid: "فيديو وجه يتحرّك", vidHint: "صوّر روحك، 3 لـ 10 ثواني",
            tip: "التصويرة تعاود نفس حركات الوجه اللي في الفيديو. كل ما الفيديو أوضح، الحركة أطبع. يلزمو إنترنت." },
+  enh:   { ic: "spark", e: "✨", name: "حسّن 4K", sub: "تصويرة ولا فيديو ← 4K صافي", needs: ["video"], remote: true, kind: "video",
+           vid: "تصويرة ولا فيديو", vidHint: "حتى 30 ثانية", tip: "سرفارك يطلّعو حتى 4K: يفسخ الضغط والنويز، يصلّح الوجه، ويلوّنو تلوين احترافي. الفيديو 4K ياخذ حوالي دقيقتين ونص لكل ثانية، تنجم تسكّر ويجيك في Telegram." },
   "3d":  { ic: "cube", e: "🧊", name: "3D", sub: "تصويرة ← موديل تدوّرو بصبعك", needs: ["img"], remote: true, kind: "model", wide: true,
            tip: "يعمل موديل 3D (.glb) من تصويرة. يخدم خير مع حاجة وحدها وخلفية بسيطة. يلزمو إنترنت." },
 };
@@ -48,6 +50,13 @@ function setQuality(q) {
 }
 document.querySelectorAll("#qualSeg button").forEach(b => b.onclick = () => { haptic(); setQuality(b.dataset.q); });
 const files = { img: null, audio: null, video: null };
+// ✨ «حسّن»: the look and the size
+let look = localStorage.getItem("enh_look") || "natural", esize = localStorage.getItem("enh_size") || "4k";
+function setLook(l) { look = l; localStorage.setItem("enh_look", l); document.querySelectorAll("#lookSeg button").forEach(b => b.classList.toggle("on", b.dataset.l === l)); }
+function setSize(z) { esize = z; localStorage.setItem("enh_size", z); document.querySelectorAll("#sizeSeg button").forEach(b => b.classList.toggle("on", b.dataset.s === z)); }
+document.querySelectorAll("#lookSeg button").forEach(b => b.onclick = () => { haptic(); setLook(b.dataset.l); });
+document.querySelectorAll("#sizeSeg button").forEach(b => b.onclick = () => { haptic(); setSize(b.dataset.s); });
+setLook(look); setSize(esize);
 
 function buildModes() {
   $("modes").innerHTML = Object.entries(MODES).map(([k, m]) =>
@@ -65,7 +74,11 @@ function setMode(m) {
   $("audioCard").classList.toggle("hidden", !M.needs.includes("audio"));
   $("liteCard").classList.toggle("hidden", m !== "lite");
   $("qualSeg").classList.toggle("hidden", !CAN_BEST.includes(m));
-  $("tokHint").classList.toggle("hidden", !M.remote || !!localStorage.getItem("hf_token"));
+  $("lookSeg").classList.toggle("hidden", m !== "enh"); $("sizeSeg").classList.toggle("hidden", m !== "enh");
+  $("vid").accept = m === "enh" ? "video/*,image/*" : "video/*";
+  if (!files.video) { const t = $("pickVid").querySelector("span:last-child"); if (t) t.textContent = m === "enh" ? "اضغط واختار تصويرة ولا فيديو" : "اضغط واختار فيديو"; }
+  if (m !== "enh" && files.video && /^image\//.test(files.video.type || "")) { files.video = null; $("pickVid").classList.remove("has"); $("pickVid").innerHTML = `<span class="ic">${ico("plus")}</span><span>اضغط واختار فيديو</span>`; }
+  $("tokHint").classList.toggle("hidden", !M.remote || m === "enh" || !!localStorage.getItem("hf_token"));
   $("vidLbl").innerHTML = M.vid ? `${ico("film")} ${M.vid} <span class="muted">${M.vidHint}</span>` : "";
   $("modeTip").textContent = M.tip;
   refresh();
@@ -94,6 +107,10 @@ $("img").onchange = async e => {
 $("pickVid").onclick = () => $("vid").click();
 $("vid").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  if (mode === "enh" && /^image\//.test(f.type || "")) {      // ✨ «حسّن» takes a photo too
+    if (f.size > 40e6) return toast("⚠️ التصويرة فوق 40 MB.");
+    files.video = f; showPick($("pickVid"), URL.createObjectURL(f), "img"); haptic(); refresh(); return;
+  }
   const info = await videoInfo(f);
   if (f.size > 60e6) toast("⚠️ الفيديو كبير برشا (" + Math.round(f.size / 1e6) + " MB). قصّو لـ 10 ثواني باش يتبعث أسرع.");
   else if (info.duration > 15) toast("⚠️ الفيديو " + Math.round(info.duration) + " ثانية. الموديلات تخدم خير بـ 3 لـ 10 ثواني.");
@@ -196,7 +213,8 @@ async function enqueue() {
   const M = MODES[mode];
   const job = { id: db.uid(), mode, created: Date.now(), status: "queued", files: {}, quality: CAN_BEST.includes(mode) ? quality : "fast" };
   for (const k of M.needs) job.files[k] = files[k];
-  job.thumb = files.img ? await thumbOf(files.img, "img") : files.video ? await thumbOf(files.video, "video") : null;
+  job.thumb = files.img ? await thumbOf(files.img, "img") : files.video ? await thumbOf(files.video, /^image\//.test(files.video.type || "") ? "img" : "video") : null;
+  if (mode === "enh") { job.look = look; job.size = esize; }
   await db.put("jobs", job);
   return job;
 }
@@ -220,6 +238,7 @@ const srvOn = () => okUrl(botUrl()) && localStorage.getItem("server_engine") ===
 const lightOn = () => srvOn() && localStorage.getItem("srv_light") !== "0";
 // 👄 «يحكي فيديو» on the person's own server (no GPU quota): used whenever the server has it
 const srvSync = () => okUrl(botUrl()) && localStorage.getItem("server_lipsync") === "1" && !!tg()?.initData;
+const srvEnh = () => okUrl(botUrl()) && localStorage.getItem("server_enh") === "1" && !!tg()?.initData;
 // can the server reach Telegram to send the video? (Hugging Face blocks it unless the Cloudflare relay is set)
 const srvTg = () => botOn() && localStorage.getItem("server_tg") !== "0";
 const quotaMsg = t => `⏳ الـ GPU البلاش يرجع ${fmtAt(t)}. اضغط 🔁 عاود وقتها.`;
@@ -228,6 +247,14 @@ $("go").onclick = async () => {
   haptic("medium"); busy.held = false;
   if (!MODES[mode].remote) return runLite();
   const offline = !navigator.onLine;
+  if (mode === "enh") {
+    if (!srvEnh()) { toast("✨ «حسّن» يخدم على سرفارك: حطّ رابط السرفار في الإعدادات، وحلّ التطبيق من Rabyebot."); return openSet(); }
+    const job = await enqueue(); await db.put("jobs", job);
+    toast(offline ? "📥 تسجّلت. تتبعث لسرفارك كي ترجع الكونكسيون." : srvTg() ? "✨ سرفارك يحسّنها. تنجم تسكّر التطبيق، Rabyebot يبعثهالك في Telegram." : "✨ سرفارك يحسّنها. تنجم تسكّر، وكي تحلّ التطبيق تتنزّل وحدها.");
+    haptic("success"); window.scrollTo({ top: 0, behavior: "smooth" });
+    if (offline || busy.running) { renderOutbox(); return; }
+    busy.fg = false; processQueue(); return;
+  }
   if (mode === "talk" && !offline && lightOn()) {
     const job = await enqueue(); job.srv = true; await db.put("jobs", job);
     toast(srvTg() ? "🖥️ سرفارك يعمل الفيديو. تنجم تسكّر التطبيق، Rabyebot يبعثهولك في Telegram كي يكمل."
@@ -304,6 +331,10 @@ function stageText(s, etaRef) {
 async function runJob(job) {
   if (job.mode === "talk" && (job.srv || lightOn()) && srvOn()) return handToServer(job);
   if (job.mode === "sync" && srvSync()) return handToServer(job);
+  if (job.mode === "enh") {
+    if (srvEnh()) return handToServer(job);
+    job.status = "failed"; job.error = "✨ «حسّن» يخدم كان على سرفارك (الإعدادات)."; await db.put("jobs", job); renderOutbox(); return;
+  }
   const remote = await import("./js/remote.js");
   const { isQuota, isAsleep, isNetwork, errText } = remote;
   busy.running = job.id; job.status = "running"; await db.put("jobs", job); renderOutbox();
@@ -431,12 +462,13 @@ async function smallPhoto(f) {
 }
 async function handToServer(job) {
   const S = await import("./js/server.js");
-  busy.running = job.id; job.status = "running"; await db.put("jobs", job); srvLive[job.id] = job.mode === "sync" ? "📤 نبعثو الفيديو والصوت لسرفارك..." : "📤 نبعثو التصويرة والصوت لسرفارك..."; renderOutbox();
+  busy.running = job.id; job.status = "running"; await db.put("jobs", job); srvLive[job.id] = job.mode === "enh" ? "📤 نبعثوها لسرفارك..." : job.mode === "sync" ? "📤 نبعثو الفيديو والصوت لسرفارك..." : "📤 نبعثو التصويرة والصوت لسرفارك..."; renderOutbox();
   try {
     const M = MODES[job.mode];
     job.tg = srvTg();
     const cap = `✅ ${M.e} ${M.name} · 🖥️ تعمل على سرفارك · تصويرة تحيا`;
-    job.srvId = job.mode === "sync" ? await S.startSync(job.files.video, job.files.audio, { tg: job.tg, caption: cap })
+    job.srvId = job.mode === "enh" ? await S.startEnh(job.files.video, { tg: job.tg, caption: cap, size: job.size || "4k", look: job.look || "natural" })
+      : job.mode === "sync" ? await S.startSync(job.files.video, job.files.audio, { tg: job.tg, caption: cap })
       : await S.start(await smallPhoto(job.files.img), job.files.audio, { tg: job.tg, caption: cap });
     job.status = "server"; job.srvAt = Date.now(); job.error = null; await db.put("jobs", job);
     srvLive[job.id] = "🖥️ وصلت لسرفارك" + (job.tg ? " · تنجم تسكّر، الفيديو يجيك في Telegram" : "");
@@ -475,7 +507,7 @@ async function srvPoll() {
       try {
         const blob = await S.video(j.srvId), M = MODES[j.mode];
         const rv = s.review || {};
-        const rec = { id: db.uid(), mode: j.mode, provider: "🖥️ سرفارك" + (rv.score != null ? " + 🤖 العون الذكي" : ""), created: Date.now(), blob, mime: blob.type || "video/mp4", kind: "video",
+        const rec = { id: db.uid(), mode: j.mode, provider: "🖥️ سرفارك" + (rv.score != null ? " + 🤖 العون الذكي" : ""), created: Date.now(), blob, mime: blob.type || "video/mp4", kind: /^image\//.test(blob.type || "") ? "image" : "video",
           score: rv.score != null ? Math.round(rv.score * 10) : undefined, notes: [rv.note, rv.tries > 1 ? `🔁 العون عمل ${rv.tries} نسخ وخلّالك الأحلى` : ""].filter(Boolean),
           secs: Math.round((Date.now() - (j.srvAt || j.created)) / 1000), thumb: j.thumb, sentTg: s.sent ? Date.now() : null,
           remoteUrl: s.dl ? (await import("./js/server.js")).base_() + s.dl : null, // a link Telegram can download from
@@ -543,7 +575,8 @@ $("botTest").onclick = async () => {
   $("botState").textContent = "نثبّتو...";
   try {
     const r = await fetch(u + "/", { cache: "no-store" }); const j = await r.json();
-    localStorage.setItem("server_engine", j.engine ? "1" : "0");
+    localStorage.setItem("server_engine", j.engine ? "1" : "0"); localStorage.setItem("server_enh", j.enhance ? "1" : "0");
+    if ("lipsync" in j) localStorage.setItem("server_lipsync", j.lipsync ? "1" : "0");
     if (typeof j.telegram === "boolean") localStorage.setItem("server_tg", j.telegram ? "1" : "0");
     $("botState").textContent = (j.ok ? "✅ السيرفر يخدم ومفتاح البوت محطوط." : "⚠️ السيرفر يخدم أما مفتاح البوت (BOT_TOKEN) مازال ما تحطّش.")
       + (j.engine ? " 🖥️ محرّك الفيديو موجود." + (localStorage.getItem("srv_light") !== "0" ? " 🪶 الفيديو يتعمل الكل في سرفارك، والتلفون يرتاح." : " كي يوفى الـ GPU البلاش، الفيديو يتعمل هوني.") : j.ok ? " محرّك الفيديو مازال موش مركّب (بدّل الـ Dockerfile بالجديد)." : "")
@@ -557,7 +590,7 @@ $("rBot").onclick = () => sendToBot(current);
 // ⬇️ the finished video goes straight to the phone (on unless turned off in ⚙️)
 const autoOn = () => localStorage.getItem("auto_save") !== "0";
 function autoSave(rec) {
-  if (!autoOn() || !rec || (rec.kind !== "video" && rec.kind !== "model")) return;
+  if (!autoOn() || !rec || (rec.kind !== "video" && rec.kind !== "model" && rec.kind !== "image")) return;
   const t = tg();
   // inside Telegram only a video with a web address can be saved; one made on the phone needs Chrome or the bot
   if (t && !rec.remoteUrl) { if (!botOn()) toast("ℹ️ الفيديو هذا تعمل على التلفون، وTelegram ما يخلّيش يتنزّل وحدو. اضغط ⬇️ نزّل في Chrome، ولا شعّل 📨 Rabyebot في ⚙️."); return; }
@@ -668,11 +701,12 @@ async function mediaEl(rec) {
     mv.setAttribute("shadow-intensity", "1"); mv.setAttribute("touch-action", "pan-y"); mv.setAttribute("exposure", "1.1");
     return mv;
   }
+  if (rec.kind === "image") { const im = document.createElement("img"); im.src = url; im.alt = ""; return im; }
   const v = document.createElement("video");
   Object.assign(v, { src: url, controls: true, playsInline: true, loop: true }); v.setAttribute("playsinline", "");
   return v;
 }
-const ext = rec => rec.kind === "model" ? "glb" : /webm/.test(rec.mime) ? "webm" : "mp4";
+const ext = rec => rec.kind === "model" ? "glb" : rec.kind === "image" ? "jpg" : /webm/.test(rec.mime) ? "webm" : "mp4";
 const fname = rec => `taswira-${rec.mode}-${new Date(rec.created).toISOString().slice(0, 16).replace(/[:T]/g, "-")}.${ext(rec)}`;
 
 function renderLog(rec, el) {
