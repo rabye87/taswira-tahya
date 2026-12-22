@@ -98,16 +98,23 @@ def movements(n, En, gate, seed=3):
     return dp, dy, dr, eye
 
 
-def gen_face(img, l, lip, blink=0.0):
-    """LivePortrait: the face crop with the new lips (and lids). Returns (crop 512x512 BGR float, its affine)."""
+BROW_KP = 2              # 2.26: LivePortrait keypoint 2 lifts both eyebrows (found by moving each keypoint in turn)
+
+
+def gen_face(img, l, lip, blink=0.0, brow=0.0, nod=0.0):
+    """LivePortrait: the face crop with the new lips (and lids, brows, a small nod in degrees).
+    Returns (crop 512x512 BGR float, its affine)."""
     S = lpx.S; c, Af = lpx.crop(img, l); x = lpx.prep(c)
     fv = S["feature_extractor"].run(None, {"input": x})[0]
     p, y, r, s_, t, e, kp = S["motion_extractor"].run(None, {"input": x})
-    R = _Rot.from_euler("xyz", [float(np.ravel(p)[0]), float(np.ravel(y)[0]), float(np.ravel(r)[0])], degrees=True).as_matrix().astype(np.float32)
+    ang = [float(np.ravel(p)[0]), float(np.ravel(y)[0]), float(np.ravel(r)[0])]
+    R = _Rot.from_euler("xyz", ang, degrees=True).as_matrix().astype(np.float32)
+    R2 = _Rot.from_euler("xyz", [ang[0] + nod, ang[1], ang[2]], degrees=True).as_matrix().astype(np.float32) if nod else R
     en = e.copy(); en[0, lpx.LIP] = lip
     cb = float(np.clip(-blink, 0, 1))                     # 0 open .. 1 shut; LivePortrait keypoints 11 and 15 are the upper lids
     en[0, 11, 1] += 0.021 * cb; en[0, 15, 1] += 0.021 * cb
-    xt = s_ * (kp @ R.T + e) + t; xs = s_ * (kp @ R.T + en) + t
+    en[0, BROW_KP, 1] -= brow                             # up is minus
+    xt = s_ * (kp @ R.T + e) + t; xs = s_ * (kp @ R2.T + en) + t
     xs = S["stitcher"].run(None, {"source": xs.astype(np.float32), "target": xt.astype(np.float32)})[0]
     g = S["generator"].run(None, {"feature_volume": fv, "source": xs.astype(np.float32), "target": xt.astype(np.float32)})[0][0]
     return (g.transpose(1, 2, 0).clip(0, 1) * 255)[:, :, ::-1].astype(np.float32), Af
@@ -131,7 +138,7 @@ def render_frame2(img, l, lip, blink=0.0):
     return paste(img, g, Af)
 
 
-def between(img, l, a, b, near_a=True):
+def between(img, l, a, b, near_a=True, frac=0.5):
     """2.25: a frame half way between two drawn ones, without drawing it. The two generated crops are brought into this
     frame's own crop (the face is aligned the same way in every crop); the one whose lips are nearer is moved half way
     toward the other along the optical flow between them. One picture moved once stays sharp (an average of the two
@@ -146,21 +153,56 @@ def between(img, l, a, b, near_a=True):
     gd = cv2.cvtColor(np.clip(dst, 0, 255).astype(np.uint8), cv2.COLOR_BGR2GRAY)
     fl = cv2.calcOpticalFlowFarneback(gd, gs, None, 0.5, 4, 15, 5, 5, 1.2, 0)      # dst(x) ~ src(x + fl(x))
     gx, gy = np.meshgrid(np.arange(lpx.CROP, dtype=np.float32), np.arange(lpx.CROP, dtype=np.float32))
-    mid = cv2.remap(src, gx + 0.5 * fl[..., 0], gy + 0.5 * fl[..., 1], cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    mid = cv2.remap(src, gx + frac * fl[..., 0], gy + frac * fl[..., 1], cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
     return paste(img, mid, Af)
 
 
-def middles(lip, blink, draw, tol):
-    """Frames that can be made from their two neighbours: every other drawn frame whose lips (and lids) are within tol of
-    the straight line between the neighbours'. tol is in LivePortrait lip units (an open mouth is ~0.14)."""
+def middles(lip, blink, draw, tol, brow=None, nod=None):
+    """Frames that can be made from the drawn frames around them: one or (2.26) two in a row between two drawn frames,
+    when their lips (and lids, brows) lie within tol of the straight line between the drawn ones'. tol is in
+    LivePortrait lip units (an open mouth is ~0.14). Returns a bool array."""
     n = len(draw); mid = np.zeros(n, bool)
-    for k in range(1, n - 1):
-        if not (draw[k - 1] and draw[k] and draw[k + 1]) or mid[k - 1]:
-            continue
-        err = np.abs(lip[k] - (lip[k - 1] + lip[k + 1]) / 2).max()
-        if err < tol and abs(blink[k] - (blink[k - 1] + blink[k + 1]) / 2) < 0.15:
-            mid[k] = True
+    ex = [lip.reshape(n, -1), blink.reshape(n, 1) * 0.04] + ([brow.reshape(n, 1) * 15, nod.reshape(n, 1) * 0.05]
+                                                             if brow is not None else [])
+    X = np.concatenate(ex, axis=1)                  # everything that moves, in lip-sized units
+
+    def on_line(k0, k1):                            # frames k0+1..k1-1 on the line between k0 and k1
+        for j in range(k0 + 1, k1):
+            w = (j - k0) / (k1 - k0)
+            if np.abs(X[j] - ((1 - w) * X[k0] + w * X[k1])).max() >= tol:
+                return False
+        return True
+    k = 1
+    while k < n - 1:
+        if k + 2 < n and draw[k - 1:k + 3].all() and on_line(k - 1, k + 2):
+            mid[k] = mid[k + 1] = True; k += 3
+        elif draw[k - 1:k + 2].all() and on_line(k - 1, k + 1):
+            mid[k] = True; k += 2
+        else:
+            k += 1
     return mid
+
+
+def expression(n, En, gate, seed=5):
+    """2.26: eyebrows and small nods that follow the NEW voice (real speakers lift the brows and nod a little on the words
+    they stress, a few times in a sentence, not on every syllable). Returns (brow lift, nod degrees) per frame."""
+    rng = np.random.default_rng(seed)
+    BROW = float(os.environ.get("NL_BROW", "0.006")); NOD = float(os.environ.get("NL_NOD", "0"))   # off: on a real video a nod moves the face inside its frame (tested)
+    pk = [k for k in range(3, n - 3) if En[k] > 0.8 and gate[k] > 0.5 and En[k] == En[k - 3:k + 4].max()]
+    pk.sort(key=lambda k: -En[k])
+    chosen = []
+    for k in pk:                                         # the strongest stresses, at least 1.4 s apart
+        if all(abs(k - c) >= int(1.4 * fps) for c in chosen):
+            chosen.append(k)
+    brow = np.zeros(n); nod = np.zeros(n); t = np.arange(n)
+    for i, k in enumerate(sorted(chosen)):
+        a = rng.uniform(0.7, 1.0)
+        up = np.where(t < k, np.exp(-((k - t) / (0.12 * fps)) ** 2), np.exp(-((t - k) / (0.40 * fps)) ** 2))
+        if i % 2 == 0 or a > 0.9:                        # brows on about half of them
+            brow = np.maximum(brow, up * a * BROW)
+        dn = np.where(t < k, np.exp(-((k - t) / (0.10 * fps)) ** 2), np.exp(-((t - k) / (0.25 * fps)) ** 2))
+        nod = nod + dn * a * NOD                         # the head dips a little on the stress
+    return brow, g1(nod, 1.0, mode="nearest")
 
 
 def drive(x, n, lm, cap, move):
@@ -185,6 +227,7 @@ def drive(x, n, lm, cap, move):
     O = O * (1 - np.clip(Cl * 1.3, 0, 1))
     O = g1(O, 0.6, mode="nearest"); Wd = g1(Wd, 0.9, mode="nearest"); Cl = np.clip(g1(Cl, 0.5, mode="nearest") * 1.3, 0, 1)
     mv = movements(n, En, gate)
+    mv = (*mv, *expression(n, En, gate))
     info = {"phones": len(ph), "scale": None}
     R0 = own_rest(cap, lm)
     gaps = np.array([L.mouth_gap(l) for l in lm]); talk = gaps[gaps > 0.012]
@@ -222,13 +265,14 @@ if __name__ == "__main__":
     closed = np.array([L.mouth_gap(l) for l in lm]) < 0.012
     skipped = 0; t0 = time.time()
     blink = mv[3] if move else np.zeros(n)                       # a real video keeps its own blinks
-    draw = ~((gate[:n] < 0.03) & closed[:n] & (blink[:n] > -0.05) & (O[:n] < 0.01))   # silence, mouth shut, no blink: the real frame
+    brow = mv[4][:n]; nod = np.zeros(n) if move else mv[5][:n]   # a still picture nods through nl_warp already
+    draw = ~((gate[:n] < 0.03) & closed[:n] & (blink[:n] > -0.05) & (O[:n] < 0.01) & (brow < 2e-4) & (np.abs(nod) < 0.02))   # silence, mouth shut, no blink: the real frame
     TOL = float(os.environ.get("NL_MID_TOL", "0.006"))
-    mid = middles(lipY[:n], blink[:n], draw, TOL) if TOL > 0 else np.zeros(n, bool)
+    mid = middles(lipY[:n], blink[:n], draw, TOL, brow, nod) if TOL > 0 else np.zeros(n, bool)
     if PV:
-        mid[PV - 1:PV + 1] = False                               # the preview's last frame is drawn, never waits for the next
+        mid[PV - 2:PV + 1] = False                               # the preview's last frames are drawn, never wait for the next
     print("PLAN", int(draw.sum()), "to draw,", int(mid.sum()), "made from their neighbours", flush=True)
-    pend = None; last = None; made = 0
+    pend = []; last = None; lastk = -1; made = 0
 
     def write(o, k):
         global enc
@@ -238,24 +282,30 @@ if __name__ == "__main__":
             print(f"PREVIEW_READY {PV}", flush=True)
             enc = encoder(out[:-4] + "_b.mp4")
         if k % 10 == 0: print(f"FRAME {k} {n} {round(time.time() - t0)}", flush=True)
+
+    def draw_one(f, k):
+        g, Af = gen_face(f, lm[k], lipY[k], blink[k], brow[k], nod[k]); return paste(f, g, Af), (g, Af)
     for k in range(n):
         ok, f = cap.read()
         if not ok: break
         if mid[k]:
-            pend = (k, f); continue                               # made once the next frame is drawn
+            pend.append((k, f)); continue                         # made once the next frame is drawn
         if not draw[k]:
             o = f; skipped += 1; cur = None
         else:
-            g, Af = gen_face(f, lm[k], lipY[k], blink[k]); o = paste(f, g, Af); cur = (g, Af)
-        if pend is not None:
-            kp_, fp_ = pend
-            near_a = np.abs(lipY[kp_] - lipY[kp_ - 1]).max() <= np.abs(lipY[kp_] - lipY[kp_ + 1]).max()
-            write(between(fp_, lm[kp_], last, cur, near_a) if last is not None and cur is not None
-                  else render_frame2(fp_, lm[kp_], lipY[kp_], blink[kp_]), kp_)
-            made += 1; pend = None
-        write(o, k); last = cur
-    if pend is not None:
-        kp_, fp_ = pend; write(render_frame2(fp_, lm[kp_], lipY[kp_], blink[kp_]), kp_)
+            o, cur = draw_one(f, k)
+        for kp_, fp_ in pend:
+            if last is not None and cur is not None:
+                w = (kp_ - lastk) / (k - lastk)
+                near_a = np.abs(lipY[kp_] - lipY[lastk]).max() <= np.abs(lipY[kp_] - lipY[k]).max()
+                write(between(fp_, lm[kp_], last, cur, near_a, w if near_a else 1 - w), kp_)
+            else:
+                write(draw_one(fp_, kp_)[0], kp_)
+            made += 1
+        pend = []
+        write(o, k); last, lastk = cur, k
+    for kp_, fp_ in pend:
+        write(draw_one(fp_, kp_)[0], kp_)
     enc.stdin.close(); enc.wait()
     if PV:            # the two parts back into one (same settings: no re-encoding)
         lst = out + ".txt"
