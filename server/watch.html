@@ -262,7 +262,9 @@ function renderTeam(d) {
   talk.innerHTML = (d.talk || []).map(m => `<div class="msg ${m.who === "owner" ? "owner" : ""}"><span class="n">${esc(WHO[m.who] || m.who)}</span>${esc(m.text)}</div>`).join("")
     || `<p class="sub">ما حكيتش معاهم على الفيديو هذا مازال.</p>`;
   if (atEnd) talk.scrollTop = talk.scrollHeight;
-  document.getElementById("typing").textContent = d.busy ? "⏳ الفريق قاعد يتناقش… كل واحد يقول رأيو وحدو" : "";
+  document.getElementById("typing").textContent = !d.busy ? "" : d.thinking === "⏳ الفيديو" ?
+    "⏳ يستنّاو الفيديو يوفى باش ما يبطّوهش، ومبعد يكمّلو الحديث" :
+    d.thinking ? `⏳ ${d.thinking} يخمّم… (${d.thinking_s} ثانية)` : "⏳ الفريق قاعد يتناقش…";
   document.getElementById("send").disabled = !!d.busy;
   document.getElementById("props").innerHTML = (d.proposals || []).map(p => `<div class="prop ${p.state}">` +
     `<b>${p.kind === "setting" ? "⚙️" : p.kind === "video" ? "🎬" : "🧱"} اقتراح ${p.n}: ${esc(p.label)}</b>` +

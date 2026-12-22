@@ -930,7 +930,8 @@ function renderTeam(d) {
   t.innerHTML = (d.talk || []).map(m => `<div class="tmsg ${m.who === "owner" ? "owner" : ""}"><span class="n">${tesc(TWHO[m.who] || m.who)}` +
     `${m.video ? " · 🎬 على فيديو" : ""}</span>${tesc(m.text)}</div>`).join("") || `<p class="small muted">اكتبلهم أوّل كلمة تحت.</p>`;
   if (atEnd) t.scrollTop = t.scrollHeight;
-  $("tTyping").textContent = d.busy ? "⏳ الفريق قاعد يتناقش… كل واحد يقول رأيو وحدو" : "";
+  $("tTyping").textContent = !d.busy ? "" : d.thinking === "⏳ الفيديو" ? "⏳ يستنّاو الفيديو يوفى باش ما يبطّوهش، ومبعد يكمّلو الحديث"
+    : d.thinking ? `⏳ ${d.thinking} يخمّم… (${d.thinking_s} ثانية)` : "⏳ الفريق قاعد يتناقش…";
   $("tSend").disabled = !!d.busy;
   $("tProps").innerHTML = (d.proposals || []).map(p => `<div class="prop ${p.state}"><b>${p.kind === "setting" ? "⚙️" : p.kind === "video" ? "🎬" : "🧱"} اقتراح ${p.n}: ${tesc(p.label)}</b>` +
     (p.why ? `<div class="why">${tesc(p.why)}</div>` : "") + (p.how ? `<div class="why">${tesc(p.how)}</div>` : "") +

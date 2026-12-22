@@ -98,7 +98,7 @@ def _run(args, move, on_line=None, log=None, gain=None, preview=0):
         raise
     p.wait()
     if log is not None:
-        log.extend(t for t in tail if t.startswith(("INFO {", "DONE", "QA", "BANK_DONE", "CAL")))
+        log.extend(t for t in tail if t.startswith(("INFO {", "DONE", "QA", "BANK_DONE", "CAL", "PLAN")))
     if p.returncode != 0:
         raise RuntimeError(os.path.basename(args[0]) + " failed: " + " | ".join(tail[-4:])[:300])
 

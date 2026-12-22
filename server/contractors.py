@@ -251,7 +251,24 @@ def roster():
 
 
 WHO = {"owner": "👤", "director": "🎬", "open": "🧠", "gemini": "🤖", "measurer": "📏", "team": "🤝"}
+NAMES = {"wait": "⏳ الفيديو", "director": "🎬 المخرج", "open": "🧠 الـ agent المفتوح", "gemini": "🤖 Gemini", "measurer": "📏 القيّاس"}
 _busy = threading.Lock()
+_now = {"who": None, "since": 0.0}
+
+
+def _thinking(who):
+    _now.update(who=who, since=time.time())
+
+
+def _timed(who, fn):
+    """2.25: one agent's turn, shown as «يخمّم» in the box while it runs, and its time in the server log."""
+    _thinking(who)
+    t = time.time()
+    try:
+        return fn()
+    finally:
+        print(f"[team] {who} answered in {round(time.time() - t)} s", flush=True)
+        _thinking(None)
 
 
 def busy():
@@ -290,9 +307,11 @@ the measurer checked them. Write the owner ONE or TWO short sentences in Tunisia
 decided and that nothing changes until he says «✅ موافق». Answer ONLY JSON: {"say":"..."}"""
 
 
-def discuss(db, text, video=None, step=None):
+def discuss(db, text, video=None, step=None, idle=None):
     """He wrote to the team. The four talk it over, each turn saved (and told through step) as it happens.
     video: {"jid","dur","score","sync","lag","pause_ratio"} when he writes from a video's page.
+    idle(): True when no video is being made. 2.25: while one is, the measurer answers at once and the three models wait
+    for the video to finish, so they never slow it down.
     Returns (talk, proposals saved with their numbers). Raises RuntimeError("busy") during another talk."""
     import lipsync_agent as AG
     if not _busy.acquire(blocking=False):
@@ -314,14 +333,23 @@ def discuss(db, text, video=None, step=None):
             step(who, t)
         _turn(db, tid, "owner", text, vj)
         f = facts(db, video)
-        data = json.dumps({"his_words": text, "numbers": f}, ensure_ascii=False)[:2500]
+        said_numbers = False
+        if idle is not None and not idle():
+            say("measurer", measure_line(f)); said_numbers = True
+            say("team", "⏳ فما فيديو يتعمل توّا: المخرج والـ agent المفتوح وGemini يكمّلو الحديث كي يوفى، باش ما يبطّوهش.")
+            _now.update(who="wait", since=time.time())
+            while not idle():
+                time.sleep(10)
+            _thinking(None)
+        data = json.dumps({"his_words": text, "numbers": {k: f[k] for k in ("n", "avg", "best", "worst", "ratings", "video")
+                                                            if k in f}}, ensure_ascii=False)[:900]
         # 🎬 the director plans
-        plan = DA.ask("You answer only JSON.", DIRECT.replace("{actions}", AG.ACTIONS if video else "")
+        plan = _timed("director", lambda: DA.ask("You answer only JSON.", DIRECT.replace("{actions}", AG.ACTIONS if video else "")
                       + ("\nVideo given: " + json.dumps(f.get("video", {})) if video else "\nNo video given.")
-                      + "\nDATA:\n" + data, max_tokens=500)
+                      + "\nDATA:\n" + data, max_tokens=320))
         who_plan = "director"
         if plan is None and AG.GEMINI_KEY:
-            plan, who_plan = T._gemini([{"text": DIRECT.replace("{actions}", AG.ACTIONS if video else "") + "\nDATA:\n" + data}], 900), "gemini"
+            plan, who_plan = _timed("gemini", lambda: T._gemini([{"text": DIRECT.replace("{actions}", AG.ACTIONS if video else "") + "\nDATA:\n" + data}], 900)), "gemini"
         if not plan:
             say("measurer", measure_line(f))
             say("team", "الأدمغة مازالو يتحطّو في السرفار (ولا مشغولين). القيّاس جاوبك بالأرقام، وعاود اكتبلنا بعد شويّة.")
@@ -333,7 +361,7 @@ def discuss(db, text, video=None, step=None):
         q = "\nThe director's plan: " + json.dumps({"proposals": props}, ensure_ascii=False) + "\nDATA:\n" + data
         # 🧠 the open agent reviews (when the director is its own model, or when Gemini planned)
         if OA.ready() and (DA.ready() or who_plan == "gemini"):
-            o = OA.ask("You answer only JSON.", REVIEW.format(who="the open-source agent") + q, max_tokens=450)
+            o = _timed("open", lambda: OA.ask("You answer only JSON.", REVIEW.format(who="the open-source agent") + q, max_tokens=180))
             if o:
                 say("open", str(o.get("say", ""))[:200] or ("متّفق." if o.get("agree") else "بدّلت شويّة."))
                 if o.get("agree") is not True and o.get("proposals") is not None:
@@ -345,20 +373,21 @@ def discuss(db, text, video=None, step=None):
                       + ("\nImages: frames of the video he is talking about." if (video or {}).get("out") else "")}]
             if (video or {}).get("out"):
                 parts += [{"inline_data": {"mime_type": "image/jpeg", "data": b}} for b in T._frames(video["out"], 3)]
-            g = T._gemini(parts, 900)
+            g = _timed("gemini", lambda: T._gemini(parts, 900))
             if g:
                 say("gemini", str(g.get("say", ""))[:200] or ("متّفق." if g.get("agree") else "عندي رأي آخر."))
                 if g.get("agree") is not True and g.get("proposals") is not None:
                     props = _clean(g.get("proposals"), video) or props
         # 📏 the measurer checks it against the numbers
-        say("measurer", measure_line(f))
+        if not said_numbers:
+            say("measurer", measure_line(f))
         props, lines = measure_check(db, props, f)
         if lines:
             say("measurer", "\n".join(lines))
         # 🎬 the director closes
-        c = DA.ask("You answer only JSON.", CLOSE + "\nHis words: " + text + "\nTalk: "
-                   + json.dumps(talk[-6:], ensure_ascii=False)[:1500] + "\nProposals: "
-                   + json.dumps(props, ensure_ascii=False)[:800], max_tokens=200)
+        c = _timed("director", lambda: DA.ask("You answer only JSON.", CLOSE + "\nHis words: " + text + "\nTalk: "
+                   + json.dumps(talk[-6:], ensure_ascii=False)[:900] + "\nProposals: "
+                   + json.dumps(props, ensure_ascii=False)[:600], max_tokens=110))
         say("director" if DA.ready() or OA.ready() else "team",
             (str(c.get("say", ""))[:300] if c else "") or ("هاذم اقتراحاتنا، ما يتطبّق شي بلا «✅ موافق»." if props
                                                          else "ما لقيناش حاجة نبدّلوها توّا."))
@@ -401,7 +430,9 @@ def chat_state(db, video=None, most=60):
     props = [p for p in d.get("proposals", {}).values()
              if p.get("tid") in tids or not video and p["state"] == "waiting"]
     props = sorted(props, key=lambda p: p["n"])[-8:]
-    return {"team": roster(), "talk": ch[-most:], "busy": busy(),
+    now = NAMES.get(_now["who"]) if busy() else None
+    return {"team": roster(), "talk": ch[-most:], "busy": busy(), "thinking": now,
+            "thinking_s": round(time.time() - _now["since"]) if now else 0,
             "proposals": [dict(p, label=label(p)) for p in props]}
 
 

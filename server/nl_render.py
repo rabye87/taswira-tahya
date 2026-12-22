@@ -98,7 +98,8 @@ def movements(n, En, gate, seed=3):
     return dp, dy, dr, eye
 
 
-def render_frame2(img, l, lip, blink=0.0):
+def gen_face(img, l, lip, blink=0.0):
+    """LivePortrait: the face crop with the new lips (and lids). Returns (crop 512x512 BGR float, its affine)."""
     S = lpx.S; c, Af = lpx.crop(img, l); x = lpx.prep(c)
     fv = S["feature_extractor"].run(None, {"input": x})[0]
     p, y, r, s_, t, e, kp = S["motion_extractor"].run(None, {"input": x})
@@ -109,7 +110,11 @@ def render_frame2(img, l, lip, blink=0.0):
     xt = s_ * (kp @ R.T + e) + t; xs = s_ * (kp @ R.T + en) + t
     xs = S["stitcher"].run(None, {"source": xs.astype(np.float32), "target": xt.astype(np.float32)})[0]
     g = S["generator"].run(None, {"feature_volume": fv, "source": xs.astype(np.float32), "target": xt.astype(np.float32)})[0][0]
-    g = (g.transpose(1, 2, 0).clip(0, 1) * 255)[:, :, ::-1].astype(np.float32)
+    return (g.transpose(1, 2, 0).clip(0, 1) * 255)[:, :, ::-1].astype(np.float32), Af
+
+
+def paste(img, g, Af):
+    """The generated crop back into the frame: colours matched to the frame, soft edge."""
     Ai = cv2.invertAffineTransform(Af); H, W = img.shape[:2]
     back = cv2.warpAffine(g, Ai, (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE); fm = cv2.warpAffine(lpx.BM, Ai, (W, H))
     sel = fm > 0.5
@@ -119,6 +124,43 @@ def render_frame2(img, l, lip, blink=0.0):
         gl[..., ch] = (gl[..., ch] - gm) * (ss / gs) + sm
     back = cv2.cvtColor(np.clip(gl, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR).astype(np.float32)
     return np.clip(img.astype(np.float32) * (1 - fm[..., None]) + back * fm[..., None], 0, 255).astype(np.uint8)
+
+
+def render_frame2(img, l, lip, blink=0.0):
+    g, Af = gen_face(img, l, lip, blink)
+    return paste(img, g, Af)
+
+
+def between(img, l, a, b, near_a=True):
+    """2.25: a frame half way between two drawn ones, without drawing it. The two generated crops are brought into this
+    frame's own crop (the face is aligned the same way in every crop); the one whose lips are nearer is moved half way
+    toward the other along the optical flow between them. One picture moved once stays sharp (an average of the two
+    would blur the beard and teeth). Only used where the lips move in a straight line (see middles())."""
+    _, Af = lpx.crop(img, l)
+    side = []
+    for g, Afj in (a, b):
+        M = (np.vstack([Af, [0, 0, 1]]) @ np.vstack([cv2.invertAffineTransform(Afj), [0, 0, 1]]))[:2]
+        side.append(cv2.warpAffine(g, M, (lpx.CROP, lpx.CROP), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE))
+    src, dst = (side[0], side[1]) if near_a else (side[1], side[0])
+    gs = cv2.cvtColor(np.clip(src, 0, 255).astype(np.uint8), cv2.COLOR_BGR2GRAY)
+    gd = cv2.cvtColor(np.clip(dst, 0, 255).astype(np.uint8), cv2.COLOR_BGR2GRAY)
+    fl = cv2.calcOpticalFlowFarneback(gd, gs, None, 0.5, 4, 15, 5, 5, 1.2, 0)      # dst(x) ~ src(x + fl(x))
+    gx, gy = np.meshgrid(np.arange(lpx.CROP, dtype=np.float32), np.arange(lpx.CROP, dtype=np.float32))
+    mid = cv2.remap(src, gx + 0.5 * fl[..., 0], gy + 0.5 * fl[..., 1], cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    return paste(img, mid, Af)
+
+
+def middles(lip, blink, draw, tol):
+    """Frames that can be made from their two neighbours: every other drawn frame whose lips (and lids) are within tol of
+    the straight line between the neighbours'. tol is in LivePortrait lip units (an open mouth is ~0.14)."""
+    n = len(draw); mid = np.zeros(n, bool)
+    for k in range(1, n - 1):
+        if not (draw[k - 1] and draw[k] and draw[k + 1]) or mid[k - 1]:
+            continue
+        err = np.abs(lip[k] - (lip[k - 1] + lip[k + 1]) / 2).max()
+        if err < tol and abs(blink[k] - (blink[k - 1] + blink[k + 1]) / 2) < 0.15:
+            mid[k] = True
+    return mid
 
 
 def drive(x, n, lm, cap, move):
@@ -180,23 +222,44 @@ if __name__ == "__main__":
     closed = np.array([L.mouth_gap(l) for l in lm]) < 0.012
     skipped = 0; t0 = time.time()
     blink = mv[3] if move else np.zeros(n)                       # a real video keeps its own blinks
-    for k in range(n):
-        ok, f = cap.read()
-        if not ok: break
-        if gate[k] < 0.03 and closed[k] and blink[k] > -0.05 and O[k] < 0.01:
-            o = f; skipped += 1                                   # silence, mouth already shut, no blink: the real frame
-        else:
-            o = render_frame2(f, lm[k], lipY[k], blink[k])
+    draw = ~((gate[:n] < 0.03) & closed[:n] & (blink[:n] > -0.05) & (O[:n] < 0.01))   # silence, mouth shut, no blink: the real frame
+    TOL = float(os.environ.get("NL_MID_TOL", "0.006"))
+    mid = middles(lipY[:n], blink[:n], draw, TOL) if TOL > 0 else np.zeros(n, bool)
+    if PV:
+        mid[PV - 1:PV + 1] = False                               # the preview's last frame is drawn, never waits for the next
+    print("PLAN", int(draw.sum()), "to draw,", int(mid.sum()), "made from their neighbours", flush=True)
+    pend = None; last = None; made = 0
+
+    def write(o, k):
+        global enc
         enc.stdin.write(o.tobytes())
         if PV and k == PV - 1:
             enc.stdin.close(); enc.wait()
             print(f"PREVIEW_READY {PV}", flush=True)
             enc = encoder(out[:-4] + "_b.mp4")
         if k % 10 == 0: print(f"FRAME {k} {n} {round(time.time() - t0)}", flush=True)
+    for k in range(n):
+        ok, f = cap.read()
+        if not ok: break
+        if mid[k]:
+            pend = (k, f); continue                               # made once the next frame is drawn
+        if not draw[k]:
+            o = f; skipped += 1; cur = None
+        else:
+            g, Af = gen_face(f, lm[k], lipY[k], blink[k]); o = paste(f, g, Af); cur = (g, Af)
+        if pend is not None:
+            kp_, fp_ = pend
+            near_a = np.abs(lipY[kp_] - lipY[kp_ - 1]).max() <= np.abs(lipY[kp_] - lipY[kp_ + 1]).max()
+            write(between(fp_, lm[kp_], last, cur, near_a) if last is not None and cur is not None
+                  else render_frame2(fp_, lm[kp_], lipY[kp_], blink[kp_]), kp_)
+            made += 1; pend = None
+        write(o, k); last = cur
+    if pend is not None:
+        kp_, fp_ = pend; write(render_frame2(fp_, lm[kp_], lipY[kp_], blink[kp_]), kp_)
     enc.stdin.close(); enc.wait()
     if PV:            # the two parts back into one (same settings: no re-encoding)
         lst = out + ".txt"
         with open(lst, "w") as f_:
             f_.write(f"file '{os.path.abspath(out[:-4] + '_a.mp4')}'\nfile '{os.path.abspath(out[:-4] + '_b.mp4')}'\n")
         subprocess.run([FF, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", out], check=True)
-    print("DONE", round(time.time() - t0), "skipped", skipped, flush=True)
+    print("DONE", round(time.time() - t0), "skipped", skipped, "between", made, flush=True)

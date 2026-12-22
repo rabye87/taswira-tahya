@@ -303,7 +303,7 @@ def run_lipsync(job: dict) -> Path:
         rep_ = agent.make(job["id"], str(d / "video.in"), str(voice), str(out), str(d / "agent"), progress=progress,
                           note=note, cpu_quality=LIPSYNC_QUALITY, stages=st,
                           preview=(lambda path: send_preview(job, path)) if job.get("tg") else None,
-                          weight=job.get("weight"))
+                          weight=job.get("weight") or mouth_pref(job["user"]))
         learn_job_video(d / "video.in", job["id"])
     job["qc"] = rep_
     job["review"] = {"score": rep_["score"], "note": rep_["note"], "tries": rep_.get("tries", 1)}
@@ -1033,6 +1033,36 @@ def preview_file(jid: str, sig: str):
     return FileResponse(j["preview"], media_type="video/mp4", filename="maaina.mp4")
 
 
+def _prefs_file() -> Path:
+    import lipsync_agent as agent
+    d = Path(agent.memory().folder) / "global"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / "prefs.json"
+
+
+def mouth_pref(uid: int):
+    """2.25: the mouth size he chose last time (🔁 bigger / smaller, then ✅ keep going): every new video starts from it."""
+    try:
+        return json.loads(_prefs_file().read_text()).get(str(uid), {}).get("weight")
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def set_mouth_pref(uid: int, w: float):
+    try:
+        f = _prefs_file()
+        d = json.loads(f.read_text()) if f.exists() else {}
+        d.setdefault(str(uid), {})["weight"] = round(float(w), 2)
+        tmp = f.with_suffix(".part")
+        tmp.write_text(json.dumps(d))
+        os.replace(tmp, f)
+        import contractors
+        import lipsync_agent as agent
+        contractors.log_event(agent.memory(), "🧠", f"تعلّم فتحة الفم اللي تحبها ({w:.2f}) من زرّ المعاينة")
+    except Exception as e:  # noqa: BLE001
+        print("[prefs]", str(e)[:120], flush=True)
+
+
 def preview_answer(uid: int, cid: int, text: str, acts: list) -> bool:
     """The owner's word on a preview: carry on, stop, or start again with a bigger or smaller mouth."""
     what = PV_KEYS.get(text)
@@ -1043,14 +1073,19 @@ def preview_answer(uid: int, cid: int, text: str, acts: list) -> bool:
         say(acts, cid, "الفيديو هذا كمل ولا تبطّل قبل.", {"remove_keyboard": True})
         return True
     if what == "go":
-        say(acts, cid, "👍 باهي، يكمل. نبعثهولك كي يوفى.", {"remove_keyboard": True})
+        w0 = float(j.get("weight") or mouth_pref(uid) or 1.5)
+        learned = j.get("weight") is not None and abs(w0 - float(mouth_pref(uid) or 1.5)) > 0.01
+        if learned:
+            set_mouth_pref(uid, w0)
+        say(acts, cid, "👍 باهي، يكمل. نبعثهولك كي يوفى."
+            + ("\n🧠 تعلّمت فتحة الفم هاذي: الفيديوات الجاية يبداو منها." if learned else ""), {"remove_keyboard": True})
         return True
     j["cancel"] = True
     if what == "stop":
         say(acts, cid, "⛔ وقّفتو. ابعث فيديو وصوت جديد وقت ما تحب.", {"remove_keyboard": True})
         return True
     d = Path(j["dir"])
-    w = float(j.get("weight") or 1.5) + (0.35 if what == "bigger" else -0.35)
+    w = float(j.get("weight") or mouth_pref(uid) or 1.5) + (0.35 if what == "bigger" else -0.35)
     w = max(0.8, min(2.4, w))
     try:
         jid = create_job(uid, (d / "video.in").read_bytes(), (d / "voice.in").read_bytes(), tg=True,
@@ -1517,7 +1552,7 @@ def team_talk_run(uid: int, text: str, video: Optional[dict], chat: Optional[int
         step = None
         if chat:
             step = lambda who, t: tell(chat, contractors.WHO.get(who, "•") + " " + t)  # noqa: E731
-        talk, props = contractors.discuss(agent.memory(), text, video, step=step)
+        talk, props = contractors.discuss(agent.memory(), text, video, step=step, idle=server_idle)
         if chat and props:
             outbox.append({"method": "sendMessage", "params": {
                 "chat_id": chat, "text": contractors.message([], props, head="📋 اقتراحات الفريق:")[:3900],
