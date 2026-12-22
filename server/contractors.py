@@ -179,6 +179,12 @@ def facts(db, video=None):
          "worst": min(sc) if sc else None, "ratings": rt[-5:], "faces": faces, "changed_today": sorted({e["key"] for e in day})}
     if video:
         f["video"] = {k: video.get(k) for k in ("score", "sync", "lag", "pause_ratio", "dur") if video.get(k) is not None}
+    try:      # 2.27: what the drawing code learned about reusing the face's motion (nl_render.learn_save)
+        sp = json.load(open(os.path.join(str(AG.memory().folder), "global", "speed.json")))
+        h = (sp.get("history") or [{}])[-1]
+        f["speed"] = {"limits": sp.get("limits"), "drawn": h.get("drawn"), "motion": h.get("fresh")}
+    except Exception:  # noqa: BLE001
+        pass
     return f
 
 
@@ -201,6 +207,9 @@ def measure_line(f):
         bits.append(f"الفم يتحرّك في السكات ({v['pause_ratio']:.2f})")
     if bits:
         out.append("الفيديو هذا: " + "، ".join(bits) + ".")
+    sp = f.get("speed") or {}
+    if sp.get("drawn"):
+        out.append(f"السرعة: آخر فيديو رسم {sp['drawn']} تصويرة وحسب حركة الوجه {sp['motion']} مرّة برك.")
     return "\n".join(out)
 
 

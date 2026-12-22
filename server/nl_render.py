@@ -4,7 +4,7 @@ rounding from the sound; how far the lips move per sound was learned from 13 rea
 opens as wide as this person opens it when they talk (calibrated on their own video); blinks (and, for still pictures,
 head motion) learned from real speakers (nl_moves.npz).
 usage: nl_render.py timeline.mp4 voice.wav out.mp4     (env: NL_DIR models, MOVE=1 for a still picture)"""
-import os, sys, time, subprocess, numpy as np, cv2
+import os, sys, time, json, subprocess, numpy as np, cv2
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import nl_lp as lpx, lipsync as L, nl_phones
@@ -116,8 +116,94 @@ def gen_face(img, l, lip, blink=0.0, brow=0.0, nod=0.0):
     en[0, BROW_KP, 1] -= brow                             # up is minus
     xt = s_ * (kp @ R.T + e) + t; xs = s_ * (kp @ R2.T + en) + t
     xs = S["stitcher"].run(None, {"source": xs.astype(np.float32), "target": xt.astype(np.float32)})[0]
-    g = S["generator"].run(None, {"feature_volume": fv, "source": xs.astype(np.float32), "target": xt.astype(np.float32)})[0][0]
+    g = generate({"feature_volume": fv, "source": xs.astype(np.float32), "target": xt.astype(np.float32)})[0]
     return (g.transpose(1, 2, 0).clip(0, 1) * 255)[:, :, ::-1].astype(np.float32), Af
+
+
+# ------------------------------------------------------------------ 2.27: work out the face's motion once, reuse it
+# The generator is two jobs: (1) the face's motion, which part of the face follows which keypoint (37% of the time), and
+# (2) drawing the picture. (1) barely changes from one frame to the next, so it is worked out again only when the lips or
+# the head have moved enough since the last time (tested on his face: reused for up to 24 frames the mouth stays the same,
+# 38-57 dB, under 0.7 px). How far it may be reused is LEARNED: a few times a video the code also draws a frame with the
+# old motion, compares, and moves its limits (NL_LEARN json); the next video starts from what this one learned.
+MK = "/model/dense_motion_network/Softmax_output_0"; OC = "/model/dense_motion_network/Sigmoid_output_0"
+LEARN = os.environ.get("NL_LEARN", "")
+LIM = {"lip": 0.025, "pose": 0.03, "max": 24}
+try:
+    LIM.update({k: v for k, v in json.load(open(LEARN)).get("limits", {}).items() if k in LIM})
+except Exception:  # noqa: BLE001  first video, or no memory: the tested defaults
+    pass
+RU = {"mk": None, "oc": None, "d": None, "t": None, "age": 0, "drawn": 0, "fresh": 0, "checks": []}
+_SPLIT = []
+
+
+def _split():
+    if not _SPLIT:
+        a, b = os.path.join(lpx.LP, "gen_motion.onnx"), os.path.join(lpx.LP, "gen_draw.onnx")
+        sp = None
+        if os.environ.get("NL_REUSE", "1") != "0" and os.path.exists(a + ".ok") and os.path.exists(b + ".ok"):
+            try:
+                import onnxruntime as ort
+                sp = (ort.InferenceSession(a, lpx.so, providers=["CPUExecutionProvider"]),
+                      ort.InferenceSession(b, lpx.so, providers=["CPUExecutionProvider"]))
+            except Exception as e:  # noqa: BLE001  the whole generator still works
+                print("REUSE off:", str(e)[:120], flush=True)
+        _SPLIT.append(sp)
+    return _SPLIT[0]
+
+
+def _mouth_psnr(a, b):
+    mse = float(((a[0, :, 300:470, 140:372].astype(np.float32) - b[0, :, 300:470, 140:372].astype(np.float32)) ** 2).mean()) * 255 ** 2
+    return 10 * np.log10(255 ** 2 / max(mse, 1e-9))
+
+
+def generate(feeds):
+    sp = _split()
+    if not sp:
+        return lpx.S["generator"].run(None, feeds)[0]
+    A, B = sp; d = feeds["source"] - feeds["target"]; t = feeds["target"]; RU["drawn"] += 1
+    stale = None
+    if RU["mk"] is not None:
+        ld = float(np.abs(d - RU["d"]).max()); pd = float(np.abs(t - RU["t"]).max())
+        if ld < LIM["lip"] and pd < LIM["pose"] and RU["age"] < LIM["max"]:
+            RU["age"] += 1
+            return B.run(None, {**feeds, MK: RU["mk"], OC: RU["oc"]})[0]
+        stale = (RU["mk"], RU["oc"], ld, pd, RU["age"])
+    mk, oc = A.run(None, feeds); RU["fresh"] += 1
+    out = B.run(None, {**feeds, MK: mk, OC: oc})[0]
+    # learning: just past the limit, also draw with the old motion and see how different the mouth would be
+    if stale and len(RU["checks"]) < 3 and RU["fresh"] % 4 == 0 and stale[2] < 2 * LIM["lip"] and stale[3] < 2 * LIM["pose"]:
+        old = B.run(None, {**feeds, MK: stale[0], OC: stale[1]})[0]
+        RU["checks"].append({"lip": round(stale[2] / LIM["lip"], 2), "pose": round(stale[3] / LIM["pose"], 2),
+                             "age": stale[4], "psnr": round(_mouth_psnr(out, old), 1)})
+    RU["mk"], RU["oc"], RU["d"], RU["t"], RU["age"] = mk, oc, d, t, 0
+    return out
+
+
+def learn_save():
+    """After the video: move the limits from what the checks saw, keep a short history, say it in the log."""
+    if not _split() or not RU["drawn"]:
+        return
+    ch = RU["checks"]; new = dict(LIM)
+    bad = [c for c in ch if c["psnr"] < 36]; good = ch if ch and min(c["psnr"] for c in ch) >= 38 else []
+    if bad:                                    # the old motion was already visible: reuse less
+        new["lip"] = max(0.01, LIM["lip"] * 0.8); new["pose"] = max(0.012, LIM["pose"] * 0.8); new["max"] = max(8, LIM["max"] - 4)
+    elif good:                                 # even past the limit the mouth stayed the same: reuse a little more
+        r = min(1.2, max(1.0, float(np.mean([max(c["lip"], c["pose"]) for c in good]))))
+        new["lip"] = min(0.06, LIM["lip"] * r); new["pose"] = min(0.07, LIM["pose"] * r)
+        if any(c["age"] >= LIM["max"] for c in good): new["max"] = min(48, LIM["max"] + 4)
+    new = {k: round(v, 4) if k != "max" else int(v) for k, v in new.items()}
+    print("REUSE drawn", RU["drawn"], "motion worked out", RU["fresh"], "checks", json.dumps(ch), flush=True)
+    print("LEARN", json.dumps({"was": LIM, "now": new}), flush=True)
+    if LEARN:
+        try:
+            d = json.load(open(LEARN)) if os.path.exists(LEARN) else {}
+            d["limits"] = new
+            d["history"] = (d.get("history", []) + [{"t": int(time.time()), "drawn": RU["drawn"], "fresh": RU["fresh"],
+                                                     "checks": ch, "limits": new}])[-20:]
+            tmp = LEARN + ".part"; json.dump(d, open(tmp, "w")); os.replace(tmp, LEARN)
+        except Exception as e:  # noqa: BLE001
+            print("LEARN not saved:", str(e)[:120], flush=True)
 
 
 def paste(img, g, Af):
@@ -312,4 +398,5 @@ if __name__ == "__main__":
         with open(lst, "w") as f_:
             f_.write(f"file '{os.path.abspath(out[:-4] + '_a.mp4')}'\nfile '{os.path.abspath(out[:-4] + '_b.mp4')}'\n")
         subprocess.run([FF, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", out], check=True)
+    learn_save()
     print("DONE", round(time.time() - t0), "skipped", skipped, "between", made, flush=True)

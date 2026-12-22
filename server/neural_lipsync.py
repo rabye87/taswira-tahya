@@ -59,7 +59,46 @@ def ensure_models():
             os.replace(tmp, path)
             open(path + ".ok", "w").write(sha)
         state["ready"] = True
+        _split_generator()
     return True
+
+
+_MK = "/model/dense_motion_network/Softmax_output_0"; _OC = "/model/dense_motion_network/Sigmoid_output_0"
+
+
+def _split_generator():
+    """2.27: the generator in two parts (the face's motion / the drawing), cut from the reviewed file itself, so the motion
+    can be worked out once and reused (nl_render.generate). Without the onnx package the whole generator is used."""
+    gen = os.path.join(DIR, "live_portrait_generator.onnx"); sha = FILES["live_portrait_generator.onnx"][1]
+    parts = {"gen_motion.onnx": (["feature_volume", "source", "target"], [_MK, _OC]),
+             "gen_draw.onnx": (["feature_volume", "source", "target", _MK, _OC], ["output"])}
+    if all(os.path.exists(os.path.join(DIR, n + ".ok")) and open(os.path.join(DIR, n + ".ok")).read() == sha for n in parts):
+        state["reuse"] = True
+        return True
+    try:
+        import onnx.utils
+        for n, (ins, outs) in parts.items():
+            path = os.path.join(DIR, n); tmp = path + ".part.onnx"
+            onnx.utils.extract_model(gen, tmp, ins, outs)
+            os.replace(tmp, path)
+            open(path + ".ok", "w").write(sha)
+        state["reuse"] = True
+        print("motion reuse ready", flush=True)
+        return True
+    except Exception as e:  # noqa: BLE001  the whole generator still draws every frame
+        state["reuse"] = False
+        print("motion reuse off:", str(e)[:160], flush=True)
+        return False
+
+
+def _learn_file():
+    try:
+        import lipsync_agent as agent
+        d = os.path.join(str(agent.memory().folder), "global")
+        os.makedirs(d, exist_ok=True)
+        return os.path.join(d, "speed.json")
+    except Exception:  # noqa: BLE001
+        return os.path.join(DIR, "speed.json")
 
 
 def ready():
@@ -79,7 +118,8 @@ def _env(move=False, gain=None, preview=0):
     if gain:
         e["GAIN"] = f"{float(gain):.3f}"
     e.update(NL_DIR=DIR, NL_FL=os.path.join(L.MODELS, "face_landmarker.task"), NL_FF=L.FF,
-             NL_THREADS=str(L.THREADS), MOVE="1" if move else "0", NL_PIX="yuv444p", PYTHONPATH=HERE + os.pathsep + e.get("PYTHONPATH", ""))
+             NL_THREADS=str(L.THREADS), MOVE="1" if move else "0", NL_PIX="yuv444p", PYTHONPATH=HERE + os.pathsep + e.get("PYTHONPATH", ""),
+             NL_LEARN=_learn_file())
     return e
 
 
@@ -98,7 +138,7 @@ def _run(args, move, on_line=None, log=None, gain=None, preview=0):
         raise
     p.wait()
     if log is not None:
-        log.extend(t for t in tail if t.startswith(("INFO {", "DONE", "QA", "BANK_DONE", "CAL", "PLAN")))
+        log.extend(t for t in tail if t.startswith(("INFO {", "DONE", "QA", "BANK_DONE", "CAL", "PLAN", "REUSE", "LEARN")))
     if p.returncode != 0:
         raise RuntimeError(os.path.basename(args[0]) + " failed: " + " | ".join(tail[-4:])[:300])
 
