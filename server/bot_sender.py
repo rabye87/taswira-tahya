@@ -110,7 +110,7 @@ def db_state():
 
 def watch_state():
     wl = sys.modules.get("watch_learn")
-    if not wl or wl._W is None:
+    if not wl or getattr(wl, "_W", None) is None:
         return _watcher.get("state", "off")
     try:
         return dict(wl._W.summary(), state=_watcher["t"].state if _watcher.get("t") else "off")
@@ -955,6 +955,14 @@ def agents_review(job: dict):
             return
         job["team"] = v
         stages_note(job, "team", f"🧠🤖 الفريق تفرّج وتناقش: {v['score']}/10", v["talk"])
+        try:
+            import contractors
+            contractors.log_event(agent.memory(), "👀", f"تفرّجو في فيديو ({v['score']}/10)"
+                                  + (": اتّفقو يصلّحو " + agent.describe(v["actions"])
+                                     if v["actions"] and v["score"] < 6.5 and v["decided"] != "differ" else
+                                     ": ما اتّفقوش، خلّاوه" if v["decided"] == "differ" else ": باهي، ما يلزمو شي"))
+        except Exception:  # noqa: BLE001
+            pass
         msg = "🧠🤖 الفريق تفرّج في الفيديو وتناقش:\n" + agents_team.talk_text(v["talk"])
         fix = v["actions"] and v["score"] < 6.5 and v["decided"] != "differ" and not limit_reason(job["user"])
         if fix:
@@ -1149,7 +1157,7 @@ def team_meeting(chat: int, asked: bool = False):
         if asked:
             while not server_idle():
                 time.sleep(15)
-        talk, props = contractors.meeting(agent.memory())
+        talk, props = contractors.meeting(agent.memory(), step=(lambda t: tell(chat, t)) if asked else None)
         outbox.append({"method": "sendMessage", "params": {"chat_id": chat, "text": contractors.message(talk, props)[:3900],
                                                            "reply_markup": contractors.keyboard(props)}})
         agent.db_push([], "contractors met")
@@ -1326,17 +1334,54 @@ def create_fix_job(uid: int, cid: int, parent: dict, acts_: list, said: str) -> 
     return jid
 
 
+def kept_job(jid: str):
+    """2.23: a video made before the server restarted: its stages and video come back from the kept copy."""
+    try:
+        import vault
+        import zipfile
+        uid, meta = vault.find(jid)
+        if uid is None or not meta.get("stages"):
+            return None
+        base = vault.CACHE / str(uid) / jid / "seen"
+        if not (base / "stages" / "stages.json").exists():
+            z = vault.local(uid, jid, "stages.zip")
+            if not z:
+                return None
+            with zipfile.ZipFile(z) as zf:
+                for n in zf.namelist():           # only the page's own files, never a path out of the folder
+                    if re.fullmatch(r"(stages\.json|[a-z0-9_]{1,40}\.jpg)", n):
+                        (base / "stages").mkdir(parents=True, exist_ok=True)
+                        (base / "stages" / n).write_bytes(zf.read(n))
+        out = vault.local(uid, jid, meta.get("file") or "out.mp4")
+        return {"id": jid, "user": uid, "dir": str(base), "state": "done", "progress": 1.0, "now": None,
+                "error": None, "out": str(out) if out else None, "review": {"score": meta.get("score")}}
+    except Exception as e:  # noqa: BLE001
+        print("[watch] kept job:", str(e)[:160], flush=True)
+        return None
+
+
+GONE_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>تصويرة تحيا</title></head>
+<body style="font-family:sans-serif;background:#111;color:#eee;padding:28px;line-height:1.7">
+<h2>📂 المراحل متاع الفيديو هذا ما عادش موجودين</h2>
+<p>الفيديو تعمل قبل ما السرفار يتجدّد، والمراحل متاعو ما تحفظوش وقتها.</p>
+<p>الفيديو روحو مازال في الشات مع Rabyebot. الفيديوات الجديدة المراحل متاعهم يقعدو حتى بعد التجديد.</p>
+</body></html>"""
+
+
 @app.get("/watch/{jid}/{sig}")
 def watch_page(jid: str, sig: str):
-    if not BOT_TOKEN or jid not in jobs or not hmac.compare_digest(sig, watch_sig(jid)):
+    if not BOT_TOKEN or not hmac.compare_digest(sig, watch_sig(jid)):
         raise HTTPException(404, "no such video")
+    if jid not in jobs and not kept_job(jid):
+        return HTMLResponse(GONE_PAGE, status_code=404, headers={"Cache-Control": "no-store"})
     return HTMLResponse((Path(__file__).parent / "watch.html").read_text(encoding="utf-8"),
                         headers={"Cache-Control": "no-store"})
 
 
 @app.get("/watch/{jid}/{sig}/stages.json")
 def watch_stages(jid: str, sig: str):
-    j = jobs.get(jid)
+    j = jobs.get(jid) or (kept_job(jid) if hmac.compare_digest(sig, watch_sig(jid)) else None)
     if not BOT_TOKEN or not j or not hmac.compare_digest(sig, watch_sig(jid)):
         raise HTTPException(404, "no such video")
     try:
@@ -1350,7 +1395,7 @@ def watch_stages(jid: str, sig: str):
 
 @app.get("/watch/{jid}/{sig}/img/{name}")
 def watch_img(jid: str, sig: str, name: str):
-    j = jobs.get(jid)
+    j = jobs.get(jid) or (kept_job(jid) if hmac.compare_digest(sig, watch_sig(jid)) else None)
     if not BOT_TOKEN or not j or not hmac.compare_digest(sig, watch_sig(jid)) or not re.fullmatch(r"[a-z0-9_]{1,40}\.jpg", name):
         raise HTTPException(404, "no such picture")
     f = Path(j["dir"]) / "stages" / name
@@ -1361,8 +1406,8 @@ def watch_img(jid: str, sig: str, name: str):
 
 @app.get("/watch/{jid}/{sig}/video")
 def watch_video(jid: str, sig: str):
-    j = jobs.get(jid)
-    if not BOT_TOKEN or not j or j["state"] != "done" or not hmac.compare_digest(sig, watch_sig(jid)):
+    j = jobs.get(jid) or (kept_job(jid) if hmac.compare_digest(sig, watch_sig(jid)) else None)
+    if not BOT_TOKEN or not j or j["state"] != "done" or not j.get("out") or not hmac.compare_digest(sig, watch_sig(jid)):
         raise HTTPException(404, "no such video")
     return FileResponse(j["out"], media_type="video/mp4")
 
@@ -1638,7 +1683,7 @@ TXT_HELP = ("🧭 كيفاش:\n"
             "📊 كل ليلة على 9 نبعثلك شنوّة تعلّم الـ agent ونسخة من الداتابيز متاعو\n"
             "🧠🤖 زوز agents (واحد مفتوح المصدر في السرفار وGemini) يتناقشو على كلامك وعلى كل فيديو\n"
             "🏗️ كل نهار يتلاقاو كيف المقاولين ويبعثولك اقتراحات: ما يتطبّق شي بلا «✅ موافق»\n\n"
-            "/new فيديو جديد · /videos خدماتي · /brain شنوّة تعلّم · /report التقرير توّا · /team المقاولين · /help المعاونة")
+            "/new فيديو جديد · /videos خدماتي · /brain شنوّة تعلّم · /report التقرير توّا · /team المقاولين · /work الورشة · /help المعاونة")
 
 
 def hook_key() -> str:
@@ -1707,10 +1752,19 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         threading.Thread(target=report_owner, args=(uid,), daemon=True).start()
         threading.Thread(target=send_report, args=(cid, True), daemon=True).start()
         return None
+    if text.startswith("/work") or text in ("الورشة", "🏗️ الورشة", "ورشة"):
+        try:
+            import contractors
+            import lipsync_agent as agent
+            say(acts, cid, contractors.workshop(agent.memory())[:3900])
+        except Exception as e:  # noqa: BLE001
+            say(acts, cid, "⚠️ ما نجّمتش نحلّ الورشة: " + str(e)[:80])
+        return None
     if text.startswith("/team") or text in ("🏗️", "المقاولين"):
         threading.Thread(target=team_meeting, args=(cid, True), daemon=True).start()
         threading.Thread(target=report_owner, args=(uid,), daemon=True).start()
-        say(acts, cid, "🏗️ نعيّط للمقاولين: يقراو الجديد في النات ويتناقشو. نكتبلك كيف يكملو.")
+        say(acts, cid, "🏗️ نعيّط للمقاولين: نكتبلك كل مرحلة كيف تصير (شنوّة قراو، شنوّة قال كل واحد، شنوّة اقترحو).\n"
+                           "📒 الورشة الكل (اللي عملوه وحلّوه): /work")
         return None
     if text and (text.startswith("✅") or text.startswith("❌") or text.startswith("موافق") or text.startswith("لا ")):
         try:
@@ -1988,6 +2042,8 @@ def hook_setup(x_hook_key: str = Header("")):
                                                             {"command": "new", "description": "فيديو جديد"},
                                                             {"command": "videos", "description": "📂 خدماتي وفيديواتي"},
                                                             {"command": "report", "description": "📊 شنوّة تعلّم الـ agent + نسخة الداتابيز"},
+                                                            {"command": "team", "description": "🏗️ اجتماع المقاولين توّا، مرحلة بمرحلة"},
+                                                            {"command": "work", "description": "📒 الورشة: شنوّة عملو، حكاو وحلّو"},
                                                             {"command": "help", "description": "كيفاش"}]}},
         {"method": "setChatMenuButton", "params": {"menu_button": {"type": "web_app", "text": "🎬 تصويرة تحيا",
                                                                     "web_app": {"url": APP_URL}}}}]}

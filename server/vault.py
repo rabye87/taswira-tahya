@@ -92,6 +92,15 @@ def items(uid: int):
         return dict(S["index"].get(str(uid), {}))
 
 
+def find(jid: str):
+    """(telegram id, meta) of a kept video, from its job id alone; (None, None) when it isn't kept."""
+    with _lock:
+        for uid, vids in S["index"].items():
+            if jid in vids:
+                return int(uid), dict(vids[jid])
+    return None, None
+
+
 def has(uid: int, jid: str) -> bool:
     return jid in S["index"].get(str(uid), {})
 
@@ -142,13 +151,18 @@ def keep(job: dict):
                 shutil.copy(src / f, d / f)
                 ins.append(f)
         has_thumb = _thumb(d / name, d / "thumb.jpg")
+        st_dir = Path(job["dir"]) / "stages"          # 2.23: the stages page stays watchable after a restart
+        has_stages = False
+        if st_dir.is_dir() and (st_dir / "stages.json").exists():
+            shutil.make_archive(str(d / "stages"), "zip", str(st_dir))
+            has_stages = True
         r = job.get("review") or {}
         kind = job.get("kind") or ("upload" if job.get("upload") else "talk")
         meta = {"id": jid, "kind": kind, "title": TITLES.get(kind, "🎬 فيديو"), "file": name, "thumb": has_thumb,
                 "inputs": ins, "created": job.get("created"), "finished": job.get("finished") or time.time(),
                 "seconds": _seconds(d / name), "mb": round((d / name).stat().st_size / 1e6, 1),
                 "score": r.get("score"), "note": (r.get("note") or "")[:200], "said": (job.get("said") or "")[:200],
-                "engine": job.get("engine_used") or job.get("where") or ""}
+                "engine": job.get("engine_used") or job.get("where") or "", "stages": has_stages}
         (d / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
         _q.put(("add", uid, jid))
         return True
@@ -222,7 +236,7 @@ def _uploader():
 
 def local(uid: int, jid: str, name: str):
     """A kept file on this server's disk, brought down from the dataset when it isn't here."""
-    if name not in ("out.mp4", "out.webm", "thumb.jpg", "photo.in", "video.in", "voice.in"):
+    if name not in ("out.mp4", "out.webm", "thumb.jpg", "photo.in", "video.in", "voice.in", "stages.zip"):
         return None
     for base in (STAGE, CACHE):
         p = base / str(uid) / jid / name

@@ -8,7 +8,7 @@ Nothing changes without his word:
   🧱 a build proposal (new code, a new feature) is written out for him; «✅ موافق N» files it as approved, and the code
      itself is written and checked by Claude before it goes into the bot (a small model can't be trusted to write it).
 What the web says is only material for their talk: it is never run, and it can't change anything by itself.
-  /team         a meeting now     CONTRACTORS=off   no meetings"""
+  /team         a meeting now     /work   the workshop: what they did, said and solved     CONTRACTORS=off   no meetings"""
 import json
 import os
 import re
@@ -33,7 +33,7 @@ def load(db):
         with open(_file(db)) as f:
             return json.load(f)
     except (FileNotFoundError, ValueError):
-        return {"n": 0, "proposals": {}, "meetings": [], "last": 0}
+        return {"n": 0, "proposals": {}, "meetings": [], "last": 0, "log": []}
 
 
 def save(db, d):
@@ -41,6 +41,16 @@ def save(db, d):
     with open(tmp, "w") as f:
         json.dump(d, f, ensure_ascii=False)
     os.replace(tmp, _file(db))
+
+
+def log_event(db, icon, text):
+    """2.23: one line in the workshop's diary (what they did, what they solved), shown by /work."""
+    try:
+        d = load(db)
+        d["log"] = (d.get("log", []) + [{"t": time.time(), "icon": icon, "text": str(text)[:300]}])[-60:]
+        save(db, d)
+    except Exception as e:  # noqa: BLE001
+        print("[team] log:", str(e)[:120], flush=True)
 
 
 # ------------------------------------------------------------------ the web (read only)
@@ -116,12 +126,17 @@ def _clean(ps):
     return out
 
 
-def meeting(db):
-    """One meeting. Returns (talk, proposals saved with their numbers)."""
+def meeting(db, step=None):
+    """One meeting. Returns (talk, proposals saved with their numbers). step(text) tells each stage as it happens."""
     import lipsync_agent as AG
+    step = step or (lambda t: None)
+    step("📚 1/4 المقاولين يقراو الجديد في النات (أوراق بحث ومشاريع مفتوحة المصدر)…")
     web = research()
+    if web:
+        step("📚 قراو " + str(len(web)) + ":\n" + "\n".join("• " + w["src"] + ": " + w["title"][:90] for w in web[:8]))
     data = json.dumps({"how_it_went": how_it_went(db), "new_on_the_web": web}, ensure_ascii=False)[:3500]   # fits the small model
     talk = [("team", f"قرينا الجديد على النات: {len(web)} بين أوراق بحث ومشاريع مفتوحة المصدر.")]
+    step("🤖 2/4 الـ agent المفتوح يقرا كيفاش مشات فيديواتك ويحضّر اقتراحاتو…")
     first = OA.ask("You answer only JSON.", PLAN + "\nDATA:\n" + data, max_tokens=500) if OA.ready() else None
     who_first = "open"
     if first is None and AG.GEMINI_KEY:
@@ -130,6 +145,8 @@ def meeting(db):
         return talk + [("team", "حتى agent ما جاوب توّا، نعاودو غدوة.")], []
     talk.append((who_first, str(first.get("say", ""))[:200] or "هاذم اقتراحاتي."))
     props = _clean(first.get("proposals"))
+    step(("🤖 " if who_first == "open" else "✨ ") + "قال: " + (str(first.get("say", ""))[:200] or "هاذم اقتراحاتي.")
+         + "\n✨ 3/4 الثاني يراجع ويقول رأيو…")
     other = None
     q = CHECK + "\nProposal: " + json.dumps({"proposals": props}, ensure_ascii=False) + "\nDATA:\n" + data
     if who_first == "open" and AG.GEMINI_KEY:
@@ -150,7 +167,11 @@ def meeting(db):
     d["meetings"] = (d.get("meetings", []) + [{"t": time.time(), "talk": talk, "proposals": [p["n"] for p in saved],
                                                "read": [w["title"] for w in web]}])[-30:]
     d["last"] = time.time()
+    d["log"] = (d.get("log", []) + [{"t": time.time(), "icon": "🏗️",
+                                      "text": f"اجتماع: قراو {len(web)}، اقترحو {len(saved)}"
+                                              + ("" if not saved else " (نمرة " + "، ".join(str(p["n"]) for p in saved) + ")")}])[-60:]
     save(db, d)
+    step("📝 4/4 كتبو الخلاصة")
     return talk, saved
 
 
@@ -200,8 +221,50 @@ def answer(db, text):
     elif yes:
         reply = (f"✅ الاقتراح {p['n']} مقبول ومحفوظ. الكود متاعو يكتبو Claude ويراجعو قبل ما يدخل للبوت: "
                  "قلّو في Claude Duet «ابني اقتراح المقاولين " + str(p["n"]) + "».")
+    d["log"] = (d.get("log", []) + [{"t": time.time(), "icon": "✅" if yes else "❌", "text": reply[2:200]}])[-60:]
     save(db, d)
     return reply
+
+
+def _ago(t):
+    m = int((time.time() - t) // 60)
+    return "توّا" if m < 2 else f"قبل {m} دقيقة" if m < 60 else f"قبل {m // 60} ساعة" if m < 48 * 60 else f"قبل {m // 1440} يوم"
+
+
+STATES = {"waiting": "⏳ يستنّى كلمتك", "yes": "✅ وافقت", "no": "❌ رفضت"}
+
+
+def workshop(db):
+    """/work: the workshop at a glance: the last meeting (what they read, what each said), every proposal and where it
+    stands, and the diary of what they did and solved (meetings, videos they reviewed and fixed, settings changed)."""
+    d = load(db)
+    out = ["🏗️ ورشة المقاولين"]
+    ms = d.get("meetings") or []
+    if ms:
+        m = ms[-1]
+        out.append(f"\n🗓️ آخر اجتماع ({_ago(m['t'])}):")
+        if m.get("read"):
+            out.append("📚 قراو: " + " · ".join(t[:60] for t in m["read"][:5]))
+        out.append(T.talk_text([tuple(x) for x in m.get("talk", [])], most=6))
+    else:
+        out.append("\nما تلاقاوش حتى مرّة مازال. ابعث /team باش يتلمّو توّا.")
+    ps = sorted(d.get("proposals", {}).values(), key=lambda p: p["n"])[-6:]
+    if ps:
+        out.append("\n📋 الاقتراحات:")
+        for p in ps:
+            what = (f"{KNOBS.get(p.get('key'), '')} {'أكثر' if p.get('direction', 0) > 0 else 'أقل'}" if p["kind"] == "setting"
+                    else p.get("title", ""))
+            out.append(f"{p['n']}. {'⚙️' if p['kind'] == 'setting' else '🧱'} {what} · {STATES.get(p['state'], p['state'])}")
+    lg = d.get("log", [])[-10:]
+    if lg:
+        out.append("\n📒 شنوّة عملو وشنوّة حلّو:")
+        for e in reversed(lg):
+            out.append(f"{e['icon']} {e['text']} ({_ago(e['t'])})")
+    w = [p for p in ps if p["state"] == "waiting"]
+    if w:
+        out.append("\nتجاوب بـ «✅ موافق N» ولا «❌ لا N».")
+    out.append("\n/team اجتماع توّا")
+    return "\n".join(out)
 
 
 def due(db, hour=3):
