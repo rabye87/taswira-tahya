@@ -299,6 +299,7 @@ def run_lipsync(job: dict) -> Path:
             job["caption"] = (job.get("caption") or "") + f"\n✂️ الصوت طويل: خذينا أول {int(LIPSYNC_SEC)} ثانية"
         rep_ = agent.make(job["id"], str(d / "video.in"), str(voice), str(out), str(d / "agent"), progress=progress,
                           note=note, cpu_quality=LIPSYNC_QUALITY, stages=st)
+        learn_job_video(d / "video.in", job["id"])
     job["qc"] = rep_
     job["review"] = {"score": rep_["score"], "note": rep_["note"], "tries": rep_.get("tries", 1)}
     if rep_.get("engine") == "cpu" and agent.gpu.available():
@@ -1087,6 +1088,29 @@ def reporter():
 
 if REPORT and LIPSYNC:
     threading.Thread(target=reporter, daemon=True).start()
+
+
+def learn_job_video(src: Path, jid: str):
+    """2.21.2: the video of every lip sync job teaches the agent too (his face, and his own voice with his own mouth
+    where the video has them), in the background once no video is being made."""
+    try:
+        d = Path(tempfile.mkdtemp(prefix="learnjob_"))
+        f = d / "in.mp4"
+        shutil.copy(src, f)
+    except Exception:  # noqa: BLE001
+        return
+
+    def go():
+        try:
+            import watch_learn
+            while not server_idle():
+                time.sleep(15)
+            watch_learn.learn_own(str(f), jid, kind="job")
+        except Exception as e:  # noqa: BLE001
+            print("learn from job video failed:", str(e)[:160], flush=True)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+    threading.Thread(target=go, daemon=True).start()
 
 
 def learn_video(chat: int, data: bytes):

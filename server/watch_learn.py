@@ -175,9 +175,18 @@ class Watched:
     def summary(self):
         items = self.log.get("items", {})
         used = [v for v in items.values() if v.get("kept", 0) > 0]
+        own = self.log.get("own", [])
+        ids = {o["jid"] for o in own if o.get("jid")}
+        try:                       # every video of his that left mouth images in a face, «تعلّم» or a lip sync job
+            for fid in self.db.index():
+                ids.update(j for j in self.db.face(fid).meta.get("jobs", []) if j)
+        except Exception:  # noqa: BLE001
+            pass
+        jobs = len([j for j in ids if not str(j).startswith("own")])
         return {"films_looked": len(items), "films_learned": len(used),
                 "speech_minutes": round(float(self.log.get("seconds", 0)) / 60, 1), "frames": int(len(self.A)),
-                "own_videos": len(self.log.get("own", []))}
+                "own_videos": len(ids) + len([o for o in own if not o.get("jid")]), "own_jobs": jobs,
+                "own_speech_s": round(sum(float(o.get("seconds", 0)) for o in own), 1)}
 
 
 _W = None
@@ -338,8 +347,10 @@ class Watcher(threading.Thread):
 
 
 # ------------------------------------------------------------------ the owner's own video
-def learn_own(video, jid="own"):
-    """A video the owner sent to be learned from. Returns a report for the chat."""
+def learn_own(video, jid="own", kind="learn"):
+    """A video the owner sent to be learned from («تعلّم»), or the video of one of his lip sync jobs (kind "job"):
+    its face goes into the face's mouth images, and where its own sound goes with the mouth, the sound + mouth numbers.
+    Returns a report for the chat."""
     db = ML_DB()
     info = L.video_info(video)
     if not info or not info.get("audio"):
@@ -359,12 +370,14 @@ def learn_own(video, jid="own"):
         if fid and secs > 0:
             ML.learn_clip(db, fid, clip, x[: int(n / fps * 16000)], src=2, weight=1.0, job=jid)
             added = len(db.face(fid))
-        elif fid:
+        elif fid and kind != "job":          # a job's face images were kept while the job was made
             ML.learn_clip(db, fid, clip, None, src=0, weight=1.0, job=jid, step=2)
+        w = watched(db)
         if A is not None:
-            w = watched(db)
             w.add(A, Y, jid, secs)
-            w.log["own"].append({"t": time.time(), "seconds": round(secs, 1)})
+        if A is not None or fid:          # 2.21.2: every video he gave counts, also when only his face was learned
+            w.log["own"].append({"t": time.time(), "seconds": round(secs, 1) if A is not None else 0.0, "jid": jid,
+                                 "kind": kind, "frames": added})
             w.save()
         if fid:
             with db.lock:
@@ -393,7 +406,9 @@ def brain_text():
              f"، ولقى ناس يحكيو قدّام الكاميرا في {w['films_learned']} منهم",
              f"🗣️ {w['speech_minutes']} دقيقة كلام: {w['frames']} حركة فم مع الصوت (أرقام برك، بلا صور)",
              f"🙂 يعرف {_n(len(faces), 'وجه واحد', 'زوز وجوه', 'وجوه', 'وجه')}، فيهم {frames} صورة فم",
-             f"🎬 فيديواتك اللي تعلّم منها: {w['own_videos']}"]
+             f"🎬 فيديواتك اللي تعلّم منها: {w['own_videos']}"
+             + (f" (منهم {w['own_jobs']} خدمة lip sync)" if w.get("own_jobs") else "")
+             + (f"، فيهم {w['own_speech_s']:.0f} ثانية كلامك مع فمّك" if w.get("own_speech_s", 0) >= 1 else "")]
     if ag:
         lines.append(f"🧩 المحرّك بالكود قريب من LatentSync بـ {max(0, round(float(np.mean(ag)) * 100))}%")
     try:
