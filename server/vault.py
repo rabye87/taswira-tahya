@@ -29,7 +29,7 @@ _lock = threading.RLock()
 _q: "queue.Queue" = queue.Queue()
 S = {"repo": None, "remote": "off", "index": {}, "started": False, "error": ""}
 
-TITLES = {"lipsync": "👄 يحكي فيديو", "lipsync_fix": "🔧 نسخة مصلّحة", "talk": "🗣️ تصويرة تحكي", "upload": "📤 من التطبيق"}
+TITLES = {"lipsync": "👄 يحكي فيديو", "lipsync_fix": "🔧 نسخة مصلّحة", "talk": "🗣️ تصويرة تحكي", "upload": "📤 من التطبيق", "enhance": "✨ حسّن 4K"}
 
 
 def log(*a):
