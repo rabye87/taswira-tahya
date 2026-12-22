@@ -238,6 +238,9 @@ def lipsync_prefetch():
         import lipsync
         lipsync.ensure_models()
         _engine["lipsync_ready"] = True
+        if os.environ.get("NEURAL", "on").strip().lower() != "off":
+            import neural_lipsync               # 2.23: the neural engine's models too (~390 MB, once)
+            neural_lipsync.prefetch()
     except Exception as e:  # noqa: BLE001
         _engine["lipsync_error"] = str(e)[:200]
 
