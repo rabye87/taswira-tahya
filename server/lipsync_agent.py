@@ -38,7 +38,7 @@ import self_tune as TUNE
 NEURAL = os.environ.get("NEURAL", "on").strip().lower() != "off"
 
 
-def cpu_engine(video, voice, out, tmp, quality="best", weight=None, progress=None, note=None):
+def cpu_engine(video, voice, out, tmp, quality="best", weight=None, progress=None, note=None, preview=None):
     """🖥️ The CPU engine. 2.23: first the neural engine in layers (neural_lipsync: hears the sounds, LivePortrait
     draws the lips, the real picture is put back layer by layer); the older CPU engine when the voice is too long for
     it or it fails. weight 1.0 calm mouth .. 2.0 big mouth (1.5 normal). Returns "neural" or "cpu"."""
@@ -47,9 +47,11 @@ def cpu_engine(video, voice, out, tmp, quality="best", weight=None, progress=Non
             import neural_lipsync as NL
             if len(L.load_voice(voice)) / 16000.0 <= NL.MAX_SEC + 0.3:
                 NL.make(video, voice, out, os.path.join(tmp, "neural"), progress=progress, note=note,
-                        gain=None if weight is None else 1.35 * float(weight) / 1.5)
+                        gain=None if weight is None else 1.35 * float(weight) / 1.5, on_preview=preview)
                 return "neural"
         except Exception as e:  # noqa: BLE001
+            if "cancelled" in str(e):
+                raise                      # the owner stopped it: nothing else is started
             print("[agent] neural engine failed, the older CPU engine takes over:", str(e)[:300], flush=True)
     L.lipsync(video, voice, out, quality=quality, length="voice", weight=weight, progress=progress, tmp=tmp)
     return "cpu"
@@ -432,7 +434,8 @@ def try_code(d, jid, fid, clip, tl, voice, x, tmp, kind, offset, st, tell, why):
     return [sc, pc, "code", mc, glc], rep_
 
 
-def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="best", predict=None, stages=None):
+def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="best", predict=None, stages=None,
+         preview=None, weight=None):
     """The whole job. progress(stage, frac, text) moves the bar; note(text) adds a line to the steps the owner sees;
     stages (a Stages) fills the stages page. Returns a report: score 1-10, a note for the owner, what was tried."""
     say = progress or (lambda *a, **k: None)
@@ -687,7 +690,8 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
                "على الـ CPU: ياخذ وقت أكثر" + ("" if best is None else " · نقارنو بين الزوز ونخلّيو الأحسن"))
         pc = os.path.join(tmp, "cpu.mp4")
         try:
-            ce = cpu_engine(video, voice, pc, os.path.join(tmp, "cpu"), cpu_quality, d.get("cpu_weight"), say, tell)
+            ce = cpu_engine(video, voice, pc, os.path.join(tmp, "cpu"), cpu_quality, weight or d.get("cpu_weight"), say, tell,
+                            preview)
             log.append("cpu engine: " + ce)
             mc = measure(pc, x, 25.0)
             glc = gemini_look(pc, ctx["tl"] if ctx else probe, x, 25.0)

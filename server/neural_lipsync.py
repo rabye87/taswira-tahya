@@ -73,8 +73,9 @@ def prefetch():
         state["error"] = str(e)[:200]
 
 
-def _env(move=False, gain=None):
+def _env(move=False, gain=None, preview=0):
     e = dict(os.environ)
+    e["NL_PREVIEW_N"] = str(int(preview))
     if gain:
         e["GAIN"] = f"{float(gain):.3f}"
     e.update(NL_DIR=DIR, NL_FL=os.path.join(L.MODELS, "face_landmarker.task"), NL_FF=L.FF,
@@ -82,14 +83,19 @@ def _env(move=False, gain=None):
     return e
 
 
-def _run(args, move, on_line=None, log=None, gain=None):
-    p = subprocess.Popen([sys.executable, "-u", *args], cwd=HERE, env=_env(move, gain), stdout=subprocess.PIPE,
+def _run(args, move, on_line=None, log=None, gain=None, preview=0):
+    p = subprocess.Popen([sys.executable, "-u", *args], cwd=HERE, env=_env(move, gain, preview), stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True)
     tail = []
-    for line in p.stdout:
-        tail = (tail + [line.rstrip()])[-30:]
-        if on_line:
-            on_line(line)
+    try:
+        for line in p.stdout:
+            tail = (tail + [line.rstrip()])[-30:]
+            if on_line:
+                on_line(line)
+    except BaseException:
+        p.kill()            # cancelled (or the caller failed): the part stops at once, no CPU left burning
+        p.wait()
+        raise
     p.wait()
     if log is not None:
         log.extend(t for t in tail if t.startswith(("INFO {", "DONE", "QA", "BANK_DONE", "CAL")))
@@ -123,7 +129,44 @@ def still_picture(tl, lmk):
     return bool(d) and float(np.median(d)) < 3.0 and float(np.percentile(lids, 99)) < 0.006
 
 
-def make(video, voice, out, tmp, progress=None, note=None, dur=None, gain=None):
+PREVIEW_SEC = float(os.environ.get("NEURAL_PREVIEW_SEC", "3"))
+
+
+def _preview(tmp, tl, wav, nfr, move, gain, on_preview, log):
+    """2.23.1: the first seconds finished with every layer, sent while the rest is still being drawn."""
+    p = lambda n: os.path.join(tmp, n)
+    try:
+        sec = nfr / FPS
+        L.run([L.FF, "-v", "error", "-y", "-i", tl, "-frames:v", str(nfr), "-c:v", "libx264", "-preset", "veryfast",
+               "-crf", "12", "-pix_fmt", "yuv444p", p("pv_tl.mp4")])
+        L.run([L.FF, "-v", "error", "-y", "-i", wav, "-t", f"{sec:.3f}", p("pv_voice.wav")])
+        ra = p("render_a.mp4")
+        _run([os.path.join(HERE, "nl_lmk.py"), ra, p("pv_rlmk.npz")], move)
+        _run([os.path.join(HERE, "nl_lmk.py"), p("pv_tl.mp4"), p("pv_blmk.npz")], move)
+        _run([os.path.join(HERE, "nl_finish.py"), "--base", p("pv_tl.mp4"), "--render", ra, "--mp-base", p("pv_blmk.npz"),
+              "--mp-render", p("pv_rlmk.npz"), "--fps", str(FPS), "--audio", p("pv_voice.wav"), "--teeth", "1", "--layers", "1",
+              "--moved", "1" if move else "0", "--out", p("pv_fin.mp4")], move, gain=gain)
+        last = p("pv_fin.mp4")
+        try:
+            _run([os.path.join(HERE, "nl_bank.py"), last, p("pv_rlmk.npz"), tl, p("base_lmk.npz"), p("pv_bank.mp4"),
+                  p("pv_voice.wav")], move)
+            last = p("pv_bank.mp4")
+        except Exception:  # noqa: BLE001
+            pass
+        if move:
+            _run([os.path.join(HERE, "nl_warp.py"), last, p("render.mp4") + ".moves.npz", p("pv_blmk.npz"), p("pv_moved.mp4"),
+                  p("pv_voice.wav")], move)
+            last = p("pv_moved.mp4")
+        L.run([L.FF, "-v", "error", "-y", "-i", last, "-vf", "scale=flags=accurate_rnd+full_chroma_int", "-c:v", "libx264",
+               "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
+               p("preview.mp4")])
+        on_preview(p("preview.mp4"))
+        log.append("preview sent")
+    except Exception as e:  # noqa: BLE001  a preview that fails never stops the video itself
+        log.append("preview failed: " + str(e)[:160])
+
+
+def make(video, voice, out, tmp, progress=None, note=None, dur=None, gain=None, on_preview=None):
     """video + voice -> out (mp4 with the voice). progress(stage, frac). Returns a report with the measures."""
     say = progress or (lambda *a, **k: None)
     tell = note or (lambda t: None)
@@ -145,14 +188,26 @@ def make(video, voice, out, tmp, progress=None, note=None, dur=None, gain=None):
     move = still_picture(tl, np.load(p("base_lmk.npz"))["lmk"])
     n_total = int(round(dur * FPS))
 
+    pv_thread = []
+
     def on_frame(line):
+        if line.startswith("PREVIEW_READY") and on_preview:
+            th = threading.Thread(target=_preview, args=(tmp, tl, wav, int(line.split()[1]), move, gain, on_preview, log),
+                                  daemon=True)
+            th.start()
+            pv_thread.append(th)
+            tell("👀 أول " + str(int(PREVIEW_SEC)) + " ثواني ترسمو: نكمّلو الطبقات متاعهم ونبعثوهملك، والباقي يكمل")
+            return
         m = re.match(r"FRAME (\d+) (\d+) (\d+)", line)
         if m:
             k, n, s = int(m.group(1)), int(m.group(2)), int(m.group(3))
             left = (n - k) * (s / max(k, 1)) if k else 0
             say("render", 0.08 + 0.62 * k / max(n, 1), f"{k}/{n}" + (f" · ~{int(left // 60) + 1} min" if k >= 10 else ""))
     tell("🔤 نسمعو الحروف ونرسمو الفم بالطبقات" + (" · الصورة ثابتة: نزيدو حركة الراس والرمشة" if move else ""))
-    _run([os.path.join(HERE, "nl_render.py"), tl, wav, p("render.mp4")], move, on_frame, log, gain)
+    _run([os.path.join(HERE, "nl_render.py"), tl, wav, p("render.mp4")], move, on_frame, log, gain,
+         preview=int(PREVIEW_SEC * FPS) if on_preview else 0)
+    for th in pv_thread:              # the preview's own finishing ends before the whole video's begins
+        th.join(timeout=900)
     say("render", 0.72)
     tell("🎨 الطبقات: نرجّعو التصويرة الحقيقية ونلوّنو كل طبقة وحدها")
     _run([os.path.join(HERE, "nl_lmk.py"), p("render.mp4"), p("render_lmk.npz")], False)

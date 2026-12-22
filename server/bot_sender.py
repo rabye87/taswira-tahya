@@ -301,7 +301,9 @@ def run_lipsync(job: dict) -> Path:
         if media_seconds(voice) > LIPSYNC_SEC + 0.5:
             job["caption"] = (job.get("caption") or "") + f"\n✂️ الصوت طويل: خذينا أول {int(LIPSYNC_SEC)} ثانية"
         rep_ = agent.make(job["id"], str(d / "video.in"), str(voice), str(out), str(d / "agent"), progress=progress,
-                          note=note, cpu_quality=LIPSYNC_QUALITY, stages=st)
+                          note=note, cpu_quality=LIPSYNC_QUALITY, stages=st,
+                          preview=(lambda path: send_preview(job, path)) if job.get("tg") else None,
+                          weight=job.get("weight"))
         learn_job_video(d / "video.in", job["id"])
     job["qc"] = rep_
     job["review"] = {"score": rep_["score"], "note": rep_["note"], "tries": rep_.get("tries", 1)}
@@ -1000,6 +1002,64 @@ def queue_video(job: dict) -> bool:
                               **({"reply_markup": {"keyboard": [[{"text": k} for k in RATE_KEYS]], "resize_keyboard": True,
                                                    "one_time_keyboard": True, "input_field_placeholder": "قلّي شنوّة نصلّح…"}}
                                  if str(job.get("kind", "")).startswith("lipsync") else {})}})
+    return True
+
+
+# 👀 2.23.1 the quick preview: the first seconds of a CPU video, finished with every layer, while the rest is drawn
+PV_KEYS = {"✅ كمّل": "go", "🔁 فم أكبر": "bigger", "🔁 فم أصغر": "smaller", "⛔ وقّف": "stop"}
+preview_of: dict = {}                                  # user -> the job whose preview they were sent last
+
+
+def send_preview(job: dict, path: str):
+    job["preview"] = path
+    preview_of[job["user"]] = job["id"]
+    if not bridge_ok():
+        return
+    outbox.append({"method": "sendVideo", "params": {
+        "chat_id": job.get("chat") or job["user"], "video": f"/pv/{job['id']}/{dl_sig('pv:' + job['id'])}",
+        "supports_streaming": True,
+        "caption": "👀 معاينة: أول ثواني من الفيديو، بالطبقات الكل. الباقي قاعد يترسم.\n"
+                   "عجبك؟ ✅ كمّل. الفم صغير ولا كبير؟ 🔁 يعاود من اللول بفم أكبر ولا أصغر. ⛔ وقّف.",
+        "reply_markup": {"keyboard": [[{"text": "✅ كمّل"}, {"text": "⛔ وقّف"}], [{"text": "🔁 فم أكبر"}, {"text": "🔁 فم أصغر"}]],
+                         "resize_keyboard": True, "one_time_keyboard": True}}})
+
+
+@app.get("/pv/{jid}/{sig}")
+def preview_file(jid: str, sig: str):
+    j = jobs.get(jid)
+    if not BOT_TOKEN or not j or not j.get("preview") or not hmac.compare_digest(sig, dl_sig("pv:" + jid)) \
+            or not Path(j["preview"]).exists():
+        raise HTTPException(404, "no such preview")
+    return FileResponse(j["preview"], media_type="video/mp4", filename="maaina.mp4")
+
+
+def preview_answer(uid: int, cid: int, text: str, acts: list) -> bool:
+    """The owner's word on a preview: carry on, stop, or start again with a bigger or smaller mouth."""
+    what = PV_KEYS.get(text)
+    j = jobs.get(preview_of.get(uid, ""))
+    if not what or not j:
+        return False
+    if j["state"] not in ("queued", "working"):
+        say(acts, cid, "الفيديو هذا كمل ولا تبطّل قبل.", {"remove_keyboard": True})
+        return True
+    if what == "go":
+        say(acts, cid, "👍 باهي، يكمل. نبعثهولك كي يوفى.", {"remove_keyboard": True})
+        return True
+    j["cancel"] = True
+    if what == "stop":
+        say(acts, cid, "⛔ وقّفتو. ابعث فيديو وصوت جديد وقت ما تحب.", {"remove_keyboard": True})
+        return True
+    d = Path(j["dir"])
+    w = float(j.get("weight") or 1.5) + (0.35 if what == "bigger" else -0.35)
+    w = max(0.8, min(2.4, w))
+    try:
+        jid = create_job(uid, (d / "video.in").read_bytes(), (d / "voice.in").read_bytes(), tg=True,
+                         caption=j.get("caption", ""), chat=cid, kind="lipsync")
+        jobs[jid]["weight"] = w
+        say(acts, cid, f"🔁 وقّفت اللي قبل ونعاود من اللول بفم {'أكبر' if what == 'bigger' else 'أصغر'}. "
+                       "المعاينة الجديدة تجيك بعد شويّة.", {"remove_keyboard": True})
+    except Exception as e:  # noqa: BLE001
+        say(acts, cid, "⚠️ ما نجّمتش نعاودو: " + str(e)[:80], {"remove_keyboard": True})
     return True
 
 
@@ -1792,6 +1852,8 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
     if text.startswith("/new"):
         pending.pop(uid, None)
         say(acts, cid, "📸 ابعثلي تصويرة الوجه.")
+        return None
+    if text in PV_KEYS and preview_answer(uid, cid, text, acts):
         return None
     if text and not text.startswith("/") and lipsync_talk(uid, cid, text, None, acts):
         return None

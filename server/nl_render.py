@@ -169,8 +169,14 @@ if __name__ == "__main__":
     lipY, mv, gate, info, O = drive(x, n, lm, cap, move)
     np.savez(out + ".moves.npz", *mv)
     print("INFO", info, flush=True)
-    enc = subprocess.Popen([FF, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(fps), "-i", "-",
-                            "-c:v", "libx264", "-preset", "medium", "-crf", "12", "-pix_fmt", os.environ.get("NL_PIX", "yuv420p"), out], stdin=subprocess.PIPE)
+    def encoder(path):
+        return subprocess.Popen([FF, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(fps), "-i", "-",
+                                 "-c:v", "libx264", "-preset", "medium", "-crf", "12", "-pix_fmt", os.environ.get("NL_PIX", "yuv420p"), path],
+                                stdin=subprocess.PIPE)
+    # 2.23.1 preview: the first PV frames go to their own file, so the owner can watch them while the rest is drawn
+    PV = int(os.environ.get("NL_PREVIEW_N", "0") or 0)
+    PV = PV if 0 < PV and n >= PV + 50 else 0
+    enc = encoder(out[:-4] + "_a.mp4" if PV else out)
     closed = np.array([L.mouth_gap(l) for l in lm]) < 0.012
     skipped = 0; t0 = time.time()
     blink = mv[3] if move else np.zeros(n)                       # a real video keeps its own blinks
@@ -182,6 +188,15 @@ if __name__ == "__main__":
         else:
             o = render_frame2(f, lm[k], lipY[k], blink[k])
         enc.stdin.write(o.tobytes())
+        if PV and k == PV - 1:
+            enc.stdin.close(); enc.wait()
+            print(f"PREVIEW_READY {PV}", flush=True)
+            enc = encoder(out[:-4] + "_b.mp4")
         if k % 10 == 0: print(f"FRAME {k} {n} {round(time.time() - t0)}", flush=True)
     enc.stdin.close(); enc.wait()
+    if PV:            # the two parts back into one (same settings: no re-encoding)
+        lst = out + ".txt"
+        with open(lst, "w") as f_:
+            f_.write(f"file '{os.path.abspath(out[:-4] + '_a.mp4')}'\nfile '{os.path.abspath(out[:-4] + '_b.mp4')}'\n")
+        subprocess.run([FF, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", out], check=True)
     print("DONE", round(time.time() - t0), "skipped", skipped, flush=True)
