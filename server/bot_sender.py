@@ -1249,6 +1249,8 @@ if LIPSYNC:
     try:
         import open_agent
         open_agent.start(server_idle)
+        import director_agent
+        director_agent.start(server_idle)
     except Exception as e:  # noqa: BLE001
         print("[team] open agent not started:", str(e)[:120], flush=True)
     threading.Thread(target=team_loop, daemon=True).start()
@@ -1473,6 +1475,128 @@ def watch_video(jid: str, sig: str):
     if not BOT_TOKEN or not j or j["state"] != "done" or not j.get("out") or not hmac.compare_digest(sig, watch_sig(jid)):
         raise HTTPException(404, "no such video")
     return FileResponse(j["out"], media_type="video/mp4")
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 💬 2.24: the dialogue box. He writes to the four agents (🎬 the director, 🧠 the open agent, 🤖 Gemini, 📏 the
+# measurer) from the app (🏗️ الفريق) or from a video's stages page; they talk it over, each turn shows as it comes,
+# and what they propose waits for his «✅ موافق». Nothing changes without it.
+# ---------------------------------------------------------------------------------------------------------------
+def video_facts(j: dict) -> dict:
+    m = (j.get("qc") or {}).get("measure") or {}
+    out = {"jid": j["id"], "score": (j.get("review") or {}).get("score"), "out": j.get("out")}
+    out.update({k: m.get(k) for k in ("sync", "lag", "pause_ratio") if m.get(k) is not None})
+    try:
+        out["dur"] = float(media_seconds(Path(j["out"])) or 10) if j.get("out") else 10.0
+    except Exception:  # noqa: BLE001
+        out["dur"] = 10.0
+    return out
+
+
+def team_video_fix(uid: int):
+    """What «✅ موافق» on a video proposal does: the video is made again with the fix (his own video only)."""
+    def go(p):
+        import lipsync_agent as agent
+        j = jobs.get(p.get("jid"))
+        if not j or j.get("user") != uid or j["state"] != "done" or not j.get("dir"):
+            return None
+        why = limit_reason(uid)
+        if why:
+            return "⚠️ فما زوز فيديوات يستنّاو، ولا كمّلت فيديوات اليوم. عاود «✅ موافق» بعد شويّة."
+        jid = create_fix_job(uid, j.get("chat") or uid, j, p["actions"], "الفريق: " + agent.describe(p["actions"]))
+        jobs[jid]["team_talk"] = [("team", "اقتراح " + str(p["n"]) + " وافقت عليه")]
+        return "✅ بدينا نعاودو الفيديو: " + agent.describe(p["actions"]) + ". يوصلك في Telegram."
+    return go
+
+
+def team_talk_run(uid: int, text: str, video: Optional[dict], chat: Optional[int]):
+    """Runs one talk in the background. From the chat (chat given): each turn is sent there as it comes."""
+    try:
+        import contractors
+        import lipsync_agent as agent
+        step = None
+        if chat:
+            step = lambda who, t: tell(chat, contractors.WHO.get(who, "•") + " " + t)  # noqa: E731
+        talk, props = contractors.discuss(agent.memory(), text, video, step=step)
+        if chat and props:
+            outbox.append({"method": "sendMessage", "params": {
+                "chat_id": chat, "text": contractors.message([], props, head="📋 اقتراحات الفريق:")[:3900],
+                "reply_markup": contractors.keyboard(props)}})
+        agent.db_push([], "team talked")
+    except RuntimeError:
+        if chat:
+            tell(chat, "⏳ الفريق قاعد يتناقش توّا على حاجة أخرى. عاود ابعثلهم بعد دقيقة.")
+    except Exception as e:  # noqa: BLE001
+        print("[team] talk:", str(e)[:160], flush=True)
+        if chat:
+            tell(chat, "⚠️ الفريق ما نجّمش يتناقش توّا: " + str(e)[:100])
+
+
+def team_start(uid: int, text: str, video: Optional[dict] = None, chat: Optional[int] = None):
+    import contractors
+    text = (text or "").strip()
+    if not text:
+        raise HTTPException(400, "write something to the team")
+    if contractors.busy():
+        raise HTTPException(409, "the team is talking about something else now")
+    threading.Thread(target=team_talk_run, args=(uid, text[:600], video, chat), daemon=True).start()
+
+
+def team_answer(uid: int, n: int, yes: int):
+    import contractors
+    import lipsync_agent as agent
+    return {"reply": contractors.decide(agent.memory(), int(n), bool(yes), team_video_fix(uid))}
+
+
+def team_view(video: Optional[str] = None):
+    import contractors
+    import lipsync_agent as agent
+    return JSONResponse(contractors.chat_state(agent.memory(), video), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/team/chat")
+def team_chat_get(request: Request, x_init_data: str = Header("")):
+    check_request(request, x_init_data)
+    return team_view()
+
+
+@app.post("/team/chat")
+def team_chat_post(request: Request, init_data: str = Form(...), text: str = Form(...)):
+    uid = check_request(request, init_data)
+    team_start(uid, text)
+    return {"ok": True}
+
+
+@app.post("/team/answer")
+def team_chat_answer(request: Request, init_data: str = Form(...), n: int = Form(...), yes: int = Form(...)):
+    uid = check_request(request, init_data)
+    return team_answer(uid, n, yes)
+
+
+def watch_job(jid: str, sig: str) -> dict:
+    j = jobs.get(jid) or (kept_job(jid) if BOT_TOKEN and hmac.compare_digest(sig, watch_sig(jid)) else None)
+    if not BOT_TOKEN or not j or not hmac.compare_digest(sig, watch_sig(jid)):
+        raise HTTPException(404, "no such video")
+    return j
+
+
+@app.get("/watch/{jid}/{sig}/team")
+def watch_team_get(jid: str, sig: str):
+    watch_job(jid, sig)
+    return team_view(jid)
+
+
+@app.post("/watch/{jid}/{sig}/team")
+def watch_team_post(jid: str, sig: str, text: str = Form(...)):
+    j = watch_job(jid, sig)
+    team_start(j["user"], text, video_facts(j) if j.get("out") else {"jid": jid, "dur": 10.0})
+    return {"ok": True}
+
+
+@app.post("/watch/{jid}/{sig}/team/answer")
+def watch_team_answer(jid: str, sig: str, n: int = Form(...), yes: int = Form(...)):
+    j = watch_job(jid, sig)
+    return team_answer(j["user"], n, yes)
 
 
 @app.post("/lipsync")
@@ -1744,7 +1868,8 @@ TXT_HELP = ("🧭 كيفاش:\n"
             "🧠 ابعث فيديو تحكي فيه واكتب معاه «تعلّم»: الـ agent يتعلّم منو\n"
             "📂 كل فيديو يكمل يتحفظ في بلاصة مسكّرة متاعك، ما يتفسخش\n\n"
             "📊 كل ليلة على 9 نبعثلك شنوّة تعلّم الـ agent ونسخة من الداتابيز متاعو\n"
-            "🧠🤖 زوز agents (واحد مفتوح المصدر في السرفار وGemini) يتناقشو على كلامك وعلى كل فيديو\n"
+            "🎬🧠🤖📏 أربعة agents (المخرج، الـ agent المفتوح، Gemini والقيّاس) يتناقشو على كلامك وعلى كل فيديو\n"
+            "💬 احكي معاهم: «/team كلامك» هوني، ولا 🏗️ الفريق في التطبيق، ولا تحت المراحل متاع كل فيديو\n"
             "🏗️ كل نهار يتلاقاو كيف المقاولين ويبعثولك اقتراحات: ما يتطبّق شي بلا «✅ موافق»\n\n"
             "/new فيديو جديد · /videos خدماتي · /brain شنوّة تعلّم · /report التقرير توّا · /team المقاولين · /work الورشة · /help المعاونة")
 
@@ -1823,6 +1948,15 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         except Exception as e:  # noqa: BLE001
             say(acts, cid, "⚠️ ما نجّمتش نحلّ الورشة: " + str(e)[:80])
         return None
+    words = re.sub(r"^(/team(@\w+)?|للفريق|لفريق|يا فريق|فريق)\s*[:،,]?\s*", "", text) if re.match(
+        r"^(/team(@\w+)?\s+\S|للفريق|لفريق|يا فريق|فريق\s*[:،,])", text) else ""
+    if words:
+        try:
+            team_start(uid, words, chat=cid)
+            say(acts, cid, "💬 وصل كلامك للفريق: 🎬 المخرج، 🧠 الـ agent المفتوح، 🤖 Gemini و📏 القيّاس. نكتبلك كل واحد شنوّة قال.")
+        except HTTPException:
+            say(acts, cid, "⏳ الفريق قاعد يتناقش توّا على حاجة أخرى. عاود ابعثلهم بعد دقيقة.")
+        return None
     if text.startswith("/team") or text in ("🏗️", "المقاولين"):
         threading.Thread(target=team_meeting, args=(cid, True), daemon=True).start()
         threading.Thread(target=report_owner, args=(uid,), daemon=True).start()
@@ -1833,7 +1967,7 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         try:
             import contractors
             import lipsync_agent as agent
-            r = contractors.answer(agent.memory(), text)
+            r = contractors.answer(agent.memory(), text, team_video_fix(uid))
         except Exception as e:  # noqa: BLE001
             r = "⚠️ ما نجّمتش نقرا الاقتراحات: " + str(e)[:80]
         if r:

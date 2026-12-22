@@ -17,6 +17,7 @@
   <header class="top">
     <img src="icons/icon-192.png" alt="">
     <h1>تصويرة تحيا</h1>
+    <button class="iconbtn hidden" id="openTeam" aria-label="الفريق">🏗️</button>
     <button class="iconbtn" id="openHist" aria-label="اللي عملتهم">🗂️<span class="badge hidden" id="histCount"></span></button>
     <button class="iconbtn" id="openSet" aria-label="الإعدادات">⚙️</button>
   </header>
@@ -122,6 +123,21 @@
     <div id="phonePane">
       <p class="small muted">محفوظين في تلفونك، تتفرّج فيهم حتى بلا كونكسيون.</p>
       <div class="grid" id="histGrid"></div>
+    </div>
+  </div></div>
+
+  <!-- 💬 the team: the dialogue box of the production and editing engine -->
+  <div class="sheet" id="teamSheet"><div class="panel">
+    <div class="grab"></div>
+    <h2>🏗️ الفريق <button class="iconbtn x" data-close>✕</button></h2>
+    <p class="small muted">أربعة agents يخدمو على محرّك الإنتاج والمونتاج. قلّهم شنوّة يعملو ولا يزيدو: يتناقشو قدّامك، وما يتبدّل شي بلا «✅ موافق» متاعك.</p>
+    <div class="roster" id="tRoster"></div>
+    <div class="talk" id="tTalk"></div>
+    <p class="small typing" id="tTyping"></p>
+    <div class="props" id="tProps"></div>
+    <div class="ask">
+      <textarea id="tSay" maxlength="600" rows="2" placeholder="مثلاً: الفم يحلّ شويّة، ولا: زيدو ترجمة بالعربي تحت الفيديو"></textarea>
+      <button class="btn sm" id="tSend">ابعث</button>
     </div>
   </div></div>
 

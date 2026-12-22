@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "2.19.0";
+const VERSION = "2.20.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
@@ -915,6 +915,66 @@ $("kDel").onclick = async () => {
   if (q.get("open") === "mine") setTimeout(() => openHist("srv"), 300);
 })();
 
+// ---------------- 🏗️ the team: the dialogue box of the production and editing engine (2.24) ----------------
+// Four agents on the server (🎬 the director, 🧠 the open agent, 🤖 Gemini, 📏 the measurer). He writes what he wants
+// made or added; they talk it over here, live; what they propose waits for his «✅ موافق».
+const TWHO = { owner: "👤 انت", director: "🎬 المخرج", open: "🧠 الـ agent المفتوح", gemini: "🤖 Gemini", measurer: "📏 القيّاس", team: "🤝 الفريق" };
+const TST = { waiting: "⏳ يستنّى كلمتك", yes: "✅ وافقت", no: "❌ رفضت" };
+const tesc = x => String(x ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+let teamT = null, teamSig = "", teamSent = 0;
+function teamUI() { $("openTeam").classList.toggle("hidden", !vaultOn()); }
+function renderTeam(d) {
+  $("tRoster").innerHTML = (d.team || []).map(a => `<div class="who ${a.on ? "" : "off"}"><b>${tesc(a.icon)} ${tesc(a.name)}<span class="dot"></span></b>` +
+    `<small>${tesc(a.job)}</small><small>🧩 ${tesc(a.brain)}</small></div>`).join("");
+  const t = $("tTalk"), atEnd = t.scrollHeight - t.scrollTop - t.clientHeight < 40;
+  t.innerHTML = (d.talk || []).map(m => `<div class="tmsg ${m.who === "owner" ? "owner" : ""}"><span class="n">${tesc(TWHO[m.who] || m.who)}` +
+    `${m.video ? " · 🎬 على فيديو" : ""}</span>${tesc(m.text)}</div>`).join("") || `<p class="small muted">اكتبلهم أوّل كلمة تحت.</p>`;
+  if (atEnd) t.scrollTop = t.scrollHeight;
+  $("tTyping").textContent = d.busy ? "⏳ الفريق قاعد يتناقش… كل واحد يقول رأيو وحدو" : "";
+  $("tSend").disabled = !!d.busy;
+  $("tProps").innerHTML = (d.proposals || []).map(p => `<div class="prop ${p.state}"><b>${p.kind === "setting" ? "⚙️" : p.kind === "video" ? "🎬" : "🧱"} اقتراح ${p.n}: ${tesc(p.label)}</b>` +
+    (p.why ? `<div class="why">${tesc(p.why)}</div>` : "") + (p.how ? `<div class="why">${tesc(p.how)}</div>` : "") +
+    (p.state === "waiting" ? `<div class="row"><button class="btn sm" data-n="${p.n}" data-y="1">✅ موافق</button><button class="btn sm ghost" data-n="${p.n}" data-y="0">❌ لا</button></div>`
+      : `<div class="why">${TST[p.state] || ""}</div>`) + `</div>`).join("");
+  $("tProps").querySelectorAll("button").forEach(b => b.onclick = () => teamAnswer(b.dataset.n, b.dataset.y, b));
+}
+async function loadTeam() {
+  clearTimeout(teamT);
+  if (!$("teamSheet").classList.contains("open")) return;
+  let d = null;
+  try {
+    const r = await fetch(botUrl() + "/team/chat", { headers: mineH(), cache: "no-store", signal: AbortSignal.timeout(30000) });
+    d = await r.json();
+    if (!r.ok) throw new Error(r.status === 401 ? "حلّ التطبيق من جديد من Rabyebot" : d.detail || "HTTP " + r.status);
+    const k = JSON.stringify(d); if (k !== teamSig) { teamSig = k; renderTeam(d); }
+  } catch (e) { $("tTyping").textContent = "⚠️ ما نجّمتش نوصل للفريق: " + e.message; logErr("team", e.message); }
+  teamT = setTimeout(loadTeam, d?.busy || Date.now() - teamSent < 8000 ? 2500 : 12000);
+}
+async function teamAnswer(n, y, b) {
+  b.disabled = true; haptic();
+  const fd = new FormData(); fd.append("init_data", tg()?.initData || ""); fd.append("n", n); fd.append("yes", y);
+  try { const r = await fetch(botUrl() + "/team/answer", { method: "POST", body: fd }); const j = await r.json(); toast(j.reply || "✅"); }
+  catch { b.disabled = false; toast("⚠️ ما وصلش، عاود"); }
+  teamSig = ""; loadTeam();
+}
+$("openTeam").onclick = () => {
+  haptic();
+  if (!vaultOn()) { toast("🏗️ الفريق يخدم كي يكون التطبيق محلول من Rabyebot وسرفارك مركّب"); return; }
+  openSheet("teamSheet"); teamSig = ""; loadTeam();
+};
+$("tSend").onclick = async () => {
+  const text = $("tSay").value.trim(); if (!text) return;
+  $("tSend").disabled = true; haptic();
+  const fd = new FormData(); fd.append("init_data", tg()?.initData || ""); fd.append("text", text);
+  try {
+    const r = await fetch(botUrl() + "/team/chat", { method: "POST", body: fd });
+    if (r.ok) { $("tSay").value = ""; teamSent = Date.now(); $("tTyping").textContent = "⏳ وصل كلامك، الفريق بدا يتناقش…"; }
+    else $("tTyping").textContent = r.status === 409 ? "⏳ الفريق يتناقش على حاجة أخرى، عاود بعد دقيقة." : "⚠️ ما وصلش، عاود.";
+  } catch { $("tTyping").textContent = "⚠️ ما وصلش، عاود."; }
+  $("tSend").disabled = false; teamSig = ""; loadTeam();
+};
+teamUI();
+
 // ---------------- settings ----------------
 $("tok").value = localStorage.getItem("hf_token") || "";
 $("gkey").value = localStorage.getItem("gemini_key") || "";
@@ -1019,6 +1079,8 @@ addEventListener("popstate", () => {
   if (id === "viewSheet") $("vMedia").replaceChildren();
   if (id === "srvSheet") $("kMedia").replaceChildren();
   if (id === "histSheet") clearTimeout(mineT);
+  if (id === "teamSheet") clearTimeout(teamT);
+  if (id === "setSheet") teamUI();
   if (!stack.length) tg()?.BackButton?.hide();
 });
 document.querySelectorAll(".sheet").forEach(s => {

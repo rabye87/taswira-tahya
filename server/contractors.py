@@ -1,21 +1,34 @@
-"""🏗️ The contractors: the two agents (open_agent + Gemini) meet once a day, read what is new in lip sync on the web
-(arXiv papers and open-source GitHub projects: titles and summaries only), look at how the last videos went, talk it
-over, and write the owner at most two proposals.
+"""🏗️ The contractors: four agents that talk to each other and work on the bot, never without the owner's word.
+
+  🧠 the open agent (open_agent.py: Qwen, an open model on this server)      reads words and numbers, proposes
+  🤖 Gemini (with the GEMINI_API_KEY secret)                                 hears, looks at frames, reviews
+  🎬 the director (director_agent.py: Gemma, a second open model here)        head of production and editing: turns the
+                                                                              owner's words into a plan, leads the talk
+  📏 the measurer (this file: plain code, no language model)                 checks every idea against the real numbers
+                                                                              of his videos, the engine's limits and the
+                                                                              free-only rule; it can't invent anything
+
+They meet once a day (read what is new in lip sync on the web: arXiv papers and open-source GitHub projects, titles and
+summaries only; look at how the last videos went) and, 2.24, whenever he writes to them in the dialogue box (the app's
+🏗️ الفريق, the stages page of a video, or «/team ...» in the chat). Each turn of their talk is kept and shown live.
 
 Nothing changes without his word:
   ⚙️ a setting proposal (mouth size, sharpness, timing: the engine's own knobs, one step, inside their limits) is
      applied to every face he has only when he answers «✅ موافق N».
+  🎬 a video proposal (make that video again with a fix) starts only on «✅ موافق N».
   🧱 a build proposal (new code, a new feature) is written out for him; «✅ موافق N» files it as approved, and the code
      itself is written and checked by Claude before it goes into the bot (a small model can't be trusted to write it).
 What the web says is only material for their talk: it is never run, and it can't change anything by itself.
-  /team         a meeting now     /work   the workshop: what they did, said and solved     CONTRACTORS=off   no meetings"""
+  /team         a meeting now     /team <words>   talk to them     /work   the workshop     CONTRACTORS=off   no meetings"""
 import json
 import os
 import re
+import threading
 import time
 import xml.etree.ElementTree as ET
 
 import agents_team as T
+import director_agent as DA
 import open_agent as OA
 
 ON = os.environ.get("CONTRACTORS", "on").strip().lower() != "off"
@@ -26,6 +39,9 @@ def _file(db):
     d = os.path.join(db.folder, "global")
     os.makedirs(d, exist_ok=True)
     return os.path.join(d, "team.json")
+
+
+_L = threading.RLock()           # one writer at a time: meetings, talks and answers can run together
 
 
 def load(db):
@@ -46,11 +62,17 @@ def save(db, d):
 def log_event(db, icon, text):
     """2.23: one line in the workshop's diary (what they did, what they solved), shown by /work."""
     try:
+        with _L:
+            _log(db, icon, text)
+    except Exception as e:  # noqa: BLE001
+        print("[team] log:", str(e)[:120], flush=True)
+
+
+def _log(db, icon, text):
+    if True:
         d = load(db)
         d["log"] = (d.get("log", []) + [{"t": time.time(), "icon": icon, "text": str(text)[:300]}])[-60:]
         save(db, d)
-    except Exception as e:  # noqa: BLE001
-        print("[team] log:", str(e)[:120], flush=True)
 
 
 # ------------------------------------------------------------------ the web (read only)
@@ -113,7 +135,8 @@ is right, drop or fix what is not (no paid services, settings only gain/sharp/sy
 Answer ONLY JSON: {"agree":true|false,"proposals":[...],"say":"one sentence back, Tunisian Arabic, Arabic script"}"""
 
 
-def _clean(ps):
+def _clean(ps, video=None):
+    """At most 2 proposals, each one of the allowed kinds. A video proposal only for the video he is looking at."""
     out = []
     for p in (ps or [])[:2]:
         if not isinstance(p, dict):
@@ -123,7 +146,271 @@ def _clean(ps):
         elif p.get("kind") == "build" and p.get("title"):
             out.append({"kind": "build", "title": str(p["title"])[:120], "why": str(p.get("why", ""))[:240],
                         "how": re.sub(r"https?://\S+", "", str(p.get("how", "")))[:400]})
+        elif p.get("kind") == "video" and video and video.get("jid"):
+            acts = T.clean(p.get("actions"), float(video.get("dur") or 10))
+            if acts:
+                out.append({"kind": "video", "jid": video["jid"], "actions": acts, "why": str(p.get("why", ""))[:200]})
     return out
+
+
+# ------------------------------------------------------------------ 📏 the measurer (code, no language model)
+PAID = re.compile(r"(paid|pricing|subscription|credits?\b|api key|\$\s?\d|\d\s?\$|€|usd|pro plan|premium|"
+                  r"اشتراك|بالفلوس|خلاص|يتخلّص|يتخلص|مدفوع|بريميوم|دولار|يورو)", re.I)
+GPU = re.compile(r"(gpu|cuda|a100|h100|t4\b|كرت الشاشة|كارت الشاشة)", re.I)
+RE_DIR = {"gain": ("فتحة الفم", "أكبر", "أصغر"), "sharp": ("الوضوح", "أوضح", "أنعم"), "sync": ("التوقيت", "أبطأ", "أبكر")}
+
+
+def facts(db, video=None):
+    """The numbers the measurer goes by: the last videos (scores, his ratings), each face's settings and limits, the
+    changes of the last day, and the video he is looking at."""
+    import lipsync_agent as AG
+    import self_tune
+    jobs = sorted(AG.load().get("jobs", {}).values(), key=lambda j: j.get("t", 0))[-8:]
+    sc = [float(j["score"]) for j in jobs if isinstance(j.get("score"), (int, float))]
+    rt = [j["rated"] for j in jobs if isinstance(j.get("rated"), (int, float))]
+    faces = []
+    for fid in list(db.index())[:6]:
+        try:
+            faces.append(self_tune.get(db.face(fid)))
+        except Exception:  # noqa: BLE001
+            pass
+    day = [e for e in self_tune.recent(db, since=time.time() - 86400, n=40) if e.get("key")]
+    f = {"n": len(sc), "avg": round(sum(sc) / len(sc), 1) if sc else None, "best": max(sc) if sc else None,
+         "worst": min(sc) if sc else None, "ratings": rt[-5:], "faces": faces, "changed_today": sorted({e["key"] for e in day})}
+    if video:
+        f["video"] = {k: video.get(k) for k in ("score", "sync", "lag", "pause_ratio", "dur") if video.get(k) is not None}
+    return f
+
+
+def measure_line(f):
+    """What the numbers say, in one or two lines."""
+    if not f["n"]:
+        out = ["ما عنديش أرقام مازال: حتى فيديو ما تقاس."]
+    else:
+        out = [f"آخر {f['n']} فيديو: المعدّل {f['avg']}/10، الأحسن {f['best']}، الأضعف {f['worst']}"
+               + (f"، تقييماتك: {'، '.join(str(r) for r in f['ratings'])}" if f["ratings"] else "") + "."]
+    v = f.get("video") or {}
+    bits = []
+    if v.get("score") is not None:
+        bits.append(f"تقييمو {v['score']}/10")
+    if isinstance(v.get("sync"), (int, float)):
+        bits.append(f"الفم يتبّع الصوت {v['sync']:.2f}" + (" (ضعيف، الناس الحقيقيين بين 0.5 و 0.7)" if v["sync"] < 0.5 else ""))
+    if isinstance(v.get("lag"), (int, float)) and v["lag"]:
+        bits.append(f"الفم {'يتأخّر' if v['lag'] < 0 else 'يسبق'} بـ {abs(int(v['lag']))} فريم")
+    if isinstance(v.get("pause_ratio"), (int, float)) and v["pause_ratio"] > 0.35:
+        bits.append(f"الفم يتحرّك في السكات ({v['pause_ratio']:.2f})")
+    if bits:
+        out.append("الفيديو هذا: " + "، ".join(bits) + ".")
+    return "\n".join(out)
+
+
+def measure_check(db, props, f):
+    """Keeps what the numbers allow; says why it drops the rest. Returns (kept, lines)."""
+    import self_tune
+    kept, said = [], []
+    for p in props:
+        if p["kind"] == "setting":
+            k, d = p["key"], p["direction"]
+            lo, hi = self_tune.LIMITS[k]
+            vals = [x.get(k) for x in f["faces"] if isinstance(x.get(k), (int, float))]
+            name = RE_DIR[k][0] + " " + (RE_DIR[k][1] if d > 0 else RE_DIR[k][2])
+            if vals and all((v >= hi if d > 0 else v <= lo) for v in vals):
+                said.append(f"❌ {name}: وصل للحد متاعو في الوجوه الكل، ما ينجمش يزيد.")
+                continue
+            if k in f["changed_today"]:
+                said.append(f"❌ {name}: {RE_DIR[k][0]} تبدّل في آخر 24 ساعة، نستنّاو نشوفو نتيجتو قبل تبديل آخر.")
+                continue
+            said.append(f"✅ {name}: داخل الحدود، يتجرّب بدرجة وحدة ويرجع وحدو كان تعطيه تقييم ضعيف.")
+        elif p["kind"] == "build":
+            txt = " ".join(str(p.get(x, "")) for x in ("title", "why", "how"))
+            if PAID.search(txt):
+                said.append(f"❌ «{p['title'][:50]}»: فيه حاجة بالفلوس، واتّفقنا الكل بلاش.")
+                continue
+            said.append(f"✅ «{p['title'][:50]}»: ما فيهش فلوس"
+                        + ("، أما السرفار ما فيهوش GPU: يلزم يخدم على الـ CPU." if GPU.search(txt) else "، ينجم يتبنى."))
+        elif p["kind"] == "video":
+            said.append("✅ نعاودو الفيديو: " + __import__("lipsync_agent").describe(p["actions"]) + ".")
+        kept.append(p)
+    return kept, said
+
+
+# ------------------------------------------------------------------ the four of them
+def roster():
+    """Who is in the team now and what thinks for each (for the app and the stages page)."""
+    import lipsync_agent as AG
+    return [
+        {"id": "director", "icon": "🎬", "name": "المخرج", "job": "الإنتاج والمونتاج: يفهم كلامك ويعمل الخطّة",
+         "brain": DA.brain() or "يتحطّ في السرفار", "on": DA.ready() or OA.ready()},
+        {"id": "open", "icon": "🧠", "name": "الـ agent المفتوح", "job": "يقرا الأرقام ويقترح",
+         "brain": OA.NAME, "on": OA.ready()},
+        {"id": "gemini", "icon": "🤖", "name": "Gemini", "job": "يسمع ويتفرّج في الصور ويراجع",
+         "brain": "Gemini بلاش" if AG.GEMINI_KEY else "ناقص المفتاح", "on": bool(AG.GEMINI_KEY)},
+        {"id": "measurer", "icon": "📏", "name": "القيّاس", "job": "يثبّت كل فكرة بالأرقام والحدود والبلاش",
+         "brain": "كود، ما يخترعش", "on": True},
+    ]
+
+
+WHO = {"owner": "👤", "director": "🎬", "open": "🧠", "gemini": "🤖", "measurer": "📏", "team": "🤝"}
+_busy = threading.Lock()
+
+
+def busy():
+    return _busy.locked()
+
+
+def _turn(db, tid, who, text, video=None):
+    with _L:
+        d = load(db)
+        d["chat"] = (d.get("chat", []) + [{"t": time.time(), "tid": tid, "who": who, "text": str(text)[:700],
+                                             **({"video": video} if video else {})}])[-160:]
+        save(db, d)
+
+
+DIRECT = """You are the DIRECTOR (head of production and editing) of a team of 4 agents that run a free lip-sync bot
+for a Tunisian content creator: you, an open-source agent, Gemini, and a measurer that checks numbers. He just wrote to
+the team (his words below, Tunisian Darija). Understand what he wants made, changed or added, and plan it.
+What the team can do:
+ {"kind":"setting","key":"gain|sharp|sync","direction":1|-1,"why":"..."}  gain = mouth size, sharp = sharpness,
+   sync = timing. One step, for every face.
+ {"kind":"video","actions":[...],"why":"..."}  ONLY when a video is given below: make it again with a fix.
+""" + "{actions}" + """
+ {"kind":"build","title":"...","why":"...","how":"2-3 sentences, free tools only"}  new code or a new feature
+   (written later by Claude, after his OK).
+At most 2 proposals; none when he only asks a question (then answer it in "plan"). No paid services, ever.
+Write "plan", "why", "title", "how" and "ask_team" in Tunisian Arabic, Arabic script, short.
+Answer ONLY JSON: {"plan":"what you understood and what the team will do, 1-2 sentences","proposals":[...],
+"ask_team":"one short question to the others"}"""
+REVIEW = """You are {who} in a team of 4 agents running a free lip-sync bot for a Tunisian creator. The director planned
+(JSON below) after the owner's words. Check it: keep what is right, fix or drop what is not (settings only
+gain/sharp/sync one step; a video fix only when a video is given; no paid services), add one idea if it is clearly
+better. Answer ONLY JSON: {{"agree":true|false,"proposals":[...],"say":"one short sentence to the team, Tunisian Arabic,
+Arabic script"}}"""
+CLOSE = """You are the director of the team. Below: the owner's words, what each agent said, and the proposals left after
+the measurer checked them. Write the owner ONE or TWO short sentences in Tunisian Arabic (Arabic script): what the team
+decided and that nothing changes until he says «✅ موافق». Answer ONLY JSON: {"say":"..."}"""
+
+
+def discuss(db, text, video=None, step=None):
+    """He wrote to the team. The four talk it over, each turn saved (and told through step) as it happens.
+    video: {"jid","dur","score","sync","lag","pause_ratio"} when he writes from a video's page.
+    Returns (talk, proposals saved with their numbers). Raises RuntimeError("busy") during another talk."""
+    import lipsync_agent as AG
+    if not _busy.acquire(blocking=False):
+        raise RuntimeError("busy")
+    try:
+        step = step or (lambda who, t: None)
+        with _L:
+            d = load(db)
+            d["tid"] = tid = int(d.get("tid", 0)) + 1
+            save(db, d)
+        vj = (video or {}).get("jid")
+        talk = []
+
+        def say(who, t):
+            if not t:
+                return
+            talk.append((who, t))
+            _turn(db, tid, who, t, vj)
+            step(who, t)
+        _turn(db, tid, "owner", text, vj)
+        f = facts(db, video)
+        data = json.dumps({"his_words": text, "numbers": f}, ensure_ascii=False)[:2500]
+        # 🎬 the director plans
+        plan = DA.ask("You answer only JSON.", DIRECT.replace("{actions}", AG.ACTIONS if video else "")
+                      + ("\nVideo given: " + json.dumps(f.get("video", {})) if video else "\nNo video given.")
+                      + "\nDATA:\n" + data, max_tokens=500)
+        who_plan = "director"
+        if plan is None and AG.GEMINI_KEY:
+            plan, who_plan = T._gemini([{"text": DIRECT.replace("{actions}", AG.ACTIONS if video else "") + "\nDATA:\n" + data}], 900), "gemini"
+        if not plan:
+            say("measurer", measure_line(f))
+            say("team", "الأدمغة مازالو يتحطّو في السرفار (ولا مشغولين). القيّاس جاوبك بالأرقام، وعاود اكتبلنا بعد شويّة.")
+            return talk, []
+        say(who_plan, str(plan.get("plan", ""))[:400] or "فهمت، هاذي خطّتي.")
+        props = _clean(plan.get("proposals"), video)
+        if plan.get("ask_team"):
+            say(who_plan, "❓ " + str(plan["ask_team"])[:200])
+        q = "\nThe director's plan: " + json.dumps({"proposals": props}, ensure_ascii=False) + "\nDATA:\n" + data
+        # 🧠 the open agent reviews (when the director is its own model, or when Gemini planned)
+        if OA.ready() and (DA.ready() or who_plan == "gemini"):
+            o = OA.ask("You answer only JSON.", REVIEW.format(who="the open-source agent") + q, max_tokens=450)
+            if o:
+                say("open", str(o.get("say", ""))[:200] or ("متّفق." if o.get("agree") else "بدّلت شويّة."))
+                if o.get("agree") is not True and o.get("proposals") is not None:
+                    props = _clean(o.get("proposals"), video) or props
+        # 🤖 Gemini reviews (it can look at the video's frames)
+        if AG.GEMINI_KEY and who_plan != "gemini":
+            parts = [{"text": REVIEW.format(who="Gemini") + "\nThe plan now: "
+                      + json.dumps({"proposals": props}, ensure_ascii=False) + "\nDATA:\n" + data
+                      + ("\nImages: frames of the video he is talking about." if (video or {}).get("out") else "")}]
+            if (video or {}).get("out"):
+                parts += [{"inline_data": {"mime_type": "image/jpeg", "data": b}} for b in T._frames(video["out"], 3)]
+            g = T._gemini(parts, 900)
+            if g:
+                say("gemini", str(g.get("say", ""))[:200] or ("متّفق." if g.get("agree") else "عندي رأي آخر."))
+                if g.get("agree") is not True and g.get("proposals") is not None:
+                    props = _clean(g.get("proposals"), video) or props
+        # 📏 the measurer checks it against the numbers
+        say("measurer", measure_line(f))
+        props, lines = measure_check(db, props, f)
+        if lines:
+            say("measurer", "\n".join(lines))
+        # 🎬 the director closes
+        c = DA.ask("You answer only JSON.", CLOSE + "\nHis words: " + text + "\nTalk: "
+                   + json.dumps(talk[-6:], ensure_ascii=False)[:1500] + "\nProposals: "
+                   + json.dumps(props, ensure_ascii=False)[:800], max_tokens=200)
+        say("director" if DA.ready() or OA.ready() else "team",
+            (str(c.get("say", ""))[:300] if c else "") or ("هاذم اقتراحاتنا، ما يتطبّق شي بلا «✅ موافق»." if props
+                                                         else "ما لقيناش حاجة نبدّلوها توّا."))
+        saved = _save_props(db, props, "talk", tid)
+        _log_safe(db, "💬", f"حكيت مع الفريق: اقترحو {len(saved)}"
+                  + ("" if not saved else " (نمرة " + "، ".join(str(p["n"]) for p in saved) + ")"))
+        return talk, saved
+    finally:
+        _busy.release()
+
+
+def _save_props(db, props, src, tid=None):
+    saved = []
+    with _L:
+        d = load(db)
+        for p in props:
+            d["n"] += 1
+            p.update(n=d["n"], t=time.time(), state="waiting", src=src, **({"tid": tid} if tid else {}))
+            d["proposals"][str(d["n"])] = p
+            saved.append(p)
+        save(db, d)
+    return saved
+
+
+def _log_safe(db, icon, text):
+    try:
+        with _L:
+            _log(db, icon, text)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def chat_state(db, video=None, most=60):
+    """For the dialogue box: the team, the talk (only this video's when one is given) and the proposals."""
+    d = load(db)
+    ch = d.get("chat", [])
+    if video:
+        ch = [c for c in ch if c.get("video") == video]
+    tids = {c["tid"] for c in ch[-most:]}
+    props = [p for p in d.get("proposals", {}).values()
+             if p.get("tid") in tids or not video and p["state"] == "waiting"]
+    props = sorted(props, key=lambda p: p["n"])[-8:]
+    return {"team": roster(), "talk": ch[-most:], "busy": busy(),
+            "proposals": [dict(p, label=label(p)) for p in props]}
+
+
+def label(p):
+    if p["kind"] == "setting":
+        return f"{KNOBS[p['key']]} {'أكثر' if p['direction'] > 0 else 'أقل'} بدرجة"
+    if p["kind"] == "video":
+        return "نعاودو الفيديو: " + __import__("lipsync_agent").describe(p.get("actions", []))
+    return p.get("title", "")
 
 
 def meeting(db, step=None):
@@ -157,31 +444,49 @@ def meeting(db, step=None):
         talk.append((who2, str(other.get("say", ""))[:200] or ("متّفق." if other.get("agree") else "بدّلت شويّة.")))
         if other.get("agree") is not True:
             props = _clean(other.get("proposals"))
-    d = load(db)
-    saved = []
-    for p in props:
-        d["n"] += 1
-        p.update(n=d["n"], t=time.time(), state="waiting")
-        d["proposals"][str(d["n"])] = p
-        saved.append(p)
-    d["meetings"] = (d.get("meetings", []) + [{"t": time.time(), "talk": talk, "proposals": [p["n"] for p in saved],
-                                               "read": [w["title"] for w in web]}])[-30:]
-    d["last"] = time.time()
-    d["log"] = (d.get("log", []) + [{"t": time.time(), "icon": "🏗️",
-                                      "text": f"اجتماع: قراو {len(web)}، اقترحو {len(saved)}"
-                                              + ("" if not saved else " (نمرة " + "، ".join(str(p["n"]) for p in saved) + ")")}])[-60:]
-    save(db, d)
+    # 📏 2.24: the measurer checks what is left against the numbers, 🎬 the director says it to him
+    step("📏 القيّاس يثبّت بالأرقام…")
+    try:
+        f = facts(db)
+        talk.append(("measurer", measure_line(f)))
+        props, lines = measure_check(db, props, f)
+        if lines:
+            talk.append(("measurer", "\n".join(lines)))
+    except Exception as e:  # noqa: BLE001
+        print("[team] measurer:", str(e)[:120], flush=True)
+    if DA.ready() and props:
+        c = DA.ask("You answer only JSON.", CLOSE + "\nHis words: (daily meeting, nobody wrote)\nTalk: "
+                   + json.dumps(talk[-6:], ensure_ascii=False)[:1500] + "\nProposals: "
+                   + json.dumps(props, ensure_ascii=False)[:800], max_tokens=200)
+        if c and c.get("say"):
+            talk.append(("director", str(c["say"])[:300]))
+    saved = _save_props(db, props, "meeting")
+    with _L:
+        d = load(db)
+        d["meetings"] = (d.get("meetings", []) + [{"t": time.time(), "talk": talk, "proposals": [p["n"] for p in saved],
+                                                   "read": [w["title"] for w in web]}])[-30:]
+        d["last"] = time.time()
+        d["log"] = (d.get("log", []) + [{"t": time.time(), "icon": "🏗️",
+                                          "text": f"اجتماع: قراو {len(web)}، اقترحو {len(saved)}"
+                                                  + ("" if not saved else " (نمرة " + "، ".join(str(p["n"]) for p in saved) + ")")}])[-60:]
+        save(db, d)
     step("📝 4/4 كتبو الخلاصة")
     return talk, saved
 
 
-def message(talk, props):
-    lines = ["🏗️ المقاولين تلاقاو:", T.talk_text(talk, most=5)]
+def talk_text(talk, most=6):
+    return "\n".join(f"{WHO.get(w, '•')} {t}" for w, t in talk[-most:] if t)
+
+
+def message(talk, props, head="🏗️ المقاولين تلاقاو:"):
+    lines = [head] + ([talk_text(talk, most=7)] if talk else [])
     if not props and not any("ما جاوب" in t for _, t in talk):
         lines.append("ما لقاو حتى اقتراح يستاهل اليوم.")
     for p in props:
         if p["kind"] == "setting":
             lines.append(f"\n⚙️ اقتراح {p['n']}: {KNOBS[p['key']]} {'أكثر' if p['direction'] > 0 else 'أقل'} بدرجة.\n{p['why']}")
+        elif p["kind"] == "video":
+            lines.append(f"\n🎬 اقتراح {p['n']}: {label(p)}.\n{p['why']}")
         else:
             lines.append(f"\n🧱 اقتراح {p['n']}: {p['title']}\n{p['why']}\n{p['how']}")
     if props:
@@ -196,19 +501,25 @@ def keyboard(props):
             "resize_keyboard": True, "one_time_keyboard": True}
 
 
-def answer(db, text):
-    """«✅ موافق N» / «❌ لا N». Returns the reply, or None when the text is not an answer to a proposal."""
+def answer(db, text, on_video=None):
+    """«✅ موافق N» / «❌ لا N». Returns the reply, or None when the text is not an answer to a proposal.
+    on_video(proposal) starts a video proposal and returns what to tell him (bot_sender gives it)."""
     m = re.match(r"^\s*(✅\s*موافق|موافق|❌\s*لا|لا)\s*(\d+)\s*$", text or "")
     if not m:
         return None
-    d = load(db)
-    p = d["proposals"].get(m.group(2))
-    if not p:
-        return f"ما لقيتش اقتراح نمرة {m.group(2)}."
-    if p["state"] != "waiting":
-        return f"الاقتراح {p['n']} تجاوب عليه قبل."
-    yes = "موافق" in m.group(1)
-    p["state"], p["answered"] = ("yes" if yes else "no"), time.time()
+    return decide(db, int(m.group(2)), "موافق" in m.group(1), on_video)
+
+
+def decide(db, n, yes, on_video=None):
+    with _L:
+        d = load(db)
+        p = d["proposals"].get(str(n))
+        if not p:
+            return f"ما لقيتش اقتراح نمرة {n}."
+        if p["state"] != "waiting":
+            return f"الاقتراح {p['n']} تجاوب عليه قبل."
+        p["state"], p["answered"] = ("yes" if yes else "no"), time.time()
+        save(db, d)
     reply = f"❌ باهي، الاقتراح {p['n']} ما يتطبّقش."
     if yes and p["kind"] == "setting":
         import self_tune
@@ -218,11 +529,21 @@ def answer(db, text):
             if self_tune.change(db, face, p["key"], p["direction"], "اقتراح المقاولين " + str(p["n"]) + " وافقت عليه", "team"):
                 moved += 1
         reply = f"✅ طبّقت الاقتراح {p['n']}: {KNOBS[p['key']]} {'أكثر' if p['direction'] > 0 else 'أقل'} على {moved} وجه. يتكتب في سجل التبديلات."
+    elif yes and p["kind"] == "video":
+        try:
+            r = on_video(p) if on_video else None
+        except Exception as e:  # noqa: BLE001
+            r = "⚠️ ما نجّمتش نبدا: " + str(e)[:80]
+        reply = r or "⚠️ الفيديو هذا ما عادش في ذاكرة السرفار، ابعثو من جديد."
+        if not reply.startswith("✅"):
+            with _L:
+                d = load(db)
+                d["proposals"][str(n)]["state"] = "waiting"
+                save(db, d)
     elif yes:
         reply = (f"✅ الاقتراح {p['n']} مقبول ومحفوظ. الكود متاعو يكتبو Claude ويراجعو قبل ما يدخل للبوت: "
                  "قلّو في Claude Duet «ابني اقتراح المقاولين " + str(p["n"]) + "».")
-    d["log"] = (d.get("log", []) + [{"t": time.time(), "icon": "✅" if yes else "❌", "text": reply[2:200]}])[-60:]
-    save(db, d)
+    _log_safe(db, "✅" if reply.startswith("✅") else "❌" if reply.startswith("❌") else "⚠️", reply[2:200])
     return reply
 
 
@@ -245,16 +566,15 @@ def workshop(db):
         out.append(f"\n🗓️ آخر اجتماع ({_ago(m['t'])}):")
         if m.get("read"):
             out.append("📚 قراو: " + " · ".join(t[:60] for t in m["read"][:5]))
-        out.append(T.talk_text([tuple(x) for x in m.get("talk", [])], most=6))
+        out.append(talk_text([tuple(x) for x in m.get("talk", [])], most=8))
     else:
         out.append("\nما تلاقاوش حتى مرّة مازال. ابعث /team باش يتلمّو توّا.")
     ps = sorted(d.get("proposals", {}).values(), key=lambda p: p["n"])[-6:]
     if ps:
         out.append("\n📋 الاقتراحات:")
         for p in ps:
-            what = (f"{KNOBS.get(p.get('key'), '')} {'أكثر' if p.get('direction', 0) > 0 else 'أقل'}" if p["kind"] == "setting"
-                    else p.get("title", ""))
-            out.append(f"{p['n']}. {'⚙️' if p['kind'] == 'setting' else '🧱'} {what} · {STATES.get(p['state'], p['state'])}")
+            icon = {"setting": "⚙️", "video": "🎬"}.get(p["kind"], "🧱")
+            out.append(f"{p['n']}. {icon} {label(p)} · {STATES.get(p['state'], p['state'])}")
     lg = d.get("log", [])[-10:]
     if lg:
         out.append("\n📒 شنوّة عملو وشنوّة حلّو:")
@@ -263,7 +583,7 @@ def workshop(db):
     w = [p for p in ps if p["state"] == "waiting"]
     if w:
         out.append("\nتجاوب بـ «✅ موافق N» ولا «❌ لا N».")
-    out.append("\n/team اجتماع توّا")
+    out.append("\n/team اجتماع توّا · «/team كلامك» تحكي معاهم")
     return "\n".join(out)
 
 

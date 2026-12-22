@@ -76,6 +76,30 @@ font-size:14px;background:var(--line)}
 .legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--mute);margin-top:8px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-left:4px;vertical-align:-1px}
 #zoom{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;align-items:center;justify-content:center;z-index:9}
+.team{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px}
+.team h2{font-size:15px;margin:0 0 4px;font-weight:800}
+.team .sub{font-size:12px;color:var(--mute);margin:0 0 8px}
+.roster{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
+.who{flex:none;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:6px 8px;min-width:118px;font-size:12px}
+.who b{display:block;font-size:13px}.who small{color:var(--mute);display:block;line-height:1.35}
+.who.off{opacity:.55}.who .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);margin-left:4px}
+.who.off .dot{background:var(--mute)}
+.talk{display:flex;flex-direction:column;gap:6px;margin-top:10px;max-height:420px;overflow-y:auto}
+.msg{max-width:88%;padding:7px 10px;border-radius:12px;font-size:13px;line-height:1.6;white-space:pre-wrap;background:var(--panel2);
+align-self:flex-start;animation:in .3s ease}
+.msg.owner{align-self:flex-end;background:#26375f}
+.msg .n{font-size:11px;color:var(--mute);display:block}
+.typing{font-size:12px;color:var(--work);margin-top:6px;min-height:18px}
+.props{margin-top:8px;display:flex;flex-direction:column;gap:6px}
+.prop{background:var(--panel2);border-radius:10px;padding:8px 10px;font-size:13px;border-right:4px solid var(--work)}
+.prop.yes{border-right-color:var(--ok)}.prop.no{border-right-color:var(--warn);opacity:.7}
+.prop .why{color:var(--mute);font-size:12px}
+.prop .row{display:flex;gap:6px;margin-top:6px}
+.btn{font-family:inherit;font-size:13px;font-weight:700;border:0;border-radius:9px;padding:6px 12px;cursor:pointer;color:#fff;background:var(--acc)}
+.btn.ghost{background:var(--line)}.btn:disabled{opacity:.5}
+.ask{display:flex;gap:6px;margin-top:10px;align-items:flex-end}
+.ask textarea{flex:1;min-height:44px;max-height:140px;resize:vertical;font-family:inherit;font-size:14px;color:var(--text);
+background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px}
 #zoom img{max-width:96vw;max-height:92vh}
 </style>
 </head>
@@ -109,6 +133,19 @@ font-size:14px;background:var(--line)}
   <div class="agent">
     <h2>🤖 الـ agent: شنوّة يعمل</h2>
     <div id="cards"></div>
+  </div>
+
+  <div class="team" id="team">
+    <h2>💬 احكي مع الفريق</h2>
+    <p class="sub">قلّهم شنوّة يعملو ولا يزيدو في الفيديو هذا ولا في المحرّك. يتناقشو قدّامك، وما يتبدّل شي بلا «✅ موافق» متاعك.</p>
+    <div class="roster" id="roster"></div>
+    <div class="talk" id="talk"></div>
+    <div class="typing" id="typing"></div>
+    <div class="props" id="props"></div>
+    <div class="ask">
+      <textarea id="say" maxlength="600" placeholder="مثلاً: الفم يتأخّر شويّة في اللخر، ولا: زيدو ترجمة بالعربي تحت الفيديو"></textarea>
+      <button class="btn" id="send">ابعث</button>
+    </div>
   </div>
 </main>
 <div id="zoom" onclick="this.style.display='none'"><img id="zimg" alt=""></div>
@@ -197,6 +234,11 @@ function render(s) {
 async function tick() {
   try {
     const r = await fetch(base + "/stages.json", {cache: "no-store"});
+    if (r.status === 404) {
+      document.getElementById("now").textContent = "الفيديو هذا ما عادش في السرفار. الفيديو روحو مازال في الشات مع Rabyebot.";
+      document.getElementById("pct").textContent = "";
+      return;
+    }
     if (r.ok) {
       const s = await r.json(), k = JSON.stringify(s);
       if (k !== last) { last = k; render(s); }
@@ -207,6 +249,60 @@ async function tick() {
 }
 addEventListener("resize", () => last && render(JSON.parse(last)));
 tick();
+
+// 💬 the dialogue box: the four agents talk it over here, live
+const WHO = {owner: "👤 انت", director: "🎬 المخرج", open: "🧠 الـ agent المفتوح", gemini: "🤖 Gemini", measurer: "📏 القيّاس", team: "🤝 الفريق"};
+const ST = {waiting: "⏳ يستنّى كلمتك", yes: "✅ وافقت", no: "❌ رفضت"};
+let teamLast = "", teamT = null, sentAt = 0;
+function renderTeam(d) {
+  document.getElementById("roster").innerHTML = (d.team || []).map(a =>
+    `<div class="who ${a.on ? "" : "off"}"><b>${esc(a.icon)} ${esc(a.name)}<span class="dot"></span></b><small>${esc(a.job)}</small>` +
+    `<small>🧩 ${esc(a.brain)}</small></div>`).join("");
+  const talk = document.getElementById("talk"), atEnd = talk.scrollHeight - talk.scrollTop - talk.clientHeight < 40;
+  talk.innerHTML = (d.talk || []).map(m => `<div class="msg ${m.who === "owner" ? "owner" : ""}"><span class="n">${esc(WHO[m.who] || m.who)}</span>${esc(m.text)}</div>`).join("")
+    || `<p class="sub">ما حكيتش معاهم على الفيديو هذا مازال.</p>`;
+  if (atEnd) talk.scrollTop = talk.scrollHeight;
+  document.getElementById("typing").textContent = d.busy ? "⏳ الفريق قاعد يتناقش… كل واحد يقول رأيو وحدو" : "";
+  document.getElementById("send").disabled = !!d.busy;
+  document.getElementById("props").innerHTML = (d.proposals || []).map(p => `<div class="prop ${p.state}">` +
+    `<b>${p.kind === "setting" ? "⚙️" : p.kind === "video" ? "🎬" : "🧱"} اقتراح ${p.n}: ${esc(p.label)}</b>` +
+    (p.why ? `<div class="why">${esc(p.why)}</div>` : "") + (p.how ? `<div class="why">${esc(p.how)}</div>` : "") +
+    (p.state === "waiting" ? `<div class="row"><button class="btn" data-n="${p.n}" data-y="1">✅ موافق</button>` +
+      `<button class="btn ghost" data-n="${p.n}" data-y="0">❌ لا</button></div>` : `<div class="why">${ST[p.state] || ""}</div>`) + `</div>`).join("");
+  document.querySelectorAll("#props button").forEach(b => b.onclick = () => answer(b.dataset.n, b.dataset.y, b));
+}
+async function teamTick() {
+  clearTimeout(teamT);
+  let d = null;
+  try {
+    const r = await fetch(base + "/team", {cache: "no-store"});
+    if (r.status === 404) { document.getElementById("team").style.display = "none"; return; }
+    if (r.ok) { d = await r.json(); const k = JSON.stringify(d); if (k !== teamLast) { teamLast = k; renderTeam(d); } }
+  } catch (e) {}
+  teamT = setTimeout(teamTick, d && d.busy || Date.now() - sentAt < 8000 ? 2500 : 12000);
+}
+async function answer(n, y, b) {
+  b.disabled = true;
+  const fd = new FormData(); fd.append("n", n); fd.append("yes", y);
+  try {
+    const r = await fetch(base + "/team/answer", {method: "POST", body: fd}), j = await r.json();
+    document.getElementById("typing").textContent = j.reply || "";
+  } catch (e) { b.disabled = false; }
+  teamLast = ""; teamTick();
+}
+document.getElementById("send").onclick = async () => {
+  const t = document.getElementById("say"), text = t.value.trim();
+  if (!text) return;
+  const b = document.getElementById("send"); b.disabled = true;
+  const fd = new FormData(); fd.append("text", text);
+  try {
+    const r = await fetch(base + "/team", {method: "POST", body: fd});
+    if (r.ok) { t.value = ""; sentAt = Date.now(); document.getElementById("typing").textContent = "⏳ وصل كلامك، الفريق بدا يتناقش…"; }
+    else document.getElementById("typing").textContent = r.status === 409 ? "⏳ الفريق يتناقش على حاجة أخرى، عاود بعد دقيقة." : "⚠️ ما وصلش، عاود.";
+  } catch (e) { document.getElementById("typing").textContent = "⚠️ ما وصلش، عاود."; }
+  b.disabled = false; teamLast = ""; teamTick();
+};
+teamTick();
 </script>
 </body>
 </html>
