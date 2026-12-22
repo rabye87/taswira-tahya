@@ -1,10 +1,35 @@
 // 🖥️ the person's own server (the same free Hugging Face Space as the bot): it makes the talking video on its CPU
 // when the free GPU is used up. Slower (minutes), but no daily limit, and the phone does nothing heavy meanwhile.
 // Every request carries Telegram's signed Mini App data: the server only works for the person who opened the app.
-const base = () => (localStorage.getItem("bot_url") || "").trim().replace(/\/+$/, "");
+// 3.2: the app's own server is built in, so nobody has to set anything up
+export const DEFAULT_BOT = "https://rabye-taswira-bot.hf.space";
+const base = () => ((localStorage.getItem("bot_url") || "").trim() || DEFAULT_BOT).replace(/\/+$/, "");
 const okUrl = u => /^https:\/\//.test(u) || /^http:\/\/localhost(:\d+)?$/.test(u);
-const initData = () => window.Telegram?.WebApp?.initData
+const tgData = () => window.Telegram?.WebApp?.platform && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp.initData || "" : "";
+// inside Telegram: Telegram's signed data. Anywhere else: the server's guest pass for this phone (no account, no name)
+const initData = () => tgData() || (localStorage.getItem("guest") ? "guest:" + localStorage.getItem("guest") : "")
   || (location.hostname === "localhost" ? localStorage.getItem("dev_init_data") || "" : ""); // tests only
+export async function ensureId() {
+  if (initData()) return true;
+  try {
+    const r = await fetch(base() + "/guest", { method: "POST", signal: AbortSignal.timeout(60000) });
+    if (!r.ok) return false;
+    const { token } = await r.json();
+    if (token) localStorage.setItem("guest", token);
+    return !!token;
+  } catch { return false; }
+}
+export const hasId = () => !!initData();
+// who am I to the server (the owner sees the team; everyone sees how many are left today)
+export async function me() {
+  try {
+    const r = await fetch(base() + "/me", { headers: { "X-Init-Data": initData() }, cache: "no-store", signal: AbortSignal.timeout(30000) });
+    if (r.status === 401 && localStorage.getItem("guest")) { localStorage.removeItem("guest"); return null; }
+    if (!r.ok) return null;
+    const j = await r.json(); localStorage.setItem("me", JSON.stringify(j)); return j;
+  } catch { return null; }
+}
+const consent = () => localStorage.getItem("consent") === "1" ? "1" : "0";
 export const configured = () => okUrl(base()) && !!initData(); // whether its engine is there: check()
 
 const sleep = (ms, signal) => new Promise((res, rej) => {
@@ -26,8 +51,9 @@ export async function check(timeoutMs = 60000) {
   } catch { return localStorage.getItem("server_engine") === "1"; }
 }
 
-const WHY = { 401: "التطبيق لازمو يتحلّ من جديد من Rabyebot", 403: "السرفار ما قبلش (شوف ALLOWED_USERS)", 413: "التصويرة ولا الصوت كبار برشا",
-  415: "التصويرة لازمها jpg ولا png، والفيديو mp4 ولا mov", 429: "سرفارك عندو خدمتين يستنّاو ولا عمل برشا فيديوات اليوم", 503: "محرّك الفيديو موش مركّب في سرفارك" };
+const WHY = { 401: "سكّر التطبيق وعاود حلّو، ومبعد عاود جرّب", 403: "السرفار ما قبلش الخدمة هذي", 413: "الملف كبير برشا",
+  415: "التصويرة لازمها jpg ولا png، والفيديو mp4 ولا mov", 428: "لازم توافق قبل: الوجه متاعك ولا عندك الإذن",
+  429: "عندك خدمة تخدم توّا ولا كمّلت خدمات اليوم. استنّى شوية ولا عاود غدوة", 503: "السرفار مازال يفيق، عاود بعد دقيقة" };
 
 const voiceName = v => "voice." + ((v.type || "").includes("wav") ? "wav" : (v.type || "").includes("mpeg") ? "mp3"
   : (v.type || "").includes("mp4") || (v.type || "").includes("m4a") ? "m4a" : (v.type || "").includes("ogg") ? "ogg" : "webm");
@@ -39,7 +65,7 @@ export async function start(photo, voice, { seed = 1, head, tg = false, caption 
   const fd = new FormData();
   fd.append("init_data", initData()); fd.append("seed", String(seed));
   if (head != null) fd.append("head", String(head)); // left out: the server's agent starts from the motion it learned
-  fd.append("tg", tg ? "1" : "0"); fd.append("caption", caption);
+  fd.append("tg", tg ? "1" : "0"); fd.append("caption", caption); fd.append("consent", consent());
   fd.append("photo", photo, "photo." + ((photo.type || "").split("/")[1] || "jpg"));
   fd.append("voice", voice, voiceName(voice));
   const r = await fetch(base() + "/render", { method: "POST", body: fd, signal });
@@ -49,7 +75,7 @@ export async function start(photo, voice, { seed = 1, head, tg = false, caption 
 // 👄 a video + a voice: the server redraws the mouth so it speaks the voice (no GPU, no daily limit)
 export async function startSync(video, voice, { tg = false, caption = "", signal } = {}) {
   const fd = new FormData();
-  fd.append("init_data", initData()); fd.append("tg", tg ? "1" : "0"); fd.append("caption", caption);
+  fd.append("init_data", initData()); fd.append("tg", tg ? "1" : "0"); fd.append("caption", caption); fd.append("consent", consent());
   fd.append("video", video, "video." + (/webm/.test(video.type || "") ? "webm" : /quicktime/.test(video.type || "") ? "mov" : "mp4"));
   fd.append("voice", voice, voiceName(voice));
   const r = await fetch(base() + "/lipsync", { method: "POST", body: fd, signal });

@@ -2,9 +2,13 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "3.1.0";
+const VERSION = "3.2.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
+// 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
+const idData = () => tg()?.initData || (localStorage.getItem("guest") ? "guest:" + localStorage.getItem("guest") : "");
+const hasId = () => !!idData();
+const meNow = () => { try { return JSON.parse(localStorage.getItem("me") || "null") || {}; } catch { return {}; } };
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
   try { ["success", "error", "warning"].includes(t) ? h.notificationOccurred(t) : h.impactOccurred(t); } catch {} };
 
@@ -232,15 +236,15 @@ function fmtAt(t) {
   return (d.getHours() < 6 ? "الليلة على " : "غدوة على ") + hm;
 }
 // 🖥️ the person's own server can make the video when the free GPU is used up (checked in ⚙️ or a while after opening)
-const srvOn = () => okUrl(botUrl()) && localStorage.getItem("server_engine") === "1" && !!tg()?.initData;
+const srvOn = () => okUrl(botUrl()) && localStorage.getItem("server_engine") === "1" && hasId();
 // 🪶 light: with the server set, a talking video is made only there. The phone sends two files and rests;
 // Rabyebot brings the video to Telegram, so the app can be closed. (Off in ⚙️ = the phone helps as before.)
 const lightOn = () => srvOn() && localStorage.getItem("srv_light") !== "0";
 // 👄 «يحكي فيديو» on the person's own server (no GPU quota): used whenever the server has it
-const srvSync = () => okUrl(botUrl()) && localStorage.getItem("server_lipsync") === "1" && !!tg()?.initData;
-const srvEnh = () => okUrl(botUrl()) && localStorage.getItem("server_enh") === "1" && !!tg()?.initData;
+const srvSync = () => okUrl(botUrl()) && localStorage.getItem("server_lipsync") === "1" && hasId();
+const srvEnh = () => okUrl(botUrl()) && localStorage.getItem("server_enh") === "1" && hasId();
 // can the server reach Telegram to send the video? (Hugging Face blocks it unless the Cloudflare relay is set)
-const srvTg = () => botOn() && localStorage.getItem("server_tg") !== "0";
+const srvTg = () => !!tg()?.initData && botOn() && localStorage.getItem("server_tg") !== "0";
 const quotaMsg = t => `⏳ الـ GPU البلاش يرجع ${fmtAt(t)}. اضغط 🔁 عاود وقتها.`;
 
 $("go").onclick = async () => {
@@ -474,6 +478,7 @@ async function handToServer(job) {
     srvLive[job.id] = "🖥️ وصلت لسرفارك" + (job.tg ? " · تنجم تسكّر، الفيديو يجيك في Telegram" : "");
   } catch (e) {
     const m = String(e?.message || e); logErr("server", m);
+    if (e?.status === 428) { localStorage.removeItem("consent"); openGuide(); }
     job.status = /fetch|network|Failed/i.test(m) ? "queued" : "failed";
     job.error = job.status === "queued" ? null : "🖥️ سرفارك ما قبلهاش: " + m.slice(0, 120);
     await db.put("jobs", job); delete srvLive[job.id];
@@ -532,7 +537,9 @@ function liveTick() { if (!liveTimer) liveTimer = setTimeout(() => { liveTimer =
 // The app can't post to a chat; Rabyebot can, from a small server the person runs on Hugging Face (server/), where
 // the bot key stays. The server checks Telegram's signature on the Mini App data and sends only to that person.
 const BOT_MAX = 50 * 1024 * 1024;
-const botUrl = () => (localStorage.getItem("bot_url") || "").trim().replace(/\/+$/, "");
+// 3.2: the app's own server is built in (anyone can use it, no setup); a different one can still be set in ⚙️
+const DEFAULT_BOT = "https://rabye-taswira-bot.hf.space";
+const botUrl = () => ((localStorage.getItem("bot_url") || "").trim() || DEFAULT_BOT).replace(/\/+$/, "");
 const okUrl = u => /^https:\/\//.test(u) || /^http:\/\/localhost(:\d+)?$/.test(u); // localhost only for testing
 const botOn = () => localStorage.getItem("bot_on") === "1" && okUrl(botUrl());
 function botReady(rec) { return !!(botUrl() && tg()?.initData && rec?.blob && rec.kind === "video" && rec.blob.size <= BOT_MAX); }
@@ -834,9 +841,9 @@ $("openHist").onclick = () => { haptic(); openHist(); };
 // isn't lost when the server forgets it or restarts. Here they are listed with the ones being made now, to watch,
 // download, make again or delete.
 let histTab = null, mineT = null, keptOpen = null;
-const vaultOn = () => okUrl(botUrl()) && !!tg()?.initData;
+const vaultOn = () => okUrl(botUrl()) && hasId();
 function openHist(tab) {
-  const on = vaultOn();
+  const on = vaultOn() && !!meNow().owner;            // 3.2: the kept copies on the server are the owner's; everyone else's stay on their phone
   $("histTabs").classList.toggle("hidden", !on);
   setHistTab(on ? (tab || histTab || "srv") : "phone");
   openSheet("histSheet");
@@ -850,7 +857,7 @@ function setHistTab(t) {
   if (t === "srv") loadMine(true); else renderHistory();
 }
 $("histTabs").querySelectorAll("button").forEach(b => b.onclick = () => { haptic(); setHistTab(b.dataset.t); });
-const mineH = () => ({ "X-Init-Data": tg()?.initData || "" });
+const mineH = () => ({ "X-Init-Data": idData() });
 const stateTxt = j => j.state === "queued" ? (j.ahead ? `⏳ في الصف (${j.ahead} قبلك)` : "⏳ يحضّر")
   : j.state === "working" ? (j.step || "🖥️ يخدم") : j.state === "done" ? "📂 كمل، قاعد يتحفظ في البلاصة المسكّرة"
   : "⚠️ ما كمّلش: " + (j.error || "");
@@ -931,7 +938,7 @@ function openKept(k) {
 $("kSave").onclick = () => keptOpen && saveRec({ remoteUrl: botUrl() + keptOpen.video, mode: "talk", created: (keptOpen.finished || 0) * 1000, mime: (keptOpen.file || "").endsWith(".webm") ? "video/webm" : "video/mp4" });
 $("kAgain").onclick = async () => {
   const k = keptOpen; if (!k || !(await ask("نعاودو هالفيديو من نفس الحاجات؟ القديم يقعد كيف ما هو."))) return;
-  const fd = new FormData(); fd.append("init_data", tg()?.initData || ""); fd.append("tg", localStorage.getItem("bot_on") === "1" ? "1" : "0");
+  const fd = new FormData(); fd.append("init_data", idData()); fd.append("tg", localStorage.getItem("bot_on") === "1" ? "1" : "0");
   const r = await fetch(botUrl() + "/mine/" + k.id + "/again", { method: "POST", body: fd }).catch(() => null);
   const d = r && await r.json().catch(() => ({}));
   if (!r || !r.ok) { toast("⚠️ " + (r?.status === 429 ? "عندك خدمتين يستنّاو، استنّى يكملو" : r?.status === 410 ? "الحاجات اللي تعمل منهم ما تحفظوش" : (d?.detail || "سرفارك ما جاوبش"))); return; }
@@ -958,7 +965,7 @@ const TWHO = { owner: "👤 انت", director: "🎬 المخرج", open: "🧠 
 const TST = { waiting: "⏳ يستنّى كلمتك", yes: "✅ وافقت", no: "❌ رفضت" };
 const tesc = x => String(x ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 let teamT = null, teamSig = "", teamSent = 0;
-function teamUI() { $("openTeam").classList.toggle("hidden", !vaultOn()); }
+function teamUI() { $("openTeam").classList.toggle("hidden", !(vaultOn() && meNow().owner)); }   // the team is the owner's
 function renderTeam(d) {
   $("tRoster").innerHTML = (d.team || []).map(a => `<div class="who ${a.on ? "" : "off"}"><b>${tesc(a.icon)} ${tesc(a.name)}<span class="dot"></span></b>` +
     `<small>${tesc(a.job)}</small><small>🧩 ${tesc(a.brain)}</small></div>`).join("");
@@ -989,7 +996,7 @@ async function loadTeam() {
 }
 async function teamAnswer(n, y, b) {
   b.disabled = true; haptic();
-  const fd = new FormData(); fd.append("init_data", tg()?.initData || ""); fd.append("n", n); fd.append("yes", y);
+  const fd = new FormData(); fd.append("init_data", idData()); fd.append("n", n); fd.append("yes", y);
   try { const r = await fetch(botUrl() + "/team/answer", { method: "POST", body: fd }); const j = await r.json(); toast(j.reply || "✅"); }
   catch { b.disabled = false; toast("⚠️ ما وصلش، عاود"); }
   teamSig = ""; loadTeam();
@@ -1002,7 +1009,7 @@ $("openTeam").onclick = () => {
 $("tSend").onclick = async () => {
   const text = $("tSay").value.trim(); if (!text) return;
   $("tSend").disabled = true; haptic();
-  const fd = new FormData(); fd.append("init_data", tg()?.initData || ""); fd.append("text", text);
+  const fd = new FormData(); fd.append("init_data", idData()); fd.append("text", text);
   try {
     const r = await fetch(botUrl() + "/team/chat", { method: "POST", body: fd });
     if (r.ok) { $("tSay").value = ""; teamSent = Date.now(); $("tTyping").textContent = "⏳ وصل كلامك، الفريق بدا يتناقش…"; }
@@ -1207,12 +1214,42 @@ async function start() {
   import("./js/learn.js").then(L => L.restore()).catch(() => {});
   import("./js/phonegpu.js").then(P => { if (P.crashedLastTime()) { logErr("phonegpu", "stopped while working (phone stuck or app closed); auto-use turned off"); toast("🎮 GPU التلفون وقف المرّة اللي فاتت، طفّيناه. تنجم تشعلو من ⚙️."); } }).catch(() => {});
   updateCount(); renderOutbox(); setTimeout(srvPoll, 3000);
+  connect();
+  if (localStorage.getItem("guide_done") !== "1") setTimeout(openGuide, 600);
   // weak connection: try the waiting jobs again every 90 s while the app is open
   setInterval(async () => {
     if (!navigator.onLine || busy.running || document.hidden) return;
     if ((await db.all("jobs")).some(j => j.status === "queued")) processQueue();
   }, 90000);
 }
+// 3.2 open to everyone: the server is built in. Outside Telegram the phone gets a guest pass once (no account, no name);
+// then the app asks the server what it has (the engines) and who we are (the owner sees the team; everyone sees what's left today)
+async function connect() {
+  if (!navigator.onLine) return;
+  try {
+    const S = await import("./js/server.js");
+    if (!(await S.ensureId())) return;
+    await S.check(60000);
+    const me = await S.me();
+    teamUI(); limitsUI(me); refresh();
+  } catch (e) { logErr("connect", e?.message || e); }
+}
+function limitsUI(me = meNow()) {
+  const el = $("sLimits"); if (!el) return;
+  el.textContent = !me || me.owner || me.per_day == null ? "" :
+    `باقيلك اليوم ${me.left_today} من ${me.per_day} خدمات بلاش. الفيديو حتى ${Math.round(me.lipsync_sec)} ثانية، والـ 4K حتى ${Math.round(me.enh_sec)} ثانية.`;
+}
+function openGuide() {
+  $("consentBox").checked = localStorage.getItem("consent") === "1";
+  $("guideGo").disabled = !$("consentBox").checked;
+  openSheet("guideSheet");
+}
+$("consentBox").onchange = () => { $("guideGo").disabled = !$("consentBox").checked; haptic(); };
+$("guideGo").onclick = () => {
+  if (!$("consentBox").checked) return;
+  localStorage.setItem("consent", "1"); localStorage.setItem("guide_done", "1"); haptic("success"); closeSheet();
+};
+addEventListener("online", () => { if (!hasId()) connect(); });
 start();
 
 // ---------------- 3.0: shortcuts and the tab bar ----------------
