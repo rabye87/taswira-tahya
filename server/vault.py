@@ -154,6 +154,7 @@ def keep(job: dict):
         st_dir = Path(job["dir"]) / "stages"          # 2.23: the stages page stays watchable after a restart
         has_stages = False
         if st_dir.is_dir() and (st_dir / "stages.json").exists():
+            shutil.rmtree(st_dir / "live", ignore_errors=True)   # 2.28: the frames shown while drawing, not kept
             shutil.make_archive(str(d / "stages"), "zip", str(st_dir))
             has_stages = True
         r = job.get("review") or {}

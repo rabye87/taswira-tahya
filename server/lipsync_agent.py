@@ -38,7 +38,7 @@ import self_tune as TUNE
 NEURAL = os.environ.get("NEURAL", "on").strip().lower() != "off"
 
 
-def cpu_engine(video, voice, out, tmp, quality="best", weight=None, progress=None, note=None, preview=None):
+def cpu_engine(video, voice, out, tmp, quality="best", weight=None, progress=None, note=None, preview=None, live=None, talk=None):
     """🖥️ The CPU engine. 2.23: first the neural engine in layers (neural_lipsync: hears the sounds, LivePortrait
     draws the lips, the real picture is put back layer by layer); the older CPU engine when the voice is too long for
     it or it fails. weight 1.0 calm mouth .. 2.0 big mouth (1.5 normal). Returns "neural" or "cpu"."""
@@ -47,7 +47,7 @@ def cpu_engine(video, voice, out, tmp, quality="best", weight=None, progress=Non
             import neural_lipsync as NL
             if len(L.load_voice(voice)) / 16000.0 <= NL.MAX_SEC + 0.3:
                 NL.make(video, voice, out, os.path.join(tmp, "neural"), progress=progress, note=note,
-                        gain=None if weight is None else 1.35 * float(weight) / 1.5, on_preview=preview)
+                        gain=None if weight is None else 1.35 * float(weight) / 1.5, on_preview=preview, live=live, talk=talk)
                 return "neural"
         except Exception as e:  # noqa: BLE001
             if "cancelled" in str(e):
@@ -55,6 +55,19 @@ def cpu_engine(video, voice, out, tmp, quality="best", weight=None, progress=Non
             print("[agent] neural engine failed, the older CPU engine takes over:", str(e)[:300], flush=True)
     L.lipsync(video, voice, out, quality=quality, length="voice", weight=weight, progress=progress, tmp=tmp)
     return "cpu"
+
+def live_view(st, jid):
+    """2.28: where the drawing shows its frames (the job's stages folder) and how the measurer talks on its page."""
+    out = {}
+    if type(st).__name__ == "Stages" and getattr(st, "dir", None):
+        out["live"] = st.dir
+    if jid:
+        def talk(text):
+            import contractors
+            contractors.live_line(memory(), jid, text)
+        out["talk"] = talk
+    return out
+
 
 LEARN = os.environ.get("LIPSYNC_LEARN", os.path.join(L.MODELS, "learned.json"))
 TRIES = max(1, min(4, int(os.environ.get("LIPSYNC_AGENT_TRIES", "3"))))
@@ -691,7 +704,7 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
         pc = os.path.join(tmp, "cpu.mp4")
         try:
             ce = cpu_engine(video, voice, pc, os.path.join(tmp, "cpu"), cpu_quality, weight or d.get("cpu_weight"), say, tell,
-                            preview)
+                            preview, **live_view(st, jid))
             log.append("cpu engine: " + ce)
             mc = measure(pc, x, 25.0)
             glc = gemini_look(pc, ctx["tl"] if ctx else probe, x, 25.0)
@@ -1186,7 +1199,8 @@ def refine(jid, parent_tmp, acts, out, tmp, progress=None, note=None, cpu_qualit
             tell("🖥️ الـ agent يخدمو بمحرّك الـ CPU")
             w = a.get("weight")
             st.set("cpu", "🖥️ محرّك الـ CPU", "بفم أهدى" if w and w < 1.3 else "بفم أكبر" if w and w > 1.7 else "")
-            cpu_engine(c["video"], c["voice"], out, os.path.join(tmp, "cpu"), cpu_quality, w, say, tell)
+            cpu_engine(c["video"], c["voice"], out, os.path.join(tmp, "cpu"), cpu_quality, w, say, tell,
+                       **live_view(st, jid))
             engine = "cpu"
             st.timeline(pieces=[], cuts=[0, round(dur, 2)])
             st.set("cpu", "🖥️ محرّك الـ CPU", "كمل", state="fix")

@@ -91,6 +91,15 @@ def _split_generator():
         return False
 
 
+def _times(k):
+    return "مرّة" if k == 1 else "مرّتين" if k == 2 else f"{k} مرّات" if 3 <= k <= 10 else f"{k} مرّة"
+
+
+def _dur(s):
+    m, r = divmod(int(s), 60)
+    return (f"{m} دقيقة" if m else "") + (" و" if m and r else "") + (f"{r} ثانية" if r or not m else "")
+
+
 def _learn_file():
     try:
         import lipsync_agent as agent
@@ -112,19 +121,19 @@ def prefetch():
         state["error"] = str(e)[:200]
 
 
-def _env(move=False, gain=None, preview=0):
+def _env(move=False, gain=None, preview=0, live=None):
     e = dict(os.environ)
     e["NL_PREVIEW_N"] = str(int(preview))
     if gain:
         e["GAIN"] = f"{float(gain):.3f}"
     e.update(NL_DIR=DIR, NL_FL=os.path.join(L.MODELS, "face_landmarker.task"), NL_FF=L.FF,
              NL_THREADS=str(L.THREADS), MOVE="1" if move else "0", NL_PIX="yuv444p", PYTHONPATH=HERE + os.pathsep + e.get("PYTHONPATH", ""),
-             NL_LEARN=_learn_file())
+             NL_LEARN=_learn_file(), NL_LIVE=live or "")
     return e
 
 
-def _run(args, move, on_line=None, log=None, gain=None, preview=0):
-    p = subprocess.Popen([sys.executable, "-u", *args], cwd=HERE, env=_env(move, gain, preview), stdout=subprocess.PIPE,
+def _run(args, move, on_line=None, log=None, gain=None, preview=0, live=None):
+    p = subprocess.Popen([sys.executable, "-u", *args], cwd=HERE, env=_env(move, gain, preview, live), stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True)
     tail = []
     try:
@@ -206,7 +215,7 @@ def _preview(tmp, tl, wav, nfr, move, gain, on_preview, log):
         log.append("preview failed: " + str(e)[:160])
 
 
-def make(video, voice, out, tmp, progress=None, note=None, dur=None, gain=None, on_preview=None):
+def make(video, voice, out, tmp, progress=None, note=None, dur=None, gain=None, on_preview=None, live=None, talk=None):
     """video + voice -> out (mp4 with the voice). progress(stage, frac). Returns a report with the measures."""
     say = progress or (lambda *a, **k: None)
     tell = note or (lambda t: None)
@@ -230,6 +239,13 @@ def make(video, voice, out, tmp, progress=None, note=None, dur=None, gain=None, 
 
     pv_thread = []
 
+    def chat(text):
+        if talk:
+            try:
+                talk(text)
+            except Exception:  # noqa: BLE001
+                pass
+
     def on_frame(line):
         if line.startswith("PREVIEW_READY") and on_preview:
             th = threading.Thread(target=_preview, args=(tmp, tl, wav, int(line.split()[1]), move, gain, on_preview, log),
@@ -237,6 +253,20 @@ def make(video, voice, out, tmp, progress=None, note=None, dur=None, gain=None, 
             th.start()
             pv_thread.append(th)
             tell("👀 أول " + str(int(PREVIEW_SEC)) + " ثواني ترسمو: نكمّلو الطبقات متاعهم ونبعثوهملك، والباقي يكمل")
+            chat("👀 أول " + str(int(PREVIEW_SEC)) + " ثواني ترسمو. نكمّلو عليهم الطبقات ونبعثوهملك، والرسم يكمل.")
+            return
+        m = re.match(r"STAT (\d+) (\d+) (\d+) (\d+) (\d+) (\d+) (\d+)", line)
+        if m:       # 2.28: the measurer says on the page how the drawing goes, from the engine's own numbers
+            k, n, s, dr, fr, md, sk = (int(v) for v in m.groups())
+            k += 1
+            chat(f"رسمنا {k} تصويرة من {n} ({k / FPS:.1f} ثانية من الفيديو) في {_dur(s)}. "
+                 f"الرسم الكامل {_times(dr)}، وحركة الوجه تحسبت {_times(fr)} برك، و{md} تصويرة تعملت من جيرانها"
+                 + (f"، و{sk} تصويرة سكات خلّيناها كيف هي" if sk else "") + ".")
+            return
+        m = re.match(r"PLAN (\d+) to draw, (\d+) made", line)
+        if m:
+            chat(f"بدينا الرسم: {int(m.group(1)) - int(m.group(2))} تصويرة نرسموهم كاملين، و{m.group(2)} نعملوهم من جيرانها."
+                 " التصاور تبان هوني فوق كيف تترسم.")
             return
         m = re.match(r"FRAME (\d+) (\d+) (\d+)", line)
         if m:
@@ -245,17 +275,26 @@ def make(video, voice, out, tmp, progress=None, note=None, dur=None, gain=None, 
             say("render", 0.08 + 0.62 * k / max(n, 1), f"{k}/{n}" + (f" · ~{int(left // 60) + 1} min" if k >= 10 else ""))
     tell("🔤 نسمعو الحروف ونرسمو الفم بالطبقات" + (" · الصورة ثابتة: نزيدو حركة الراس والرمشة" if move else ""))
     _run([os.path.join(HERE, "nl_render.py"), tl, wav, p("render.mp4")], move, on_frame, log, gain,
-         preview=int(PREVIEW_SEC * FPS) if on_preview else 0)
+         preview=int(PREVIEW_SEC * FPS) if on_preview else 0, live=os.path.join(live, "live") if live else None)
     for th in pv_thread:              # the preview's own finishing ends before the whole video's begins
         th.join(timeout=900)
     say("render", 0.72)
+    try:            # what the drawing code learned this time, in words
+        lj = json.loads(next(t for t in log if t.startswith("LEARN ")).split(" ", 1)[1])
+        was, now = lj["was"]["lip"], lj["now"]["lip"]
+        chat("كمل الرسم. الكود قارن روحو وتعلّم: " + ("يعاود حركة الوجه أكثر شويّة" if now > was else
+             "يعاود حركة الوجه أقل، خاطر الفرق بان" if now < was else "يقعد كيف هو") + " في الفيديو الجاي.")
+    except Exception:  # noqa: BLE001
+        chat("كمل الرسم.")
     tell("🎨 الطبقات: نرجّعو التصويرة الحقيقية ونلوّنو كل طبقة وحدها")
+    chat("توّا الطبقات: نرجّعو تصويرتك الحقيقية على الفم الجديد، وكل طبقة تتلوّن وحدها.")
     _run([os.path.join(HERE, "nl_lmk.py"), p("render.mp4"), p("render_lmk.npz")], False)
     _run([os.path.join(HERE, "nl_finish.py"), "--base", tl, "--render", p("render.mp4"), "--mp-base", p("base_lmk.npz"),
           "--mp-render", p("render_lmk.npz"), "--fps", str(FPS), "--audio", wav, "--teeth", "1", "--layers", "1",
           "--moved", "1" if move else "0", "--qa", p("qa.json"), "--out", p("finish.mp4")], move, log=log)
     say("render", 0.86)
     tell("👄 شفايفو الحقيقية: التفاصيل والسنين بلونهم")
+    chat("نزيدو الشفايف الحقيقية من الفيديو متاعك: التفاصيل والسنين بلونهم.")
     banked = p("bank.mp4")
     try:
         _run([os.path.join(HERE, "nl_bank.py"), p("finish.mp4"), p("render_lmk.npz"), tl, p("base_lmk.npz"), banked, wav,

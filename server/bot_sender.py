@@ -962,6 +962,7 @@ def agents_review(job: dict):
         stages_note(job, "team", f"🧠🤖 الفريق تفرّج وتناقش: {v['score']}/10", v["talk"])
         try:
             import contractors
+            contractors.video_talk(agent.memory(), job["id"], v["talk"])
             contractors.log_event(agent.memory(), "👀", f"تفرّجو في فيديو ({v['score']}/10)"
                                   + (": اتّفقو يصلّحو " + agent.describe(v["actions"])
                                      if v["actions"] and v["score"] < 6.5 and v["decided"] != "differ" else
@@ -1490,7 +1491,22 @@ def watch_stages(jid: str, sig: str):
         st = {"items": [], "timeline": {}}
     st.update(state=j["state"], progress=round(j.get("progress", 0.0), 3), now=j.get("now"), error=j.get("error"),
               video=j["state"] == "done", score=(j.get("review") or {}).get("score"))
+    try:          # 2.28: the frames drawn so far (the page plays them as they come)
+        st["live"] = json.loads((Path(j["dir"]) / "stages" / "live" / "state.json").read_text())
+    except Exception:  # noqa: BLE001
+        pass
     return JSONResponse(st, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/watch/{jid}/{sig}/live/{k}.jpg")
+def watch_live(jid: str, sig: str, k: int):
+    j = jobs.get(jid) or (kept_job(jid) if hmac.compare_digest(sig, watch_sig(jid)) else None)
+    if not BOT_TOKEN or not j or not hmac.compare_digest(sig, watch_sig(jid)) or not 0 <= k < 100000:
+        raise HTTPException(404, "no such picture")
+    f = Path(j["dir"]) / "stages" / "live" / f"{k:05d}.jpg"
+    if not f.exists():
+        raise HTTPException(404, "no such picture")
+    return FileResponse(f, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
 
 
 @app.get("/watch/{jid}/{sig}/img/{name}")

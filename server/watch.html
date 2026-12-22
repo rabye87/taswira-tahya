@@ -27,6 +27,10 @@ align-items:center;justify-content:center;border:1px solid var(--line)}
 .badge{position:absolute;top:10px;left:10px;font-size:12px;font-weight:800;padding:2px 8px;border-radius:6px;
 background:var(--warn);color:#fff;direction:ltr}
 .badge.done{background:var(--ok)}
+.monitor canvas{max-width:100%;max-height:100%;display:block}
+.badge.live{background:#e5484d;animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.55}}
+.livestat{position:absolute;top:10px;right:10px;font-size:11px;background:rgba(0,0,0,.6);border-radius:6px;padding:2px 8px;color:#fff}
 .cap{position:absolute;bottom:0;left:0;right:0;padding:8px 12px;font-size:13px;background:linear-gradient(transparent,rgba(0,0,0,.8))}
 .empty{color:var(--mute);font-size:14px}
 .tlwrap{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 10px 12px}
@@ -222,13 +226,56 @@ function render(s) {
   // monitor: the finished video, else the newest picture
   const mon = document.getElementById("mon");
   if (s.state === "done" && s.video && !shownVideo) {
-    shownVideo = true;
+    shownVideo = true; LV.on = false;
     mon.innerHTML = `<video src="${base}/video" controls playsinline preload="metadata"></video><span class="badge done">FINAL</span>`;
-  } else if (!shownVideo) {
+  } else if (!shownVideo && s.state === "working" && s.live) {
+    liveFeed(s.live);
+  } else if (!shownVideo && !LV.on) {
     let newest = null, cap = "";
     for (const it of s.items || []) if ((it.images || []).length) { newest = it.images[it.images.length - 1]; cap = it.title; }
     if (newest) mon.innerHTML = `<img src="${img(newest)}" alt=""><span class="badge">LIVE</span><div class="cap">${esc(cap)}</div>`;
   }
+}
+
+// 🎨 2.28: the video as it is drawn: every frame comes as it is made, and the part drawn so far plays in a loop
+const LV = {on: false, frames: [], next: 0, top: -1, busy: false, i: 0, st: null, last: 0};
+function liveFeed(st) {
+  LV.st = st; LV.top = st.k;
+  if (!LV.on) {
+    LV.on = true;
+    document.getElementById("mon").innerHTML = `<canvas id="lc"></canvas><span class="badge live">LIVE</span>` +
+      `<span class="livestat" id="lstat"></span><div class="cap" id="lcap"></div>`;
+    requestAnimationFrame(play);
+  }
+  if (!LV.busy) loadFrames();
+}
+async function loadFrames() {
+  LV.busy = true;
+  while (LV.next <= LV.top) {
+    const k = LV.next, im = new Image();
+    im.src = `${base}/live/${k}.jpg`;
+    try { await im.decode(); LV.frames.push(im); } catch (e) {}
+    LV.next++;
+  }
+  LV.busy = false;
+}
+function play(t) {
+  if (!LV.on) return;
+  if (LV.frames.length && t - LV.last >= 40) {          // 25 images a second, like the video itself
+    LV.last = t;
+    if (LV.i >= LV.frames.length) LV.i = Math.max(0, LV.frames.length - 75);   // loop the last 3 seconds drawn
+    const im = LV.frames[LV.i++], c = document.getElementById("lc");
+    if (c) {
+      if (c.width !== im.naturalWidth) { c.width = im.naturalWidth; c.height = im.naturalHeight; }
+      c.getContext("2d").drawImage(im, 0, 0);
+    }
+    const st = LV.st || {}, n = st.n || 1, got = LV.frames.length;
+    const cap = document.getElementById("lcap"), lst = document.getElementById("lstat");
+    if (cap) cap.textContent = got >= n ? "✓ الرسم كمل: توّا الطبقات، والفيديو النهائي يجي هوني" :
+      `🎨 يترسم توّا: ${got} تصويرة من ${n} (${(got / 25).toFixed(1)} من ${(n / 25).toFixed(1)} ثانية)`;
+    if (lst) lst.textContent = `رسم كامل ${st.drawn ?? 0} · حركة الوجه ${st.motion ?? 0} · من جيرانها ${st.made ?? 0}`;
+  }
+  requestAnimationFrame(play);
 }
 
 async function tick() {
@@ -281,7 +328,7 @@ async function teamTick() {
     if (r.status === 404) { document.getElementById("team").style.display = "none"; return; }
     if (r.ok) { d = await r.json(); const k = JSON.stringify(d); if (k !== teamLast) { teamLast = k; renderTeam(d); } }
   } catch (e) {}
-  teamT = setTimeout(teamTick, d && d.busy || Date.now() - sentAt < 8000 ? 2500 : 12000);
+  teamT = setTimeout(teamTick, d && d.busy || Date.now() - sentAt < 8000 ? 2500 : LV.on ? 5000 : 12000);
 }
 async function answer(n, y, b) {
   b.disabled = true;

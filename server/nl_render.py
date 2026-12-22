@@ -360,9 +360,29 @@ if __name__ == "__main__":
     print("PLAN", int(draw.sum()), "to draw,", int(mid.sum()), "made from their neighbours", flush=True)
     pend = []; last = None; lastk = -1; made = 0
 
+    LIVE = os.environ.get("NL_LIVE", "")       # 2.28: each frame, small, for the stages page (the video grows as it is drawn)
+    if LIVE:
+        os.makedirs(LIVE, exist_ok=True)
+    _sc = 640.0 / max(W, H); LSZ = (int(W * _sc) // 2 * 2, int(H * _sc) // 2 * 2)
+
+    def live(o, k):
+        try:
+            sm = cv2.resize(o, LSZ, interpolation=cv2.INTER_AREA)
+            ok_, buf = cv2.imencode(".jpg", sm, [cv2.IMWRITE_JPEG_QUALITY, 72])
+            tmp = os.path.join(LIVE, "f.part")
+            open(tmp, "wb").write(buf.tobytes()); os.replace(tmp, os.path.join(LIVE, f"{k:05d}.jpg"))
+            st = {"k": k, "n": n, "t": round(time.time() - t0, 1), "drawn": RU["drawn"], "motion": RU["fresh"], "made": made}
+            open(tmp, "w").write(json.dumps(st)); os.replace(tmp, os.path.join(LIVE, "state.json"))
+        except Exception:  # noqa: BLE001  the page is a bonus: the video goes on
+            pass
+
     def write(o, k):
         global enc
         enc.stdin.write(o.tobytes())
+        if LIVE:
+            live(o, k)
+        if k and k % 50 == 0:
+            print(f"STAT {k} {n} {round(time.time() - t0)} {RU['drawn']} {RU['fresh']} {made} {skipped}", flush=True)
         if PV and k == PV - 1:
             enc.stdin.close(); enc.wait()
             print(f"PREVIEW_READY {PV}", flush=True)

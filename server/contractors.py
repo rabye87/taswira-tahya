@@ -284,6 +284,18 @@ def busy():
     return _busy.locked()
 
 
+def live_line(db, jid, text):
+    """2.28: while a video is drawn, the measurer says on its page how it goes (the engine's own numbers, no model)."""
+    _turn(db, "live-" + str(jid), "measurer", text, video=jid)
+
+
+def video_talk(db, jid, talk):
+    """2.28: the agents' talk about a finished video goes on that video's page too, each line under its own name."""
+    for w, t in talk or []:
+        if t:
+            _turn(db, "review-" + str(jid), w if w in WHO else "team", t, video=jid)
+
+
 def _turn(db, tid, who, text, video=None):
     with _L:
         d = load(db)
