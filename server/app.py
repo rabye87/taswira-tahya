@@ -7,7 +7,7 @@ import os
 import urllib.request
 from pathlib import Path
 
-COMMIT = "30036eb"
+COMMIT = "aefbf10"
 REPO = "https://raw.githubusercontent.com/rabye87/taswira-tahya"
 FILES = {
     "bot_sender.py": "8e691db800c30eeff4d29afb7184a6d9202a3c308246619eae5676ba24d3da3c",
@@ -22,11 +22,11 @@ FILES = {
     "director_agent.py": "99c64cb6bb651e6e61cf06cc6ac815ca7990a7e4c4033d083981e45ce78538f4",
     "open_agent.py": "0c4cc107fafa563d049a620d53fcf7a1f5ddec45e6194e93a04dc0167be7fa24",
     "agents_team.py": "09815e95a171e9201a0a1757929ed17002661a5553e81f92d770eaa86257f569",
-    "contractors.py": "2d3835209cae9d5dd56b006265d828d83f2fc2724e524b21659577ce2b4eeadb",
-    "neural_lipsync.py": "80b5663252406d66ca44dc489a56445093e58b9f53065bbb1061e7b4a3e6b873",
+    "contractors.py": "5eaa2a9db02c30d0680e8cdc6e2abc74e0c72bc28c2a6d82d558514081ce6db3",
+    "neural_lipsync.py": "1a01d608698e1af0a26ddd8b72080f07b6d23bd781e377e55eba771ef4c88ce7",
     "nl_phones.py": "e0527187bc65642f7ab1fca9b89fccb21da9292f53f6e2d52cf9afc12f97041f",
     "nl_lp.py": "a6218592cf96987368655718793ecf1d76df5e73a51eec86d9923e1b309fffaf",
-    "nl_render.py": "af72d2d70f2dd158112f2243488cd2d58e1799e0bce804d10ed85ab37618937e",
+    "nl_render.py": "4bb822574e50b05299d9ff99a3bc2277270c1fb922f78cbdabc86ec9cdb0640f",
     "nl_finish.py": "51f78297ed9352e204df309d2211b8e4a2ed2a04ef3470cc68013e81b01495e9",
     "nl_bank.py": "3ecae007fdc22157f231b311e060f4dab9cda17e883a130583dd6c0870bcd0a0",
     "nl_warp.py": "90631e054ee4b548e6b63adc79ac68af71f78b36f9d6f17ba3ad652f4ad36797",
