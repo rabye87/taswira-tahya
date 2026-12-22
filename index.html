@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>تصويرة تحيا</title>
 <meta name="description" content="حوّل تصويرة لفيديو يحكي، يقلّد، ولا موديل 3D. يخدم على التلفون.">
-<meta name="theme-color" content="#0f1117">
+<meta name="theme-color" content="#0b0b0d">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/favicon-64.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -14,55 +14,98 @@
 <script src="https://telegram.org/js/telegram-web-app.js" async></script>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.4 3-5.5 6-5.5s5.4 2.1 6 5.5"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 14.6c2.3.3 4 2 4.5 4.6"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H10l2 2.5h6.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12z"/></symbol>
+    <symbol id="i-lips" viewBox="0 0 24 24"><path d="M2.5 12c2.5-3.6 5-5.3 7-5.3 1 0 1.7.6 2.5.6s1.5-.6 2.5-.6c2 0 4.5 1.7 7 5.3-2.6 3.6-5.8 5.3-9.5 5.3S5.1 15.6 2.5 12z"/><path d="M2.5 12h19"/></symbol>
+    <symbol id="i-talk" viewBox="0 0 24 24"><circle cx="10" cy="8.5" r="4"/><path d="M3 21c.8-4 3.6-6.3 7-6.3s6.2 2.3 7 6.3"/><path d="M18 6.5c1 1 1.5 2.1 1.5 3.4S19 12.3 18 13.3M20.5 4c1.6 1.6 2.4 3.6 2.4 5.9s-.8 4.3-2.4 5.9"/></symbol>
+    <symbol id="i-mirror" viewBox="0 0 24 24"><rect x="2.5" y="5" width="8" height="14" rx="2.5"/><rect x="13.5" y="5" width="8" height="14" rx="2.5"/><path d="M6.5 15c.8-1 1.6-1 2.4 0M15.1 15c.8-1 1.6-1 2.4 0"/></symbol>
+    <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 2.8 20.5 7.5v9L12 21.2l-8.5-4.7v-9z"/><path d="M3.5 7.5 12 12.2l8.5-4.7M12 12.2v9"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5"/><path d="M5 12.5V19a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-6.5"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M20.5 3.5 3 10.5l7 2.8 2.8 7z"/><path d="m10 13.3 4-4"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 6.5h16M9.5 6.5V4h5v2.5M6.5 6.5l1 13.5h9l1-13.5"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 1-2.3-5.6L20 7.7"/><path d="M20 3.5v4.2h-4.2"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3c.6 4.3 2.7 6.4 7 7-4.3.6-6.4 2.7-7 7-.6-4.3-2.7-6.4-7-7 4.3-.6 6.4-2.7 7-7z"/><path d="M19 15.5c.25 1.6 1 2.3 2.5 2.5-1.5.25-2.25 1-2.5 2.5-.25-1.5-1-2.25-2.5-2.5 1.5-.2 2.25-.9 2.5-2.5z"/></symbol>
+    <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H4.5c0 3 1.5 4.5 3.7 4.8M16 6h3.5c0 3-1.5 4.5-3.7 4.8M12 13v4M8.5 20.5h7M10 17h4"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.8-8.8M16.5 6.5l2.5 2.5M14 9l2 2"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.5 1.6A3.8 3.8 0 0 1 17.5 18.5z"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5 10-11"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
+  </defs>
+</svg>
   <header class="top">
-    <img src="icons/icon-192.png" alt="">
-    <h1>تصويرة تحيا</h1>
-    <button class="iconbtn hidden" id="openTeam" aria-label="الفريق">🏗️</button>
-    <button class="iconbtn" id="openHist" aria-label="اللي عملتهم">🗂️<span class="badge hidden" id="histCount"></span></button>
-    <button class="iconbtn" id="openSet" aria-label="الإعدادات">⚙️</button>
+    <span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9"/><path d="M6.5 16c3-4.2 5.6-6.1 7.7-6.1 1 0 1.3.6 1.8.6s.8-.6 1.8-.6c2.1 0 4.7 1.9 7.7 6.1-3 4.1-6.2 6.1-9.5 6.1S9.5 20.1 6.5 16z"/><path d="M6.5 16h19"/></svg></span>
+    <div class="brand"><h1>تصويرة تحيا</h1><small>استوديو الفم والصوت</small></div>
+    <div class="net" id="net"><i></i><span>متصل</span></div>
   </header>
 
-  <div class="net" id="net"><i></i><span>متصل</span></div>
+  <section class="hero" id="hero">
+    <p class="eyebrow">ابدا من هوني</p>
+    <h2>شنوّة نعملو اليوم؟</h2>
+    <div class="shorts">
+      <button class="sc main" data-sc="sync"><svg class="ico" aria-hidden="true"><use href="#i-lips"/></svg><b>فيديو يحكي بصوت جديد</b><small>فيديو + صوت ← الفم يمشي مع الكلام</small></button>
+      <button class="sc" data-sc="rec"><svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg><b>سجّل صوت</b></button>
+      <button class="sc" data-sc="talk"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg><b>تصويرة تحكي</b></button>
+      <button class="sc" data-sc="lite"><svg class="ico" aria-hidden="true"><use href="#i-bolt"/></svg><b>سريع بلا نت</b></button>
+      <button class="sc" data-sc="hist"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg><b>آخر خدماتي</b></button>
+    </div>
+  </section>
+
 
   <div class="banner hidden" id="installBar">
-    <p>📲 ثبّت التطبيق على تلفونك باش يتحل كيف أي تطبيق ويخدم حتى بلا كونكسيون.</p>
+    <svg class="ico lead" aria-hidden="true"><use href="#i-phone"/></svg><p>ثبّت التطبيق على تلفونك باش يتحل كيف أي تطبيق ويخدم حتى بلا كونكسيون.</p>
     <button class="pill" id="installBtn">ثبّت</button>
   </div>
 
   <div class="card hidden" id="outbox">
-    <p class="lbl">📥 الخدمات اللي تستنى <span class="muted" id="outboxHint"></span></p>
+    <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg> الخدمات اللي تستنى <span class="muted" id="outboxHint"></span></p>
     <div id="jobs"></div>
   </div>
 
   <section id="form">
+    <p class="sec">كل الأوضاع</p>
     <div class="modes" id="modes"></div>
     <p class="tip" id="modeTip"></p>
     <div class="banner hidden" id="tokHint">
-      <p>🔑 الموديلات الكبار يخدمو على GPU بلاش ومحدود، وبلا مفتاح الكوطة توفى بالفيسع. حطّ مفتاح Hugging Face (بلاش) باش يخدمو.</p>
+      <svg class="ico lead" aria-hidden="true"><use href="#i-key"/></svg><p>الموديلات الكبار يخدمو على GPU بلاش ومحدود، وبلا مفتاح الكوطة توفى بالفيسع. حطّ مفتاح Hugging Face (بلاش) باش يخدمو.</p>
       <button class="pill" id="tokHintBtn">حطّو</button>
     </div>
     <div class="seg" id="qualSeg">
-      <button data-q="best"><b>🏆 أحلى نتيجة</b><small>يصلّحو ويتعلّمو حتى تطلع طبيعية، في الخفاء</small></button>
-      <button data-q="fast"><b>⚡ سريع</b><small>أول موديل يخدم</small></button>
+      <button data-q="best"><b><svg class="ico" aria-hidden="true"><use href="#i-trophy"/></svg> أحلى نتيجة</b><small>يصلّحو ويتعلّمو حتى تطلع طبيعية، في الخفاء</small></button>
+      <button data-q="fast"><b><svg class="ico" aria-hidden="true"><use href="#i-bolt"/></svg> سريع</b><small>أول موديل يخدم</small></button>
     </div>
 
     <div class="card" id="imgCard">
-      <p class="lbl">📷 تصويرة شخص <span class="muted">الوجه يبان مليح وقدّام</span></p>
-      <button class="pick" id="pickImg"><span class="ic">📷</span><span>اضغط واختار تصويرة ولا صوّر</span></button>
+      <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg> تصويرة شخص <span class="muted">الوجه يبان مليح وقدّام</span></p>
+      <button class="pick" id="pickImg"><span class="ic"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></span><span>اضغط واختار تصويرة ولا صوّر</span></button>
       <input id="img" type="file" accept="image/*" class="hidden">
     </div>
 
     <div class="card hidden" id="vidCard">
       <p class="lbl" id="vidLbl"></p>
-      <button class="pick" id="pickVid"><span class="ic">🎬</span><span>اضغط واختار فيديو</span></button>
+      <button class="pick" id="pickVid"><span class="ic"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></span><span>اضغط واختار فيديو</span></button>
       <input id="vid" type="file" accept="video/*" class="hidden">
     </div>
 
     <div class="card" id="audioCard">
-      <p class="lbl">🎙️ الكلام <span class="muted" id="audInfo">حتى 30 ثانية</span></p>
+      <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg> الكلام <span class="muted" id="audInfo">حتى 30 ثانية</span></p>
       <div class="row">
-        <button class="btn ghost sm" id="recBtn">🎙️ سجّل صوتك</button>
-        <button class="btn ghost sm" id="audBtn">📁 ملف صوت</button>
+        <button class="btn ghost sm" id="recBtn"><svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg> سجّل صوتك</button>
+        <button class="btn ghost sm" id="audBtn"><svg class="ico" aria-hidden="true"><use href="#i-file"/></svg> ملف صوت</button>
       </div>
       <div class="meter hidden" id="recMeter"><i></i></div>
       <input id="aud" type="file" accept="audio/*,video/*" class="hidden">
@@ -70,7 +113,7 @@
     </div>
 
     <div class="card hidden" id="liteCard">
-      <p class="lbl">👄 قوّة حركة الفم <span class="muted" id="strVal">عادي</span></p>
+      <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-lips"/></svg> قوّة حركة الفم <span class="muted" id="strVal">عادي</span></p>
       <input class="range" id="strength" type="range" min="0.6" max="1.6" step="0.1" value="1">
     </div>
   </section>
@@ -82,38 +125,43 @@
     <p class="msg" id="pMsg"></p>
     <canvas class="prevc hidden" id="pCanvas"></canvas>
     <div class="row">
-      <button class="btn ghost sm" id="pBg">📥 كمّل وحدك، نرجعلك</button>
-      <button class="btn ghost sm" id="pCancel">✖️ بطّل</button>
+      <button class="btn ghost sm" id="pBg"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg> كمّل وحدك، نرجعلك</button>
+      <button class="btn ghost sm" id="pCancel"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg> بطّل</button>
     </div>
   </section>
 
   <section class="card result hidden" id="result">
-    <p class="lbl">✅ <span id="rTitle">كمل!</span> <span class="muted" id="rWho"></span></p>
+    <p class="lbl"><span id="rTitle">كمل!</span> <span class="muted" id="rWho"></span></p>
     <div id="rMedia"></div>
     <p class="warnline hidden" id="rWarn"></p>
     <div class="cands hidden" id="rCands"></div>
-    <details class="jlog hidden" id="rLog"><summary>📋 شنوّة صار خطوة بخطوة</summary><ol></ol></details>
+    <details class="jlog hidden" id="rLog"><summary>شنوّة صار خطوة بخطوة</summary><ol></ol></details>
     <div class="acts">
-      <button class="btn sm" id="rSave">⬇️ نزّل</button>
-      <button class="btn ghost sm" id="rShare">📤 بارتاجي</button>
-      <button class="btn ghost sm hidden" id="rBot">📨 للبوت</button>
-      <button class="btn ghost sm" id="rNew">✨ جديد</button>
+      <button class="btn sm" id="rSave"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> نزّل</button>
+      <button class="btn ghost sm" id="rShare"><svg class="ico" aria-hidden="true"><use href="#i-share"/></svg> بارتاجي</button>
+      <button class="btn ghost sm hidden" id="rBot"><svg class="ico" aria-hidden="true"><use href="#i-send"/></svg> للبوت</button>
+      <button class="btn ghost sm" id="rNew"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg> جديد</button>
     </div>
     <p class="small muted hidden" id="rTgNote"></p>
   </section>
 
   <div class="dock" id="dock">
-    <button class="btn" id="go" disabled>✨ ابدا</button>
-    <small id="goHint"></small>
+    <div class="go-wrap"><button class="btn" id="go" disabled>ابدا</button><small id="goHint"></small></div>
+    <nav class="tabbar" aria-label="القائمة">
+      <button class="tab on" id="tabHome"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg><span>الرئيسية</span></button>
+      <button class="tab" id="openHist"><svg class="ico" aria-hidden="true"><use href="#i-folder"/></svg><span>خدماتي</span><span class="badge hidden" id="histCount"></span></button>
+      <button class="tab hidden" id="openTeam"><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg><span>الفريق</span></button>
+      <button class="tab" id="openSet"><svg class="ico" aria-hidden="true"><use href="#i-gear"/></svg><span>الإعدادات</span></button>
+    </nav>
   </div>
 
   <!-- history -->
   <div class="sheet" id="histSheet"><div class="panel">
     <div class="grab"></div>
-    <h2>🗂️ اللي عملتهم <button class="iconbtn x" data-close>✕</button></h2>
+    <h2><svg class="ico" aria-hidden="true"><use href="#i-folder"/></svg> خدماتي <button class="iconbtn x" data-close aria-label="سكّر"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></h2>
     <div class="tabs hidden" id="histTabs">
-      <button data-t="srv" class="on">☁️ في سرفارك<small>ما يتفسخو كان كي تفسخهم</small></button>
-      <button data-t="phone">📱 في التلفون<small>حتى بلا كونكسيون</small></button>
+      <button data-t="srv" class="on"><svg class="ico" aria-hidden="true"><use href="#i-cloud"/></svg> في سرفارك<small>ما يتفسخو كان كي تفسخهم</small></button>
+      <button data-t="phone"><svg class="ico" aria-hidden="true"><use href="#i-phone"/></svg> في التلفون<small>حتى بلا كونكسيون</small></button>
     </div>
     <div id="srvPane" class="hidden">
       <div id="srvNow"></div>
@@ -129,63 +177,63 @@
   <!-- 💬 the team: the dialogue box of the production and editing engine -->
   <div class="sheet" id="teamSheet"><div class="panel">
     <div class="grab"></div>
-    <h2>🏗️ الفريق <button class="iconbtn x" data-close>✕</button></h2>
-    <p class="small muted">أربعة agents يخدمو على محرّك الإنتاج والمونتاج. قلّهم شنوّة يعملو ولا يزيدو: يتناقشو قدّامك، وما يتبدّل شي بلا «✅ موافق» متاعك.</p>
+    <h2><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg> الفريق <button class="iconbtn x" data-close aria-label="سكّر"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></h2>
+    <p class="small muted">أربعة agents يخدمو على محرّك الإنتاج والمونتاج. قلّهم شنوّة يعملو ولا يزيدو: يتناقشو قدّامك، وما يتبدّل شي بلا «موافق» متاعك.</p>
     <div class="roster" id="tRoster"></div>
     <div class="talk" id="tTalk"></div>
     <p class="small typing" id="tTyping"></p>
     <div class="props" id="tProps"></div>
     <div class="ask">
       <textarea id="tSay" maxlength="600" rows="2" placeholder="مثلاً: الفم يحلّ شويّة، ولا: زيدو ترجمة بالعربي تحت الفيديو"></textarea>
-      <button class="btn sm" id="tSend">ابعث</button>
+      <button class="btn sm" id="tSend"><svg class="ico" aria-hidden="true"><use href="#i-send"/></svg> ابعث</button>
     </div>
   </div></div>
 
   <!-- a video kept on the server -->
   <div class="sheet" id="srvSheet"><div class="panel viewer">
     <div class="grab"></div>
-    <h2><span id="kTitle"></span> <button class="iconbtn x" data-close>✕</button></h2>
+    <h2><span id="kTitle"></span> <button class="iconbtn x" data-close aria-label="سكّر"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></h2>
     <div id="kMedia"></div>
     <p class="small muted" id="kMeta"></p>
     <div class="acts">
-      <button class="btn sm" id="kSave">⬇️ نزّل</button>
-      <button class="btn ghost sm" id="kAgain">🔁 عاود</button>
-      <button class="btn ghost sm" id="kDel">🗑️ افسخ</button>
+      <button class="btn sm" id="kSave"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> نزّل</button>
+      <button class="btn ghost sm" id="kAgain"><svg class="ico" aria-hidden="true"><use href="#i-redo"/></svg> عاود</button>
+      <button class="btn ghost sm" id="kDel"><svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg> افسخ</button>
     </div>
   </div></div>
 
   <!-- viewer -->
   <div class="sheet" id="viewSheet"><div class="panel viewer">
     <div class="grab"></div>
-    <h2><span id="vTitle"></span> <button class="iconbtn x" data-close>✕</button></h2>
+    <h2><span id="vTitle"></span> <button class="iconbtn x" data-close aria-label="سكّر"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></h2>
     <div id="vMedia"></div>
     <div class="cands hidden" id="vCands"></div>
-    <details class="jlog hidden" id="vLog"><summary>📋 شنوّة صار خطوة بخطوة</summary><ol></ol></details>
+    <details class="jlog hidden" id="vLog"><summary>شنوّة صار خطوة بخطوة</summary><ol></ol></details>
     <p class="small muted" id="vMeta"></p>
     <div class="acts">
-      <button class="btn sm" id="vSave">⬇️ نزّل</button>
-      <button class="btn ghost sm" id="vShare">📤 بارتاجي</button>
-      <button class="btn ghost sm hidden" id="vBot">📨 للبوت</button>
-      <button class="btn ghost sm" id="vDel">🗑️ امسح</button>
+      <button class="btn sm" id="vSave"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> نزّل</button>
+      <button class="btn ghost sm" id="vShare"><svg class="ico" aria-hidden="true"><use href="#i-share"/></svg> بارتاجي</button>
+      <button class="btn ghost sm hidden" id="vBot"><svg class="ico" aria-hidden="true"><use href="#i-send"/></svg> للبوت</button>
+      <button class="btn ghost sm" id="vDel"><svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg> امسح</button>
     </div>
   </div></div>
 
   <!-- settings -->
   <div class="sheet" id="setSheet"><div class="panel">
     <div class="grab"></div>
-    <h2>⚙️ الإعدادات <button class="iconbtn x" data-close>✕</button></h2>
+    <h2><svg class="ico" aria-hidden="true"><use href="#i-gear"/></svg> الإعدادات <button class="iconbtn x" data-close aria-label="سكّر"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></h2>
     <label class="field">
-      <p class="lbl">🔑 مفتاح Hugging Face <span class="muted">يزيد الكوطة البلاش</span></p>
+      <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-key"/></svg> مفتاح Hugging Face <span class="muted">يزيد الكوطة البلاش</span></p>
       <input id="tok" type="password" placeholder="hf_..." autocomplete="off" spellcheck="false">
       <p class="small muted">الموديلات الكبار ياكلو الكوطة البلاش بالفيسع. اعمل حساب بلاش في huggingface.co، ادخل Settings ← Access Tokens ← Create new token، اختار Fine-grained وعلّم Make calls to Inference Providers، وحطّو هوني. يتخزّن في تلفونك برك وما يتبعث كان لـ Hugging Face.</p>
     </label>
     <label class="field">
-      <p class="lbl">🤖 مفتاح Google Gemini <span class="muted">دماغ العون والأستاذ، بلاش</span></p>
+      <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-key"/></svg> مفتاح Google Gemini <span class="muted">دماغ العون والأستاذ، بلاش</span></p>
       <input id="gkey" type="password" placeholder="AIza..." autocomplete="off" spellcheck="false">
       <p class="small muted">حلّ aistudio.google.com بحساب Google متاعك، اضغط Get API key ← Create API key، انسخو وحطّو هوني. يتخزّن في تلفونك برك وما يتبعث كان لـ Google. ما تبعثو لحد.</p>
     </label>
     <div class="note">
-      <b>📴 شنوّة يخدم بلا كونكسيون؟</b>
+      <b>شنوّة يخدم بلا كونكسيون؟</b>
       <ul>
         <li>التطبيق يتحل، وتتفرّج وتنزّل وتبارتاجي اللي عملتهم قبل.</li>
         <li>«يحكي خفيف» يخدم كامل على التلفون.</li>
@@ -194,34 +242,34 @@
     </div>
     <div class="kv"><span>البلاصة المستعملة</span><span id="sUse">—</span></div>
     <div class="kv"><span>عدد اللي عملتهم</span><span id="sCount">—</span></div>
-    <label class="kv"><span>⬇️ نزّل الفيديو وحدو كي يكمل</span><input type="checkbox" id="autoSave"></label>
+    <label class="kv"><span>نزّل الفيديو وحدو كي يكمل</span><input type="checkbox" id="autoSave"></label>
     <div class="pgpu" id="bot">
-      <p class="lbl">📨 سرفارك: Rabyebot و🖥️ محرّك الفيديو <span class="muted">يبعثلك الفيديو في Telegram، ويعمل الفيديو كي يوفى الـ GPU البلاش</span></p>
+      <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-cloud"/></svg> سرفارك: Rabyebot ومحرّك الفيديو <span class="muted">يبعثلك الفيديو في Telegram، ويعمل الفيديو كي يوفى الـ GPU البلاش</span></p>
       <input id="botUrl" type="url" placeholder="https://...hf.space" autocomplete="off" spellcheck="false" dir="ltr">
       <label class="kv"><span>ابعثلي كل فيديو كي يكمل</span><input type="checkbox" id="botOn"></label>
-      <label class="kv"><span>🪶 خفيف: الفيديو يتعمل الكل في سرفارك، والتلفون يرتاح</span><input type="checkbox" id="srvLight" checked></label>
-      <div class="row"><button class="pill ghost" id="botTest">🔎 ثبّت في السيرفر</button></div>
+      <label class="kv"><span>خفيف: الفيديو يتعمل الكل في سرفارك، والتلفون يرتاح</span><input type="checkbox" id="srvLight" checked></label>
+      <div class="row"><button class="pill ghost" id="botTest">ثبّت في السيرفر</button></div>
       <p class="small" id="botState"></p>
       <p class="small muted">السيرفر الصغير اللي فيه مفتاح البوت، في حساب Hugging Face متاعك. المفتاح يقعد غادي برك، موش في التطبيق. الفيديو يمشي كان ليك انت، حتى 50 MB.</p>
     </div>
     <div class="pgpu" id="pg">
-      <p class="lbl">🎮 GPU التلفون <span class="muted">الفيديو يتعمل على تلفونك، بلا كوطة</span></p>
+      <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-phone"/></svg> GPU التلفون <span class="muted">الفيديو يتعمل على تلفونك، بلا كوطة</span></p>
       <p class="small" id="pgState">نثبّتو في تلفونك...</p>
       <div class="pgbar hidden" id="pgBar"><i></i></div>
       <label class="kv hidden" id="pgAutoRow"><span>خلّيه يخدم مرتاح مع «أحلى نتيجة»</span><input type="checkbox" id="pgAuto"></label>
-      <div class="row"><button class="pill" id="pgGet" disabled>⬇️ حمّل الموديل (172 MB، مرّة برك)</button> <button class="pill ghost hidden" id="pgDel">🗑️ نحّيه</button></div>
+      <div class="row"><button class="pill" id="pgGet" disabled>حمّل الموديل (172 MB، مرّة برك)</button> <button class="pill ghost hidden" id="pgDel">نحّيه</button></div>
       <p class="small muted">موديل Ampixa talkinghead (رخصة Apache-2.0). كل ملف يتثبّت فيه قبل ما يتخزّن، والتصاور والصوت ما يخرجوش من تلفونك. خيرلك بالـ Wi-Fi.</p>
     </div>
-    <div class="kv"><span>🤖 دماغ العون والأستاذ</span><select id="sBrain" class="brain"></select></div>
-    <div class="kv"><span>🧠 اللي تعلّمو التطبيق</span><span><span id="sLearn">—</span> <button class="pill ghost" id="sLearnReset">ابدا من جديد</button></span></div>
-    <div class="board hidden" id="sBoard"><p class="lbl">🏅 لوحة المكافآت <span class="muted">كل موديل وكل تصليح ياخذ نقاط على قدّ ما نجح</span></p><div id="sBoardRows"></div></div>
+    <div class="kv"><span>دماغ العون والأستاذ</span><select id="sBrain" class="brain"></select></div>
+    <div class="kv"><span>اللي تعلّمو التطبيق</span><span><span id="sLearn">—</span> <button class="pill ghost" id="sLearnReset">ابدا من جديد</button></span></div>
+    <div class="board hidden" id="sBoard"><p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-trophy"/></svg> لوحة المكافآت <span class="muted">كل موديل وكل تصليح ياخذ نقاط على قدّ ما نجح</span></p><div id="sBoardRows"></div></div>
     <ul class="lessons small muted hidden" id="sLessons"></ul>
     <div class="kv"><span>النسخة</span><span id="sVer"></span></div>
-    <div class="kv"><span>آخر الأخطاء <span class="muted small" id="sErrN"></span></span><button class="pill ghost" id="sErrCopy">📋 انسخهم</button></div>
+    <div class="kv"><span>آخر الأخطاء <span class="muted small" id="sErrN"></span></span><button class="pill ghost" id="sErrCopy">انسخهم</button></div>
     <pre class="errbox hidden" id="sErrBox"></pre>
     <div class="row" style="margin-top:12px">
-      <button class="btn ghost sm" id="sWarm">🔄 شوف كان فما نسخة جديدة</button>
-      <button class="btn ghost sm" id="sClear">🗑️ امسح الكل</button>
+      <button class="btn ghost sm" id="sWarm"><svg class="ico" aria-hidden="true"><use href="#i-redo"/></svg> شوف كان فما نسخة جديدة</button>
+      <button class="btn ghost sm" id="sClear"><svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg> امسح الكل</button>
     </div>
   </div></div>
 
