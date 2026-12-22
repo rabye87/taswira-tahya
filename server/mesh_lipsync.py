@@ -680,8 +680,10 @@ def render(db, fid, timeline, voice, out, fps, offset=0, gain=1.35, progress=Non
     nt = face.neutral()
     want = nt + delta
     want[:, 0] = np.maximum(want[:, 0], nt[0] * 0.6)
-    pick = choose(face, want, clip["yaw"])
     max_open = face.range_open()
+    if max_open > 0:      # 2.21: no wider than real pictures of this mouth show; a painted inside looks fake
+        want[:, 0] = np.minimum(want[:, 0], max_open * 1.08)
+    pick = choose(face, want, clip["yaw"])
 
     W, H = info["w"], info["h"]
     tmpv = out + ".v.mp4"
@@ -714,8 +716,6 @@ def render(db, fid, timeline, voice, out, fps, offset=0, gain=1.35, progress=Non
                 dst[KI[i]] = now[KI[i]] if i in (205, 425, 50, 280, 36, 266, 203, 423, 187, 411) else dst[KI[i]]
             crop = unjpeg(face.crops[r])
             moved = mesh_warp(crop, src_c, dst)
-            if g_want > max_open * 1.1 and dy > 2:
-                moved = mouth_inside(moved, dst, g_want * IOD)
             now_crop = cv2.warpAffine(frame, M, (CW, CH), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
             m = lower_mask(now, dst)
             moved = colour_to(moved, now_crop, m)

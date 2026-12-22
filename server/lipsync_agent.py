@@ -678,8 +678,10 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
             cands.append([sc, pc, "cpu", mc, glc])
             log.append(f"cpu: {sc}")
             st.set("cpu", "🖥️ محرّك الـ CPU" if best is None else "🖥️ الـ agent يجرّب محرّك الـ CPU",
-                   "" if best is None else ("الـ CPU طلع أحسن، خلّيناه" if sc > best[0] else "LatentSync أحسن، خلّيناه"),
-                   state="done" if best is None else "fix", nums={"CPU": sc} if best is None else {"GPU": best[0], "CPU": sc},
+                   "" if best is None else ("الـ CPU طلع أحسن، خلّيناه" if sc > best[0] else
+                                            ("المحرّك بالكود أحسن، خلّيناه" if best[2] == "code" else "LatentSync أحسن، خلّيناه")),
+                   state="done" if best is None else "fix",
+                   nums={"CPU": sc} if best is None else {("بالكود" if best[2] == "code" else "GPU"): best[0], "CPU": sc},
                    images=[st.img("cpu", chart_img(mc, x, 25.0, pc))])
         except Exception as e:  # noqa: BLE001
             log.append("cpu failed: " + str(e)[:160])
