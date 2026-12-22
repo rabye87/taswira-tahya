@@ -7,17 +7,18 @@ import os
 import urllib.request
 from pathlib import Path
 
-COMMIT = "dc5aea9"
+COMMIT = "b931668"
 REPO = "https://raw.githubusercontent.com/rabye87/taswira-tahya"
 FILES = {
-    "bot_sender.py": "700fa920e3a7caaa5ea97dc315dee7eb5b10f3df1977b383d9c9162916e3c940",
+    "bot_sender.py": "3e3de9307f806906e4fbbbfab19b4cfbe9dcfd59d8dce21c95d2523058633b3f",
     "lipsync.py": "88f5ca97076cfbf051a3c91229b9af7070bb176bc1bc93696beea8d3b678e8d2",
     "latentsync_remote.py": "3d77ea82d16abc660eb65c6881906e8ac8d0a8e6254e162723b1317b9b1be40a",
-    "lipsync_agent.py": "096d3b81ef773a2964525a264e758c698154eb31af5470bde6651d1bcbba92c9",
-    "mesh_lipsync.py": "685308fcce1b3f24942bf16c282715f7acb8d5fa204934430ea3dce9155a072c",
-    "watch_learn.py": "22f1b917f986dc18782d44d4ab3d8eb619d0530ad0ed581f8928ed33481d2512",
+    "lipsync_agent.py": "34f624adf86883e6f7113bf9b133bbe1460030b3ff26cf256b1387f8e0bbe245",
+    "mesh_lipsync.py": "ad3e16a455ba12ab4dfa5acc78c1e8bc1b395385c93dafa31d0af8648ae46647",
+    "watch_learn.py": "b00838c9e523ea5388aa90c097ec9ba01169f1b4f0d22a42d72d7073f4cfdfdc",
     "vault.py": "3eb85483a8448f6586ff8609edb03a05085bfe430a98303bd7f208c187acf845",
-    "brain_report.py": "a779bef30b983f05e3f3b421c42048b714573774e9db4cc25c1f8e91c3b3913a",
+    "brain_report.py": "b00ac1dd49f3bcdcf5eb39fe694ea9899476ef274bb9469bf45ce1691962de88",
+    "self_tune.py": "95410fb174c5aa6e6a76004d67010ef8b778654797e08ea3bbae1dea058025cd",
     "Cairo-Bold.ttf": "cad8564334938a5867e2b8200e9b882067811bc09e26314f2d3aa95ccfe54015",
     "watch.html": "4cc3adbf15ce1e20657b7dec192e6bcb34e5ec9541025cd2fd05b4490d994712",
 }
