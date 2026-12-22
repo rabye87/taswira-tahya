@@ -33,6 +33,7 @@ import numpy as np
 import lipsync as L
 import latentsync_remote as gpu
 import mesh_lipsync as ML
+import self_tune as TUNE
 
 LEARN = os.environ.get("LIPSYNC_LEARN", os.path.join(L.MODELS, "learned.json"))
 TRIES = max(1, min(4, int(os.environ.get("LIPSYNC_AGENT_TRIES", "3"))))
@@ -162,6 +163,8 @@ def rate(jid, stars):
                 f.weigh_job(jid, 1.3 if stars >= 8 else 0.8 if stars >= 5 else 0.1)   # rated bad: it leaves
                 if j["engine"] == "code":
                     f.meta.setdefault("code_ratings", []).append(int(stars))
+            if j["engine"] == "code":
+                TUNE.on_rating(db, f, int(stars), j.get("t"))
             db_push([j["fid"]], f"rating {stars}/10")
         except Exception as e:  # noqa: BLE001
             print("[agent] rating not kept in the database:", e, flush=True)
@@ -382,14 +385,27 @@ def teach(jid, fid, ctx, x, m, offset):
     return kept, left, (float(np.mean(agree)) if agree else None)
 
 
+def tuned_tail(fid):
+    """« · the settings it learned for this face», when it has moved any."""
+    try:
+        face = memory().face(fid)
+        return " · الإعدادات اللي تعلّمها: " + TUNE.settings_line(face) if TUNE.tuned(face) else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def try_code(d, jid, fid, clip, tl, voice, x, tmp, kind, offset, st, tell, why):
     """The code engine on the whole video; returns a candidate like the others, or None."""
     db = memory()
     face = db.face(fid)
     tell("🧩 الـ agent يجرّب المحرّك متاعو (الوجه 6336 قطعة)")
-    st.set("code", "🧩 المحرّك بالكود متاع الـ agent", why + " · الوجه مقسوم لـ 6336 قطعة تتحرّك على الصوت")
+    tn = TUNE.get(face)
+    st.set("code", "🧩 المحرّك بالكود متاع الـ agent", why + " · الوجه مقسوم لـ 6336 قطعة تتحرّك على الصوت"
+           + tuned_tail(fid))
     pc = os.path.join(tmp, "code.mp4")
-    rep_ = ML.render(db, fid, tl, voice, pc, gpu.FPS, offset=-int(offset or 0), clip=clip)
+    rep_ = ML.render(db, fid, tl, voice, pc, gpu.FPS, offset=-int(offset or 0) + int(tn["sync"]), clip=clip,
+                     gain=float(tn["gain"]), sharp=float(tn["sharp"]))
+    rep_["tune"] = tn
     mc = measure(pc, x, gpu.FPS)
     glc = gemini_look(pc, tl, x, gpu.FPS)
     lk_, n_ = look(d, "code", kind)
@@ -428,6 +444,8 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
         pre = ML.face_for(memory(), ML.read_clip(probe, 10.0), make=False)
         if pre and promoted(memory().face(pre)):
             first = "code"
+            TUNE.note(memory(), f"🎯 {TUNE.face_name(pre)} ولّى يتعمل بالمحرّك متاع الـ agent وحدو، بلا GPU",
+                      key=f"promoted:{pre}")
     except Exception as e:  # noqa: BLE001
         log.append("face check failed: " + str(e)[:120])
     log.append(f"choose:{first} (gpu {g_look:.1f}/{g_n}, cpu {c_look:.1f}/{c_n}, face {kind})")
@@ -456,7 +474,8 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
                 ok_ = cand[0] >= GOOD
                 st.set("code", "🧩 المحرّك بالكود متاع الـ agent",
                        "الوجه هذا تعلّمو وثبت روحو" + (" · خرج باهي، ما استعملناش الـ GPU" if ok_ else
-                                                       " · ما خرجش كيف لازم، نجرّبو LatentSync"),
+                                                       " · ما خرجش كيف لازم، نجرّبو LatentSync")
+                       + tuned_tail(fread.fid),
                        state="done" if ok_ else "warn", nums={"بالكود": cand[0]},
                        images=[st.img("code", chart_img(cand[3], x, gpu.FPS, cand[1]))])
                 if not ok_ and gpu_ok:
@@ -629,7 +648,8 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
                 log.append(f"code: {cand[0]} ({rep_})")
                 won = best is None or cand[0] > best[0]
                 st.set("code", "🧩 المحرّك بالكود متاع الـ agent",
-                       why + (" · طلع هو الأحسن، خلّيناه" if won and best else " · LatentSync أحسن، خلّيناه" if best else ""),
+                       why + (" · طلع هو الأحسن، خلّيناه" if won and best else " · LatentSync أحسن، خلّيناه" if best else "")
+                       + tuned_tail(fid),
                        state="fix" if best else "done",
                        nums={"بالكود": cand[0], **({"LatentSync": best[0]} if best else {})},
                        images=[st.img("code", chart_img(cand[3], x, gpu.FPS, cand[1]))])
@@ -673,7 +693,8 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
         shutil.copy(path, out)
     engine = eng if eng in ("cpu", "code") else "gpu"
     keep_ctx(tmp, ctx if engine == "gpu" else None, video, voice, engine,
-             offsets.get(path, d.get("offset_bias", 0)), s, extra={"fid": fid, "tl": tl_code, "jid": jid})
+             offsets.get(path, d.get("offset_bias", 0)), s, extra={"fid": fid, "tl": tl_code, "jid": jid,
+                                                                    "tune": TUNE.get(memory().face(fid)) if fid and engine == "code" else None})
     d["jobs"][jid] = {"t": time.time(), "engine": engine, "kind": m.get("kind", kind), "score": s, "rated": None,
                       "fid": fid}
     # 🧠 learn: the LatentSync pieces that came out in sync go into the database with their voice
@@ -695,6 +716,12 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
                                            "قطع LatentSync": sm["teacher_pieces"]})
             except Exception as e:  # noqa: BLE001
                 log.append("learning failed: " + str(e)[:160])
+    if fid and engine == "code":
+        try:
+            ch = TUNE.after_job(memory(), memory().face(fid), s, m.get("lag"))
+            show_changes(st, tell, ch)
+        except Exception as e:  # noqa: BLE001
+            log.append("self-tune failed: " + str(e)[:120])
     if fid:
         db_push([fid], f"job {jid}: {engine} {s}/10")
     if gl.get("look") is not None:      # Gemini's look counts like a rating until the owner rates
@@ -1036,11 +1063,38 @@ def learn_words(acts):
         if a["do"] == "shift":
             same = t.get(k, 0)
             if same >= 2:      # said twice the same way: start every new video with half of it
-                d["offset_bias"] = max(-3, min(3, int(d.get("offset_bias", 0)) + (1 if a["frames"] > 0 else -1)))
+                was = int(d.get("offset_bias", 0))
+                d["offset_bias"] = max(-3, min(3, was + (1 if a["frames"] > 0 else -1)))
                 t[k] = 0
+                if d["offset_bias"] != was:
+                    ob = d["offset_bias"]
+                    _engine_note("📐 كل فيديو جديد بـ LatentSync يبدا بالصوت "
+                                 + (f"مأخّر بـ {ob * 40} ميلي ثانية" if ob > 0 else f"مقدّم بـ {-ob * 40} ميلي ثانية" if ob < 0 else "في بلاصتو")
+                                 + "، على خاطر قلتها مرّتين")
         if a["do"] == "cpu" and a.get("weight") and a["weight"] != 1.5:
-            d["cpu_weight"] = round(0.5 * float(d.get("cpu_weight") or 1.5) + 0.5 * a["weight"], 2)
+            was = float(d.get("cpu_weight") or 1.5)
+            d["cpu_weight"] = round(0.5 * was + 0.5 * a["weight"], 2)
+            if abs(d["cpu_weight"] - was) >= 0.05:
+                _engine_note(f"🖥️ محرّك الـ CPU ولّى يحلّ الفم {'أكثر' if d['cpu_weight'] > was else 'أهدى'}"
+                             f" (من {was:.2f} لـ {d['cpu_weight']:.2f})، على خاطر طلبتها")
     save(d)
+
+
+def _engine_note(text):
+    try:
+        TUNE.note(memory(), text)
+    except Exception as e:  # noqa: BLE001
+        print("[agent] changelog:", e, flush=True)
+
+
+def show_changes(st, tell, entries):
+    """What the agent just changed in its engine, on the stages page and in the chat."""
+    if not entries:
+        return
+    txt = "\n".join(TUNE.lines(entries))
+    st.set("tune", "🛠️ الـ agent بدّل في المحرّك متاعو", txt, state="fix")
+    for t_ in TUNE.lines(entries):
+        tell(t_)
 
 
 def refine(jid, parent_tmp, acts, out, tmp, progress=None, note=None, cpu_quality="best", predict=None, stages=None,
@@ -1053,6 +1107,12 @@ def refine(jid, parent_tmp, acts, out, tmp, progress=None, note=None, cpu_qualit
     if not c:
         raise RuntimeError("the earlier video is gone")
     learn_words(acts)
+    learned = []
+    if c.get("engine") == "code" and c.get("fid"):
+        try:
+            learned = TUNE.from_words(memory(), memory().face(c["fid"]), said, acts)
+        except Exception as e:  # noqa: BLE001
+            print("[agent] self-tune not kept:", e, flush=True)
     if c.get("fid") and c.get("jid"):     # he asked for a fix: what that video taught the database counts less
         try:
             db = memory()
@@ -1072,6 +1132,7 @@ def refine(jid, parent_tmp, acts, out, tmp, progress=None, note=None, cpu_qualit
                 strip=st.img("strip", film_strip(c.get("tl") or c["video"], dur)))
     st.set("said", "💬 قلتلي", said or "—", state="done")
     st.set("plan", "🤖 الـ agent فهم وقرّر", describe(acts), state="done")
+    show_changes(st, tell, learned)
     for a in acts:
         if a["do"] == "gpu" or (a["do"] in ("redo", "shift") and engine == "cpu" and gpu.available()) \
                 or (a["do"] == "redo" and engine == "code" and gpu.available()):
@@ -1128,7 +1189,11 @@ def refine(jid, parent_tmp, acts, out, tmp, progress=None, note=None, cpu_qualit
     elif engine == "code" and c.get("fid") and c.get("tl"):
         say("mux", 0.6)
         st.set("code", "🧩 المحرّك بالكود يعاود يرسم الفم", "")
-        ML.render(memory(), c["fid"], c["tl"], c["voice"], out, gpu.FPS, offset=-offset)
+        tn = TUNE.get(memory().face(c["fid"]))
+        was = c.get("tune") or TUNE.DEFAULT       # the timing the first video used; his shift goes on top of it
+        c["tune"] = dict(tn, sync=int(was.get("sync", 0)))     # what this version was made with
+        ML.render(memory(), c["fid"], c["tl"], c["voice"], out, gpu.FPS, offset=-offset + int(was.get("sync", 0)),
+                  gain=float(tn["gain"]), sharp=float(tn["sharp"]))
         st.set("code", "🧩 المحرّك بالكود يعاود يرسم الفم", "كمل", state="fix")
     say("check", 0.94)
     tell("🤖 الـ agent يقيس النسخة الجديدة")
@@ -1143,7 +1208,8 @@ def refine(jid, parent_tmp, acts, out, tmp, progress=None, note=None, cpu_qualit
            images=[st.img("measure", chart_img(m, x, 25.0, out))],
            nums={"قبل": c.get("score"), "بعد": s})
     keep_ctx(tmp, c if engine == "gpu" else None, c["video"], c["voice"], engine, offset, s,
-             extra={k: c.get(k) for k in ("fid", "tl", "jid")})
+             extra={**{k: c.get(k) for k in ("fid", "tl", "jid")},
+                    "tune": c.get("tune") if engine == "code" else None})
     d = load()
     d["jobs"][jid] = {"t": time.time(), "engine": engine, "kind": m.get("kind", "normal"), "score": s, "rated": None,
                       "fid": c.get("fid")}

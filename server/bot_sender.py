@@ -1039,7 +1039,11 @@ def send_report(chat: int, asked: bool = False) -> bool:
         stamp = brain_report.now().strftime("%Y-%m-%d")
         sch = _schedule()
         copy = asked or sch.copy_due(brain_report.folder_size(db.folder))
-        tell(chat, brain_report.text(w.summary(), w.log, st, vs, copy))
+        import self_tune
+        day_ago = time.time() - 86400
+        changes = (self_tune.lines(self_tune.recent(db, since=day_ago, n=8)), self_tune.count(db, since=day_ago),
+                   self_tune.count(db))
+        tell(chat, brain_report.text(w.summary(), w.log, st, vs, copy, changes))
         png = brain_report.chart(w.log, brain_report.OUT / f"agent-{stamp}.png") if brain_report.OUT.mkdir(
             parents=True, exist_ok=True) is None else None
         outbox.append({"method": "sendDocument", "params": {"chat_id": chat, "document": report_link(Path(png)),

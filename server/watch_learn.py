@@ -396,6 +396,14 @@ def brain_text():
              f"🎬 فيديواتك اللي تعلّم منها: {w['own_videos']}"]
     if ag:
         lines.append(f"🧩 المحرّك بالكود قريب من LatentSync بـ {max(0, round(float(np.mean(ag)) * 100))}%")
+    try:
+        import self_tune
+        last = self_tune.lines(self_tune.recent(db, n=5))
+        if last:
+            lines.append("🛠️ آخر ما بدّل في المحرّك متاعو:")
+            lines.extend("• " + t for t in last)
+    except Exception:  # noqa: BLE001
+        pass
     lines.append("💾 الداتا محفوظة في Hugging Face" if st["remote"] == "on" else
                  "💾 الداتا في السرفار برك (تتمسح كي يتعاود يقوم)")
     return "\n".join(lines)

@@ -123,3 +123,15 @@ and the `libegl1 libgles2` packages already in `packages.txt`).
 - `brain_report.py`: every evening at REPORT_HOUR (21, Tunis time) Rabyebot sends its owner what the agent learned,
   a 7-day picture, and a copy of the database (zip in parts under 20 MB) when it grew 2% or a week went by.
   The owner is ALLOWED_USERS, or whoever last sent /brain or /report. `/report` sends it now. AGENT_REPORT=off stops it.
+
+## 2.21 · the agent tunes its own engine, and says what it changed
+- `self_tune.py`: per face, the code engine has three settings the agent moves by itself, one step at a time and inside
+  fixed limits: how much the mouth opens (gain 0.9–2.0), how clear lips and teeth are (sharp 0.5–1.6), and the mouth's
+  timing (±3 frames). It changes settings only, never code.
+- What moves them: the owner's words on a fix of a code-engine video («ما يتحرّكش», «مفتوح برشا», «مضبّب», «يتأخّر»…),
+  and its own measure (the mouth late or early by the same frames in two videos in a row).
+- Each change is on trial: a rating of 7+ keeps it, 4 or less takes it back, and so does a measured drop of 0.8 over
+  the next two videos. Three videos with no complaint and it stays.
+- Every change, and engine-wide ones (LatentSync timing, CPU mouth, a face that no longer needs the GPU), is written in
+  Tunisian Arabic in `global/changelog.json` of the agent's database (pushed with it). The owner sees them on the stages
+  page of the job, in the chat while it runs, in the evening report and in /brain.

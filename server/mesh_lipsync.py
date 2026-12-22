@@ -278,7 +278,7 @@ class DB:
                     p = os.path.join(d, name)
                     if os.path.exists(p):
                         ops.append(CommitOperationAdd(f"faces/{fid}/{name}", p))
-            for rel in ("index.json", "global/watch.npz", "global/watched.json", "report.json"):
+            for rel in ("index.json", "global/watch.npz", "global/watched.json", "global/changelog.json", "report.json"):
                 p = os.path.join(self.folder, rel)
                 if os.path.exists(p):
                     ops.append(CommitOperationAdd(rel, p))
@@ -588,12 +588,12 @@ def colour_to(src, ref, mask):
     return cv2.cvtColor(a.clip(0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR)
 
 
-def clearer(img, M):
+def clearer(img, M, k=1.0):
     """The database keeps each mouth at a fixed size (eyes 128 px apart). When the face in the video is bigger, the
     mouth gets stretched and soft; this gives back edge detail (lips, teeth) in proportion to the stretch, gently,
-    so skin doesn't turn grainy."""
+    so skin doesn't turn grainy. k: the face's own clearness, which the agent tunes (self_tune.py)."""
     s = float(np.sqrt(abs(np.linalg.det(np.asarray(M, np.float64)[:, :2]))))   # database px per video px
-    amount = float(np.clip(0.3 + (1.0 / max(s, 1e-3) - 1.0) * 0.6, 0.3, 0.9))
+    amount = float(np.clip(0.3 + (1.0 / max(s, 1e-3) - 1.0) * 0.6, 0.3, 0.9)) * float(np.clip(k, 0.3, 1.6))
     f = img.astype(np.float32)
     soft = cv2.GaussianBlur(f, (0, 0), 1.1)
     edge = f - soft
@@ -720,7 +720,7 @@ def render(db, fid, timeline, voice, out, fps, offset=0, gain=1.35, progress=Non
             m = lower_mask(now, dst)
             moved = colour_to(moved, now_crop, m)
             if sharp:
-                moved = clearer(moved, M)
+                moved = clearer(moved, M, 1.0 if sharp is True else float(sharp))
             Mi = cv2.invertAffineTransform(M)
             back = cv2.warpAffine(moved, Mi, (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
             mb = cv2.warpAffine(m, Mi, (W, H), flags=cv2.INTER_LINEAR)[..., None]

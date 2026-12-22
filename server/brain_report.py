@@ -62,7 +62,7 @@ def _sec(v):
     return f"{v} " + ("ثواني" if 3 <= v <= 10 else "ثانية")
 
 
-def text(w_summary, log, db_stats, vault_state, copy=True):
+def text(w_summary, log, db_stats, vault_state, copy=True, changes=None):
     want, per, films = history(log)
     today = want[-1]
     faces = db_stats.get("faces", {})
@@ -73,6 +73,18 @@ def text(w_summary, log, db_stats, vault_state, copy=True):
              f"🗣️ تعلّم اليوم {_sec(per[today])} كلام، والجمعة هاذي {_sec(sum(per.values()))}",
              f"📚 في الداتا الكل: {w_summary.get('speech_minutes', 0)} دقيقة كلام، {w_summary.get('frames', 0)} حركة فم",
              f"🙂 يعرف {_n(len(faces), 'وجه واحد', 'زوز وجوه', 'وجوه', 'وجه')}، فيهم {frames} صورة فم"]
+    if changes is not None:
+        shown, today_n, all_n = changes
+        if shown:
+            lines.append("")
+            lines.append(f"🛠️ بدّل في المحرّك متاعو اليوم ({_n(today_n, 'حاجة وحدة', 'زوز حوايج', 'حوايج', 'حاجة')}):")
+            lines.extend("• " + t for t in shown)
+            if today_n > len(shown):
+                lines.append(f"• و{today_n - len(shown)} أخرين قبلهم")
+            lines.append("")
+        else:
+            lines.append("🛠️ ما بدّل حتّى حاجة في المحرّك اليوم: يستنّى خدماتك وتقييماتك باش يتعلّم"
+                         + (f" (من الأول بدّل {_n(all_n, 'حاجة وحدة', 'زوز حوايج', 'حوايج', 'حاجة')})" if all_n else ""))
     if isinstance(vault_state, dict):
         lines.append(f"📂 فيديواتك المحفوظة: {vault_state.get('videos', 0)}")
     lines.append("💾 نسخة جديدة من الداتابيز تبعثتلك هوني تحت 👇 (والأصلية في Hugging Face)" if copy else
