@@ -7,13 +7,13 @@ import os
 import urllib.request
 from pathlib import Path
 
-COMMIT = "43ed17b"
+COMMIT = "90ee014"
 REPO = "https://raw.githubusercontent.com/rabye87/taswira-tahya"
 FILES = {
-    "bot_sender.py": "6783dbf9ba62b96effe67d02b384251c7c82f74b7990056ab8a495f049639b57",
+    "bot_sender.py": "38d7b6627258a90747f348c984369b8a7234948c023d322804ed082e0ad4953e",
     "lipsync.py": "88f5ca97076cfbf051a3c91229b9af7070bb176bc1bc93696beea8d3b678e8d2",
     "latentsync_remote.py": "3d77ea82d16abc660eb65c6881906e8ac8d0a8e6254e162723b1317b9b1be40a",
-    "lipsync_agent.py": "470d0e7d190801a5c82e15e9b4a319bbec7c0bb9898420d09566f450da65a3e9",
+    "lipsync_agent.py": "d7bb537d8d38c58ed9d8e8b361cb0c69019b92d3c5b74f835e73509f7391f1f9",
     "mesh_lipsync.py": "e32d6cb82285c4ca962f20595bd130cde900ce9d70688d4d89ad4f01ffaee022",
     "watch_learn.py": "448022e1af0ef3fa92187e37121f75bedb19c4f7688592f8c0c5b389d9dff28f",
     "vault.py": "a58287743d95c01b5a75c1be469e9bdcd96858cc89033700a70c806d82341591",
@@ -22,10 +22,10 @@ FILES = {
     "open_agent.py": "0c4cc107fafa563d049a620d53fcf7a1f5ddec45e6194e93a04dc0167be7fa24",
     "agents_team.py": "09815e95a171e9201a0a1757929ed17002661a5553e81f92d770eaa86257f569",
     "contractors.py": "0c2a22df03e936c0d552ec4638edde2cc856cac87184507065c831aa68174569",
-    "neural_lipsync.py": "5ae72773bc7c30ec734371eed4706101e7644f2b3eee4024217f746f3d3bc019",
+    "neural_lipsync.py": "aaac4f3535931f53a64ee23d08104a24dd9b63faab3317ed05944f6dee60931c",
     "nl_phones.py": "e0527187bc65642f7ab1fca9b89fccb21da9292f53f6e2d52cf9afc12f97041f",
     "nl_lp.py": "a6218592cf96987368655718793ecf1d76df5e73a51eec86d9923e1b309fffaf",
-    "nl_render.py": "2393caacdb015aa134af0cc5a62006da96019cc2123c817fb331f13b335acf8e",
+    "nl_render.py": "222508399f3393aab5e6feb680e48e2855faea34b91cb82931a832fda7446aa9",
     "nl_finish.py": "51f78297ed9352e204df309d2211b8e4a2ed2a04ef3470cc68013e81b01495e9",
     "nl_bank.py": "3ecae007fdc22157f231b311e060f4dab9cda17e883a130583dd6c0870bcd0a0",
     "nl_warp.py": "90631e054ee4b548e6b63adc79ac68af71f78b36f9d6f17ba3ad652f4ad36797",
