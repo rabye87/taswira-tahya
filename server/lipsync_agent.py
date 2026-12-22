@@ -35,6 +35,25 @@ import latentsync_remote as gpu
 import mesh_lipsync as ML
 import self_tune as TUNE
 
+NEURAL = os.environ.get("NEURAL", "on").strip().lower() != "off"
+
+
+def cpu_engine(video, voice, out, tmp, quality="best", weight=None, progress=None, note=None):
+    """🖥️ The CPU engine. 2.23: first the neural engine in layers (neural_lipsync: hears the sounds, LivePortrait
+    draws the lips, the real picture is put back layer by layer); the older CPU engine when the voice is too long for
+    it or it fails. weight 1.0 calm mouth .. 2.0 big mouth (1.5 normal). Returns "neural" or "cpu"."""
+    if NEURAL:
+        try:
+            import neural_lipsync as NL
+            if len(L.load_voice(voice)) / 16000.0 <= NL.MAX_SEC + 0.3:
+                NL.make(video, voice, out, os.path.join(tmp, "neural"), progress=progress, note=note,
+                        gain=None if weight is None else 1.35 * float(weight) / 1.5)
+                return "neural"
+        except Exception as e:  # noqa: BLE001
+            print("[agent] neural engine failed, the older CPU engine takes over:", str(e)[:300], flush=True)
+    L.lipsync(video, voice, out, quality=quality, length="voice", weight=weight, progress=progress, tmp=tmp)
+    return "cpu"
+
 LEARN = os.environ.get("LIPSYNC_LEARN", os.path.join(L.MODELS, "learned.json"))
 TRIES = max(1, min(4, int(os.environ.get("LIPSYNC_AGENT_TRIES", "3"))))
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -668,8 +687,8 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
                "على الـ CPU: ياخذ وقت أكثر" + ("" if best is None else " · نقارنو بين الزوز ونخلّيو الأحسن"))
         pc = os.path.join(tmp, "cpu.mp4")
         try:
-            L.lipsync(video, voice, pc, quality=cpu_quality, length="voice", weight=d.get("cpu_weight"),
-                      progress=say, tmp=os.path.join(tmp, "cpu"))
+            ce = cpu_engine(video, voice, pc, os.path.join(tmp, "cpu"), cpu_quality, d.get("cpu_weight"), say, tell)
+            log.append("cpu engine: " + ce)
             mc = measure(pc, x, 25.0)
             glc = gemini_look(pc, ctx["tl"] if ctx else probe, x, 25.0)
             sc = final(mc, glc.get("look", c_look))
@@ -677,8 +696,10 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
                 learn_fix(d, "cpu", sc - best[0])
             cands.append([sc, pc, "cpu", mc, glc])
             log.append(f"cpu: {sc}")
-            st.set("cpu", "🖥️ محرّك الـ CPU" if best is None else "🖥️ الـ agent يجرّب محرّك الـ CPU",
-                   "" if best is None else ("الـ CPU طلع أحسن، خلّيناه" if sc > best[0] else
+            st.set("cpu", ("🧠 المحرّك الجديد بالطبقات (CPU)" if ce == "neural" else "🖥️ محرّك الـ CPU") if best is None
+                   else "🖥️ الـ agent يجرّب محرّك الـ CPU",
+                   ("الحروف ← الشفايف ← التصويرة الحقيقية طبقة بطبقة" if ce == "neural" else "") if best is None
+                   else ("الـ CPU طلع أحسن، خلّيناه" if sc > best[0] else
                                             ("المحرّك بالكود أحسن، خلّيناه" if best[2] == "code" else "LatentSync أحسن، خلّيناه")),
                    state="done" if best is None else "fix",
                    nums={"CPU": sc} if best is None else {("بالكود" if best[2] == "code" else "GPU"): best[0], "CPU": sc},
@@ -1161,8 +1182,7 @@ def refine(jid, parent_tmp, acts, out, tmp, progress=None, note=None, cpu_qualit
             tell("🖥️ الـ agent يخدمو بمحرّك الـ CPU")
             w = a.get("weight")
             st.set("cpu", "🖥️ محرّك الـ CPU", "بفم أهدى" if w and w < 1.3 else "بفم أكبر" if w and w > 1.7 else "")
-            L.lipsync(c["video"], c["voice"], out, quality=cpu_quality, length="voice", weight=w,
-                      progress=say, tmp=os.path.join(tmp, "cpu"))
+            cpu_engine(c["video"], c["voice"], out, os.path.join(tmp, "cpu"), cpu_quality, w, say, tell)
             engine = "cpu"
             st.timeline(pieces=[], cuts=[0, round(dur, 2)])
             st.set("cpu", "🖥️ محرّك الـ CPU", "كمل", state="fix")

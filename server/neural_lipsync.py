@@ -1,0 +1,188 @@
+"""🧠 2.23 the neural engine on CPU, in layers (no GPU, no paid service):
+  1. 🔤 hear   the sounds of the voice, any language (universal phone recognizer, ONNX)        nl_phones.py
+  2. 👄 draw   the face with new lips (and blinks) by LivePortrait (MIT, ONNX), frame by frame  nl_render.py
+  3. 🎨 layers the person's REAL pixels back (optical flow); lips, skin and the inside of the mouth each graded
+               to the real picture; grain on the skin only; real eyes; cleaner teeth             nl_finish.py
+  4. 👄 detail the person's own lips (from their video) give the fine lines and texture; teeth take their colour  nl_bank.py
+  5. 🙂 motion for a still picture: head sway and nods learned from real speakers, as one whole-picture layer  nl_warp.py
+Each part runs as its own process (memory comes back after each one). make() returns the measures of the result."""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+import lipsync as L  # noqa: E402
+
+DIR = os.path.join(L.MODELS, "neural")
+_FF = "https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/"
+_REPO = "https://raw.githubusercontent.com/rabye87/taswira-tahya/c5068dd/models/"
+FILES = {   # every file checked against its SHA-256 before use (hashes of the reviewed downloads)
+    "live_portrait_feature_extractor.onnx": (_FF + "live_portrait_feature_extractor.onnx", "980d26afc9af6d1b6c946329df08b89a4a8582c9bb668d9475f5254e69434d15"),
+    "live_portrait_motion_extractor.onnx": (_FF + "live_portrait_motion_extractor.onnx", "ef4a00ff50d5d864994eeecb226dc3b298e62afacec8fa4fc8b912835ec4b0ab"),
+    "live_portrait_stitcher.onnx": (_FF + "live_portrait_stitcher.onnx", "c6683427edf3e0c3a86e61b1dea1e6dad56c557f5e711fec93966cfb34fd5f87"),
+    "live_portrait_generator.onnx": (_FF + "live_portrait_generator.onnx", "db9274114fed504226c5921fc736b9558505e68682e7448631aea7b62cb3048a"),
+    "allo_uni2005.onnx": (_REPO + "allo_uni2005.onnx", "b4e0c16e9b9db3b2cb52b47905a9fe274af4384c04869b5f588d46f367d5d01a"),
+    "allo_phones.txt": (_REPO + "allo_phones.txt", "bfe6cd8566c2c3a158da6134ba0d067d179123f6adfcac8ea9c7e44671423848"),
+}
+MAX_SEC = float(os.environ.get("NEURAL_MAX_SEC", "20"))   # each second is ~4 minutes of this CPU
+FPS = 25.0
+_lock = threading.Lock()
+state = {"ready": False, "error": ""}
+
+
+def ensure_models():
+    """About 390 MB, once, in the background; the face landmarker is the one the CPU engine already has."""
+    with _lock:
+        L.ensure_models()
+        os.makedirs(DIR, exist_ok=True)
+        for name, (url, sha) in FILES.items():
+            path = os.path.join(DIR, name)
+            if os.path.exists(path + ".ok"):
+                continue
+            if os.path.exists(path) and L._sha(path) == sha:
+                open(path + ".ok", "w").write(sha)
+                continue
+            tmp = path + ".part"
+            with urllib.request.urlopen(url, timeout=120) as r, open(tmp, "wb") as f:
+                shutil.copyfileobj(r, f, 1 << 20)
+            if L._sha(tmp) != sha:
+                os.remove(tmp)
+                raise RuntimeError(f"{name}: the download does not match its SHA-256")
+            os.replace(tmp, path)
+            open(path + ".ok", "w").write(sha)
+        state["ready"] = True
+    return True
+
+
+def ready():
+    return all(os.path.exists(os.path.join(DIR, n + ".ok")) for n in FILES)
+
+
+def prefetch():
+    try:
+        ensure_models()
+    except Exception as e:  # noqa: BLE001
+        state["error"] = str(e)[:200]
+
+
+def _env(move=False, gain=None):
+    e = dict(os.environ)
+    if gain:
+        e["GAIN"] = f"{float(gain):.3f}"
+    e.update(NL_DIR=DIR, NL_FL=os.path.join(L.MODELS, "face_landmarker.task"), NL_FF=L.FF,
+             NL_THREADS=str(L.THREADS), MOVE="1" if move else "0", NL_PIX="yuv444p", PYTHONPATH=HERE + os.pathsep + e.get("PYTHONPATH", ""))
+    return e
+
+
+def _run(args, move, on_line=None, log=None, gain=None):
+    p = subprocess.Popen([sys.executable, "-u", *args], cwd=HERE, env=_env(move, gain), stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True)
+    tail = []
+    for line in p.stdout:
+        tail = (tail + [line.rstrip()])[-30:]
+        if on_line:
+            on_line(line)
+    p.wait()
+    if log is not None:
+        log.extend(t for t in tail if t.startswith(("INFO {", "DONE", "QA", "BANK_DONE", "CAL")))
+    if p.returncode != 0:
+        raise RuntimeError(os.path.basename(args[0]) + " failed: " + " | ".join(tail[-4:])[:300])
+
+
+def still_picture(tl, lmk):
+    """A photo (or a video that barely moves): the face needs head motion and blinks of its own. Measured on the
+    face itself: how much it changes from frame to frame (a real talking video: ~5-6 grey levels; a photo: under 2)
+    and whether the eyelids ever move."""
+    import cv2
+    ok = ~np.isnan(lmk[:, 0, 0])
+    if ok.sum() < 5:
+        return True
+    l = lmk[ok][:, :, :2]
+    fw = np.median(np.linalg.norm(l[:, 454] - l[:, 234], axis=1)) + 1e-6
+    lids = np.abs(np.diff(np.linalg.norm(l[:, 159] - l[:, 145], axis=1) / fw))
+    m = np.median(l, 0)
+    x0, y0 = np.maximum(m.min(0).astype(int), 0)
+    x1, y1 = m.max(0).astype(int)
+    c, prev, d = cv2.VideoCapture(tl), None, []
+    while len(d) < 150:
+        okf, f = c.read()
+        if not okf:
+            break
+        g = cv2.cvtColor(f[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY).astype(np.float32)
+        if prev is not None and g.shape == prev.shape:
+            d.append(float(np.abs(g - prev).mean()))
+        prev = g
+    return bool(d) and float(np.median(d)) < 3.0 and float(np.percentile(lids, 99)) < 0.006
+
+
+def make(video, voice, out, tmp, progress=None, note=None, dur=None, gain=None):
+    """video + voice -> out (mp4 with the voice). progress(stage, frac). Returns a report with the measures."""
+    say = progress or (lambda *a, **k: None)
+    tell = note or (lambda t: None)
+    if not ready():
+        tell("🧠 نحضّرو موديلات المحرّك الجديد (مرّة برك)")
+        ensure_models()
+    os.makedirs(tmp, exist_ok=True)
+    t0 = time.time()
+    x = L.load_voice(voice)
+    dur = min(dur or len(x) / 16000.0 + 0.25, MAX_SEC)
+    wav = os.path.join(tmp, "voice.wav")
+    L.run([L.FF, "-v", "error", "-y", "-i", voice, "-t", f"{dur:.3f}", "-ac", "1", "-ar", "16000", wav])
+    say("prepare", 0.03)
+    tl = L.build_timeline(video, dur, FPS, tmp)[0]
+    log = []
+    p = lambda n: os.path.join(tmp, n)
+    say("track", 0.06)
+    _run([os.path.join(HERE, "nl_lmk.py"), tl, p("base_lmk.npz")], False)
+    move = still_picture(tl, np.load(p("base_lmk.npz"))["lmk"])
+    n_total = int(round(dur * FPS))
+
+    def on_frame(line):
+        m = re.match(r"FRAME (\d+) (\d+) (\d+)", line)
+        if m:
+            k, n, s = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            left = (n - k) * (s / max(k, 1)) if k else 0
+            say("render", 0.08 + 0.62 * k / max(n, 1), f"{k}/{n}" + (f" · ~{int(left // 60) + 1} min" if k >= 10 else ""))
+    tell("🔤 نسمعو الحروف ونرسمو الفم بالطبقات" + (" · الصورة ثابتة: نزيدو حركة الراس والرمشة" if move else ""))
+    _run([os.path.join(HERE, "nl_render.py"), tl, wav, p("render.mp4")], move, on_frame, log, gain)
+    say("render", 0.72)
+    tell("🎨 الطبقات: نرجّعو التصويرة الحقيقية ونلوّنو كل طبقة وحدها")
+    _run([os.path.join(HERE, "nl_lmk.py"), p("render.mp4"), p("render_lmk.npz")], False)
+    _run([os.path.join(HERE, "nl_finish.py"), "--base", tl, "--render", p("render.mp4"), "--mp-base", p("base_lmk.npz"),
+          "--mp-render", p("render_lmk.npz"), "--fps", str(FPS), "--audio", wav, "--teeth", "1", "--layers", "1",
+          "--moved", "1" if move else "0", "--qa", p("qa.json"), "--out", p("finish.mp4")], move, log=log)
+    say("render", 0.86)
+    tell("👄 شفايفو الحقيقية: التفاصيل والسنين بلونهم")
+    banked = p("bank.mp4")
+    try:
+        _run([os.path.join(HERE, "nl_bank.py"), p("finish.mp4"), p("render_lmk.npz"), tl, p("base_lmk.npz"), banked, wav,
+              p("bank.json")], move, log=log)
+    except Exception as e:  # noqa: BLE001  the detail layer is a bonus: without it the video is still finished
+        log.append("bank skipped: " + str(e)[:160])
+        banked = p("finish.mp4")
+    last = banked
+    if move:
+        say("render", 0.93)
+        tell("🙂 نحرّكو الراس كيف الناس كي تحكي")
+        last = p("moved.mp4")
+        _run([os.path.join(HERE, "nl_warp.py"), banked, p("render.mp4") + ".moves.npz", p("base_lmk.npz"), last, wav], move, log=log)
+    # the parts pass the picture to each other in full colour (4:4:4): no colour drift; one careful step to 4:2:0 at the end
+    L.run([L.FF, "-v", "error", "-y", "-i", last, "-vf", "scale=flags=accurate_rnd+full_chroma_int", "-c:v", "libx264",
+           "-preset", "slow", "-crf", "14", "-tune", "film", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", out])
+    say("mux", 0.96)
+    qa = {}
+    try:
+        qa = json.load(open(p("qa.json")))
+    except Exception:  # noqa: BLE001
+        pass
+    info = next((t for t in log if t.startswith("INFO")), "")
+    return {"engine": "neural", "still": move, "seconds": round(time.time() - t0), "frames": n_total, "qa": qa,
+            "log": log[-12:], "info": info[:200], "dur": round(dur, 2)}
