@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "2.20.0";
+const VERSION = "3.0.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
@@ -22,20 +22,22 @@ addEventListener("unhandledrejection", e => logErr("promise", e.reason?.message 
 
 // ---------------- modes ----------------
 const MODES = {
-  talk:  { e: "🗣️", name: "يحكي", sub: "تصويرة + صوت ← فيديو طبيعي", needs: ["img", "audio"], remote: true, kind: "video",
+  talk:  { ic: "talk", e: "🗣️", name: "يحكي", sub: "تصويرة + صوت ← فيديو طبيعي", needs: ["img", "audio"], remote: true, kind: "video",
            tip: "الشخص يحكي بصوتك بحركة طبيعية (راس، عينين، يدين). ياخذ أول 5 ثواني من الصوت. يلزمو إنترنت." },
-  lite:  { e: "⚡", name: "يحكي خفيف", sub: "على التلفون، في ثواني", needs: ["img", "audio"], remote: false, kind: "video", tag: "بلا إنترنت",
+  lite:  { ic: "bolt", e: "⚡", name: "يحكي خفيف", sub: "على التلفون، في ثواني", needs: ["img", "audio"], remote: false, kind: "video", tag: "بلا إنترنت",
            tip: "يخدم كامل على تلفونك: يلقى الوجه ويحرّك الفم والعينين والراس مع صوتك. أسرع وبلا إنترنت، أما الحركة أبسط من «يحكي»." },
-  sync:  { e: "👄", name: "يحكي فيديو", sub: "فيديو + صوت ← lip-sync", needs: ["video", "audio"], remote: true, kind: "video",
-           vid: "🎬 فيديو حقيقي لشخص", vidHint: "وجهو يبان، 3 لـ 10 ثواني",
+  sync:  { ic: "lips", e: "👄", name: "يحكي فيديو", sub: "فيديو + صوت ← lip-sync", needs: ["video", "audio"], remote: true, kind: "video",
+           vid: "فيديو حقيقي لشخص", vidHint: "وجهو يبان، 3 لـ 10 ثواني",
            tip: "الحركة حقيقية من الفيديو، والموديل يبدّل الفم برك باش يحكي بالصوت الجديد. مع سرفارك: يتعمل غادي (حتى 30 ثانية صوت، دقيقة خدمة لكل ثانية) والفيديو يجيك في Telegram. يلزمو إنترنت." },
-  mimic: { e: "🎭", name: "يقلّد", sub: "تصويرة + فيديو حركة", needs: ["img", "video"], remote: true, kind: "video",
-           vid: "🎬 فيديو وجه يتحرّك", vidHint: "صوّر روحك، 3 لـ 10 ثواني",
+  mimic: { ic: "mirror", e: "🎭", name: "يقلّد", sub: "تصويرة + فيديو حركة", needs: ["img", "video"], remote: true, kind: "video",
+           vid: "فيديو وجه يتحرّك", vidHint: "صوّر روحك، 3 لـ 10 ثواني",
            tip: "التصويرة تعاود نفس حركات الوجه اللي في الفيديو. كل ما الفيديو أوضح، الحركة أطبع. يلزمو إنترنت." },
-  "3d":  { e: "🧊", name: "3D", sub: "تصويرة ← موديل تدوّرو بصبعك", needs: ["img"], remote: true, kind: "model", wide: true,
+  "3d":  { ic: "cube", e: "🧊", name: "3D", sub: "تصويرة ← موديل تدوّرو بصبعك", needs: ["img"], remote: true, kind: "model", wide: true,
            tip: "يعمل موديل 3D (.glb) من تصويرة. يخدم خير مع حاجة وحدها وخلفية بسيطة. يلزمو إنترنت." },
 };
 const NEED_NAME = { img: "تصويرة", audio: "صوت", video: "فيديو" };
+// 3.0: one set of line icons (the sprite in index.html) instead of emoji in the app's own chrome
+const ico = (n, c = "") => `<svg class="ico${c ? " " + c : ""}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 
 let mode = localStorage.getItem("mode") in MODES ? localStorage.getItem("mode") : "talk";
 let quality = localStorage.getItem("quality") === "fast" ? "fast" : "best";
@@ -50,7 +52,7 @@ const files = { img: null, audio: null, video: null };
 function buildModes() {
   $("modes").innerHTML = Object.entries(MODES).map(([k, m]) =>
     `<button class="mode${m.wide ? " wide" : ""}" data-m="${k}">${m.tag ? `<span class="tag">${m.tag}</span>` : ""}
-      <span class="e">${m.e}</span><b>${m.name}</b><small>${m.sub}</small></button>`).join("");
+      <span class="e">${ico(m.ic)}</span><b>${m.name}</b><small>${m.sub}</small></button>`).join("");
   $("modes").querySelectorAll(".mode").forEach(b => b.onclick = () => { haptic(); setMode(b.dataset.m); });
 }
 
@@ -64,7 +66,7 @@ function setMode(m) {
   $("liteCard").classList.toggle("hidden", m !== "lite");
   $("qualSeg").classList.toggle("hidden", !CAN_BEST.includes(m));
   $("tokHint").classList.toggle("hidden", !M.remote || !!localStorage.getItem("hf_token"));
-  $("vidLbl").innerHTML = M.vid ? `${M.vid} <span class="muted">${M.vidHint}</span>` : "";
+  $("vidLbl").innerHTML = M.vid ? `${ico("film")} ${M.vid} <span class="muted">${M.vidHint}</span>` : "";
   $("modeTip").textContent = M.tip;
   refresh();
 }
@@ -74,7 +76,7 @@ function refresh() {
   const missing = M.needs.filter(k => !files[k]);
   const off = !navigator.onLine;
   $("go").disabled = missing.length > 0 || busy.fg;
-  $("go").textContent = !M.remote ? "⚡ ابدا على التلفون" : off ? "📥 سجّلها، تتبعث كي ترجع الكونكسيون" : "✨ ابدا";
+  $("go").innerHTML = !M.remote ? ico("bolt") + " ابدا على التلفون" : off ? ico("clock") + " سجّلها، تتبعث كي ترجع الكونكسيون" : ico("spark") + " ابدا";
   $("goHint").textContent = missing.length ? "ناقص: " + missing.map(k => NEED_NAME[k]).join(" و ") : off && M.remote ? "توّا ما ثماش كونكسيون" : "";
 }
 
@@ -127,13 +129,13 @@ $("recBtn").onclick = async () => {
     an.getByteTimeDomainData(buf); let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v - 128));
     $("recMeter").firstElementChild.style.width = Math.min(100, m / 1.1) + "%";
     const s = (Date.now() - t0) / 1000;
-    $("recBtn").textContent = `⏹️ وقّف · ${Math.floor(s)} ث`;
+    $("recBtn").innerHTML = `${ico("x")} وقّف · ${Math.floor(s)} ث`;
     if (s >= 30) rec.stop();
   }, 100);
   rec.ondataavailable = e => e.data.size && chunks.push(e.data);
   rec.onstop = async () => {
     clearInterval(recT); stream.getTracks().forEach(t => t.stop()); actx.close();
-    $("recMeter").classList.add("hidden"); $("recBtn").classList.remove("rec"); $("recBtn").textContent = "🎙️ عاود سجّل";
+    $("recMeter").classList.add("hidden"); $("recBtn").classList.remove("rec"); $("recBtn").innerHTML = ico("mic") + " عاود سجّل";
     try { await setAudio(new Blob(chunks, { type: rec.mimeType })); } catch { toast("❌ التسجيل ما خدمش، عاود."); }
   };
   rec.start(250); $("recBtn").classList.add("rec"); haptic("medium");
@@ -316,7 +318,7 @@ async function runJob(job) {
   let wake = null;
   const holdScreen = async () => { if (best && document.visibilityState === "visible" && !wake) try { wake = await navigator.wakeLock?.request("screen"); wake?.addEventListener("release", () => { wake = null; }); } catch {} };
   document.addEventListener("visibilitychange", holdScreen); holdScreen();
-  if (fg()) progStart(best ? [] : REMOTE_STEPS, M.e + " " + M.name + (best ? " · 🏆 أحلى نتيجة" : ""), { lite: best && job.mode === "talk" && !!draftCtx, keepBg: true });
+  if (fg()) progStart(best ? [] : REMOTE_STEPS, M.name + (best ? " · أحلى نتيجة" : ""), { lite: best && job.mode === "talk" && !!draftCtx, keepBg: true });
   try {
     let rec;
     if (best) {
@@ -363,7 +365,7 @@ async function runJob(job) {
       if (fg()) progStep(0);
       const eta = {};
       const out = await remote.run(job.mode, job.files, { token, signal: ac.signal, onStage: s => {
-        if (s.label && fg()) $("pWho").textContent = M.e + " " + s.label;
+        if (s.label && fg()) $("pWho").textContent = s.label;
         const idx = { connect: 0, waking: 0, down: 0, fallback: 0, upload: 1, queue: 2, work: 3, fetch: 4 }[s.kind];
         if (fg()) { if (idx != null) progStep(idx); $("pMsg").textContent = stageText(s, eta);
           progBar(s.kind === "work" ? (s.progress ?? (eta.end && s.eta ? Math.min(0.95, 1 - (eta.end - Date.now()) / (s.eta * 1000)) : null)) : null); }
@@ -583,7 +585,7 @@ async function renderOutbox() {
     const M = MODES[j.mode], d = document.createElement("div"); d.className = "job";
     const live = j.status === "running" && busy.running === j.id ? busy.live : null;
     const st = j.status === "server" ? (srvLive[j.id] || "🖥️ سرفارك يخدم" + (j.tg ? " · تنجم تسكّر، الفيديو يجيك في Telegram" : " · تنجم تسكّر، يتنزّل كي تحلّ التطبيق")) : live ? `🔄 ${live.now || "يخدم..."}` : j.status === "running" ? "⏳ يخدم توّا..." : (j.status === "failed" || j.status === "paused") ? (j.error || "❌ ما خدمتش") : busy.held && navigator.onLine ? "⏸️ تستنّاك: اضغط ▶️ توّا" : "📥 تستنى الكونكسيون";
-    d.innerHTML = `<img alt=""><div><b>${M.e} ${M.name}</b><small></small><ul class="wins"></ul></div>`;
+    d.innerHTML = `<img alt=""><div><b>${M.name}</b><small></small><ul class="wins"></ul></div>`;
     if (j.thumb) { const u = URL.createObjectURL(j.thumb); thumbUrls.push(u); d.querySelector("img").src = u; }
     d.querySelector("small").textContent = st;
     // what it achieved so far, newest first: the person sees the work without waiting on a screen
@@ -708,7 +710,7 @@ let current = null;
 async function showResult(rec) {
   current = rec;
   const M = MODES[rec.mode];
-  $("rTitle").textContent = `${M.e} ${M.name} كمل!`;
+  $("rTitle").textContent = `${M.name} كمل!`;
   $("rWho").textContent = `${rec.score != null ? "⭐ " + rec.score + "/100 · " : ""}${rec.provider} · ${fmtSec(rec.secs || 0)}`;
   const el = await mediaEl(rec); $("rMedia").replaceChildren(el);
   renderCands(rec, $("rCands"), $("rMedia"), v => { current = v; });
@@ -763,10 +765,10 @@ const ago = t => { const s = (Date.now() - t) / 1000;
 async function renderHistory() {
   const list = await db.all("results");
   const g = $("histGrid"); g.innerHTML = "";
-  if (!list.length) { g.innerHTML = `<p class="empty" style="grid-column:1/-1">ما عملت حتى شي مازال.<br>اختار وضع واضغط «ابدا» ✨</p>`; return; }
+  if (!list.length) { g.innerHTML = `<p class="empty" style="grid-column:1/-1">ما عملت حتى شي مازال.<br>اختار وضع واضغط «ابدا».</p>`; return; }
   for (const r of list) {
     const M = MODES[r.mode] || MODES.talk, b = document.createElement("button"); b.className = "tile";
-    b.innerHTML = `<img alt=""><em>${M.e}</em><span></span>`;
+    b.innerHTML = `<img alt=""><em>${ico(M.ic)}</em><span></span>`;
     if (r.thumb) b.querySelector("img").src = URL.createObjectURL(r.thumb);
     b.querySelector("span").textContent = `${M.name} · ${ago(r.created)}`;
     b.onclick = () => openViewer(r.id);
@@ -777,7 +779,7 @@ let viewing = null;
 async function openViewer(id) {
   const r = await db.get("results", id); if (!r) return;
   viewing = r; const M = MODES[r.mode] || MODES.talk;
-  $("vTitle").textContent = `${M.e} ${M.name}`;
+  $("vTitle").textContent = M.name;
   $("vMeta").textContent = `${r.score != null ? "⭐ " + r.score + "/100 · " : ""}${r.provider || ""} · ${new Date(r.created).toLocaleString("ar-TN")} · ${r.blob ? (r.blob.size / 1e6).toFixed(1) + " MB" : "رابط"}`;
   const el = await mediaEl(r); $("vMedia").replaceChildren(el);
   renderCands(r, $("vCands"), $("vMedia"), v => { viewing = { ...v, id: r.id }; });
@@ -868,11 +870,11 @@ function renderMine(d) {
   if (!d.kept.length && !d.now.length) g.innerHTML = `<p class="empty2">ما فمّا حتى فيديو محفوظ مازال.<br>كل فيديو يكمل من توّا يتحفظ هوني وحدو.</p>`;
   for (const k of d.kept) {
     const b = document.createElement("button"); b.className = "tile" + (k.thumb ? "" : " noimg");
-    b.innerHTML = k.thumb ? `<img alt="" loading="lazy"><em></em><span></span>` : `<em></em><span></span>`;
+    b.innerHTML = (k.thumb ? `<img alt="" loading="lazy">` : `<b class="ph">${ico("film")}</b>`) + `<em>${ico("lips")}</em><span></span>`;
     if (k.thumb) b.querySelector("img").src = botUrl() + k.thumb;
-    b.querySelector("em").textContent = k.title.split(" ")[0];
-    b.querySelector("span").textContent = `${k.title.split(" ").slice(1).join(" ")} · ${ago((k.finished || 0) * 1000)}`;
-    if (k.score != null) { const sc = document.createElement("i"); sc.className = "sc"; sc.textContent = "⭐ " + Math.round(k.score); b.append(sc); }
+    const name = k.title.replace(/^[^\p{L}]+/u, "").trim();          // the title without its leading emoji
+    b.querySelector("span").textContent = `${name} · ${ago((k.finished || 0) * 1000)}`;
+    if (k.score != null) { const sc = document.createElement("i"); sc.className = "sc"; sc.textContent = Math.round(k.score) + "/10"; b.append(sc); }
     b.onclick = () => openKept(k);
     g.append(b);
   }
@@ -933,9 +935,9 @@ function renderTeam(d) {
   $("tTyping").textContent = !d.busy ? "" : d.thinking === "⏳ الفيديو" ? "⏳ يستنّاو الفيديو يوفى باش ما يبطّوهش، ومبعد يكمّلو الحديث"
     : d.thinking ? `⏳ ${d.thinking} يخمّم… (${d.thinking_s} ثانية)` : "⏳ الفريق قاعد يتناقش…";
   $("tSend").disabled = !!d.busy;
-  $("tProps").innerHTML = (d.proposals || []).map(p => `<div class="prop ${p.state}"><b>${p.kind === "setting" ? "⚙️" : p.kind === "video" ? "🎬" : "🧱"} اقتراح ${p.n}: ${tesc(p.label)}</b>` +
+  $("tProps").innerHTML = (d.proposals || []).map(p => `<div class="prop ${p.state}"><b>${ico(p.kind === "setting" ? "gear" : p.kind === "video" ? "film" : "cube")} اقتراح ${p.n}: ${tesc(p.label)}</b>` +
     (p.why ? `<div class="why">${tesc(p.why)}</div>` : "") + (p.how ? `<div class="why">${tesc(p.how)}</div>` : "") +
-    (p.state === "waiting" ? `<div class="row"><button class="btn sm" data-n="${p.n}" data-y="1">✅ موافق</button><button class="btn sm ghost" data-n="${p.n}" data-y="0">❌ لا</button></div>`
+    (p.state === "waiting" ? `<div class="row"><button class="btn sm" data-n="${p.n}" data-y="1">${ico("check")} موافق</button><button class="btn sm ghost" data-n="${p.n}" data-y="0">${ico("x")} لا</button></div>`
       : `<div class="why">${TST[p.state] || ""}</div>`) + `</div>`).join("");
   $("tProps").querySelectorAll("button").forEach(b => b.onclick = () => teamAnswer(b.dataset.n, b.dataset.y, b));
 }
@@ -1128,7 +1130,7 @@ function initTelegram() {
   t.BackButton?.onClick(() => closeSheet());
   document.documentElement.classList.add("in-tg");
   // installing only works from a real browser, so offer to open it there
-  $("installBar").querySelector("p").textContent = "📲 باش تثبّتو على التلفون ويخدم حتى بلا كونكسيون، حلّو في Chrome واضغط «ثبّت».";
+  $("installBar").querySelector("p").textContent = "باش تثبّتو على التلفون ويخدم حتى بلا كونكسيون، حلّو في Chrome واضغط «ثبّت».";
   $("installBtn").textContent = "حل في Chrome";
   if (!matchMedia("(display-mode: standalone)").matches) $("installBar").classList.remove("hidden");
 }
@@ -1178,3 +1180,17 @@ async function start() {
   }, 90000);
 }
 start();
+
+// ---------------- 3.0: shortcuts and the tab bar ----------------
+// the shortcuts on top start the common jobs in one tap: they pick the mode and open what it needs first
+document.querySelectorAll("#hero .sc").forEach(b => b.onclick = () => {
+  haptic();
+  const k = b.dataset.sc;
+  if (k === "hist") return openHist();
+  if (k === "rec") { if (!MODES[mode].needs.includes("audio")) setMode("sync"); $("audioCard").scrollIntoView({ behavior: "smooth", block: "center" }); return $("recBtn").click(); }
+  setMode(k);
+  const first = MODES[k].needs.find(n => !files[n]);
+  document.querySelector(first === "video" ? "#vidCard" : first === "img" ? "#imgCard" : "#audioCard")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  if (first === "video") $("vid").click(); else if (first === "img") $("img").click();
+});
+$("tabHome").onclick = () => { haptic(); window.scrollTo({ top: 0, behavior: "smooth" }); };
