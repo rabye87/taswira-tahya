@@ -7,10 +7,10 @@ import os
 import urllib.request
 from pathlib import Path
 
-COMMIT = "90ee014"
+COMMIT = "e0c62d6"
 REPO = "https://raw.githubusercontent.com/rabye87/taswira-tahya"
 FILES = {
-    "bot_sender.py": "38d7b6627258a90747f348c984369b8a7234948c023d322804ed082e0ad4953e",
+    "bot_sender.py": "81588c65bd52b556c5c1d57f74ae52ac57ab77ffe6be32ea5e6910052894799d",
     "lipsync.py": "88f5ca97076cfbf051a3c91229b9af7070bb176bc1bc93696beea8d3b678e8d2",
     "latentsync_remote.py": "3d77ea82d16abc660eb65c6881906e8ac8d0a8e6254e162723b1317b9b1be40a",
     "lipsync_agent.py": "d7bb537d8d38c58ed9d8e8b361cb0c69019b92d3c5b74f835e73509f7391f1f9",
@@ -19,9 +19,10 @@ FILES = {
     "vault.py": "a58287743d95c01b5a75c1be469e9bdcd96858cc89033700a70c806d82341591",
     "brain_report.py": "b00ac1dd49f3bcdcf5eb39fe694ea9899476ef274bb9469bf45ce1691962de88",
     "self_tune.py": "95410fb174c5aa6e6a76004d67010ef8b778654797e08ea3bbae1dea058025cd",
+    "director_agent.py": "99c64cb6bb651e6e61cf06cc6ac815ca7990a7e4c4033d083981e45ce78538f4",
     "open_agent.py": "0c4cc107fafa563d049a620d53fcf7a1f5ddec45e6194e93a04dc0167be7fa24",
     "agents_team.py": "09815e95a171e9201a0a1757929ed17002661a5553e81f92d770eaa86257f569",
-    "contractors.py": "0c2a22df03e936c0d552ec4638edde2cc856cac87184507065c831aa68174569",
+    "contractors.py": "a624d5687a493f4edce6f8ef86095f45dd1f7213f1c15a957ce0c649870b9aed",
     "neural_lipsync.py": "aaac4f3535931f53a64ee23d08104a24dd9b63faab3317ed05944f6dee60931c",
     "nl_phones.py": "e0527187bc65642f7ab1fca9b89fccb21da9292f53f6e2d52cf9afc12f97041f",
     "nl_lp.py": "a6218592cf96987368655718793ecf1d76df5e73a51eec86d9923e1b309fffaf",
@@ -33,7 +34,7 @@ FILES = {
     "nl_model3.npz": "21bc58738e578a1db1a3f1f58e2de025d5ad6f7e40cceabda49099bbc6d34be8",
     "nl_moves.npz": "0c0f0785fbbaae708ac4910f6aa5add3c6a374974e78d75f3c9f5e46fe423154",
     "Cairo-Bold.ttf": "cad8564334938a5867e2b8200e9b882067811bc09e26314f2d3aa95ccfe54015",
-    "watch.html": "4cc3adbf15ce1e20657b7dec192e6bcb34e5ec9541025cd2fd05b4490d994712",
+    "watch.html": "916e62d13ad8eca994ea73370c18db5eddcf31ec8cc94042c0ffb4e6118ef56b",
 }
 
 
