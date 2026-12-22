@@ -916,7 +916,7 @@ def worker():
             job.update(state="done", progress=1.0, finished=time.time())
             keep_video(job)
             if job.get("kind") == "lipsync":
-                threading.Thread(target=team_review, args=(job,), daemon=True).start()
+                threading.Thread(target=agents_review, args=(job,), daemon=True).start()
             if job.get("team_talk"):
                 stages_note(job, "team", "🧠🤖 الفريق تناقش على كلامك", job["team_talk"])
         except Exception as e:  # noqa: BLE001
@@ -939,7 +939,7 @@ def stages_note(job: dict, key: str, title: str, talk: list):
         print("[team] stages note:", str(e)[:120], flush=True)
 
 
-def team_review(job: dict):
+def agents_review(job: dict):
     """🧠🤖 2.22: the two agents look at a finished video (numbers + frames), talk, and fix it once when both agree."""
     try:
         import agents_team
