@@ -138,10 +138,12 @@ def polish(segs, wav):
         t0 = time.time()
         ears.start()
         eyes.start()
-        ears.join(FIX_BUDGET)
+        last = getattr(T, "FAST", {}).get("last") or {}
+        budget = FIX_BUDGET if last.get("ok", True) else min(FIX_BUDGET, 5.0)   # 3.7.3: Gemini slow last time: wait less
+        ears.join(budget)
         r = box.get("ears")
         if not r:
-            eyes.join(max(0.5, FIX_BUDGET + 4 - (time.time() - t0)))
+            eyes.join(max(0.5, budget + (4 if budget >= FIX_BUDGET else 1) - (time.time() - t0)))
             r = box.get("eyes")
             print("captions: Gemini " + ("read the lines (listening was slower)" if r else "gave nothing in time: Whisper's words kept"),
                   flush=True)

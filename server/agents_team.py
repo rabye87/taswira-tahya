@@ -9,6 +9,7 @@ says so. With only one of them, that one decides; with neither, the agent's own 
 Every turn of the talk is kept (who, what in Darija) for the chat and the stages page."""
 import base64
 import json
+import time
 import os
 import subprocess
 
@@ -48,29 +49,60 @@ def same(a, b):
     return ka == kb
 
 
+FAST = {"pick": None, "last": None}   # 3.7.3: the model + setting that answered quickly last time, and how it went
+
+
 def _gemini(parts, max_tokens=600, fast=False):
-    """fast (3.7): no thinking, so the answer comes in seconds (captions)."""
+    """fast: no (or minimal) thinking, so the answer comes in seconds (captions). Newer Gemini models refuse
+    thinkingBudget and take thinkingLevel instead, so both are tried; what worked is remembered."""
     import lipsync_agent as AG
     if not AG.GEMINI_KEY:
         return None
     import httpx
-    body = {"contents": [{"role": "user", "parts": parts}],
-            "generationConfig": {"temperature": 0.2, "maxOutputTokens": max_tokens, "responseMimeType": "application/json"}}
+    gc = {"temperature": 0.2, "maxOutputTokens": max_tokens, "responseMimeType": "application/json"}
     if fast:
-        body["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}
+        tries = [FAST["pick"]] if FAST["pick"] else []
+        for model in ("gemini-flash-lite-latest", "gemini-flash-latest", "gemini-2.5-flash"):
+            for think in ({"thinkingBudget": 0}, {"thinkingLevel": "minimal"}, {"thinkingLevel": "low"}):
+                if (model, think) != FAST["pick"]:
+                    tries.append((model, think))
+    else:
+        tries = [(m, None) for m in ([AG._gem["model"]] if AG._gem.get("model") else ["gemini-flash-latest", "gemini-2.5-flash"])]
+    t0, notes, gone = time.time(), [], set()
     try:
-        with httpx.Client(timeout=90) as client:
-            for model in ([AG._gem["model"]] if AG._gem.get("model") else ["gemini-flash-latest", "gemini-2.5-flash"]):
-                r = client.post(f"{AG.GEMINI_API}/{model}:generateContent", headers={"x-goog-api-key": AG.GEMINI_KEY}, json=body)
-                if r.status_code != 200 and fast:      # a model that won't take the no-thinking setting: ask it plainly
-                    plain = {**body, "generationConfig": {k: v for k, v in body["generationConfig"].items() if k != "thinkingConfig"}}
-                    r = client.post(f"{AG.GEMINI_API}/{model}:generateContent", headers={"x-goog-api-key": AG.GEMINI_KEY}, json=plain)
+        with httpx.Client(timeout=45 if fast else 90) as client:
+            for model, think in tries:
+                if model in gone:
+                    continue
+                body = {"contents": [{"role": "user", "parts": parts}],
+                        "generationConfig": {**gc, **({"thinkingConfig": think} if think else {})}}
+                t1 = time.time()
+                try:
+                    r = client.post(f"{AG.GEMINI_API}/{model}:generateContent", headers={"x-goog-api-key": AG.GEMINI_KEY},
+                                    json=body)
+                except Exception as e:  # noqa: BLE001   (a timeout on one model: try the next)
+                    notes.append(f"{model} {type(e).__name__}")
+                    continue
                 if r.status_code != 200:
+                    notes.append(f"{model} {list(think or {})[:1]} {r.status_code}")
+                    if r.status_code in (401, 403):
+                        break
+                    if r.status_code == 404:          # no such model for this key: skip its other settings
+                        gone.add(model)
                     continue
                 t = "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"])
-                return json.loads(t[t.find("{"): t.rfind("}") + 1])
-    except Exception:  # noqa: BLE001
-        return None
+                out = json.loads(t[t.find("{"): t.rfind("}") + 1])
+                if fast:
+                    FAST["pick"] = (model, think)
+                    FAST["last"] = {"ok": True, "sec": round(time.time() - t0, 1), "model": model}
+                    print(f"gemini fast: {model} {think} answered in {time.time() - t1:.1f} s"
+                          + (f" (after: {', '.join(notes)})" if notes else ""), flush=True)
+                return out
+    except Exception as e:  # noqa: BLE001
+        notes.append(type(e).__name__)
+    if fast:
+        FAST["last"] = {"ok": False, "sec": round(time.time() - t0, 1)}
+        print("gemini fast: no answer in %.1f s: %s" % (time.time() - t0, ", ".join(notes)[:300]), flush=True)
     return None
 
 
