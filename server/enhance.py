@@ -276,7 +276,7 @@ def _landmarks_one(img):
 
 
 # ------------------------------------------------------------------ 🎬 a video
-def video(src, out, size="4k", look="natural", face=0.42, progress=None, live=None, tmp=None):
+def video(src, out, size="4k", look="natural", face=0.42, progress=None, live=None, tmp=None, max_sec=None):
     """live: a folder where every 10th finished frame is written as a small JPEG (for the stages page)."""
     t_start = time.time()
     say = progress or (lambda *a: None)
@@ -288,7 +288,7 @@ def video(src, out, size="4k", look="natural", face=0.42, progress=None, live=No
         if v is None:
             raise ValueError("no video stream")
         fps = v["fps"] if 10 <= v["fps"] <= 61 else 25.0
-        dur = min(v["dur"], MAX_SEC)
+        dur = min(v["dur"], MAX_SEC if max_sec is None else min(MAX_SEC, float(max_sec)))
         w, h = (v["h"], v["w"]) if abs(v["rot"]) in (90, 270) else (v["w"], v["h"])
         ww, wh = work_size(w, h, size)
         W, H = out_size(ww, wh, size)

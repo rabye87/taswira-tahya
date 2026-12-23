@@ -63,6 +63,15 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 ALLOWED_USERS = {int(x) for x in os.environ.get("ALLOWED_USERS", "").replace(" ", "").split(",") if x.isdigit()}
 ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").strip()
+# 3.2 open to everyone: anyone may use the tools (from Telegram, or from the app in any browser with no account);
+# what is the owner's stays the owner's: the team of agents, its proposals, the reports and the database copy, the
+# learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
+OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
+PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
+
+
+def is_owner(uid) -> bool:
+    return isinstance(uid, int) and uid in OWNER_IDS
 MAX_BYTES = 50 * 1024 * 1024        # Telegram bots can send videos up to 50 MB
 MAX_AGE = 24 * 3600                 # a long «أحلى نتيجة» job can finish hours after the app was opened
 PER_HOUR = 30                       # sends per person per hour
@@ -128,17 +137,94 @@ def vault_state():
 
 @app.get("/")
 def health():
-    return {"db": db_state(), "watch": watch_state(), "vault": vault_state(), "ok": bool(BOT_TOKEN), "engine": bool(BOT_TOKEN) and engine_ok(), "service": "taswira-tahya server",
-            "agent": bool(GEMINI_KEY), "lipsync": bool(BOT_TOKEN) and lipsync_ok(), "enhance": bool(BOT_TOKEN) and enhance_ok(), "team": TEAM, "chat": BOT_CHAT and bridge_ok(), "telegram": bridge_ok(), "note": bot_state["note"]}
+    """3.2: the public page says only what the app needs (which tools are on); the owner's numbers are in /me."""
+    return {"ok": bool(BOT_TOKEN), "engine": bool(BOT_TOKEN) and engine_ok(), "service": "taswira-tahya server",
+            "agent": bool(GEMINI_KEY), "lipsync": bool(BOT_TOKEN) and lipsync_ok(), "enhance": bool(BOT_TOKEN) and enhance_ok(),
+            "team": TEAM, "chat": BOT_CHAT and bridge_ok(), "telegram": bridge_ok()}
+
+
+def owner_state() -> dict:
+    return {"db": db_state(), "watch": watch_state(), "vault": vault_state(), "note": bot_state["note"]}
+
+
+def _guest_key() -> bytes:
+    return hashlib.sha256(b"taswira-guest:" + BOT_TOKEN.encode()).digest()
+
+
+def guest_token(gid: str) -> str:
+    return gid + "." + hmac.new(_guest_key(), gid.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def guest_uid(tok: str) -> int:
+    """A person using the app outside Telegram: a signed random id the server gave that phone. Negative numbers, so it
+    can never be taken for a Telegram account (the owner's or anyone's)."""
+    gid, _, sig = (tok or "").partition(".")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{16,40}", gid) or not hmac.compare_digest(sig, guest_token(gid).partition(".")[2]):
+        raise HTTPException(401, "bad guest pass")
+    return -(int(hashlib.sha256(gid.encode()).hexdigest()[:13], 16) + 1)
+
+
+def client_ip(request: Request) -> str:
+    return (request.headers.get("x-forwarded-for") or "").split(",")[0].strip() or (request.client.host if request.client else "")
+
+
+guest_made = defaultdict(deque)                         # IP -> when guest passes were given (a phone, not a crowd)
+ip_of: dict = {}                                      # guest uid -> the IP it last worked from (limits per place too)
+
+
+@app.post("/guest")
+def guest_new(request: Request):
+    """3.2: a pass for the app outside Telegram, made once per phone; no name, no number, nothing stored about it."""
+    origin = request.headers.get("origin")
+    if origin and origin != ALLOWED_ORIGIN:
+        raise HTTPException(403, "wrong origin")
+    if not BOT_TOKEN or not PUBLIC:
+        raise HTTPException(503, "the app is not open to everyone on this server")
+    ip, now = client_ip(request), time.time()
+    q = guest_made[ip]
+    while q and now - q[0] > 86400:
+        q.popleft()
+    if len(q) >= 12:
+        raise HTTPException(429, "too many new passes from here today")
+    q.append(now)
+    return {"token": guest_token(secrets.token_urlsafe(18))}
+
+
+@app.get("/me")
+def me(request: Request, x_init_data: str = Header("")):
+    """Who the app is talking to, and what this server lets them do."""
+    uid = check_request(request, x_init_data)
+    lim = limits(uid)
+    q = made[uid]
+    while q and time.time() - q[0] > 86400:
+        q.popleft()
+    return {"owner": is_owner(uid), "guest": uid < 0, "left_today": max(0, lim["day"] - len(q)), "per_day": lim["day"],
+            "lipsync_sec": lim["lipsync_sec"], "enh_sec": lim["enh_sec"], "team": is_owner(uid),
+            **({"server": owner_state()} if is_owner(uid) else {})}
+
+
+def limits(uid) -> dict:
+    if is_owner(uid):
+        return {"day": 60, "busy": 3, "lipsync_sec": LIPSYNC_SEC, "enh_sec": float(os.environ.get("ENH_MAX_SEC", "30"))}
+    if isinstance(uid, int) and uid < 0:
+        return {"day": 4, "busy": 1, "lipsync_sec": 15.0, "enh_sec": 10.0}
+    return {"day": 6, "busy": 1, "lipsync_sec": 15.0, "enh_sec": 10.0}
 
 
 def check_request(request: Request, init_data: str) -> int:
-    """Same gate for every route: right origin, the bot's signed Mini App data, an allowed person."""
+    """Same gate for every route: right origin, then the bot's signed Mini App data (Telegram) or the server's own
+    signed guest pass (the app in any browser), then an allowed person."""
     origin = request.headers.get("origin")
     if origin and origin != ALLOWED_ORIGIN:
         raise HTTPException(403, "wrong origin")
     if not BOT_TOKEN:
         raise HTTPException(503, "BOT_TOKEN secret is not set")
+    if (init_data or "").startswith("guest:"):
+        if not PUBLIC or ALLOWED_USERS:
+            raise HTTPException(403, "not allowed")
+        uid = guest_uid(init_data[6:])
+        ip_of[uid] = client_ip(request)
+        return uid
     uid = check_init_data(init_data)["id"]
     if ALLOWED_USERS and uid not in ALLOWED_USERS:
         raise HTTPException(403, "not allowed")
@@ -148,6 +234,8 @@ def check_request(request: Request, init_data: str) -> int:
 @app.post("/send")
 async def send(request: Request, init_data: str = Form(...), video: UploadFile = File(...), caption: str = Form("")):
     uid = check_request(request, init_data)
+    if uid < 0:
+        raise HTTPException(403, "Telegram only: open the app from Rabyebot to get videos in the chat")
     q = recent[uid]
     now = time.time()
     while q and now - q[0] > 3600:
@@ -196,7 +284,23 @@ WORK = Path(tempfile.gettempdir()) / "taswira-engine"
 WORK.mkdir(exist_ok=True)
 
 jobs: dict = {}
-todo: "queue.Queue[str]" = queue.Queue()
+
+
+class _Todo:
+    """The one queue of the CPU. 3.2: the owner's work goes ahead of everyone else's; the rest in the order it came."""
+    def __init__(self):
+        self.q = queue.PriorityQueue()
+        self.n = 0
+
+    def put(self, jid: str):
+        self.n += 1
+        self.q.put((0 if is_owner((jobs.get(jid) or {}).get("user")) else 1, self.n, jid))
+
+    def get(self) -> str:
+        return self.q.get()[2]
+
+
+todo = _Todo()
 made = defaultdict(deque)
 _engine = {"ok": None}
 
@@ -298,13 +402,20 @@ def run_lipsync(job: dict) -> Path:
         job["video_dir"] = parent.get("video_dir") or job["parent_dir"]
     else:
         voice = d / "voice.in"
-        if media_seconds(voice) > LIPSYNC_SEC + 0.5:
-            job["caption"] = (job.get("caption") or "") + f"\n✂️ الصوت طويل: خذينا أول {int(LIPSYNC_SEC)} ثانية"
+        most = limits(job["user"])["lipsync_sec"]
+        if media_seconds(voice) > most + 0.5:
+            job["caption"] = (job.get("caption") or "") + f"\n✂️ الصوت طويل: خذينا أول {int(most)} ثانية"
+            if most < LIPSYNC_SEC:                       # 3.2: everyone but the owner: shorter, so the free CPU is shared
+                cut = d / "voice_cut.wav"
+                subprocess.run([L_ffmpeg(), "-v", "error", "-y", "-i", str(voice), "-t", f"{most:.2f}", "-ac", "1",
+                                "-ar", "16000", str(cut)], check=True, timeout=120)
+                voice = cut
         rep_ = agent.make(job["id"], str(d / "video.in"), str(voice), str(out), str(d / "agent"), progress=progress,
                           note=note, cpu_quality=LIPSYNC_QUALITY, stages=st,
                           preview=(lambda path: send_preview(job, path)) if job.get("tg") else None,
                           weight=job.get("weight") or mouth_pref(job["user"]))
-        learn_job_video(d / "video.in", job["id"])
+        if is_owner(job["user"]):
+            learn_job_video(d / "video.in", job["id"])       # the agent learns only from the owner's own videos
     job["qc"] = rep_
     job["review"] = {"score": rep_["score"], "note": rep_["note"], "tries": rep_.get("tries", 1)}
     if rep_.get("engine") == "cpu" and agent.gpu.available():
@@ -386,9 +497,10 @@ def run_enhance(job: dict) -> Path:
         r = E.photo(str(src), str(out), size=size, look=look, progress=progress)
         st.set("done", "✨ التصويرة حاضرة", f"{r['w']}x{r['h']}" + (" · الوجه تصلّح" if r["face"] else ""), state="done")
     else:
-        if media_seconds(src) > ENH_SEC + 0.5:
-            job["caption"] = (job.get("caption") or "") + f"\n✂️ الفيديو طويل: حسّنّا أول {int(ENH_SEC)} ثانية"
-        r = E.video(str(src), str(out), size=size, look=look, progress=progress, live=str(d / "stages" / "live"))
+        most = min(ENH_SEC, limits(job["user"])["enh_sec"] * (2 if size != "4k" else 1))
+        if media_seconds(src) > most + 0.5:
+            job["caption"] = (job.get("caption") or "") + f"\n✂️ الفيديو طويل: حسّنّا أول {int(most)} ثانية"
+        r = E.video(str(src), str(out), size=size, look=look, progress=progress, live=str(d / "stages" / "live"), max_sec=most)
         st.set("done", "✨ الفيديو حاضر", f"{r['w']}x{r['h']} · {r['mb']} MB · {r['per_frame']} ث لكل تصويرة"
                + (f" · الوجه تصلّح {r['face_runs']} مرّة" if r.get("face") else ""), state="done")
     st.close()
@@ -1000,13 +1112,16 @@ def worker():
         try:
             job["out"] = str(run_lipsync(job) if job.get("kind") in ("lipsync", "lipsync_fix") else
                              run_enhance(job) if job.get("kind") == "enhance" else make_best(job))
+            if not is_owner(job["user"]) and job.get("kind") in ("lipsync", "lipsync_fix", "talk", None):
+                step(job, "🏷️ نزيدو العلامة الصغيرة «AI»")
+                mark_ai(job)                                     # 3.2: other people's talking videos say they are AI
             if job.get("tg"):
                 step(job, "📤 نبعثلك التصويرة" if job.get("photo") else "📤 نبعثلك الفيديو")
                 queue_video(job)
             job.update(state="done", progress=1.0, finished=time.time())
-            if not (job.get("kind") == "enhance" and job.get("photo")):
-                keep_video(job)
-            if job.get("kind") == "lipsync":
+            if not (job.get("kind") == "enhance" and job.get("photo")) and is_owner(job["user"]):
+                keep_video(job)                                  # only the owner's are kept in his private dataset
+            if job.get("kind") == "lipsync" and is_owner(job["user"]):
                 threading.Thread(target=agents_review, args=(job,), daemon=True).start()
             if job.get("team_talk"):
                 stages_note(job, "team", "🧠🤖 الفريق تناقش على كلامك", job["team_talk"])
@@ -1240,15 +1355,17 @@ def _schedule():
 
 def report_owner(uid: int):
     try:
-        if not ALLOWED_USERS:
+        if not OWNER_IDS and not PUBLIC:                 # 3.2: open to everyone, so nobody becomes owner by asking
             _schedule().set_owner(uid)
     except Exception as e:  # noqa: BLE001
         print("[report] owner not saved:", e, flush=True)
 
 
 def report_chats():
-    if ALLOWED_USERS:
-        return sorted(ALLOWED_USERS)
+    if OWNER_IDS:
+        return sorted(OWNER_IDS)
+    if PUBLIC:
+        return []
     o = _schedule().owner()
     return [o] if isinstance(o, int) else []
 
@@ -1445,8 +1562,9 @@ def own(jid: str, uid: int) -> dict:
 @app.post("/render")
 async def render_start(request: Request, init_data: str = Form(...), photo: UploadFile = File(...),
                        voice: UploadFile = File(...), seed: int = Form(1), head: Optional[float] = Form(None),
-                       tg: int = Form(0), caption: str = Form("")):
+                       tg: int = Form(0), caption: str = Form(""), consent: int = Form(0)):
     uid = check_request(request, init_data)
+    need_consent(uid, consent)
     if not engine_ok():
         raise HTTPException(503, "the video engine is off on this server")
     sweep()
@@ -1459,7 +1577,7 @@ async def render_start(request: Request, init_data: str = Form(...), photo: Uplo
         raise HTTPException(413, "file over 15 MB")
     if not (img[:3] == b"\xff\xd8\xff" or img[:8] == b"\x89PNG\r\n\x1a\n" or (img[:4] == b"RIFF" and img[8:12] == b"WEBP")):
         raise HTTPException(415, "the photo must be jpg, png or webp")
-    return {"id": create_job(uid, img, aud, seed=seed, head=head, tg=bool(tg), caption=caption)}
+    return {"id": create_job(uid, img, aud, seed=seed, head=head, tg=bool(tg) and uid > 0, caption=caption)}
 
 
 def is_video(b: bytes) -> bool:
@@ -1693,20 +1811,26 @@ def team_view(video: Optional[str] = None):
 
 @app.get("/team/chat")
 def team_chat_get(request: Request, x_init_data: str = Header("")):
-    check_request(request, x_init_data)
+    owner_only(check_request(request, x_init_data))
     return team_view()
+
+
+def owner_only(uid) -> int:
+    if not is_owner(uid):
+        raise HTTPException(403, "this part is the owner's")
+    return uid
 
 
 @app.post("/team/chat")
 def team_chat_post(request: Request, init_data: str = Form(...), text: str = Form(...)):
-    uid = check_request(request, init_data)
+    uid = owner_only(check_request(request, init_data))
     team_start(uid, text)
     return {"ok": True}
 
 
 @app.post("/team/answer")
 def team_chat_answer(request: Request, init_data: str = Form(...), n: int = Form(...), yes: int = Form(...)):
-    uid = check_request(request, init_data)
+    uid = owner_only(check_request(request, init_data))
     return team_answer(uid, n, yes)
 
 
@@ -1719,13 +1843,14 @@ def watch_job(jid: str, sig: str) -> dict:
 
 @app.get("/watch/{jid}/{sig}/team")
 def watch_team_get(jid: str, sig: str):
-    watch_job(jid, sig)
+    owner_only(watch_job(jid, sig)["user"])
     return team_view(jid)
 
 
 @app.post("/watch/{jid}/{sig}/team")
 def watch_team_post(jid: str, sig: str, text: str = Form(...)):
     j = watch_job(jid, sig)
+    owner_only(j["user"])
     team_start(j["user"], text, video_facts(j) if j.get("out") else {"jid": jid, "dur": 10.0})
     return {"ok": True}
 
@@ -1733,13 +1858,15 @@ def watch_team_post(jid: str, sig: str, text: str = Form(...)):
 @app.post("/watch/{jid}/{sig}/team/answer")
 def watch_team_answer(jid: str, sig: str, n: int = Form(...), yes: int = Form(...)):
     j = watch_job(jid, sig)
+    owner_only(j["user"])
     return team_answer(j["user"], n, yes)
 
 
 @app.post("/lipsync")
 async def lipsync_start(request: Request, init_data: str = Form(...), video: UploadFile = File(...),
-                        voice: UploadFile = File(...), tg: int = Form(0), caption: str = Form("")):
+                        voice: UploadFile = File(...), tg: int = Form(0), caption: str = Form(""), consent: int = Form(0)):
     uid = check_request(request, init_data)
+    need_consent(uid, consent)
     if not lipsync_ok():
         raise HTTPException(503, "«يحكي فيديو» is off on this server")
     sweep()
@@ -1752,7 +1879,7 @@ async def lipsync_start(request: Request, init_data: str = Form(...), video: Upl
         raise HTTPException(413, "video over 40 MB or voice over 15 MB")
     if not is_video(vid):
         raise HTTPException(415, "the video must be mp4, mov or webm")
-    return {"id": create_job(uid, vid, aud, tg=bool(tg), caption=caption, kind="lipsync")}
+    return {"id": create_job(uid, vid, aud, tg=bool(tg) and uid > 0, caption=caption, kind="lipsync")}
 
 
 @app.post("/enhance")
@@ -1772,7 +1899,21 @@ async def enhance_start(request: Request, init_data: str = Form(...), media: Upl
     photo = is_image(data)
     if not photo and not is_video(data):
         raise HTTPException(415, "a jpg/png photo or an mp4/mov/webm video")
-    return {"id": create_enh_job(uid, data, photo, size=size, look=look, tg=bool(tg), caption=caption)}
+    return {"id": create_enh_job(uid, data, photo, size=size, look=look, tg=bool(tg) and uid > 0, caption=caption)}
+
+
+CONSENT_KEY = "✅ الوجه متاعي ولا عندي الإذن"
+CONSENT_TXT = ("✋ قبل ما نبداو: تنجم تخدم كان بوجهك انت، ولا بوجه واحد عطاك الإذن. ما تستعملوش باش تخلّي حد يقول حاجة "
+               "ما قالهاش. الفيديوات اللي يحكي فيها وجه تخرج بعلامة صغيرة «AI».")
+consented: set = set()
+
+
+def need_consent(uid, consent):
+    """3.2: a face is made to say new words only by someone who says it is theirs or that they have the permission."""
+    if is_owner(uid) or consent or uid in consented:
+        consented.add(uid) if consent else None
+        return
+    raise HTTPException(428, "consent needed")
 
 
 def enhance_ok() -> bool:
@@ -1784,14 +1925,23 @@ def enhance_ok() -> bool:
 
 
 def limit_reason(uid: int) -> str:
-    """Why this person can't start a video now ('' = they can)."""
-    if sum(1 for j in jobs.values() if j["user"] == uid and j["state"] in ("queued", "working")) >= 2:
+    """Why this person can't start a video now ('' = they can). 3.2: the owner has room; everyone else shares the free
+    CPU fairly: one at a time, a few a day, and guests a few a day per place too (a new pass doesn't give more)."""
+    lim = limits(uid)
+    if sum(1 for j in jobs.values() if j["user"] == uid and j["state"] in ("queued", "working")) >= lim["busy"]:
         return "busy"
     q = made[uid]
     now = time.time()
     while q and now - q[0] > 86400:
         q.popleft()
-    return "day" if len(q) >= PER_DAY else ""
+    if len(q) >= lim["day"]:
+        return "day"
+    if uid < 0 and ip_of.get(uid):
+        ip = ip_of[uid]
+        n = sum(1 for g, i in ip_of.items() if i == ip for t in made[g] if now - t < 86400)
+        if n >= 8:
+            return "day"
+    return ""
 
 
 def create_job(uid: int, img: bytes, aud: bytes, seed=1, head=None, tg=False, caption="", chat=None, status_msg=None,
@@ -1866,6 +2016,33 @@ def render_cancel(jid: str, request: Request, x_init_data: str = Header("")):
 # so it outlives the server's six hours and its restarts. The app lists them with the videos being made now, and can
 # watch, download, make again or delete each one. Only the person who made a video sees it.
 # ---------------------------------------------------------------------------------------------------------------
+def mark_ai(job: dict):
+    """3.2: a small «AI» in the corner and a note in the file, on talking videos made for anyone but the owner, so a
+    video made from someone's face can't pass for a real recording."""
+    try:
+        out = Path(job["out"])
+        if out.suffix != ".mp4" or not out.exists():
+            return
+        font = Path(__file__).parent / "Cairo-Bold.ttf"
+        tmp = out.with_name("marked.mp4")
+        vf = (f"drawtext=fontfile='{font}':text='AI':fontcolor=white@0.85:fontsize=h/22:box=1:boxcolor=black@0.35:"
+              "boxborderw=8:x=w*0.04:y=h-th-h*0.04")
+        subprocess.run([L_ffmpeg(), "-v", "error", "-y", "-i", str(out), "-vf", vf, "-c:v", "libx264", "-preset", "veryfast",
+                        "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "copy", "-metadata", "comment=AI-generated with Taswira Tahya",
+                        "-movflags", "+faststart", str(tmp)], check=True, timeout=900)
+        os.replace(tmp, out)
+    except Exception as e:  # noqa: BLE001
+        print("[mark] not marked:", str(e)[:160], flush=True)
+
+
+def L_ffmpeg() -> str:
+    try:
+        import lipsync
+        return lipsync.FF
+    except Exception:  # noqa: BLE001
+        return "ffmpeg"
+
+
 def keep_video(job: dict):
     if os.environ.get("VAULT", "on").strip().lower() == "off" or not job.get("out"):
         return
@@ -1908,13 +2085,14 @@ JOB_TITLE = {"lipsync": "👄 يحكي فيديو", "lipsync_fix": "🔧 نسخ�
 def mine(request: Request, x_init_data: str = Header("")):
     uid = check_request(request, x_init_data)
     import vault
-    vault.start()
     kept = []
-    for jid, m in sorted(vault.items(uid).items(), key=lambda kv: -(kv[1].get("finished") or 0)):
+    if is_owner(uid):
+        vault.start()
+    for jid, m in (sorted(vault.items(uid).items(), key=lambda kv: -(kv[1].get("finished") or 0)) if is_owner(uid) else []):
         kept.append(dict(m, **vault_links(uid, jid, m)))
     now = []
     for jid, j in sorted(jobs.items(), key=lambda kv: -kv[1].get("created", 0)):
-        if j["user"] != uid or vault.has(uid, jid) or j.get("hidden"):
+        if j["user"] != uid or (is_owner(uid) and vault.has(uid, jid)) or j.get("hidden"):
             continue
         if j["state"] == "failed" and (j.get("error") == "cancelled" or time.time() - j.get("finished", 0) > KEEP_S):
             continue
@@ -1926,7 +2104,8 @@ def mine(request: Request, x_init_data: str = Header("")):
                     "score": (j.get("review") or {}).get("score"),
                     "watch": watch_url(jid) if kind.startswith("lipsync") else None,
                     "dl": f"/dl/{jid}/{dl_sig(jid)}" if j["state"] == "done" else None})
-    return JSONResponse({"now": now, "kept": kept, "vault": vault.state()}, headers={"Cache-Control": "no-store"})
+    return JSONResponse({"now": now, "kept": kept, "vault": vault.state() if is_owner(uid) else "owner only"},
+                        headers={"Cache-Control": "no-store"})
 
 
 @app.get("/v/{uid}/{jid}/{sig}/{what}")
@@ -1994,7 +2173,7 @@ def mine_again(jid: str, request: Request, init_data: str = Form(...), tg: int =
     a, v = bring(src_name), bring("voice.in")
     if not a or not v:
         raise HTTPException(410, "what this video was made from wasn't kept")
-    new = create_job(uid, a, v, seed=secrets.randbelow(10**6), tg=bool(tg), chat=uid if tg else None,
+    new = create_job(uid, a, v, seed=secrets.randbelow(10**6), tg=bool(tg) and uid > 0, chat=uid if tg else None,
                      kind="lipsync" if lip else "talk")
     jobs[new]["log"].append("🔁 نعاودو من نفس الفيديو والصوت" if lip else "🔁 نعاودو من نفس التصويرة والصوت")
     if lip:
@@ -2029,6 +2208,13 @@ TXT_START = ("👋 مرحبا بيك في «تصويرة تحيا»!\n\n"
              "👄 وإلا ابعثلي فيديو فيه وجه، ومبعد صوت: نركّبو الصوت على الفيديو والفم يمشي معاه.\n"
              "تنجم تسكّر Telegram وأنا نخدم.\n\n"
              "ولا حلّ التطبيق الكامل من البوطون اللوطة 👇")
+TXT_PUBLIC = ("👋 مرحبا بيك في «تصويرة تحيا»! بلاش، وما يلزمك حتى حساب.\n\n"
+              "🗣️ تصويرة تحكي: ابعث تصويرة وجه 📸، ومبعد رسالة صوتية 🎤 (حتى {sec} ثانية)\n"
+              "👄 فيديو يحكي بصوت جديد: ابعث فيديو فيه وجه 🎬، ومبعد الصوت\n"
+              "✨ حسّن: ابعث تصويرة ولا فيديو واكتب معاه «حسّن»، يطلع حتى 4K وملوّن\n\n"
+              "⏳ نكتبلك كل خطوة ونبعثلك النتيجة هوني. تنجم تسكّر Telegram وأنا نخدم.\n"
+              "🔒 اللي تبعثو يتفسخ من السرفار بعد 6 سوايع، وحتى واحد آخر ما يشوفو.\n\n"
+              "ولا حلّ التطبيق من البوطون اللوطة 👇")
 TXT_HELP = ("🧭 كيفاش:\n"
             "📸 ابعث تصويرة الوجه (قدّام، ضوء باهي، فم مسكّر)\n"
             "🎤 ومبعد رسالة صوتية حتى {sec} ثانية\n"
@@ -2128,20 +2314,25 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
     text = (m.get("text") or "").strip()
     if text.startswith("/start"):
         pending.pop(uid, None)
-        say(acts, cid, TXT_START.format(sec=sec) + f"\n\n🆔 رقمك في Telegram: {uid}", app_button())
+        if is_owner(uid):
+            say(acts, cid, TXT_START.format(sec=sec) + f"\n\n🆔 رقمك في Telegram: {uid}", app_button())
+        else:
+            say(acts, cid, TXT_PUBLIC.format(sec=sec), app_button())
+            if uid not in consented:
+                say(acts, cid, CONSENT_TXT, {"keyboard": [[{"text": CONSENT_KEY}]], "resize_keyboard": True, "one_time_keyboard": True})
         return None
     if text.startswith("/help"):
-        say(acts, cid, TXT_HELP.format(sec=sec), app_button())
+        say(acts, cid, (TXT_HELP if is_owner(uid) else TXT_PUBLIC).format(sec=sec), app_button())
         return None
-    if text.startswith("/brain") or text in ("🧠", "شنوة تعلمت", "شنوّة تعلّمت"):
+    if is_owner(uid) and (text.startswith("/brain") or text in ("🧠", "شنوة تعلمت", "شنوّة تعلّمت")):
         threading.Thread(target=brain, args=(cid,), daemon=True).start()
         threading.Thread(target=report_owner, args=(uid,), daemon=True).start()
         return None
-    if text.startswith("/report") or text in ("تقرير", "📊"):
+    if is_owner(uid) and (text.startswith("/report") or text in ("تقرير", "📊")):
         threading.Thread(target=report_owner, args=(uid,), daemon=True).start()
         threading.Thread(target=send_report, args=(cid, True), daemon=True).start()
         return None
-    if text.startswith("/work") or text in ("الورشة", "🏗️ الورشة", "ورشة"):
+    if is_owner(uid) and (text.startswith("/work") or text in ("الورشة", "🏗️ الورشة", "ورشة")):
         try:
             import contractors
             import lipsync_agent as agent
@@ -2151,20 +2342,20 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         return None
     words = re.sub(r"^(/team(@\w+)?|للفريق|لفريق|يا فريق|فريق)\s*[:،,]?\s*", "", text) if re.match(
         r"^(/team(@\w+)?\s+\S|للفريق|لفريق|يا فريق|فريق\s*[:،,])", text) else ""
-    if words:
+    if words and is_owner(uid):
         try:
             team_start(uid, words, chat=cid)
             say(acts, cid, "💬 وصل كلامك للفريق: 🎬 المخرج، 🧠 الـ agent المفتوح، 🤖 Gemini و📏 القيّاس. نكتبلك كل واحد شنوّة قال.")
         except HTTPException:
             say(acts, cid, "⏳ الفريق قاعد يتناقش توّا على حاجة أخرى. عاود ابعثلهم بعد دقيقة.")
         return None
-    if text.startswith("/team") or text in ("🏗️", "المقاولين"):
+    if is_owner(uid) and (text.startswith("/team") or text in ("🏗️", "المقاولين")):
         threading.Thread(target=team_meeting, args=(cid, True), daemon=True).start()
         threading.Thread(target=report_owner, args=(uid,), daemon=True).start()
         say(acts, cid, "🏗️ نعيّط للمقاولين: نكتبلك كل مرحلة كيف تصير (شنوّة قراو، شنوّة قال كل واحد، شنوّة اقترحو).\n"
                            "📒 الورشة الكل (اللي عملوه وحلّوه): /work")
         return None
-    if text and (text.startswith("✅") or text.startswith("❌") or text.startswith("موافق") or text.startswith("لا ")):
+    if is_owner(uid) and text and (text.startswith("✅") or text.startswith("❌") or text.startswith("موافق") or text.startswith("لا ")):
         try:
             import contractors
             import lipsync_agent as agent
@@ -2179,7 +2370,7 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
                        "تفسخهم انت. حلّهم من هوني: تتفرّج، تنزّل، تعاود، ولا تفسخ.",
             {"inline_keyboard": [[{"text": "📂 خدماتي", "web_app": {"url": mine_url()}}]]})
         return None
-    if text.startswith("/learn"):
+    if is_owner(uid) and (text.startswith("/learn")):
         say(acts, cid, "🧠 ابعثلي فيديو تحكي فيه (حتى 15 MB) واكتب معاه في الكلام «تعلّم».\n"
                        "الـ agent يتعلّم منو كيفاش الصوت يحلّ الفم، ويحفظ وجهك باش يرسمو خير.\n"
                        "👀 وزيد يتفرّج وحدو على أفلام ووثائقيات ملك عام كي السرفار فارغ.")
@@ -2194,7 +2385,11 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
             text and len(text.split()) <= 4 and enh_wanted(text)):
         enh_chat(uid, cid, text, acts)
         return None
-    if text and not text.startswith("/") and lipsync_talk(uid, cid, text, None, acts):
+    if text == CONSENT_KEY:
+        consented.add(uid)
+        say(acts, cid, "🙏 مرسي. توّا ابعثلي تصويرة الوجه ولا فيديو، ومبعد الصوت.", {"remove_keyboard": True})
+        return None
+    if is_owner(uid) and text and not text.startswith("/") and lipsync_talk(uid, cid, text, None, acts):
         return None
     photo = None
     if m.get("photo"):
@@ -2222,12 +2417,15 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
     if audio:
         p = pending.get(uid)
         lj = jobs.get(last_lipsync.get(uid, ""))
-        if (not p or time.time() - p["t"] > 6 * 3600) and lj and lj["state"] == "done"                 and time.time() - lj.get("finished", 0) < 3 * 3600:
+        if is_owner(uid) and (not p or time.time() - p["t"] > 6 * 3600) and lj and lj["state"] == "done"                 and time.time() - lj.get("finished", 0) < 3 * 3600:
             say(acts, cid, "🎧 سمعتك، نفهم شنوّة تحب نصلّح...")
             wanted[(uid, "talk")] = time.time()
             return {"file_id": audio["file_id"], "kind": "talk", "uid": uid, "chat": cid}
         if not p or time.time() - p["t"] > 6 * 3600:
             say(acts, cid, "📸 ابعثلي تصويرة الوجه (ولا 🎬 فيديو) قبل، ومبعد الصوت.")
+            return None
+        if not is_owner(uid) and uid not in consented:
+            say(acts, cid, CONSENT_TXT, {"keyboard": [[{"text": CONSENT_KEY}]], "resize_keyboard": True, "one_time_keyboard": True})
             return None
         if "video" in p and not lipsync_ok():
             say(acts, cid, "⚠️ «يحكي فيديو» موش خدّام توّا في السرفار.")
@@ -2258,7 +2456,7 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
             say(acts, cid, "📥 الفيديو وصل، نحسّنوه...")
             wanted[(uid, "enhvid")] = time.time()
             return {"file_id": vid["file_id"], "kind": "enhvid", "uid": uid, "chat": cid}
-        if "تعلم" in cap or "learn" in cap:
+        if ("تعلم" in cap or "learn" in cap) and is_owner(uid):
             say(acts, cid, "🧠 الفيديو وصل، الـ agent باش يتعلّم منو ونقلّك كي يكمل.")
             wanted[(uid, "learnvid")] = time.time()
             return {"file_id": vid["file_id"], "kind": "learnvid", "uid": uid, "chat": cid}
@@ -2266,7 +2464,7 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         say(acts, cid, "📥 الفيديو وصل، نثبّت فيه...")
         wanted[(uid, "video")] = time.time()
         return {"file_id": vid["file_id"], "kind": "video", "uid": uid, "chat": cid}
-    say(acts, cid, TXT_HELP.format(sec=sec), app_button())
+    say(acts, cid, (TXT_HELP if is_owner(uid) else TXT_PUBLIC).format(sec=sec), app_button())
     return None
 
 

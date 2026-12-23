@@ -230,9 +230,42 @@
   </div></div>
 
   <!-- settings -->
+  <div class="sheet" id="guideSheet"><div class="panel">
+    <div class="grab"></div>
+    <h2><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg> مرحبا بيك <button class="iconbtn x" data-close aria-label="سكّر"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></h2>
+    <p class="small muted">بلاش، وما يلزمك حتى حساب. ثلاثة خطوات برك:</p>
+    <ol class="guide">
+      <li><b>اختار شنوّة تحب</b><span>فيديو يحكي بصوت جديد، تصويرة تحكي، ولا حسّن تصويرة ولا فيديو.</span></li>
+      <li><b>حطّ الملفات</b><span>اضغط على المربّع واختار من تلفونك، ولا سجّل صوتك.</span></li>
+      <li><b>اضغط «ابدا»</b><span>تشوف كل خطوة، وتنجم تسكّر التطبيق. كي يكمل تلقاه في «خدماتي».</span></li>
+    </ol>
+    <label class="consent"><input type="checkbox" id="consentBox"><span>الوجه اللي نخدم بيه متاعي، ولا عندي الإذن متاع صاحبو. ما نستعملوش باش نخلّي حد يقول حاجة ما قالهاش.</span></label>
+    <p class="small muted">الفيديوات اللي يحكي فيها وجه تخرج بعلامة صغيرة «AI».</p>
+    <button class="btn" id="guideGo" disabled><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg> يلا نبداو</button>
+  </div></div>
+
   <div class="sheet" id="setSheet"><div class="panel">
     <div class="grab"></div>
     <h2><svg class="ico" aria-hidden="true"><use href="#i-gear"/></svg> الإعدادات <button class="iconbtn x" data-close aria-label="سكّر"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></h2>
+    <p class="small muted" id="sLimits"></p>
+    <div class="kv"><span>البلاصة المستعملة</span><span id="sUse">—</span></div>
+    <div class="kv"><span>عدد اللي عملتهم</span><span id="sCount">—</span></div>
+    <label class="kv"><span>نزّل الفيديو وحدو كي يكمل</span><input type="checkbox" id="autoSave"></label>
+    <div class="note privacy">
+      <b><svg class="ico" aria-hidden="true"><use href="#i-key"/></svg> خدمتك متاعك وحدك</b>
+      <ul>
+        <li>التصاور والفيديوات اللي تعملهم يقعدو في تلفونك.</li>
+        <li>اللي يتبعث للسرفار يتفسخ منو بعد 6 سوايع، وحتى واحد آخر ما ينجم يشوفو.</li>
+        <li>ما يلزمك حتى حساب، وما نطلبو منك حتى اسم ولا نمرة.</li>
+      </ul>
+    </div>
+    <div class="kv"><span>النسخة</span><span id="sVer"></span></div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn ghost sm" id="sWarm"><svg class="ico" aria-hidden="true"><use href="#i-redo"/></svg> شوف كان فما نسخة جديدة</button>
+      <button class="btn ghost sm" id="sClear"><svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg> امسح الكل</button>
+    </div>
+    <details class="adv">
+      <summary>إعدادات متقدّمة <span class="muted">ما يلزمكش تمسّها</span></summary>
     <label class="field">
       <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-key"/></svg> مفتاح Hugging Face <span class="muted">يزيد الكوطة البلاش</span></p>
       <input id="tok" type="password" placeholder="hf_..." autocomplete="off" spellcheck="false">
@@ -251,9 +284,6 @@
         <li>الأوضاع الكبار تتسجّل وتتبعث وحدها كي ترجع الكونكسيون وانت حال التطبيق.</li>
       </ul>
     </div>
-    <div class="kv"><span>البلاصة المستعملة</span><span id="sUse">—</span></div>
-    <div class="kv"><span>عدد اللي عملتهم</span><span id="sCount">—</span></div>
-    <label class="kv"><span>نزّل الفيديو وحدو كي يكمل</span><input type="checkbox" id="autoSave"></label>
     <div class="pgpu" id="bot">
       <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-cloud"/></svg> سرفارك: Rabyebot ومحرّك الفيديو <span class="muted">يبعثلك الفيديو في Telegram، ويعمل الفيديو كي يوفى الـ GPU البلاش</span></p>
       <input id="botUrl" type="url" placeholder="https://...hf.space" autocomplete="off" spellcheck="false" dir="ltr">
@@ -275,13 +305,9 @@
     <div class="kv"><span>اللي تعلّمو التطبيق</span><span><span id="sLearn">—</span> <button class="pill ghost" id="sLearnReset">ابدا من جديد</button></span></div>
     <div class="board hidden" id="sBoard"><p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-trophy"/></svg> لوحة المكافآت <span class="muted">كل موديل وكل تصليح ياخذ نقاط على قدّ ما نجح</span></p><div id="sBoardRows"></div></div>
     <ul class="lessons small muted hidden" id="sLessons"></ul>
-    <div class="kv"><span>النسخة</span><span id="sVer"></span></div>
     <div class="kv"><span>آخر الأخطاء <span class="muted small" id="sErrN"></span></span><button class="pill ghost" id="sErrCopy">انسخهم</button></div>
     <pre class="errbox hidden" id="sErrBox"></pre>
-    <div class="row" style="margin-top:12px">
-      <button class="btn ghost sm" id="sWarm"><svg class="ico" aria-hidden="true"><use href="#i-redo"/></svg> شوف كان فما نسخة جديدة</button>
-      <button class="btn ghost sm" id="sClear"><svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg> امسح الكل</button>
-    </div>
+    </details>
   </div></div>
 
   <div class="toast" id="toast"></div>
