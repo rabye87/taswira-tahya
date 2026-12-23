@@ -137,8 +137,14 @@ def vault_state():
 
 @app.get("/")
 def health():
-    return {"db": db_state(), "watch": watch_state(), "vault": vault_state(), "ok": bool(BOT_TOKEN), "engine": bool(BOT_TOKEN) and engine_ok(), "service": "taswira-tahya server",
-            "agent": bool(GEMINI_KEY), "lipsync": bool(BOT_TOKEN) and lipsync_ok(), "enhance": bool(BOT_TOKEN) and enhance_ok(), "team": TEAM, "chat": BOT_CHAT and bridge_ok(), "telegram": bridge_ok(), "note": bot_state["note"]}
+    """3.2: the public page says only what the app needs (which tools are on); the owner's numbers are in /me."""
+    return {"ok": bool(BOT_TOKEN), "engine": bool(BOT_TOKEN) and engine_ok(), "service": "taswira-tahya server",
+            "agent": bool(GEMINI_KEY), "lipsync": bool(BOT_TOKEN) and lipsync_ok(), "enhance": bool(BOT_TOKEN) and enhance_ok(),
+            "team": TEAM, "chat": BOT_CHAT and bridge_ok(), "telegram": bridge_ok()}
+
+
+def owner_state() -> dict:
+    return {"db": db_state(), "watch": watch_state(), "vault": vault_state(), "note": bot_state["note"]}
 
 
 def _guest_key() -> bytes:
@@ -193,7 +199,8 @@ def me(request: Request, x_init_data: str = Header("")):
     while q and time.time() - q[0] > 86400:
         q.popleft()
     return {"owner": is_owner(uid), "guest": uid < 0, "left_today": max(0, lim["day"] - len(q)), "per_day": lim["day"],
-            "lipsync_sec": lim["lipsync_sec"], "enh_sec": lim["enh_sec"], "team": is_owner(uid)}
+            "lipsync_sec": lim["lipsync_sec"], "enh_sec": lim["enh_sec"], "team": is_owner(uid),
+            **({"server": owner_state()} if is_owner(uid) else {})}
 
 
 def limits(uid) -> dict:
