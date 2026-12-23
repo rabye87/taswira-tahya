@@ -101,11 +101,17 @@ def movements(n, En, gate, seed=3):
 BROW_KP = 2              # 2.26: LivePortrait keypoint 2 lifts both eyebrows (found by moving each keypoint in turn)
 
 
-def gen_face(img, l, lip, blink=0.0, brow=0.0, nod=0.0):
-    """LivePortrait: the face crop with the new lips (and lids, brows, a small nod in degrees).
-    Returns (crop 512x512 BGR float, its affine)."""
-    S = lpx.S; c, Af = lpx.crop(img, l); x = lpx.prep(c)
-    fv = S["feature_extractor"].run(None, {"input": x})[0]
+def gen_in(img, l, lip, blink=0.0, brow=0.0, nod=0.0):
+    """3.3: what the generator needs for one frame, worked out here (0.1 s): the 256 crop (RGB uint8), the keypoints
+    to draw from and to, the crop's affine. The drawing itself can then be done here or on the GPU."""
+    S = lpx.S; c, Af = lpx.crop(img, l)
+    c256 = cv2.resize(c, (256, 256), interpolation=cv2.INTER_AREA)[:, :, ::-1]
+    x = np.expand_dims((c256 / 255.0).transpose(2, 0, 1), 0).astype(np.float32)
+    xs, xt = _keys(S, x, lip, blink, brow, nod)
+    return np.ascontiguousarray(c256), xs, xt, Af, x
+
+
+def _keys(S, x, lip, blink, brow, nod):
     p, y, r, s_, t, e, kp = S["motion_extractor"].run(None, {"input": x})
     ang = [float(np.ravel(p)[0]), float(np.ravel(y)[0]), float(np.ravel(r)[0])]
     R = _Rot.from_euler("xyz", ang, degrees=True).as_matrix().astype(np.float32)
@@ -116,7 +122,15 @@ def gen_face(img, l, lip, blink=0.0, brow=0.0, nod=0.0):
     en[0, BROW_KP, 1] -= brow                             # up is minus
     xt = s_ * (kp @ R.T + e) + t; xs = s_ * (kp @ R2.T + en) + t
     xs = S["stitcher"].run(None, {"source": xs.astype(np.float32), "target": xt.astype(np.float32)})[0]
-    g = generate({"feature_volume": fv, "source": xs.astype(np.float32), "target": xt.astype(np.float32)})[0]
+    return xs.astype(np.float32), xt.astype(np.float32)
+
+
+def gen_face(img, l, lip, blink=0.0, brow=0.0, nod=0.0):
+    """LivePortrait: the face crop with the new lips (and lids, brows, a small nod in degrees).
+    Returns (crop 512x512 BGR float, its affine)."""
+    _c, xs, xt, Af, x = gen_in(img, l, lip, blink, brow, nod)
+    fv = lpx.S["feature_extractor"].run(None, {"input": x})[0]
+    g = generate({"feature_volume": fv, "source": xs, "target": xt})[0]
     return (g.transpose(1, 2, 0).clip(0, 1) * 255)[:, :, ::-1].astype(np.float32), Af
 
 
@@ -357,6 +371,28 @@ if __name__ == "__main__":
     mid = middles(lipY[:n], blink[:n], draw, TOL, brow, nod) if TOL > 0 else np.zeros(n, bool)
     if PV:
         mid[PV - 2:PV + 1] = False                               # the preview's last frames are drawn, never wait for the next
+    GPU = {}                                  # 3.3: frame -> (drawn crop, affine), from the GPU Space
+    if os.environ.get("NL_GPU") == "1":
+        import gpu_draw
+        tg = time.time(); ks, xs_, xt_, xx, afs = [], [], [], [], []
+        cap2 = cv2.VideoCapture(tl)
+        for k in range(n):
+            ok2, f2 = cap2.read()
+            if not ok2:
+                break
+            if draw[k]:
+                c2, a2, b2, af2, _x = gen_in(f2, lm[k], lipY[k], blink[k], brow[k], nod[k])
+                ks.append(k); xx.append(c2); xs_.append(a2); xt_.append(b2); afs.append(af2)
+        cap2.release()
+        print(f"GPU_PREP {len(ks)} frames {time.time() - tg:.0f} s", flush=True)
+        if ks:
+            got = gpu_draw.draw(np.stack(xx), np.stack(xs_), np.stack(xt_), log=lambda m: print(m, flush=True))
+            for k, g_, af2 in zip(ks, got, afs):
+                if g_ is not None:
+                    GPU[k] = (g_.astype(np.float32), af2)
+        if len(GPU) == len(ks) and ks:
+            mid[:] = False                    # every frame really drawn: better than made from its neighbours
+        print(f"GPU_DONE {len(GPU)}/{len(ks)} {time.time() - tg:.0f} s", flush=True)
     print("PLAN", int(draw.sum()), "to draw,", int(mid.sum()), "made from their neighbours", flush=True)
     pend = []; last = None; lastk = -1; made = 0
 
@@ -390,7 +426,8 @@ if __name__ == "__main__":
         if k % 10 == 0: print(f"FRAME {k} {n} {round(time.time() - t0)}", flush=True)
 
     def draw_one(f, k):
-        g, Af = gen_face(f, lm[k], lipY[k], blink[k], brow[k], nod[k]); return paste(f, g, Af), (g, Af)
+        g, Af = GPU.pop(k) if k in GPU else gen_face(f, lm[k], lipY[k], blink[k], brow[k], nod[k])
+        return paste(f, g, Af), (g, Af)
     for k in range(n):
         ok, f = cap.read()
         if not ok: break

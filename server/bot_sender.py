@@ -155,6 +155,19 @@ def guest_token(gid: str) -> str:
     return gid + "." + hmac.new(_guest_key(), gid.encode(), hashlib.sha256).hexdigest()[:32]
 
 
+def owner_pass(oid: int) -> str:
+    """3.3: the owner's own pass for the app in any browser (outside Telegram): sent only to his Telegram chat."""
+    k = hashlib.sha256(b"taswira-owner:" + BOT_TOKEN.encode()).digest()
+    return f"{oid}." + hmac.new(k, str(oid).encode(), hashlib.sha256).hexdigest()[:40]
+
+
+def owner_uid(tok: str) -> int:
+    oid, _, _ = (tok or "").partition(".")
+    if oid.isdigit() and int(oid) in OWNER_IDS and hmac.compare_digest(tok, owner_pass(int(oid))):
+        return int(oid)
+    raise HTTPException(401, "bad owner pass")
+
+
 def guest_uid(tok: str) -> int:
     """A person using the app outside Telegram: a signed random id the server gave that phone. Negative numbers, so it
     can never be taken for a Telegram account (the owner's or anyone's)."""
@@ -219,6 +232,8 @@ def check_request(request: Request, init_data: str) -> int:
         raise HTTPException(403, "wrong origin")
     if not BOT_TOKEN:
         raise HTTPException(503, "BOT_TOKEN secret is not set")
+    if (init_data or "").startswith("owner:"):
+        return owner_uid(init_data[6:])
     if (init_data or "").startswith("guest:"):
         if not PUBLIC or ALLOWED_USERS:
             raise HTTPException(403, "not allowed")
@@ -428,7 +443,10 @@ def run_lipsync(job: dict) -> Path:
 
 
 ENH_SEC = float(os.environ.get("ENH_MAX_SEC", "30"))
-ENH_WORDS = {"حسن", "حسنو", "حسنها", "حسنه", "حسنلي", "4k", "2k", "hd", "جودة", "جوده", "enhance", "upscale", "/enhance", "/hd"}
+ENH_WORDS = {"حسن", "حسنو", "حسنها", "حسنه", "حسنلي", "4k", "2k", "hd", "جودة", "جوده", "enhance", "upscale", "/enhance", "/hd",
+             "لون", "لونو", "لونها", "تلوين", "/color", "watermark", "واترمارك", "/watermark"}
+COLOR_WORDS = {"لون", "لونو", "لونها", "تلوين", "/color"}
+WM_WORDS = {"watermark", "واترمارك", "/watermark", "علامة", "اللوغو", "لوغو", "logo"}
 ENH_LOOK = {"سينما": "cinema", "cinema": "cinema", "دافي": "warm", "warm": "warm"}
 
 
@@ -440,13 +458,17 @@ def enh_wanted(cap: str) -> bool:
 
 def enh_opts(cap: str) -> dict:
     c = re.sub("[\u064b-\u0652]", "", cap or "").lower()
-    size = "2k" if "2k" in c else "hd" if re.search(r"\bhd\b|1080", c) else "4k"
+    words = set(re.findall(r"[/\w]+", c))
+    size = "2k" if "2k" in c else "hd" if re.search(r"\bhd\b|1080", c) else "orig" if words & COLOR_WORDS and "4k" not in c \
+        else "4k"
     look = next((v for k, v in ENH_LOOK.items() if k in c), "natural")
-    return {"size": size, "look": look}
+    corner = next((z for k, z in (("فوق يمين", "tr"), ("فوق يسار", "tl"), ("تحت يمين", "br"), ("تحت يسار", "bl"),
+                                  ("تحت", "bc")) if k in c), "auto")
+    return {"size": size, "look": look, "wm": corner if words & WM_WORDS else None}
 
 
 def create_enh_job(uid: int, data: bytes, photo: bool, size="4k", look="natural", tg=False, chat=None, caption="",
-                   parent=None) -> str:
+                   parent=None, wm=None) -> str:
     """✨ 3.1 «حسّن»: a photo or a video, up to 4K, graded, the face and the compression fixed."""
     jid = secrets.token_urlsafe(12)
     d = WORK / jid
@@ -455,7 +477,7 @@ def create_enh_job(uid: int, data: bytes, photo: bool, size="4k", look="natural"
     now = time.time()
     jobs[jid] = {"user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now, "seed": 1, "head": None,
                  "tg": bool(tg), "caption": caption[:1000], "chat": chat, "status_msg": None, "id": jid, "kind": "enhance",
-                 "photo": photo, "size": size if size in ("4k", "2k", "hd") else "4k",
+                 "photo": photo, "size": size if size in ("4k", "2k", "hd", "orig") else "4k", "wm": wm,
                  "look": look if look in ("natural", "cinema", "warm") else "natural", "parent": parent,
                  "log": ["📥 وصلت التصويرة" if photo else "📥 وصل الفيديو"]}
     made[uid].append(now)
@@ -494,13 +516,18 @@ def run_enhance(job: dict) -> Path:
                 job["now_pct"] = stage == "render"
             st.set(key, title, (text + (" · " + note if note and stage != "render" else "")).strip(" ·"))
     if photo:
-        r = E.photo(str(src), str(out), size=size, look=look, progress=progress)
+        r = E.photo(str(src), str(out), size=size, look=look, progress=progress, live=str(d / "stages" / "live"))
         st.set("done", "✨ التصويرة حاضرة", f"{r['w']}x{r['h']}" + (" · الوجه تصلّح" if r["face"] else ""), state="done")
     else:
         most = min(ENH_SEC, limits(job["user"])["enh_sec"] * (2 if size != "4k" else 1))
         if media_seconds(src) > most + 0.5:
             job["caption"] = (job.get("caption") or "") + f"\n✂️ الفيديو طويل: حسّنّا أول {int(most)} ثانية"
-        r = E.video(str(src), str(out), size=size, look=look, progress=progress, live=str(d / "stages" / "live"), max_sec=most)
+        wm = job.get("wm") if is_owner(job["user"]) else None
+        r = E.video(str(src), str(out), size=size, look=look, progress=progress, live=str(d / "stages" / "live"), max_sec=most,
+                    wm=wm)
+        if wm:
+            job["caption"] = (job.get("caption") or "") + ("\n🧽 الـ watermark تفسخ" if r.get("mark") else
+                              "\n🧽 ما لقيتش watermark ثابت: جرّب تختار الركن متاعو")
         st.set("done", "✨ الفيديو حاضر", f"{r['w']}x{r['h']} · {r['mb']} MB · {r['per_frame']} ث لكل تصويرة"
                + (f" · الوجه تصلّح {r['face_runs']} مرّة" if r.get("face") else ""), state="done")
     st.close()
@@ -1115,6 +1142,8 @@ def worker():
             if not is_owner(job["user"]) and job.get("kind") in ("lipsync", "lipsync_fix", "talk", None):
                 step(job, "🏷️ نزيدو العلامة الصغيرة «AI»")
                 mark_ai(job)                                     # 3.2: other people's talking videos say they are AI
+            if is_owner(job["user"]) and not job.get("tg"):     # 3.3: the owner's videos always reach his chat
+                job["tg"], job["chat"] = True, job.get("chat") or job["user"]
             if job.get("tg"):
                 step(job, "📤 نبعثلك التصويرة" if job.get("photo") else "📤 نبعثلك الفيديو")
                 queue_video(job)
@@ -1460,8 +1489,9 @@ def team_meeting(chat: int, asked: bool = False):
             while not server_idle():
                 time.sleep(15)
         talk, props = contractors.meeting(agent.memory(), step=(lambda t: tell(chat, t)) if asked else None)
-        outbox.append({"method": "sendMessage", "params": {"chat_id": chat, "text": contractors.message(talk, props)[:3900],
-                                                           "reply_markup": contractors.keyboard(props)}})
+        if asked or props:              # 3.3: a meeting of their own says nothing in the chat unless it has a proposal
+            outbox.append({"method": "sendMessage", "params": {"chat_id": chat, "text": contractors.message(talk, props)[:3900],
+                                                               "reply_markup": contractors.keyboard(props)}})
         agent.db_push([], "contractors met")
     except Exception as e:  # noqa: BLE001
         print("[team] meeting:", str(e)[:160], flush=True)
@@ -1476,9 +1506,8 @@ def team_loop():
             import contractors
             import lipsync_agent as agent
             chats = report_chats()
-            if chats and bridge_ok() and server_idle() and contractors.due(agent.memory()):
-                for c in chats:
-                    team_meeting(c)
+            if chats and server_idle() and contractors.due(agent.memory()):
+                team_meeting(chats[0])          # one meeting (the talk is the same for everyone who reads it)
         except Exception as e:  # noqa: BLE001
             print("[team] loop:", str(e)[:120], flush=True)
         time.sleep(900)
@@ -1828,6 +1857,17 @@ def team_chat_post(request: Request, init_data: str = Form(...), text: str = For
     return {"ok": True}
 
 
+@app.post("/team/meet")
+def team_meet_now(request: Request, init_data: str = Form(...)):
+    """3.3: «جلسة توّا» in the dialogue box: the team meets now, and he watches them talk."""
+    uid = owner_only(check_request(request, init_data))
+    import contractors
+    if contractors.busy():
+        raise HTTPException(409, "busy")
+    threading.Thread(target=team_meeting, args=(uid,), daemon=True).start()
+    return {"ok": True}
+
+
 @app.post("/team/answer")
 def team_chat_answer(request: Request, init_data: str = Form(...), n: int = Form(...), yes: int = Form(...)):
     uid = owner_only(check_request(request, init_data))
@@ -1884,9 +1924,13 @@ async def lipsync_start(request: Request, init_data: str = Form(...), video: Upl
 
 @app.post("/enhance")
 async def enhance_start(request: Request, init_data: str = Form(...), media: UploadFile = File(...), tg: int = Form(0),
-                        size: str = Form("4k"), look: str = Form("natural"), caption: str = Form("")):
-    """✨ 3.1 the app's «حسّن»: one photo or one video, made up to 4K on this server."""
+                        size: str = Form("4k"), look: str = Form("natural"), caption: str = Form(""), wm: str = Form("")):
+    """✨ 3.1 the app's «حسّن»: one photo or one video, made up to 4K on this server. 3.3: size «orig» = colours only;
+    wm (the owner only: his own videos, the marks of the AI tools he used) takes a watermark off."""
     uid = check_request(request, init_data)
+    wm = wm if wm in ("auto", "tl", "tr", "bl", "br", "bc") else None
+    if wm and not is_owner(uid):
+        raise HTTPException(403, "the watermark remover is the owner's")
     if not enhance_ok():
         raise HTTPException(503, "«حسّن» is off on this server")
     sweep()
@@ -1899,7 +1943,8 @@ async def enhance_start(request: Request, init_data: str = Form(...), media: Upl
     photo = is_image(data)
     if not photo and not is_video(data):
         raise HTTPException(415, "a jpg/png photo or an mp4/mov/webm video")
-    return {"id": create_enh_job(uid, data, photo, size=size, look=look, tg=bool(tg) and uid > 0, caption=caption)}
+    return {"id": create_enh_job(uid, data, photo, size=size, look=look, tg=bool(tg) and uid > 0, caption=caption,
+                                 wm=None if photo else wm)}
 
 
 CONSENT_KEY = "✅ الوجه متاعي ولا عندي الإذن"
@@ -2211,7 +2256,9 @@ TXT_START = ("👋 مرحبا بيك في «تصويرة تحيا»!\n\n"
 TXT_PUBLIC = ("👋 مرحبا بيك في «تصويرة تحيا»! بلاش، وما يلزمك حتى حساب.\n\n"
               "🗣️ تصويرة تحكي: ابعث تصويرة وجه 📸، ومبعد رسالة صوتية 🎤 (حتى {sec} ثانية)\n"
               "👄 فيديو يحكي بصوت جديد: ابعث فيديو فيه وجه 🎬، ومبعد الصوت\n"
-              "✨ حسّن: ابعث تصويرة ولا فيديو واكتب معاه «حسّن»، يطلع حتى 4K وملوّن\n\n"
+              "✨ حسّن: ابعث تصويرة ولا فيديو واكتب معاه «حسّن»، يطلع حتى 4K وملوّن\n"
+              "🎨 تلوين برك: اكتب «لوّن» (ولا «لوّن سينما»، «لوّن دافي»)\n"
+              "🧑 avatar: ابعث تصويرتك ولا فيديو قصير مع كلمة «avatar» مرّة وحدة، ومبعد كل صوت يحكي بيه\n\n"
               "⏳ نكتبلك كل خطوة ونبعثلك النتيجة هوني. تنجم تسكّر Telegram وأنا نخدم.\n"
               "🔒 اللي تبعثو يتفسخ من السرفار بعد 6 سوايع، وحتى واحد آخر ما يشوفو.\n\n"
               "ولا حلّ التطبيق من البوطون اللوطة 👇")
@@ -2221,7 +2268,9 @@ TXT_HELP = ("🧭 كيفاش:\n"
             "👄 ولا: ابعث فيديو (حتى 15 MB) ومبعد الصوت، والفم يمشي مع الصوت\n"
             "⏳ الفيديو ياخذ دقايق، ونكتبلك كل خطوة والنسبة المئوية\n"
             "👁️📏 فريق العونين يتفرّج في كل فيديو ويعاودو كي ما يطلعش طبيعي\n"
-            "✨ ابعث تصويرة ولا فيديو واكتب معاه «حسّن»: يطلع حتى 4K، ملوّن، والوجه مصلّح\n"
+            "✨ ابعث تصويرة ولا فيديو واكتب معاه «حسّن»: يطلع حتى 4K، ملوّن، والوجه مصلّح\n"            "🎨 «لوّن»: التلوين برك بنفس الحجم · 🧽 «حسّن واترمارك» (ولا «… تحت يمين»): يفسخ العلامة من فيديوك\n"
+            "🧑 تصويرتك ولا فيديو مع «avatar»: يتحفظ في الداتا المسكّرة متاعك، و«/avatar» قبل أي صوت\n"
+            "🔑 «/app»: الرابط متاعك باش التطبيق يعرفك برّا Telegram زادة\n"
             "🧠 ابعث فيديو تحكي فيه واكتب معاه «تعلّم»: الـ agent يتعلّم منو\n"
             "📂 كل فيديو يكمل يتحفظ في بلاصة مسكّرة متاعك، ما يتفسخش\n\n"
             "📊 كل ليلة على 9 نبعثلك شنوّة تعلّم الـ agent ونسخة من الداتابيز متاعو\n"
@@ -2276,8 +2325,10 @@ def enh_go(uid: int, cid: int, data: bytes, photo: bool, opts: dict, acts: list,
         say(acts, cid, "⏳ عندك جوج خدمات يتعملو توّا. استنّى يكملو." if why == "busy" else "⏳ عملت برشا خدمات اليوم. نكمّلو غدوة.")
         return
     size = opts.get("size", "4k")
+    wm = opts.get("wm") if is_owner(uid) and not photo else None
     jid = create_enh_job(uid, data, photo, size=size, look=opts.get("look", "natural"), tg=True, chat=cid, parent=parent,
-                         caption="✅ ✨ حسّن " + size.upper() + " · 🖥️ تعمل على سرفارك · تصويرة تحيا")
+                         caption=("✅ 🎨 تلوين" if size == "orig" else "✅ ✨ حسّن " + size.upper())
+                         + (" · 🧽 بلا watermark" if wm else "") + " · 🖥️ تعمل على سرفارك · تصويرة تحيا", wm=wm)
     jobs[jid]["status_wait"] = True
     shown[jid] = progress_text(jobs[jid])
     say(acts, cid, shown[jid], None if photo else watch_button(jid), ack=f"status:{jid}")
@@ -2297,6 +2348,44 @@ def enh_chat(uid: int, cid: int, text: str, acts: list):
                    "نطلّعوه حتى 4K، نلوّنوه تلوين احترافي، ونصلّحو الوجه والضغط والنويز.\n"
                    "🎨 تحب look آخر؟ زيد «سينما» ولا «دافي» في الكلام. «2K» ولا «HD» أسرع.\n"
                    f"⏱️ الفيديو 4K ياخذ حوالي دقيقتين ونص لكل ثانية (حتى {int(ENH_SEC)} ثانية). الـ 2K قريب النص.")
+
+
+AV_WORDS = ("avatar", "افاتار", "أفاتار", "/avatar")
+
+
+def _av_dir(uid: int) -> Path:
+    """3.3 🧑 the avatar: the owner's is kept in his private database (it comes back after a restart); anyone else's
+    only on this server until it restarts."""
+    if is_owner(uid):
+        import lipsync_agent as agent
+        d = Path(agent.memory().folder) / "global" / "avatar"
+    else:
+        d = WORK / "avatars" / str(abs(uid))
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def avatar_get(uid: int):
+    try:
+        d = _av_dir(uid)
+        kind = (d / "kind.txt").read_text().strip()
+        if kind in ("photo", "video") and (d / "avatar.bin").exists():
+            return kind, (d / "avatar.bin").read_bytes()
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def avatar_set(uid: int, kind: str, data: bytes):
+    d = _av_dir(uid)
+    (d / "avatar.bin").write_bytes(data)
+    (d / "kind.txt").write_text(kind)
+    if is_owner(uid):
+        try:
+            import lipsync_agent as agent
+            agent.db_push([], "avatar saved")
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def on_message(m: dict, acts: list) -> Optional[dict]:
@@ -2321,8 +2410,25 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
             if uid not in consented:
                 say(acts, cid, CONSENT_TXT, {"keyboard": [[{"text": CONSENT_KEY}]], "resize_keyboard": True, "one_time_keyboard": True})
         return None
+    if text.startswith("/avatar") or text in ("🧑", "avatar", "افاتار", "أفاتار"):
+        av = avatar_get(uid)
+        if not av:
+            say(acts, cid, "🧑 الـ avatar: ابعثلي تصويرتك ولا فيديو قصير ليك، واكتب معاه «avatar». يتحفظ، ومبعد كل صوت تبعثو يحكي بيه.")
+            return None
+        if not is_owner(uid) and uid not in consented:
+            say(acts, cid, CONSENT_TXT, {"keyboard": [[{"text": CONSENT_KEY}]], "resize_keyboard": True, "one_time_keyboard": True})
+            return None
+        pending[uid] = {av[0]: av[1], "t": time.time()}
+        say(acts, cid, "🧑 الـ avatar حاضر. ابعثلي الصوت (رسالة صوتية ولا ملف)، ويحكي بيه.")
+        return None
     if text.startswith("/help"):
         say(acts, cid, (TXT_HELP if is_owner(uid) else TXT_PUBLIC).format(sec=sec), app_button())
+        return None
+    if is_owner(uid) and (text.startswith("/app") or text in ("🔑", "التطبيق برا", "التطبيق برّا")):
+        url = APP_URL.split("#")[0] + "#k=" + owner_pass(uid)        # in the fragment: never sent to any server
+        say(acts, cid, "🔑 هذا الرابط متاعك انت وحدك: حلّو في Chrome ولا أي متصفّح، والتطبيق يعرفك كمولى برّا Telegram زادة "
+                       "(الفريق، الحدود متاعك، وكل فيديو يوصلك هوني). ما تبعثوش لحد.",
+            {"inline_keyboard": [[{"text": "🔑 حلّ التطبيق", "url": url}]]})
         return None
     if is_owner(uid) and (text.startswith("/brain") or text in ("🧠", "شنوة تعلمت", "شنوّة تعلّمت")):
         threading.Thread(target=brain, args=(cid,), daemon=True).start()
@@ -2400,6 +2506,10 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         if (photo.get("file_size") or 0) > MAX_IN:
             say(acts, cid, "⚠️ التصويرة كبيرة برشا (أكثر من 15 MB).")
             return None
+        if any(w in (m.get("caption") or "").lower() for w in AV_WORDS):
+            say(acts, cid, "📥 التصويرة وصلت، نحفظوها avatar...")
+            wanted[(uid, "avphoto")] = time.time()
+            return {"file_id": photo["file_id"], "kind": "avphoto", "uid": uid, "chat": cid}
         if enh_wanted(m.get("caption") or ""):
             if not enhance_ok():
                 say(acts, cid, "⚠️ «حسّن» موش خدّام توّا في السرفار.")
@@ -2422,8 +2532,11 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
             wanted[(uid, "talk")] = time.time()
             return {"file_id": audio["file_id"], "kind": "talk", "uid": uid, "chat": cid}
         if not p or time.time() - p["t"] > 6 * 3600:
-            say(acts, cid, "📸 ابعثلي تصويرة الوجه (ولا 🎬 فيديو) قبل، ومبعد الصوت.")
-            return None
+            av = avatar_get(uid)                             # 3.3 🧑 nothing waiting: the saved avatar speaks
+            if not av:
+                say(acts, cid, "📸 ابعثلي تصويرة الوجه (ولا 🎬 فيديو) قبل، ومبعد الصوت.\n🧑 ولا خلّي avatar مرّة وحدة: تصويرتك مع كلمة «avatar».")
+                return None
+            p = pending[uid] = {av[0]: av[1], "t": time.time()}
         if not is_owner(uid) and uid not in consented:
             say(acts, cid, CONSENT_TXT, {"keyboard": [[{"text": CONSENT_KEY}]], "resize_keyboard": True, "one_time_keyboard": True})
             return None
@@ -2451,6 +2564,10 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
             say(acts, cid, "⚠️ الفيديو كبير برشا (أكثر من 15 MB). صغّرو ولا قصّو وابعثو مرّة أخرى.")
             return None
         cap = re.sub("[\u064b-\u0652]", "", (m.get("caption") or "")).lower()
+        if any(w in cap for w in AV_WORDS):
+            say(acts, cid, "📥 الفيديو وصل، نحفظوه avatar...")
+            wanted[(uid, "avvideo")] = time.time()
+            return {"file_id": vid["file_id"], "kind": "avvideo", "uid": uid, "chat": cid}
         if enh_wanted(cap):
             enh_req[uid] = enh_opts(cap)
             say(acts, cid, "📥 الفيديو وصل، نحسّنوه...")
@@ -2477,6 +2594,18 @@ def on_file(uid: int, cid: int, kind: str, data: bytes, acts: list):
         return
     if kind == "talk":
         lipsync_talk(uid, cid, None, data, acts)
+        return
+    if kind in ("avphoto", "avvideo"):
+        photo = kind == "avphoto"
+        if not (is_image(data) if photo else is_video(data)):
+            say(acts, cid, "⚠️ التصويرة لازمها jpg ولا png." if photo else "⚠️ الفيديو لازمو mp4 ولا mov.")
+            return
+        avatar_set(uid, "photo" if photo else "video", data)
+        pending[uid] = {("photo" if photo else "video"): data, "t": time.time()}
+        say(acts, cid, "✅ الـ avatar تحفظ" + (" في الداتا المسكّرة متاعك" if is_owner(uid) else "") +
+            ".\n🎤 توّا ابعثلي أي صوت ويحكي بيه. ومن بعد، كل مرّة اكتب /avatar قبل الصوت.")
+        if not is_owner(uid) and uid not in consented:
+            say(acts, cid, CONSENT_TXT, {"keyboard": [[{"text": CONSENT_KEY}]], "resize_keyboard": True, "one_time_keyboard": True})
         return
     if kind in ("enhphoto", "enhvid"):
         photo = kind == "enhphoto"

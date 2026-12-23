@@ -1,0 +1,5 @@
+onnx
+onnx2torch
+opencv-python-headless
+numpy
+torch

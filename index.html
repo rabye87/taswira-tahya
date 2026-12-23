@@ -59,6 +59,7 @@
     <div class="chips">
       <button class="sc" data-sc="enh"><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg><b>حسّن 4K</b></button>
       <button class="sc" data-sc="rec"><svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg><b>سجّل صوت</b></button>
+      <button class="sc" data-sc="avatar"><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg><b>الـ avatar متاعي</b></button>
       <button class="sc" data-sc="talk"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg><b>تصويرة تحكي</b></button>
       <button class="sc" data-sc="lite"><svg class="ico" aria-hidden="true"><use href="#i-bolt"/></svg><b>سريع بلا نت</b></button>
       <button class="sc" data-sc="hist"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg><b>آخر خدماتي</b></button>
@@ -97,7 +98,14 @@
     <div class="seg hidden" id="sizeSeg">
       <button data-s="4k"><b>4K</b><small>أصفى، ياخذ وقت أكثر</small></button>
       <button data-s="2k"><b>2K</b><small>قريب نص الوقت</small></button>
+      <button data-s="orig"><b>تلوين برك</b><small>نفس الحجم، أسرع برشا</small></button>
     </div>
+    <div class="seg hidden" id="wmSeg">
+      <button data-w=""><b>بلا</b><small>الفيديو كيف هو</small></button>
+      <button data-w="auto"><b>فسخ الـ watermark</b><small>يلقى العلامة الثابتة وحدو</small></button>
+      <button data-w="br"><b>تحت يمين</b><small>كي تكون في الركن</small></button>
+    </div>
+    <p class="small muted hidden" id="wmNote">فسخ الـ watermark ليك انت برك: لفيديواتك وللعلامات متاع أدوات الـ AI اللي خدمت بيهم.</p>
 
     <p class="sec">اللي يلزم</p>
     <div class="card" id="imgCard">
@@ -112,6 +120,12 @@
       <input id="vid" type="file" accept="video/*" class="hidden">
     </div>
 
+    <div class="card hidden" id="avCard">
+      <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg> الـ avatar متاعك <span class="muted">تصويرتك ولا فيديو قصير، مرّة وحدة</span></p>
+      <button class="pick" id="pickAv" type="button"><span class="ic"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></span><span>اختار تصويرتك ولا فيديو قصير ليك</span></button>
+      <input type="file" id="avFile" accept="image/*,video/*" hidden>
+      <p class="small muted" id="avNote">يتحفظ في تلفونك. مبعد ابعث أي صوت، والـ avatar يحكي بيه.</p>
+    </div>
     <div class="card" id="audioCard">
       <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg> الكلام <span class="muted" id="audInfo">حتى 30 ثانية</span></p>
       <div class="row">
@@ -193,6 +207,7 @@
     <div class="roster" id="tRoster"></div>
     <div class="talk" id="tTalk"></div>
     <p class="small typing" id="tTyping"></p>
+    <div class="row teamauto"><span class="small muted" id="tNext"></span><button class="btn sm ghost" id="tMeet"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg> جلسة توّا</button></div>
     <div class="props" id="tProps"></div>
     <div class="ask">
       <textarea id="tSay" maxlength="600" rows="2" placeholder="مثلاً: الفم يحلّ شويّة، ولا: زيدو ترجمة بالعربي تحت الفيديو"></textarea>

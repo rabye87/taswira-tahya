@@ -453,6 +453,7 @@ def chat_state(db, video=None, most=60):
     props = sorted(props, key=lambda p: p["n"])[-8:]
     now = NAMES.get(_now["who"]) if busy() else None
     return {"team": roster(), "talk": ch[-most:], "busy": busy(), "thinking": now,
+            "next_meeting": int(d.get("last", 0) + EVERY_H * 3600) if ON else None,
             "thinking_s": round(time.time() - _now["since"]) if now else 0,
             "proposals": [dict(p, label=label(p)) for p in props]}
 
@@ -465,23 +466,57 @@ def label(p):
     return p.get("title", "")
 
 
+class _Live(list):
+    """3.3: a meeting's talk, each turn written to the dialogue box the moment it is said (he watches them talk)."""
+    def __init__(self, db, tid):
+        super().__init__()
+        self.db, self.tid = db, tid
+
+    def append(self, x):
+        super().append(x)
+        try:
+            _turn(self.db, self.tid, x[0], x[1])
+        except Exception:  # noqa: BLE001
+            pass
+
+
+EVERY_H = float(os.environ.get("TEAM_EVERY_H", "3"))      # 3.3: they meet on their own every few hours, when idle
+_WEB = {"t": 0.0, "items": []}
+
+
 def meeting(db, step=None):
+    """3.3: one meeting at a time, shown as busy in the dialogue box while it runs."""
+    if not _busy.acquire(blocking=False):
+        return [], []
+    try:
+        return _meeting(db, step)
+    finally:
+        _thinking(None)
+        _busy.release()
+
+
+def _meeting(db, step=None):
     """One meeting. Returns (talk, proposals saved with their numbers). step(text) tells each stage as it happens."""
     import lipsync_agent as AG
     step = step or (lambda t: None)
     step("📚 1/4 المقاولين يقراو الجديد في النات (أوراق بحث ومشاريع مفتوحة المصدر)…")
-    web = research()
+    if time.time() - _WEB["t"] > 20 * 3600:                 # the web once a day; the meetings between use what was read
+        _WEB.update(t=time.time(), items=research())
+    web = _WEB["items"]
     if web:
         step("📚 قراو " + str(len(web)) + ":\n" + "\n".join("• " + w["src"] + ": " + w["title"][:90] for w in web[:8]))
     data = json.dumps({"how_it_went": how_it_went(db), "new_on_the_web": web}, ensure_ascii=False)[:3500]   # fits the small model
-    talk = [("team", f"قرينا الجديد على النات: {len(web)} بين أوراق بحث ومشاريع مفتوحة المصدر.")]
+    talk = _Live(db, f"meet-{int(time.time())}")
+    talk.append(("team", f"🟢 جلسة وحدهم: قرينا الجديد على النات ({len(web)} بين أوراق بحث ومشاريع مفتوحة المصدر)، "
+                         "وتوّا نشوفو كيفاش مشات الفيديوات اللخرانين."))
     step("🤖 2/4 الـ agent المفتوح يقرا كيفاش مشات فيديواتك ويحضّر اقتراحاتو…")
-    first = OA.ask("You answer only JSON.", PLAN + "\nDATA:\n" + data, max_tokens=500) if OA.ready() else None
+    first = _timed("open", lambda: OA.ask("You answer only JSON.", PLAN + "\nDATA:\n" + data, max_tokens=500)) if OA.ready() else None
     who_first = "open"
     if first is None and AG.GEMINI_KEY:
-        first, who_first = T._gemini([{"text": PLAN + "\nDATA:\n" + data}], 900), "gemini"
+        first, who_first = _timed("gemini", lambda: T._gemini([{"text": PLAN + "\nDATA:\n" + data}], 900)), "gemini"
     if not first:
-        return talk + [("team", "حتى agent ما جاوب توّا، نعاودو غدوة.")], []
+        talk.append(("team", "حتى agent ما جاوب توّا، نعاودو في الجلسة الجاية."))
+        return list(talk), []
     talk.append((who_first, str(first.get("say", ""))[:200] or "هاذم اقتراحاتي."))
     props = _clean(first.get("proposals"))
     step(("🤖 " if who_first == "open" else "✨ ") + "قال: " + (str(first.get("say", ""))[:200] or "هاذم اقتراحاتي.")
@@ -489,9 +524,9 @@ def meeting(db, step=None):
     other = None
     q = CHECK + "\nProposal: " + json.dumps({"proposals": props}, ensure_ascii=False) + "\nDATA:\n" + data
     if who_first == "open" and AG.GEMINI_KEY:
-        other, who2 = T._gemini([{"text": q}], 900), "gemini"
+        other, who2 = _timed("gemini", lambda: T._gemini([{"text": q}], 900)), "gemini"
     elif who_first == "gemini" and OA.ready():
-        other, who2 = OA.ask("You answer only JSON.", q, max_tokens=500), "open"
+        other, who2 = _timed("open", lambda: OA.ask("You answer only JSON.", q, max_tokens=500)), "open"
     if other:
         talk.append((who2, str(other.get("say", ""))[:200] or ("متّفق." if other.get("agree") else "بدّلت شويّة.")))
         if other.get("agree") is not True:
@@ -523,7 +558,7 @@ def meeting(db, step=None):
                                                   + ("" if not saved else " (نمرة " + "، ".join(str(p["n"]) for p in saved) + ")")}])[-60:]
         save(db, d)
     step("📝 4/4 كتبو الخلاصة")
-    return talk, saved
+    return list(talk), saved
 
 
 def talk_text(talk, most=6):
@@ -640,7 +675,5 @@ def workshop(db):
 
 
 def due(db, hour=3):
-    """Once a day, from `hour` (Tunis time) on."""
-    import brain_report
-    now = brain_report.now()
-    return ON and now.hour >= hour and time.time() - load(db).get("last", 0) > 20 * 3600
+    """3.3: every EVERY_H hours (they meet on their own while the server rests); was once a day."""
+    return ON and time.time() - load(db).get("last", 0) > EVERY_H * 3600

@@ -2,11 +2,14 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "3.2.0";
+const VERSION = "3.3.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
-const idData = () => tg()?.initData || (localStorage.getItem("guest") ? "guest:" + localStorage.getItem("guest") : "");
+// 3.3: the owner's own pass (from /app in Rabyebot) arrives in the address's #k=…, is kept, and the address is cleaned
+(() => { const m = location.hash.match(/[#&]k=(\d+\.[0-9a-f]{40})/); if (m) { localStorage.setItem("owner_key", m[1]); history.replaceState(null, "", location.pathname + location.search); } })();
+const idData = () => tg()?.initData || (localStorage.getItem("owner_key") ? "owner:" + localStorage.getItem("owner_key") : "")
+  || (localStorage.getItem("guest") ? "guest:" + localStorage.getItem("guest") : "");
 const hasId = () => !!idData();
 const meNow = () => { try { return JSON.parse(localStorage.getItem("me") || "null") || {}; } catch { return {}; } };
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
@@ -38,10 +41,12 @@ const MODES = {
            tip: "التصويرة تعاود نفس حركات الوجه اللي في الفيديو. كل ما الفيديو أوضح، الحركة أطبع. يلزمو إنترنت." },
   enh:   { ic: "spark", e: "✨", name: "حسّن 4K", sub: "تصويرة ولا فيديو ← 4K صافي", needs: ["video"], remote: true, kind: "video",
            vid: "تصويرة ولا فيديو", vidHint: "حتى 30 ثانية", tip: "سرفارك يطلّعو حتى 4K: يفسخ الضغط والنويز، يصلّح الوجه، ويلوّنو تلوين احترافي. الفيديو 4K ياخذ حوالي دقيقتين ونص لكل ثانية، تنجم تسكّر ويجيك في Telegram." },
+  avatar: { ic: "users", e: "🧑", name: "الـ avatar متاعي", sub: "صوت برك ← تحكي انت", needs: ["audio"], remote: true, kind: "video",
+           tip: "حطّ تصويرتك ولا فيديو قصير ليك مرّة وحدة، ومبعد كل صوت تبعثو (صوتك ولا أي صوت) يتركّب عليه بـ lip sync. التصويرة تحكي بحركة راس، والفيديو يبقى حركتو الحقيقية." },
   "3d":  { ic: "cube", e: "🧊", name: "3D", sub: "تصويرة ← موديل تدوّرو بصبعك", needs: ["img"], remote: true, kind: "model", wide: true,
            tip: "يعمل موديل 3D (.glb) من تصويرة. يخدم خير مع حاجة وحدها وخلفية بسيطة. يلزمو إنترنت." },
 };
-const NEED_NAME = { img: "تصويرة", audio: "صوت", video: "فيديو" };
+const NEED_NAME = { img: "تصويرة", audio: "صوت", video: "فيديو", avatar: "الـ avatar" };
 // 3.0: one set of line icons (the sprite in index.html) instead of emoji in the app's own chrome
 const ico = (n, c = "") => `<svg class="ico${c ? " " + c : ""}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 
@@ -56,10 +61,34 @@ document.querySelectorAll("#qualSeg button").forEach(b => b.onclick = () => { ha
 const files = { img: null, audio: null, video: null };
 // ✨ «حسّن»: the look and the size
 let look = localStorage.getItem("enh_look") || "natural", esize = localStorage.getItem("enh_size") || "4k";
+let ewm = "";                                                   // 3.3 the watermark remover (the owner's)
 function setLook(l) { look = l; localStorage.setItem("enh_look", l); document.querySelectorAll("#lookSeg button").forEach(b => b.classList.toggle("on", b.dataset.l === l)); }
 function setSize(z) { esize = z; localStorage.setItem("enh_size", z); document.querySelectorAll("#sizeSeg button").forEach(b => b.classList.toggle("on", b.dataset.s === z)); }
 document.querySelectorAll("#lookSeg button").forEach(b => b.onclick = () => { haptic(); setLook(b.dataset.l); });
 document.querySelectorAll("#sizeSeg button").forEach(b => b.onclick = () => { haptic(); setSize(b.dataset.s); });
+function setWm(w) { ewm = w; document.querySelectorAll("#wmSeg button").forEach(b => b.classList.toggle("on", b.dataset.w === w)); }
+document.querySelectorAll("#wmSeg button").forEach(b => b.onclick = () => { haptic(); setWm(b.dataset.w); });
+// 3.3 🧑 the avatar: one photo or short video of the person, kept on the phone (Cache Storage), used with every voice
+const AV = { kind: null, blob: null };
+async function avLoad() {
+  try { const r = await (await caches.open("taswira-avatar")).match("/avatar"); if (!r) return;
+    const b = await r.blob(); AV.blob = b; AV.kind = /^video\//.test(b.type) ? "video" : "img"; avShow(); refresh(); } catch {}
+}
+function avShow() {
+  if (!AV.blob) return;
+  const u = URL.createObjectURL(AV.blob);
+  $("pickAv").classList.add("has");
+  $("pickAv").innerHTML = (AV.kind === "video" ? `<video src="${u}" muted playsinline loop autoplay></video>` : `<img src="${u}" alt="">`)
+    + `<span class="chg">بدّل</span>`;
+}
+$("pickAv").onclick = () => { haptic(); $("avFile").click(); };
+$("avFile").onchange = async () => {
+  const f = $("avFile").files[0]; if (!f) return;
+  if (f.size > 40e6) { toast("⚠️ الملف كبير برشا (أكثر من 40 MB)"); return; }
+  try { await (await caches.open("taswira-avatar")).put("/avatar", new Response(f, { headers: { "Content-Type": f.type || "image/jpeg" } })); } catch {}
+  AV.blob = f; AV.kind = /^video\//.test(f.type) ? "video" : "img"; avShow(); refresh();
+  toast("✅ الـ avatar تحفظ. توّا ابعث أي صوت.");
+};
 setLook(look); setSize(esize);
 
 function buildModes() {
@@ -79,10 +108,12 @@ function setMode(m) {
   $("liteCard").classList.toggle("hidden", m !== "lite");
   $("qualSeg").classList.toggle("hidden", !CAN_BEST.includes(m));
   $("lookSeg").classList.toggle("hidden", m !== "enh"); $("sizeSeg").classList.toggle("hidden", m !== "enh");
+  const own = !!meNow().owner; $("wmSeg").classList.toggle("hidden", m !== "enh" || !own); $("wmNote").classList.toggle("hidden", m !== "enh" || !own);
+  $("avCard").classList.toggle("hidden", m !== "avatar");
   $("vid").accept = m === "enh" ? "video/*,image/*" : "video/*";
   if (!files.video) { const t = $("pickVid").querySelector("span:last-child"); if (t) t.textContent = m === "enh" ? "اضغط واختار تصويرة ولا فيديو" : "اضغط واختار فيديو"; }
   if (m !== "enh" && files.video && /^image\//.test(files.video.type || "")) { files.video = null; $("pickVid").classList.remove("has"); $("pickVid").innerHTML = `<span class="ic">${ico("plus")}</span><span>اضغط واختار فيديو</span>`; }
-  $("tokHint").classList.toggle("hidden", !M.remote || m === "enh" || !!localStorage.getItem("hf_token"));
+  $("tokHint").classList.toggle("hidden", !M.remote || m === "enh" || m === "avatar" || !!localStorage.getItem("hf_token"));
   $("vidLbl").innerHTML = M.vid ? `${ico("film")} ${M.vid} <span class="muted">${M.vidHint}</span>` : "";
   $("modeTip").textContent = M.tip;
   refresh();
@@ -90,7 +121,7 @@ function setMode(m) {
 
 function refresh() {
   const M = MODES[mode];
-  const missing = M.needs.filter(k => !files[k]);
+  const missing = M.needs.filter(k => !files[k]).concat(mode === "avatar" && !AV.blob ? ["avatar"] : []);
   const off = !navigator.onLine;
   $("go").disabled = missing.length > 0 || busy.fg;
   $("go").innerHTML = !M.remote ? ico("bolt") + " ابدا على التلفون" : off ? ico("clock") + " سجّلها، تتبعث كي ترجع الكونكسيون" : ico("spark") + " ابدا";
@@ -218,7 +249,7 @@ async function enqueue() {
   const job = { id: db.uid(), mode, created: Date.now(), status: "queued", files: {}, quality: CAN_BEST.includes(mode) ? quality : "fast" };
   for (const k of M.needs) job.files[k] = files[k];
   job.thumb = files.img ? await thumbOf(files.img, "img") : files.video ? await thumbOf(files.video, /^image\//.test(files.video.type || "") ? "img" : "video") : null;
-  if (mode === "enh") { job.look = look; job.size = esize; }
+  if (mode === "enh") { job.look = look; job.size = esize; if (ewm && meNow().owner && !/^image\//.test(files.video?.type || "")) job.wm = ewm; }
   await db.put("jobs", job);
   return job;
 }
@@ -247,7 +278,16 @@ const srvEnh = () => okUrl(botUrl()) && localStorage.getItem("server_enh") === "
 const srvTg = () => !!tg()?.initData && botOn() && localStorage.getItem("server_tg") !== "0";
 const quotaMsg = t => `⏳ الـ GPU البلاش يرجع ${fmtAt(t)}. اضغط 🔁 عاود وقتها.`;
 
+// 3.3 🧑 the avatar: the saved photo (a talking photo) or video (lip sync) with the voice just given
 $("go").onclick = async () => {
+  if (mode !== "avatar") return goMode();
+  if (!AV.blob) { toast("🧑 اختار الـ avatar متاعك قبل"); return $("avFile").click(); }
+  const keep = { img: files.img, video: files.video };
+  files[AV.kind] = AV.blob;
+  mode = AV.kind === "video" ? "sync" : "talk";
+  try { await goMode(); } finally { mode = "avatar"; files.img = keep.img; files.video = keep.video; refresh(); }
+};
+async function goMode() {
   haptic("medium"); busy.held = false;
   if (!MODES[mode].remote) return runLite();
   const offline = !navigator.onLine;
@@ -300,7 +340,8 @@ $("go").onclick = async () => {
   }
   if (busy.running) { toast("📥 تسجّلت. تبدا وحدها كي تكمل اللي قبلها."); renderOutbox(); return; }
   busy.fg = job.id; processQueue();
-};
+}
+
 
 async function processQueue() {
   if (busy.running || !navigator.onLine) return renderOutbox();
@@ -471,7 +512,7 @@ async function handToServer(job) {
     const M = MODES[job.mode];
     job.tg = srvTg();
     const cap = `✅ ${M.e} ${M.name} · 🖥️ تعمل على سرفارك · تصويرة تحيا`;
-    job.srvId = job.mode === "enh" ? await S.startEnh(job.files.video, { tg: job.tg, caption: cap, size: job.size || "4k", look: job.look || "natural" })
+    job.srvId = job.mode === "enh" ? await S.startEnh(job.files.video, { tg: job.tg, caption: cap, size: job.size || "4k", look: job.look || "natural", wm: job.wm || "" })
       : job.mode === "sync" ? await S.startSync(job.files.video, job.files.audio, { tg: job.tg, caption: cap })
       : await S.start(await smallPhoto(job.files.img), job.files.audio, { tg: job.tg, caption: cap });
     job.status = "server"; job.srvAt = Date.now(); job.error = null; await db.put("jobs", job);
@@ -714,7 +755,14 @@ async function mediaEl(rec) {
   return v;
 }
 const ext = rec => rec.kind === "model" ? "glb" : rec.kind === "image" ? "jpg" : /webm/.test(rec.mime) ? "webm" : "mp4";
-const fname = rec => `taswira-${rec.mode}-${new Date(rec.created).toISOString().slice(0, 16).replace(/[:T]/g, "-")}.${ext(rec)}`;
+// 3.3: every saved file says its day, its time (the phone's own clock) and its number: taswira_2026-12-23_01-24_n7.mp4
+function recNum(rec) {
+  const nums = JSON.parse(localStorage.getItem("nums") || "{}");
+  const key = rec.id || rec.created; if (!nums[key]) { const n = +(localStorage.getItem("num_last") || 0) + 1; localStorage.setItem("num_last", n); nums[key] = n; localStorage.setItem("nums", JSON.stringify(nums)); }
+  return nums[key];
+}
+const fname = rec => { const d = new Date(rec.created || Date.now()), z = v => String(v).padStart(2, "0");
+  return `taswira_${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}_n${recNum(rec)}.${ext(rec)}`; };
 
 function renderLog(rec, el) {
   const ol = el.querySelector("ol"); ol.replaceChildren();
@@ -976,6 +1024,9 @@ function renderTeam(d) {
   $("tTyping").textContent = !d.busy ? "" : d.thinking === "⏳ الفيديو" ? "⏳ يستنّاو الفيديو يوفى باش ما يبطّوهش، ومبعد يكمّلو الحديث"
     : d.thinking ? `⏳ ${d.thinking} يخمّم… (${d.thinking_s} ثانية)` : "⏳ الفريق قاعد يتناقش…";
   $("tSend").disabled = !!d.busy;
+  $("tMeet").disabled = !!d.busy;
+  $("tNext").textContent = d.next_meeting ? "🟢 يتلاقاو وحدهم كل شويّة ويتعلّمو من الفيديوات. الجلسة الجاية: "
+    + (d.next_meeting * 1000 <= Date.now() ? "كي يرتاح السرفار" : new Date(d.next_meeting * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })) : "";
   $("tProps").innerHTML = (d.proposals || []).map(p => `<div class="prop ${p.state}"><b>${ico(p.kind === "setting" ? "gear" : p.kind === "video" ? "film" : "cube")} اقتراح ${p.n}: ${tesc(p.label)}</b>` +
     (p.why ? `<div class="why">${tesc(p.why)}</div>` : "") + (p.how ? `<div class="why">${tesc(p.how)}</div>` : "") +
     (p.state === "waiting" ? `<div class="row"><button class="btn sm" data-n="${p.n}" data-y="1">${ico("check")} موافق</button><button class="btn sm ghost" data-n="${p.n}" data-y="0">${ico("x")} لا</button></div>`
@@ -1016,6 +1067,14 @@ $("tSend").onclick = async () => {
     else $("tTyping").textContent = r.status === 409 ? "⏳ الفريق يتناقش على حاجة أخرى، عاود بعد دقيقة." : "⚠️ ما وصلش، عاود.";
   } catch { $("tTyping").textContent = "⚠️ ما وصلش، عاود."; }
   $("tSend").disabled = false; teamSig = ""; loadTeam();
+};
+$("tMeet").onclick = async () => {
+  haptic(); $("tMeet").disabled = true;
+  const fd = new FormData(); fd.append("init_data", idData());
+  try { const r = await fetch(botUrl() + "/team/meet", { method: "POST", body: fd });
+    $("tTyping").textContent = r.ok ? "🟢 بداو الجلسة: تفرّج عليهم يحكيو…" : r.status === 409 ? "⏳ يتناقشو توّا، استنّى شويّة." : "⚠️ ما وصلش، عاود."; }
+  catch { $("tTyping").textContent = "⚠️ ما وصلش، عاود."; }
+  teamSent = Date.now(); teamSig = ""; loadTeam();
 };
 teamUI();
 
@@ -1205,7 +1264,7 @@ async function initSW() {
 
 // ---------------- start ----------------
 async function start() {
-  buildModes(); setQuality(quality); setMode(mode); netUI();
+  buildModes(); setQuality(quality); setMode(mode); netUI(); avLoad();
   initTelegram(); addEventListener("load", initTelegram); setTimeout(initTelegram, 1500);
   initSW(); db.persist();
   // jobs cut off when the app was closed go back in the queue
@@ -1260,6 +1319,8 @@ document.querySelectorAll("#hero .sc").forEach(b => b.onclick = () => {
   if (k === "hist") return openHist();
   if (k === "rec") { if (!MODES[mode].needs.includes("audio")) setMode("sync"); $("audioCard").scrollIntoView({ behavior: "smooth", block: "center" }); return $("recBtn").click(); }
   setMode(k);
+  if (k === "avatar") { if (!AV.blob) { $("avCard").scrollIntoView({ behavior: "smooth", block: "center" }); return $("avFile").click(); }
+    $("audioCard").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
   const first = MODES[k].needs.find(n => !files[n]);
   document.querySelector(first === "video" ? "#vidCard" : first === "img" ? "#imgCard" : "#audioCard")?.scrollIntoView({ behavior: "smooth", block: "center" });
   if (first === "video") $("vid").click(); else if (first === "img") $("img").click();

@@ -225,18 +225,77 @@ def clarity(img, amt=0.28):
 
 # ------------------------------------------------------------------ sizes
 def out_size(w, h, size):
+    if size == "orig":                       # 3.3 «لوّن برك»: the same size, only the colours and the clean-up
+        return int(w) // 2 * 2, int(h) // 2 * 2
     long_ = SIZES.get(size, 3840)
     s = long_ / max(w, h)
     return int(round(w * s / 2)) * 2, int(round(h * s / 2)) * 2
 
 
 def work_size(w, h, size="4k"):
-    s = min(1.0, WORK.get(size, 1280) / max(w, h))
+    s = min(1.0, (1920 if size == "orig" else WORK.get(size, 1280)) / max(w, h))
     return int(w * s) // 2 * 2, int(h * s) // 2 * 2
 
 
+# ------------------------------------------------------------------ 🧽 3.3 a watermark off (the owner's own videos)
+ZONES = {"tl": (0, 0, .5, .3), "tr": (.5, 0, 1, .3), "bl": (0, .7, .5, 1), "br": (.5, .7, 1, 1), "bc": (.2, .75, .8, 1)}
+
+
+def find_mark(clip, zone="auto", n=40):
+    """Where a logo or text sits still over a moving picture: its edges stay in the same place in almost every frame,
+    while the picture's own edges move. Returns a mask (uint8 0/255, the frame's size) or None when nothing is found.
+    zone: auto (the borders of the frame) or a corner (tl, tr, bl, br, bc = bottom centre)."""
+    cap = cv2.VideoCapture(clip)
+    N = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or 1
+    acc, cnt, grays, full = None, 0, [], []
+    for k in np.linspace(0, N - 1, min(n, N)).astype(int):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int(k))
+        ok, f = cap.read()
+        if not ok:
+            continue
+        g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
+        e = cv2.Canny(cv2.GaussianBlur(g, (3, 3), 0), 60, 140) > 0
+        acc = e.astype(np.float32) if acc is None else acc + e
+        grays.append(cv2.resize(g, (g.shape[1] // 4, g.shape[0] // 4)).astype(np.float32))
+        full.append(g)
+        cnt += 1
+    cap.release()
+    if cnt < 6:
+        return None
+    H, W = acc.shape
+    rate = acc / cnt
+    stay = rate >= 0.55                                       # an edge in more than half the frames
+    sd = np.std(np.stack(full).astype(np.float32), 0)          # the mark's own pixels hardly change
+    near = cv2.dilate(stay.astype(np.uint8), np.ones((15, 15), np.uint8)) > 0
+    stay = stay | (near & (sd < 7))
+    moving = float(np.std(np.stack(grays), 0).mean())          # a picture that does not move hides nothing
+    if moving < 2.0:
+        return None
+    region = np.zeros((H, W), bool)
+    zs = [ZONES[zone]] if zone in ZONES else [(0, 0, 1, .22), (0, .78, 1, 1), (0, 0, .2, 1), (.8, 0, 1, 1)]
+    for x0, y0, x1, y1 in zs:
+        region[int(y0 * H):int(y1 * H), int(x0 * W):int(x1 * W)] = True
+    m = (stay & region).astype(np.uint8) * 255
+    if m.sum() / 255 < 30:
+        return None
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+    k = cv2.connectedComponentsWithStats(m)
+    keep = np.zeros_like(m)
+    for i in range(1, k[0]):
+        x, y, w, h, a = k[2][i]
+        if a >= 20 and w < 0.6 * W and h < 0.3 * H:            # text and logos, not a door frame
+            keep[k[1] == i] = 255
+    if keep.sum() / 255 < 30 or keep.sum() / 255 > 0.08 * H * W:
+        return None
+    return cv2.dilate(keep, np.ones((7, 7), np.uint8))
+
+
+def unmark(img, mask):
+    return cv2.inpaint(img, mask, 5, cv2.INPAINT_TELEA)
+
+
 # ------------------------------------------------------------------ 📷 a photo
-def photo(src, out, size="4k", look="natural", face=0.45, progress=None):
+def photo(src, out, size="4k", look="natural", face=0.45, progress=None, live=None):
     say = progress or (lambda *a: None)
     ensure_models()
     img = cv2.imread(src, cv2.IMREAD_COLOR)
@@ -254,7 +313,7 @@ def photo(src, out, size="4k", look="natural", face=0.45, progress=None):
         img = FaceFix(face)(img, lm, 0)
     img = clarity(img)
     say("upscale", 0.35)
-    big = upscale4(img)
+    big = upscale4(img) if size != "orig" else img
     W, H = out_size(img.shape[1], img.shape[0], size)
     big = cv2.resize(big, (W, H), interpolation=cv2.INTER_AREA if W < big.shape[1] else cv2.INTER_LANCZOS4)
     say("grade", 0.9)
@@ -263,6 +322,11 @@ def photo(src, out, size="4k", look="natural", face=0.45, progress=None):
     rgb = cv2.cvtColor(big, cv2.COLOR_BGR2RGB).astype(np.float32) / 255
     big = cv2.cvtColor((f(rgb) * 255 + 0.5).astype(np.uint8), cv2.COLOR_RGB2BGR)
     cv2.imwrite(out, big, [cv2.IMWRITE_JPEG_QUALITY, 95] if out.lower().endswith((".jpg", ".jpeg")) else [])
+    if live:            # 3.3: before | after on the stages page, the tool seen fixing the face and painting the colours
+        os.makedirs(live, exist_ok=True)
+        before = cv2.resize(cv2.imread(src, cv2.IMREAD_COLOR), (img.shape[1], img.shape[0]), interpolation=cv2.INTER_AREA)
+        _live(live, 0, 1, before, big, W, H, None, 1 if lm is not None else 0, 0.0,
+              _box(lm, img.shape[1], img.shape[0]) if lm is not None else None)
     say("done", 1.0, f"{W}x{H}")
     return {"w": W, "h": H, "face": lm is not None}
 
@@ -276,7 +340,7 @@ def _landmarks_one(img):
 
 
 # ------------------------------------------------------------------ 🎬 a video
-def video(src, out, size="4k", look="natural", face=0.42, progress=None, live=None, tmp=None, max_sec=None):
+def video(src, out, size="4k", look="natural", face=0.42, progress=None, live=None, tmp=None, max_sec=None, wm=None):
     """live: a folder where every 10th finished frame is written as a small JPEG (for the stages page)."""
     t_start = time.time()
     say = progress or (lambda *a: None)
@@ -299,6 +363,23 @@ def video(src, out, size="4k", look="natural", face=0.42, progress=None, live=No
                "-c:v", "libx264", "-preset", "veryfast", "-crf", "10", "-pix_fmt", "yuv420p", clip])
         n = int(cv2.VideoCapture(clip).get(cv2.CAP_PROP_FRAME_COUNT))
         say("prepare", 0.03, f"{w}x{h} -> {W}x{H}, {n} frames")
+        mark = None
+        if wm:                                                  # 🧽 3.3 the watermark, found once for the whole clip
+            say("prepare", 0.04, "watermark")
+            mark = find_mark(clip, wm)
+            if mark is not None:
+                fixed = os.path.join(tmp, "unmarked.mp4")       # the rest of the work reads the clean frames
+                capm = cv2.VideoCapture(clip)
+                em = subprocess.Popen([L.FF, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{ww}x{wh}",
+                                       "-r", f"{fps}", "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "10",
+                                       "-pix_fmt", "yuv420p", fixed], stdin=subprocess.PIPE)
+                while True:
+                    okm, fm = capm.read()
+                    if not okm:
+                        break
+                    em.stdin.write(unmark(fm, mark).tobytes())
+                capm.release(); em.stdin.close(); em.wait()
+                clip = fixed
         lms, ok = None, None
         if face > 0:
             say("track", 0.05)
@@ -341,11 +422,13 @@ def video(src, out, size="4k", look="natural", face=0.42, progress=None, live=No
                 elif fx is not None:
                     fx.lost()
                 img = clarity(img)
-                big = upscale4(img)
-                big = cv2.resize(big, (W, H), interpolation=cv2.INTER_AREA)
+                big = upscale4(img) if size != "orig" else img
+                if big.shape[1] != W or big.shape[0] != H:
+                    big = cv2.resize(big, (W, H), interpolation=cv2.INTER_AREA)
                 enc.stdin.write(big.tobytes())
                 if live:
-                    _live(live, k, n, raw, big, W, H, gf, fx.runs if fx else 0, time.time() - t0)
+                    _live(live, k, n, raw, big, W, H, gf, fx.runs if fx else 0, time.time() - t0,
+                          _box(lms[k], raw.shape[1], raw.shape[0]) if lms is not None and ok[k] else None)
                 el = time.time() - t0
                 say("render", 0.08 + 0.86 * (k + 1) / n, f"{k + 1}/{n} eta {el / (k + 1) * (n - k - 1):.0f}s")
         finally:
@@ -361,14 +444,24 @@ def video(src, out, size="4k", look="natural", face=0.42, progress=None, live=No
             shutil.move(silent, out)
         took = time.time() - t_start
         say("done", 1.0, f"{W}x{H} in {took:.0f}s")
-        return {"w": W, "h": H, "frames": n, "seconds": round(took), "per_frame": round((time.time() - t0) / max(1, n), 2),
+        return {"mark": mark is not None, "w": W, "h": H, "frames": n, "seconds": round(took), "per_frame": round((time.time() - t0) / max(1, n), 2),
                 "face": lms is not None, "face_runs": fx.runs if fx else 0, "grade": p, "look": look, "mb": round(os.path.getsize(out) / 1e6, 1)}
     finally:
         if own:
             shutil.rmtree(tmp, ignore_errors=True)
 
 
-def _live(folder, k, n, before, after, W, H, gf=None, runs=0, el=0.0):
+def _box(lm, w, h):
+    """3.3: where the face is, 0..1 of the picture (for the tool that is seen fixing it on the stages page)."""
+    try:
+        p = np.asarray(lm, np.float32)[:, :2]
+        x0, y0 = p.min(0); x1, y1 = p.max(0)
+        return [round(float(np.clip(v, 0, 1)), 3) for v in (x0 / w, y0 / h, x1 / w, y1 / h)]
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _live(folder, k, n, before, after, W, H, gf=None, runs=0, el=0.0, box=None):
     """2.28's live view for this job too: each finished frame, small, before | after (graded as the video will be)."""
     try:
         h = 480
@@ -383,7 +476,7 @@ def _live(folder, k, n, before, after, W, H, gf=None, runs=0, el=0.0):
             f.write(buf.tobytes())
         os.replace(tmp, os.path.join(folder, f"{k:05d}.jpg"))
         with open(tmp, "w") as f:
-            json.dump({"k": k, "n": n, "kind": "enhance", "w": W, "h": H, "face": runs, "t": round(el, 1)}, f)
+            json.dump({"k": k, "n": n, "kind": "enhance", "w": W, "h": H, "face": runs, "t": round(el, 1), "box": box}, f)
         os.replace(tmp, os.path.join(folder, "state.json"))
     except Exception:  # noqa: BLE001  the page is a bonus: the video goes on
         pass
