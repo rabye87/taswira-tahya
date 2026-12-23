@@ -62,6 +62,9 @@ def _gemini(parts, max_tokens=600, fast=False):
         with httpx.Client(timeout=90) as client:
             for model in ([AG._gem["model"]] if AG._gem.get("model") else ["gemini-flash-latest", "gemini-2.5-flash"]):
                 r = client.post(f"{AG.GEMINI_API}/{model}:generateContent", headers={"x-goog-api-key": AG.GEMINI_KEY}, json=body)
+                if r.status_code != 200 and fast:      # a model that won't take the no-thinking setting: ask it plainly
+                    plain = {**body, "generationConfig": {k: v for k, v in body["generationConfig"].items() if k != "thinkingConfig"}}
+                    r = client.post(f"{AG.GEMINI_API}/{model}:generateContent", headers={"x-goog-api-key": AG.GEMINI_KEY}, json=plain)
                 if r.status_code != 200:
                     continue
                 t = "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"])

@@ -105,6 +105,10 @@ Tunisian words wrong, or writes them in standard Arabic). Listen and write each 
 Darija, in Arabic script (French or English words as they are said, in Latin letters only if he says them in French or
 English). Keep the SAME number of lines, in the same order; a line can't move words to another line. No punctuation
 except ? and !. Answer ONLY JSON: {"lines":["...", "..."]}"""
+GEM_READ = """These lines were heard by an open speech model in a short Tunisian Darija recording; it often writes Tunisian
+words wrong or in standard Arabic. Correct the spelling of each line to how a Tunisian writes Darija in Arabic script, without
+changing what is said. Keep the SAME number of lines, in the same order. No punctuation except ? and !.
+Answer ONLY JSON: {"lines":["...", "..."]}"""
 GEM_HEAR = """Write what is said in this short recording, in Tunisian Darija, Arabic script, cut into short lines of 2 to 7
 words as they are said, each with its start and end second. Answer ONLY JSON: {"lines":[{"s":0.0,"e":1.4,"t":"..."}]}"""
 
@@ -114,7 +118,7 @@ def _gem_audio(wav):
     return {"inline_data": {"mime_type": "audio/wav", "data": base64.b64encode(Path(wav).read_bytes()).decode()}}
 
 
-FIX_BUDGET = float(os.environ.get("CAPTIONS_FIX_SEC", "20"))
+FIX_BUDGET = float(os.environ.get("CAPTIONS_FIX_SEC", "12"))
 
 
 def polish(segs, wav):
@@ -123,16 +127,24 @@ def polish(segs, wav):
         import agents_team as T
         if not segs:
             return segs, False
-        # 3.7: Gemini gets FIX_BUDGET seconds (no long thinking); after that the open model's words are kept as they are
+        # 3.7.2: two asks at once: Gemini listening to the sound (better) and Gemini reading the lines only (faster).
+        # The listening answer is waited for FIX_BUDGET seconds at most; if it hasn't come, the reading one is used.
+        q = GEM_FIX + "\nLINES:\n" + json.dumps([s["t"] for s in segs], ensure_ascii=False)
         box = {}
-        th = threading.Thread(target=lambda: box.update(r=T._gemini(
-            [{"text": GEM_FIX + "\nLINES:\n" + json.dumps([s["t"] for s in segs], ensure_ascii=False)}, _gem_audio(wav)],
-            1500, fast=True)), daemon=True)
-        th.start()
-        th.join(FIX_BUDGET)
-        r = box.get("r")
-        if th.is_alive():
-            print(f"captions: Gemini took more than {FIX_BUDGET:.0f} s, Whisper's words kept", flush=True)
+        ears = threading.Thread(target=lambda: box.update(ears=T._gemini([{"text": q}, _gem_audio(wav)], 1500, fast=True)),
+                                daemon=True)
+        eyes = threading.Thread(target=lambda: box.update(eyes=T._gemini([{"text": GEM_READ + "\nLINES:\n" + json.dumps(
+            [s["t"] for s in segs], ensure_ascii=False)}], 1200, fast=True)), daemon=True)
+        t0 = time.time()
+        ears.start()
+        eyes.start()
+        ears.join(FIX_BUDGET)
+        r = box.get("ears")
+        if not r:
+            eyes.join(max(0.5, FIX_BUDGET + 4 - (time.time() - t0)))
+            r = box.get("eyes")
+            print("captions: Gemini " + ("read the lines (listening was slower)" if r else "gave nothing in time: Whisper's words kept"),
+                  flush=True)
         lines = (r or {}).get("lines")
         if not isinstance(lines, list) or len(lines) != len(segs):
             return segs, False
