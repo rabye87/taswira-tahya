@@ -631,12 +631,12 @@ def run_captions(job: dict) -> Path:
     if media_seconds(src) > most + 0.5:
         job["caption"] = (job.get("caption") or "") + f"\n✂️ الفيديو طويل: كتبنا أول {int(most)} ثانية"
     r, segs = C.make(src, out, d, style=job.get("style", "tiktok"), zoom=job.get("zoom"), title=job.get("title", ""),
-                     progress=progress, lines=job.get("lines"), segs=job.get("segs"), max_sec=most)
+                     progress=progress, lines=job.get("lines"), segs=job.get("segs"), max_sec=most, live=str(d / "stages" / "live"))
     job["caps"] = [x["t"] for x in segs]
     job["cap_segs"] = segs
     HOW = {"whisper+gemini": "Whisper + Gemini صلّح التونسي", "whisper": "Whisper", "gemini": "Gemini",
            "his words": "كلامك المصلّح", "none": "ما سمعتش كلام", "no sound": "الفيديو ما فيهش صوت", "given": "الكلمات القدم"}
-    st.set("done", "✍️ الفيديو حاضر", f"{r['lines']} سطر · {HOW.get(r['how'], r['how'])} · {r['w']}x{r['h']} · {r['sec']} ث",
+    st.set("done", "✍️ الفيديو حاضر", f"{r['lines']} سطر · {HOW.get(r['how'], r['how'])} · {r['w']}x{r['h']} · {r.get('clip_s', '?')} ث فيديو في {r.get('total_s', r['sec'])} ث",
            state="done")
     st.close()
     job["cap"] = r

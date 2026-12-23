@@ -181,6 +181,7 @@ audio{width:100%;margin-top:10px;height:40px}
 .toast{position:fixed;left:50%;bottom:calc(150px + var(--safe-b));transform:translate(-50%,20px);background:var(--card3);border:1px solid var(--line2);color:var(--fg);padding:10px 16px;border-radius:14px;font-size:14px;font-weight:700;
   max-width:calc(100% - 32px);width:max-content;text-align:center;opacity:0;pointer-events:none;transition:.25s;z-index:30;box-shadow:0 10px 30px rgba(0,0,0,.45)}
 .toast.show{opacity:1;transform:translate(-50%,0)}
+.toast:not(.show){pointer-events:none !important}
 
 /* quality switch */
 .seg{display:grid;grid-template-columns:1.25fr 1fr;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:var(--r2);padding:5px;margin:0 0 12px}

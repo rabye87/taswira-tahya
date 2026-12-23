@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "3.6.0";
+const VERSION = "3.7.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
@@ -1382,8 +1382,12 @@ function ask(q) {
 let toastT;
 function toast(msg, onTap) {
   const el = $("toast"); el.textContent = msg; el.classList.add("show");
-  el.style.pointerEvents = onTap ? "auto" : "none"; el.onclick = onTap ? () => { el.classList.remove("show"); onTap(); } : null;
-  clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("show"), onTap ? 6000 : 4200);
+  el.style.pointerEvents = onTap ? "auto" : "none"; el.onclick = onTap ? () => { hideToast(); onTap(); } : null;
+  clearTimeout(toastT); toastT = setTimeout(hideToast, onTap ? 6000 : 4200);
+}
+// 3.7: a hidden message no longer catches taps (it stayed clickable, invisible, over the buttons under it)
+function hideToast() {
+  const el = $("toast"); el.classList.remove("show"); el.style.pointerEvents = "none"; el.onclick = null;
 }
 
 // ---------------- connection ----------------

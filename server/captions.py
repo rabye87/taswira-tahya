@@ -87,7 +87,7 @@ def hear(wav, progress=None):
     except Exception as e:  # noqa: BLE001
         print("captions: could not read the sound:", e, flush=True)
         return []
-    segs, info = m.transcribe(audio, language="ar", word_timestamps=True, vad_filter=True, beam_size=3,
+    segs, info = m.transcribe(audio, language="ar", word_timestamps=True, vad_filter=True, beam_size=1,
                               initial_prompt="كلام بالدارجة التونسية.")
     total = max(1.0, float(getattr(info, "duration", 0) or 1.0))
     out = []
@@ -114,14 +114,25 @@ def _gem_audio(wav):
     return {"inline_data": {"mime_type": "audio/wav", "data": base64.b64encode(Path(wav).read_bytes()).decode()}}
 
 
+FIX_BUDGET = float(os.environ.get("CAPTIONS_FIX_SEC", "20"))
+
+
 def polish(segs, wav):
     """Gemini listens and corrects the words; the times stay the open model's. segs unchanged when it can't."""
     try:
         import agents_team as T
         if not segs:
             return segs, False
-        r = T._gemini([{"text": GEM_FIX + "\nLINES:\n" + json.dumps([s["t"] for s in segs], ensure_ascii=False)},
-                       _gem_audio(wav)], 1500)
+        # 3.7: Gemini gets FIX_BUDGET seconds (no long thinking); after that the open model's words are kept as they are
+        box = {}
+        th = threading.Thread(target=lambda: box.update(r=T._gemini(
+            [{"text": GEM_FIX + "\nLINES:\n" + json.dumps([s["t"] for s in segs], ensure_ascii=False)}, _gem_audio(wav)],
+            1500, fast=True)), daemon=True)
+        th.start()
+        th.join(FIX_BUDGET)
+        r = box.get("r")
+        if th.is_alive():
+            print(f"captions: Gemini took more than {FIX_BUDGET:.0f} s, Whisper's words kept", flush=True)
         lines = (r or {}).get("lines")
         if not isinstance(lines, list) or len(lines) != len(segs):
             return segs, False
@@ -308,9 +319,10 @@ def _ease(x):
 
 
 def _paste(frame, im, cx, cy, scale=1.0, alpha=1.0):
-    """Puts an RGBA picture centred on (cx, cy) on an RGB uint8 frame, scaled and faded."""
+    """Puts an RGBA picture centred on (cx, cy) on an RGB uint8 frame, scaled and faded (3.7: integer blend, only where
+    the picture is not transparent, about 3 times faster)."""
     import cv2
-    a = np.asarray(im)
+    a = im if isinstance(im, np.ndarray) else np.asarray(im)
     if scale != 1.0:
         a = cv2.resize(a, (max(1, int(a.shape[1] * scale)), max(1, int(a.shape[0] * scale))), interpolation=cv2.INTER_LINEAR)
     h, w = a.shape[:2]
@@ -318,13 +330,17 @@ def _paste(frame, im, cx, cy, scale=1.0, alpha=1.0):
     fx0, fy0, fx1, fy1 = max(0, x0), max(0, y0), min(frame.shape[1], x0 + w), min(frame.shape[0], y0 + h)
     if fx1 <= fx0 or fy1 <= fy0:
         return
-    part = a[fy0 - y0: fy1 - y0, fx0 - x0: fx1 - x0].astype(np.float32)
-    m = part[..., 3:4] / 255.0 * alpha
-    dst = frame[fy0:fy1, fx0:fx1].astype(np.float32)
-    frame[fy0:fy1, fx0:fx1] = (part[..., :3] * m + dst * (1 - m)).astype(np.uint8)
+    part = a[fy0 - y0: fy1 - y0, fx0 - x0: fx1 - x0]
+    m = part[..., 3].astype(np.uint16)
+    if alpha < 0.999:
+        m = (m * int(alpha * 256)) >> 8
+    m = m[..., None]
+    dst = frame[fy0:fy1, fx0:fx1]
+    frame[fy0:fy1, fx0:fx1] = ((part[..., :3].astype(np.uint16) * m + dst.astype(np.uint16) * (255 - m) + 127) // 255).astype(np.uint8)
 
 
 def _zoom(frame, z, cy=0.42):
+    """A crop scaled back up (3.7: cv2.resize of the crop, cheaper than a full affine warp)."""
     import cv2
     if z <= 1.001:
         return frame
@@ -332,12 +348,13 @@ def _zoom(frame, z, cy=0.42):
     w, h = W / z, H / z
     x0 = (W - w) / 2
     y0 = min(max(0.0, H * cy - h / 2), H - h)
-    M = np.float32([[z, 0, -x0 * z], [0, z, -y0 * z]])
-    return cv2.warpAffine(frame, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    crop = frame[int(y0): int(y0 + h), int(x0): int(x0 + w)]
+    return cv2.resize(crop, (W, H), interpolation=cv2.INTER_LINEAR)
 
 
-def burn(src, out, segs, style="tiktok", zoom=False, title="", progress=None, most_w=1080, max_sec=None):
-    """Draws the captions (and the motion) on every frame; the sound is kept as it is. Returns a small report."""
+def burn(src, out, segs, style="tiktok", zoom=False, title="", progress=None, most_w=1080, max_sec=None, live=None):
+    """Draws the captions (and the motion) on every frame; the sound is kept as it is. Returns a small report.
+    live: a folder where every third frame is put, small, as it is drawn (the stages page plays them: 3.7)."""
     info = L.video_info(str(src))
     if not info:
         raise ValueError("no video in the file")
@@ -357,10 +374,36 @@ def burn(src, out, segs, style="tiktok", zoom=False, title="", progress=None, mo
                             "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
     enc = subprocess.Popen([L.FF, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(fps),
                             "-i", "-", "-i", str(src), "-map", "0:v", "-map", "1:a?", "-t", f"{dur:.3f}", "-c:v", "libx264",
-                            "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+                            "-preset", "superfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
                             "-movflags", "+faststart", str(out)], stdin=subprocess.PIPE)
     size = W * H * 3
     gi, k, t0 = 0, 0, time.time()
+    cache = {}
+    if t_img is not None:
+        t_img = np.asarray(t_img)
+    LV = {"k": 0}
+    if live:
+        os.makedirs(live, exist_ok=True)
+        import cv2
+        lsc = 640.0 / max(W, H)
+        LSZ = (int(W * lsc) // 2 * 2, int(H * lsc) // 2 * 2)
+        nlive = (n + 2) // 3
+
+    def show(fr, t, words):
+        """3.7: every third frame, small, for the stages page; never stops the video if it fails."""
+        try:
+            sm = cv2.resize(fr, LSZ, interpolation=cv2.INTER_AREA)
+            ok, buf = cv2.imencode(".jpg", cv2.cvtColor(sm, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 70])
+            tmp = os.path.join(live, "f.part")
+            open(tmp, "wb").write(buf.tobytes())
+            os.replace(tmp, os.path.join(live, f"{LV['k']:05d}.jpg"))
+            st = {"kind": "captions", "k": LV["k"], "n": nlive, "t": round(time.time() - t0, 1), "w": W, "h": H,
+                  "sec": round(t, 1), "of": round(dur, 1), "words": words}
+            open(tmp, "w").write(json.dumps(st, ensure_ascii=False))
+            os.replace(tmp, os.path.join(live, "state.json"))
+            LV["k"] += 1
+        except Exception:  # noqa: BLE001
+            pass
     try:
         while True:
             buf = dec.stdout.read(size)
@@ -379,13 +422,19 @@ def burn(src, out, segs, style="tiktok", zoom=False, title="", progress=None, mo
             if gi < len(groups) and groups[gi]["s"] <= t < groups[gi]["e"]:
                 g = groups[gi]
                 act = max([i for i, w in enumerate(g["w"]) if w[0] <= t] or [0])
-                im = P.caption(g["w"], act if style != "clean" else -1)
+                ck = (gi, act if style != "clean" else -1)
+                if ck not in cache:
+                    cache.clear()
+                    cache[ck] = np.asarray(P.caption(g["w"], ck[1]))
+                im = cache[ck]
                 pop = _ease((t - g["s"]) / 0.14)
                 _paste(fr, im, W / 2, H * 0.73, scale=0.86 + 0.14 * pop, alpha=min(1.0, 0.3 + pop))
             if t_img is not None and t < 3.6:                  # the title slides down and fades out
                 a = _ease(t / 0.45) if t < 3.0 else 1 - _ease((t - 3.0) / 0.5)
                 _paste(fr, t_img, W / 2, H * 0.1 - (1 - a) * H * 0.05, alpha=max(0.0, a))
             enc.stdin.write(fr.tobytes())
+            if live and k % 3 == 0:
+                show(fr, t, " ".join(w[2] for w in groups[gi]["w"]) if gi < len(groups) and groups[gi]["s"] <= t < groups[gi]["e"] else "")
             k += 1
             if progress and k % 10 == 0:
                 progress(min(0.98, k / n))
@@ -403,12 +452,13 @@ def burn(src, out, segs, style="tiktok", zoom=False, title="", progress=None, mo
             "raqm": P.raqm, "mb": round(Path(out).stat().st_size / 1e6, 1)}
 
 
-def make(src, out, workdir, style="tiktok", zoom=False, title="", progress=None, lines=None, segs=None, max_sec=None):
+def make(src, out, workdir, style="tiktok", zoom=False, title="", progress=None, lines=None, segs=None, max_sec=None, live=None):
     """The whole job: hear (or take the lines given), correct, draw. Returns (report, segs)."""
     workdir = Path(workdir)
     info = L.video_info(str(src)) or {}
     dur = info.get("dur") or 0.0
     how = "given"
+    tm = {"start": time.time()}
     if segs is None:
         if not info.get("audio"):
             segs = []
@@ -423,6 +473,7 @@ def make(src, out, workdir, style="tiktok", zoom=False, title="", progress=None,
                 print("captions: whisper failed, Gemini hears instead:", e, flush=True)
                 segs = []
             how = "whisper"
+            tm["heard"] = time.time()
             if segs:
                 if progress:
                     progress("fix", 0.38)
@@ -436,12 +487,17 @@ def make(src, out, workdir, style="tiktok", zoom=False, title="", progress=None,
     if lines is not None:
         segs = from_lines(segs, lines)
         how = "his words"
+    tm["fixed"] = time.time()
     (workdir / "captions.json").write_text(json.dumps(segs, ensure_ascii=False), encoding="utf-8")
     if progress:
         progress("draw", 0.42)
-    r = burn(src, out, segs, style=style, zoom=zoom, title=title, max_sec=max_sec,
+    r = burn(src, out, segs, style=style, zoom=zoom, title=title, max_sec=max_sec, live=live,
              progress=(lambda f: progress("draw", 0.42 + 0.55 * f)) if progress else None)
-    r.update(how=how, lines=len(segs))
+    tm["end"] = time.time()
+    hear_s = round(tm.get("heard", tm["start"]) - tm["start"], 1)
+    fix_s = round(tm["fixed"] - tm.get("heard", tm["fixed"]), 1)
+    r.update(how=how, lines=len(segs), hear_s=hear_s, fix_s=fix_s, total_s=round(tm["end"] - tm["start"], 1), clip_s=round(dur, 1))
+    print(f"captions: {dur:.1f} s clip in {r['total_s']} s (hear {hear_s}, fix {fix_s}, draw {r['sec']})", flush=True)
     return r, segs
 
 

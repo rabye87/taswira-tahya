@@ -48,13 +48,16 @@ def same(a, b):
     return ka == kb
 
 
-def _gemini(parts, max_tokens=600):
+def _gemini(parts, max_tokens=600, fast=False):
+    """fast (3.7): no thinking, so the answer comes in seconds (captions)."""
     import lipsync_agent as AG
     if not AG.GEMINI_KEY:
         return None
     import httpx
     body = {"contents": [{"role": "user", "parts": parts}],
             "generationConfig": {"temperature": 0.2, "maxOutputTokens": max_tokens, "responseMimeType": "application/json"}}
+    if fast:
+        body["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}
     try:
         with httpx.Client(timeout=90) as client:
             for model in ([AG._gem["model"]] if AG._gem.get("model") else ["gemini-flash-latest", "gemini-2.5-flash"]):
