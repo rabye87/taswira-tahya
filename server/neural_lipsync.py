@@ -122,7 +122,7 @@ def prefetch():
         state["error"] = str(e)[:200]
 
 
-def _env(move=False, gain=None, preview=0, live=None):
+def _env(move=False, gain=None, preview=0, live=None, extra=None):
     e = dict(os.environ)
     e["NL_PREVIEW_N"] = str(int(preview))
     if gain:
@@ -135,11 +135,13 @@ def _env(move=False, gain=None, preview=0, live=None):
         e["NL_GPU"] = "1" if gpu_draw.wanted() else "0"
     except Exception:  # noqa: BLE001
         e["NL_GPU"] = "0"
+    if extra:                                                  # 3.9: the coach's settings for this video
+        e.update({k: str(v) for k, v in extra.items()})
     return e
 
 
-def _run(args, move, on_line=None, log=None, gain=None, preview=0, live=None):
-    p = subprocess.Popen([sys.executable, "-u", *args], cwd=HERE, env=_env(move, gain, preview, live), stdout=subprocess.PIPE,
+def _run(args, move, on_line=None, log=None, gain=None, preview=0, live=None, extra=None):
+    p = subprocess.Popen([sys.executable, "-u", *args], cwd=HERE, env=_env(move, gain, preview, live, extra), stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True)
     tail = []
     try:
@@ -224,7 +226,7 @@ def _preview(tmp, tl, wav, nfr, move, gain, on_preview, log):
 FAST = os.environ.get("NL_FAST", "1") != "0"     # 3.8: each mouth shape drawn once, real mouths of his video reused
 
 
-def _fast(tl, wav, out, tmp, say, tell, chat, live, t0, n_total, dur):
+def _fast(tl, wav, out, tmp, say, tell, chat, live, t0, n_total, dur, tune=None, gain=None):
     """3.8: the fast engine (nl_fast.py): a minute of video in minutes instead of hours."""
     log = []
     tell("⚡ نجمعو أشكال الفم: ناخذو فمّك الحقيقي من الفيديو، ونرسمو كان اللي ما لقيناهوش")
@@ -251,8 +253,8 @@ def _fast(tl, wav, out, tmp, say, tell, chat, live, t0, n_total, dur):
             k, n = int(m.group(1)), int(m.group(2))
             say("render", 0.45 + 0.5 * k / max(n, 1), f"{k}/{n}")
     _run([os.path.join(HERE, "nl_fast.py"), tl, wav, os.path.join(tmp, "fast.mp4"), os.path.join(tmp, "base_lmk.npz")],
-         False, on_line, log,
-         live=os.path.join(live, "live") if live else None)
+         False, on_line, log, gain=gain,
+         live=os.path.join(live, "live") if live else None, extra=tune)
     L.run([L.FF, "-v", "error", "-y", "-i", os.path.join(tmp, "fast.mp4"), "-i", wav, "-map", "0:v", "-map", "1:a",
            "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", out])   # the picture as it is
     say("mux", 0.96)
@@ -266,7 +268,8 @@ def _fast(tl, wav, out, tmp, say, tell, chat, live, t0, n_total, dur):
             "log": log[-12:], "info": json.dumps(rep)[:200], "dur": round(dur, 2)}
 
 
-def make(video, voice, out, tmp, progress=None, note=None, dur=None, gain=None, on_preview=None, live=None, talk=None):
+def make(video, voice, out, tmp, progress=None, note=None, dur=None, gain=None, on_preview=None, live=None, talk=None,
+         tune=None):
     """video + voice -> out (mp4 with the voice). progress(stage, frac). Returns a report with the measures."""
     say = progress or (lambda *a, **k: None)
     tell = note or (lambda t: None)
@@ -340,7 +343,10 @@ def make(video, voice, out, tmp, progress=None, note=None, dur=None, gain=None, 
             left = (n - k) * (s / max(k, 1)) if k else 0
             say("render", 0.08 + 0.62 * k / max(n, 1), f"{k}/{n}" + (f" · ~{int(left // 60) + 1} min" if k >= 10 else ""))
     if FAST and not move:
-        return _fast(tl, wav, out, tmp, say, tell, chat, live, t0, n_total, dur)
+        if tune is not None:
+            tune["_used"] = True                               # 3.9: the coach's step really ran
+        return _fast(tl, wav, out, tmp, say, tell, chat, live, t0, n_total, dur,
+                     tune={k: v for k, v in (tune or {}).items() if not k.startswith("_")}, gain=gain)
     tell("🔤 نسمعو الحروف ونرسمو الفم بالطبقات" + (" · الصورة ثابتة: نزيدو حركة الراس والرمشة" if move else ""))
     _run([os.path.join(HERE, "nl_render.py"), tl, wav, p("render.mp4")], move, on_frame, log, gain,
          preview=int(PREVIEW_SEC * FPS) if on_preview else 0, live=os.path.join(live, "live") if live else None)

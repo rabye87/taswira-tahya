@@ -177,6 +177,11 @@ def facts(db, video=None):
     day = [e for e in self_tune.recent(db, since=time.time() - 86400, n=40) if e.get("key")]
     f = {"n": len(sc), "avg": round(sum(sc) / len(sc), 1) if sc else None, "best": max(sc) if sc else None,
          "worst": min(sc) if sc else None, "ratings": rt[-5:], "faces": faces, "changed_today": sorted({e["key"] for e in day})}
+    try:      # 3.9: the coach's scores over time (each video tries to beat the last)
+        import coach
+        f["coach"] = coach.summary(db)
+    except Exception:  # noqa: BLE001
+        pass
     if video:
         f["video"] = {k: video.get(k) for k in ("score", "sync", "lag", "pause_ratio", "dur") if video.get(k) is not None}
     try:      # 2.27: what the drawing code learned about reusing the face's motion (nl_render.learn_save)

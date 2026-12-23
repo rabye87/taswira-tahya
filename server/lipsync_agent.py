@@ -38,7 +38,8 @@ import self_tune as TUNE
 NEURAL = os.environ.get("NEURAL", "on").strip().lower() != "off"
 
 
-def cpu_engine(video, voice, out, tmp, quality="best", weight=None, progress=None, note=None, preview=None, live=None, talk=None):
+def cpu_engine(video, voice, out, tmp, quality="best", weight=None, progress=None, note=None, preview=None, live=None, talk=None,
+               tune=None):
     """🖥️ The CPU engine. 2.23: first the neural engine in layers (neural_lipsync: hears the sounds, LivePortrait
     draws the lips, the real picture is put back layer by layer); the older CPU engine when the voice is too long for
     it or it fails. weight 1.0 calm mouth .. 2.0 big mouth (1.5 normal). Returns "neural" or "cpu"."""
@@ -47,7 +48,8 @@ def cpu_engine(video, voice, out, tmp, quality="best", weight=None, progress=Non
             import neural_lipsync as NL
             if len(L.load_voice(voice)) / 16000.0 <= (NL.FAST_MAX_SEC if NL.FAST else NL.MAX_SEC) + 0.3:
                 NL.make(video, voice, out, os.path.join(tmp, "neural"), progress=progress, note=note,
-                        gain=None if weight is None else 1.35 * float(weight) / 1.5, on_preview=preview, live=live, talk=talk)
+                        gain=None if weight is None else 1.35 * float(weight) / 1.5, on_preview=preview, live=live, talk=talk,
+                        tune=tune)
                 return "neural"
         except Exception as e:  # noqa: BLE001
             if "cancelled" in str(e):
@@ -264,7 +266,8 @@ def measure(path, x, fps, cuts=None, offset=0):
     if face_pct < 0.5:
         timing -= 1.0
     return {"gaps": [None if np.isnan(v) else round(float(v), 4) for v in gap],
-            "timing": round(max(1.0, min(10.0, timing)), 1), "sync": round(best, 3), "lag": lag,
+            "timing": round(max(1.0, min(10.0, timing)), 1), "timing_fine": round(max(1.0, min(10.0, timing)), 3),
+            "sync": round(best, 3), "lag": lag,
             "pause_ratio": None if pause_ratio is None else round(pause_ratio, 2), "face_pct": round(face_pct, 2),
             "kind": kind, "pieces": pieces}
 
@@ -336,6 +339,12 @@ def final(m, look_):
     if t is None:
         return round(min(look_, 4.0), 1)
     return round(0.5 * t + 0.5 * look_, 1)
+
+
+def coach_score(m, look_, s):
+    """3.9: the same score as final(), without rounding, so the coach sees a small step up or down."""
+    t = m.get("timing_fine")
+    return s if t is None else round(0.5 * t + 0.5 * float(look_), 3)
 
 
 def _strip(m):
@@ -704,13 +713,35 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
         st.set("cpu", "🖥️ محرّك الـ CPU" if best is None else "🖥️ الـ agent يجرّب محرّك الـ CPU",
                "على الـ CPU: ياخذ وقت أكثر" + ("" if best is None else " · نقارنو بين الزوز ونخلّيو الأحسن"))
         pc = os.path.join(tmp, "cpu.mp4")
+        w_ = weight or d.get("cpu_weight")
+        coach_plan, coach_env = None, None
+        try:                                    # 📈 3.9: this video tries one small step to beat the last score
+            import coach
+            coach_plan = coach.plan(memory(), fid or "all", jid, skip=("gain",) if w_ else ())
+            coach_env = coach.env({k: v for k, v in coach_plan["knobs"].items() if not (w_ and k == "gain")})
+            log.append(f"coach: {coach_plan['trial']}")
+        except Exception as e:  # noqa: BLE001
+            log.append("coach plan failed: " + str(e)[:120])
         try:
-            ce = cpu_engine(video, voice, pc, os.path.join(tmp, "cpu"), cpu_quality, weight or d.get("cpu_weight"), say, tell,
-                            preview, **live_view(st, jid))
+            ce = cpu_engine(video, voice, pc, os.path.join(tmp, "cpu"), cpu_quality, w_, say, tell,
+                            preview, **live_view(st, jid), tune=coach_env)
             log.append("cpu engine: " + ce)
             mc = measure(pc, x, 25.0)
             glc = gemini_look(pc, ctx["tl"] if ctx else probe, x, 25.0)
             sc = final(mc, glc.get("look", c_look))
+            if coach_plan is not None:
+                try:
+                    cr = coach.result(memory(), fid or "all", jid, coach_score(mc, glc.get("look", c_look), sc),
+                                      used=bool(coach_env and coach_env.get("_used")))
+                    log.append("coach: " + cr["line"])
+                    st.set("coach", "📈 السكور", cr["line"] + (f" · أحسن سكور لتوّا: {cr['top']}" if cr.get("top") else ""),
+                           state="done" if cr["kept"] is not False else "fix",
+                           nums={"توّا": sc, **({"قبل": round(cr["prev"], 1)} if cr["prev"] is not None else {})})
+                    tell(cr["line"])
+                    if not fid:
+                        db_push([], f"coach {jid}: {sc}/10")
+                except Exception as e:  # noqa: BLE001
+                    log.append("coach result failed: " + str(e)[:120])
             if best is not None:
                 learn_fix(d, "cpu", sc - best[0])
             cands.append([sc, pc, "cpu", mc, glc])
