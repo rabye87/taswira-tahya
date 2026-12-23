@@ -159,7 +159,7 @@ function setMode(m) {
   $("vid").accept = m === "enh" ? "video/*,image/*" : "video/*";
   if (!files.video) { const t = $("pickVid").querySelector("span:last-child"); if (t) t.textContent = m === "enh" ? "اضغط واختار تصويرة ولا فيديو" : "اضغط واختار فيديو"; }
   if (m !== "enh" && files.video && /^image\//.test(files.video.type || "")) { files.video = null; $("pickVid").classList.remove("has"); $("pickVid").innerHTML = `<span class="ic">${ico("plus")}</span><span>اضغط واختار فيديو</span>`; }
-  $("tokHint").classList.toggle("hidden", !M.remote || m === "enh" || m === "cap" || m === "avatar" || !!localStorage.getItem("hf_token"));
+  $("tokHint").classList.toggle("hidden", !M.remote || m === "enh" || m === "cap" || m === "voice" || m === "avatar" || !!localStorage.getItem("hf_token"));
   $("vidLbl").innerHTML = M.vid ? `${ico("film")} ${M.vid} <span class="muted">${M.vidHint}</span>` : "";
   $("modeTip").textContent = M.tip;
   refresh();
