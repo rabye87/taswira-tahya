@@ -49,4 +49,4 @@ def draw_faces(batch):
 
 demo = gr.Interface(draw_faces, gr.File(type="filepath"), [gr.File(), gr.Number()], api_name="draw",
                     title="taswira GPU", description="Private drawing service for the taswira-tahya server.")
-demo.queue(max_size=8).launch()
+demo.queue(max_size=8).launch(ssr_mode=False)

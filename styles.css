@@ -378,3 +378,8 @@ label.consent{display:flex;gap:12px;align-items:flex-start;background:var(--card
 label.consent input{width:22px;height:22px;flex:none;accent-color:var(--acc);margin-top:3px}
 #guideGo{width:100%;margin-top:10px}
 #vMedia img,#rMedia img{display:block;width:100%;max-height:70vh;object-fit:contain;border-radius:var(--r2);background:#000}
+/* 3.3 the avatar card and the team's own meetings */
+#pickAv{position:relative}
+#pickAv .chg{position:absolute;bottom:8px;left:8px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;padding:3px 10px;border-radius:999px}
+.row.teamauto{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0}
+.row.teamauto .small{flex:1}

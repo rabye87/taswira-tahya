@@ -85,10 +85,10 @@ export async function startSync(video, voice, { tg = false, caption = "", signal
   return (await r.json()).id;
 }
 // ✨ 3.1 «حسّن»: one photo or one video, made up to 4K on the server (graded, the face and the compression fixed)
-export async function startEnh(media, { tg = false, caption = "", size = "4k", look = "natural", signal } = {}) {
+export async function startEnh(media, { tg = false, caption = "", size = "4k", look = "natural", wm = "", signal } = {}) {
   const fd = new FormData();
   fd.append("init_data", initData()); fd.append("tg", tg ? "1" : "0"); fd.append("caption", caption);
-  fd.append("size", size); fd.append("look", look);
+  fd.append("size", size); fd.append("look", look); if (wm) fd.append("wm", wm);
   const t = media.type || "", ext = /png/.test(t) ? "png" : /image/.test(t) ? "jpg" : /webm/.test(t) ? "webm" : /quicktime/.test(t) ? "mov" : "mp4";
   fd.append("media", media, "media." + ext);
   const r = await fetch(base() + "/enhance", { method: "POST", body: fd, signal });
