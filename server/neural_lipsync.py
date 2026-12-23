@@ -32,7 +32,8 @@ FILES = {   # every file checked against its SHA-256 before use (hashes of the r
     "allo_uni2005.onnx": (_REPO + "allo_uni2005.onnx", "b4e0c16e9b9db3b2cb52b47905a9fe274af4384c04869b5f588d46f367d5d01a"),
     "allo_phones.txt": (_REPO + "allo_phones.txt", "bfe6cd8566c2c3a158da6134ba0d067d179123f6adfcac8ea9c7e44671423848"),
 }
-MAX_SEC = float(os.environ.get("NEURAL_MAX_SEC", "20"))   # each second is ~4 minutes of this CPU
+MAX_SEC = float(os.environ.get("NEURAL_MAX_SEC", "20"))   # the old engine: each second is ~4 minutes of this CPU
+FAST_MAX_SEC = float(os.environ.get("NEURAL_FAST_MAX_SEC", "62"))   # 3.8 fast engine: a minute in minutes
 FPS = 25.0
 _lock = threading.Lock()
 state = {"ready": False, "error": ""}
@@ -220,6 +221,51 @@ def _preview(tmp, tl, wav, nfr, move, gain, on_preview, log):
         log.append("preview failed: " + str(e)[:160])
 
 
+FAST = os.environ.get("NL_FAST", "1") != "0"     # 3.8: each mouth shape drawn once, real mouths of his video reused
+
+
+def _fast(tl, wav, out, tmp, say, tell, chat, live, t0, n_total, dur):
+    """3.8: the fast engine (nl_fast.py): a minute of video in minutes instead of hours."""
+    log = []
+    tell("⚡ نجمعو أشكال الفم: ناخذو فمّك الحقيقي من الفيديو، ونرسمو كان اللي ما لقيناهوش")
+    chat("الطريقة الجديدة: كل شكل فم يترسم مرّة وحدة برك، وكي يكون موجود في الفيديو متاعك ناخذو فمّك الحقيقي (السنين والشفايف واللحية).")
+    st = {"k": 0}
+
+    def on_line(line):
+        m = re.match(r"PLAN bank (\d+) shapes for (\d+) talking frames of (\d+)", line)
+        if m:
+            chat(f"{m.group(1)} شكل فم يكفيو لـ {m.group(2)} تصويرة تحكي.")
+            return
+        m = re.match(r"BANK drew shape (\d+) of (\d+) \((\d+) drawn\)", line)
+        if m:
+            say("render", 0.08 + 0.35 * int(m.group(1)) / max(int(m.group(2)), 1), f"🎨 {m.group(3)} شكل")
+            return
+        m = re.match(r"REAL (\d+) of (\d+) shapes from his own video, (\d+) drawn", line)
+        if m:
+            chat(f"{m.group(1)} شكل من {m.group(2)} لقيناهم في الفيديو متاعك (فمّك الحقيقي)، و{m.group(3)} رسمناهم.")
+            tell("🧩 نركّبو الفم على كل تصويرة")
+            say("render", 0.45)
+            return
+        m = re.match(r"FRAME (\d+) (\d+) (\d+)", line)
+        if m:
+            k, n = int(m.group(1)), int(m.group(2))
+            say("render", 0.45 + 0.5 * k / max(n, 1), f"{k}/{n}")
+    _run([os.path.join(HERE, "nl_fast.py"), tl, wav, os.path.join(tmp, "fast.mp4"), os.path.join(tmp, "base_lmk.npz")],
+         False, on_line, log,
+         live=os.path.join(live, "live") if live else None)
+    L.run([L.FF, "-v", "error", "-y", "-i", os.path.join(tmp, "fast.mp4"), "-i", wav, "-map", "0:v", "-map", "1:a",
+           "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", out])   # the picture as it is
+    say("mux", 0.96)
+    rep = {}
+    try:
+        rep = json.loads(next(t for t in log[::-1] if t.startswith("DONE ")).split(" ", 1)[1])
+    except Exception:  # noqa: BLE001
+        pass
+    chat(f"كمل: {dur:.0f} ثانية فيديو في {_dur(int(time.time() - t0))}.")
+    return {"engine": "neural-fast", "still": False, "seconds": round(time.time() - t0), "frames": n_total, "qa": {},
+            "log": log[-12:], "info": json.dumps(rep)[:200], "dur": round(dur, 2)}
+
+
 def make(video, voice, out, tmp, progress=None, note=None, dur=None, gain=None, on_preview=None, live=None, talk=None):
     """video + voice -> out (mp4 with the voice). progress(stage, frac). Returns a report with the measures."""
     say = progress or (lambda *a, **k: None)
@@ -230,7 +276,7 @@ def make(video, voice, out, tmp, progress=None, note=None, dur=None, gain=None, 
     os.makedirs(tmp, exist_ok=True)
     t0 = time.time()
     x = L.load_voice(voice)
-    dur = min(dur or len(x) / 16000.0 + 0.25, MAX_SEC)
+    dur = min(dur or len(x) / 16000.0 + 0.25, FAST_MAX_SEC if FAST else MAX_SEC)
     wav = os.path.join(tmp, "voice.wav")
     L.run([L.FF, "-v", "error", "-y", "-i", voice, "-t", f"{dur:.3f}", "-ac", "1", "-ar", "16000", wav])
     say("prepare", 0.03)
@@ -293,6 +339,8 @@ def make(video, voice, out, tmp, progress=None, note=None, dur=None, gain=None, 
             k, n, s = int(m.group(1)), int(m.group(2)), int(m.group(3))
             left = (n - k) * (s / max(k, 1)) if k else 0
             say("render", 0.08 + 0.62 * k / max(n, 1), f"{k}/{n}" + (f" · ~{int(left // 60) + 1} min" if k >= 10 else ""))
+    if FAST and not move:
+        return _fast(tl, wav, out, tmp, say, tell, chat, live, t0, n_total, dur)
     tell("🔤 نسمعو الحروف ونرسمو الفم بالطبقات" + (" · الصورة ثابتة: نزيدو حركة الراس والرمشة" if move else ""))
     _run([os.path.join(HERE, "nl_render.py"), tl, wav, p("render.mp4")], move, on_frame, log, gain,
          preview=int(PREVIEW_SEC * FPS) if on_preview else 0, live=os.path.join(live, "live") if live else None)

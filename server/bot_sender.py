@@ -17,7 +17,7 @@ Secrets / variables (Space settings):
   APP_URL        optional. The app's address for the bot's buttons. Default https://rabye87.github.io/taswira-tahya/
   BOT_CHAT       optional. "off" stops the bot from answering in Telegram (it still sends the app's videos).
   LIPSYNC        optional. "off" turns off «👄 يحكي فيديو» (a video + a voice -> the same video speaking the voice).
-  LIPSYNC_SEC    optional. Longest voice for «يحكي فيديو», in seconds (default 30; about a minute of CPU per second).
+  LIPSYNC_SEC    optional. Longest voice for «يحكي فيديو», in seconds (default 60; 3.8's fast engine: ~6-8 min a minute).
   LIPSYNC_QUALITY optional. "best" (default: sharp mouth, ~2.5 s of CPU per frame) or "fast" (~0.7 s per frame).
 
 Hugging Face Spaces can't reach api.telegram.org, so this server never calls Telegram. A small Cloudflare Worker
@@ -306,7 +306,7 @@ MAX_AUDIO_SEC = float(os.environ.get("MAX_AUDIO_SEC", "12"))
 FAKE_RENDER = os.environ.get("FAKE_RENDER", "")       # only for local tests: a finished video to return
 MAX_IN = 15 * 1024 * 1024                             # photo or voice
 LIPSYNC = os.environ.get("LIPSYNC", "on").strip().lower() != "off"
-LIPSYNC_SEC = float(os.environ.get("LIPSYNC_SEC", "30"))
+LIPSYNC_SEC = float(os.environ.get("LIPSYNC_SEC", "60"))   # 3.8: the fast engine does a minute in minutes
 LIPSYNC_QUALITY = "fast" if os.environ.get("LIPSYNC_QUALITY", "best").strip().lower() == "fast" else "best"
 MAX_VIDEO = 40 * 1024 * 1024                          # a video from the app (the chat's limit is the bridge's 15 MB)
 os.environ.setdefault("LIPSYNC_FPS", "25")            # each frame costs CPU: 25 a second is enough for a phone

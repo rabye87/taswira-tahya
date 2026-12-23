@@ -45,7 +45,7 @@ def cpu_engine(video, voice, out, tmp, quality="best", weight=None, progress=Non
     if NEURAL:
         try:
             import neural_lipsync as NL
-            if len(L.load_voice(voice)) / 16000.0 <= NL.MAX_SEC + 0.3:
+            if len(L.load_voice(voice)) / 16000.0 <= (NL.FAST_MAX_SEC if NL.FAST else NL.MAX_SEC) + 0.3:
                 NL.make(video, voice, out, os.path.join(tmp, "neural"), progress=progress, note=note,
                         gain=None if weight is None else 1.35 * float(weight) / 1.5, on_preview=preview, live=live, talk=talk)
                 return "neural"
@@ -467,6 +467,8 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
     st.timeline(dur=round(dur, 2), wave=envelope(x[: int(dur * 16000)]), pieces=[], cuts=[0, round(dur, 2)], playhead=0,
                 strip=st.img("strip", film_strip(video, dur)))
     gpu_ok = gpu.available() and (time.time() - d.get("gpu_out", 0) > 3600)
+    if os.environ.get("LIPSYNC_GPU", "0") != "1":      # 3.8: he chose code only (23 Dec): the fast CPU engine, no GPU
+        gpu_ok = False
     # 1. choose: what the agent knows about this kind of face (taken from the footage itself)
     probe = os.path.join(tmp, "probe.mp4")
     L.run([L.FF, "-v", "error", "-y", "-i", video, "-t", "3", "-an", "-vf", "fps=10,scale=-2:720", *gpu.ENC, probe])

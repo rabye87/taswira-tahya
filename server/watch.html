@@ -285,7 +285,8 @@ function play(t) {
     } else {
     if (cap) cap.textContent = got >= n ? "✓ الرسم كمل: توّا الطبقات، والفيديو النهائي يجي هوني" :
       `🎨 يترسم توّا: ${got} تصويرة من ${n} (${(got / 25).toFixed(1)} من ${(n / 25).toFixed(1)} ثانية)`;
-    if (lst) lst.textContent = `رسم كامل ${st.drawn ?? 0} · حركة الوجه ${st.motion ?? 0} · من جيرانها ${st.made ?? 0}`;
+    if (lst) lst.textContent = st.fast ? `أشكال الفم: ${st.made ?? 0} من فمّك الحقيقي · ${st.drawn ?? 0} مرسومة · التصويرة ${(st.k ?? 0) + 1} من ${st.n ?? 0}`
+                                       : `رسم كامل ${st.drawn ?? 0} · حركة الوجه ${st.motion ?? 0} · من جيرانها ${st.made ?? 0}`;
     }
   }
   requestAnimationFrame(play);

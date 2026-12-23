@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "3.7.0";
+const VERSION = "3.8.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
@@ -34,8 +34,8 @@ const MODES = {
   lite:  { ic: "bolt", e: "⚡", name: "يحكي خفيف", sub: "على التلفون، في ثواني", needs: ["img", "audio"], remote: false, kind: "video", tag: "بلا إنترنت",
            tip: "يخدم كامل على تلفونك: يلقى الوجه ويحرّك الفم والعينين والراس مع صوتك. أسرع وبلا إنترنت، أما الحركة أبسط من «يحكي»." },
   sync:  { ic: "lips", e: "👄", name: "يحكي فيديو", sub: "فيديو + صوت ← lip-sync", needs: ["video", "audio"], remote: true, kind: "video",
-           vid: "فيديو حقيقي لشخص", vidHint: "وجهو يبان، 3 لـ 10 ثواني",
-           tip: "الحركة حقيقية من الفيديو، والموديل يبدّل الفم برك باش يحكي بالصوت الجديد. مع سرفارك: يتعمل غادي (حتى 30 ثانية صوت، دقيقة خدمة لكل ثانية) والفيديو يجيك في Telegram. يلزمو إنترنت." },
+           vid: "فيديو حقيقي لشخص", vidHint: "وجهو يبان، يحكي، حتى دقيقة",
+           tip: "الحركة حقيقية من الفيديو، والموديل يبدّل الفم برك باش يحكي بالصوت الجديد. مع سرفارك: كل شكل فم يترسم مرّة وحدة، وكي يكون موجود في الفيديو ياخذ فمّك الحقيقي (حتى دقيقة صوت، والدقيقة تكمل في دقايق) والفيديو يجيك في Telegram. كل ما يكون الفيديو فيه كلام أكثر، يطلع أحسن. يلزمو إنترنت." },
   mimic: { ic: "mirror", e: "🎭", name: "يقلّد", sub: "تصويرة + فيديو حركة", needs: ["img", "video"], remote: true, kind: "video",
            vid: "فيديو وجه يتحرّك", vidHint: "صوّر روحك، 3 لـ 10 ثواني",
            tip: "التصويرة تعاود نفس حركات الوجه اللي في الفيديو. كل ما الفيديو أوضح، الحركة أطبع. يلزمو إنترنت." },
