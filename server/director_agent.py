@@ -58,8 +58,13 @@ def start(idle=None):
     """Background, once: after the open agent is set up (it brings llama.cpp) and while no video is being made."""
     if not ON:
         return
+    import light
+    if not light.local_brains_first():
+        _s["state"] = "later"
+        return
 
     def go():
+        light.low()
         for _ in range(720):                       # up to ~4 hours for the open agent to finish its own setup
             if OA.state() in ("ready", "error", "off"):
                 break
@@ -70,6 +75,18 @@ def start(idle=None):
             if _s["state"] in ("waiting", "error"):
                 _setup()
     threading.Thread(target=go, daemon=True).start()
+
+
+def ensure():
+    """3.7: set Gemma up now if it was left for later (only when Gemini couldn't answer)."""
+    if ready() or not ON:
+        return ready()
+    if not OA.ensure():
+        return False
+    with _s["lock"]:
+        if _s["state"] in ("later", "waiting", "error"):
+            _setup()
+    return ready()
 
 
 def ask(system, user, max_tokens=400, temperature=0.3):

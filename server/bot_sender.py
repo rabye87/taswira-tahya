@@ -1555,8 +1555,11 @@ def watch_idle() -> bool:
 
 def start_watcher():
     """👀 the agent watches public-domain films when the server is free (AGENT_WATCH=0 turns it off)."""
-    if not LIPSYNC or os.environ.get("AGENT_WATCH", "1") == "0":
+    import light
+    if not LIPSYNC or os.environ.get("AGENT_WATCH", "0" if light.LIGHT else "1") == "0":
+        _watcher["state"] = "off (light)"
         return
+    light.low()
     try:
         import watch_learn
         _watcher["t"] = watch_learn.Watcher(watch_idle)
@@ -1572,6 +1575,8 @@ threading.Thread(target=start_watcher, daemon=True).start()
 def start_captions():
     """✍️ 3.5: the captions' open model gets ready in the background when the server is free."""
     try:
+        import light
+        light.low()
         import captions
         captions.warm(watch_idle)
     except Exception as e:  # noqa: BLE001
@@ -1585,6 +1590,8 @@ if os.environ.get("CAPTIONS_WARM", "1") != "0":
 def start_voice():
     """🎙️ 3.6: torch and the voice model get ready in the background when the server is free."""
     try:
+        import light
+        light.low()
         import voice
         voice.warm(watch_idle)
     except Exception as e:  # noqa: BLE001
@@ -1724,6 +1731,8 @@ if REPORT and LIPSYNC:
 # ---------------------------------------------------------------------------------------------------------------
 def team_meeting(chat: int, asked: bool = False):
     try:
+        import light
+        light.low()
         import contractors
         import lipsync_agent as agent
         if asked:
@@ -1777,6 +1786,8 @@ def learn_job_video(src: Path, jid: str):
 
     def go():
         try:
+            import light
+            light.low()
             import watch_learn
             while not server_idle():
                 time.sleep(15)
@@ -1791,6 +1802,8 @@ def learn_job_video(src: Path, jid: str):
 def learn_video(chat: int, data: bytes):
     """The owner's video sent with «تعلّم»: the agent learns from it when no video is being made."""
     try:
+        import light
+        light.low()
         import watch_learn
         d = Path(tempfile.mkdtemp(prefix="learn_"))
         f = d / "in.mp4"

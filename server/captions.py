@@ -64,12 +64,30 @@ def wav16(src, out):
     return out
 
 
+def read16(wav):
+    """16 kHz mono wav (from wav16) -> float32 numpy, without PyAV."""
+    import wave
+    import numpy as np
+    with wave.open(str(wav), "rb") as w:
+        if w.getsampwidth() != 2 or w.getnchannels() != 1:
+            raise ValueError("not 16-bit mono")
+        data = w.readframes(w.getnframes())
+    return np.frombuffer(data, dtype="<i2").astype(np.float32) / 32768.0
+
+
 def hear(wav, progress=None):
     """[{"s","e","t","w":[[s,e,word],...]}] from the open model; [] when it can't run."""
     m = _whisper()
     if m is None:
         return []
-    segs, info = m.transcribe(str(wav), language="ar", word_timestamps=True, vad_filter=True, beam_size=3,
+    # 3.7: the sound is read here, not by faster-whisper: its reader (PyAV) breaks when the Space has another
+    # PyAV version ("open() got an unexpected keyword argument 'metadata_errors'")
+    try:
+        audio = read16(wav)
+    except Exception as e:  # noqa: BLE001
+        print("captions: could not read the sound:", e, flush=True)
+        return []
+    segs, info = m.transcribe(audio, language="ar", word_timestamps=True, vad_filter=True, beam_size=3,
                               initial_prompt="كلام بالدارجة التونسية.")
     total = max(1.0, float(getattr(info, "duration", 0) or 1.0))
     out = []
@@ -399,7 +417,11 @@ def make(src, out, workdir, style="tiktok", zoom=False, title="", progress=None,
             wav = wav16(src, workdir / "voice16.wav")
             if progress:
                 progress("hear", 0.05)
-            segs = hear(wav, (lambda f: progress("hear", 0.05 + 0.3 * f)) if progress else None)
+            try:
+                segs = hear(wav, (lambda f: progress("hear", 0.05 + 0.3 * f)) if progress else None)
+            except Exception as e:  # noqa: BLE001
+                print("captions: whisper failed, Gemini hears instead:", e, flush=True)
+                segs = []
             how = "whisper"
             if segs:
                 if progress:

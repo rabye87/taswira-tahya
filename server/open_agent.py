@@ -87,17 +87,33 @@ def _setup():
 
 
 def start(idle=None):
-    """Set up in the background, once, when no video is being made (idle: a function, True when the server is free)."""
+    """Set up in the background, once, when no video is being made (idle: a function, True when the server is free).
+    3.7: with Gemini there (light.py), nothing is set up at start; ensure() does it the first time Gemini fails."""
     if not ON:
+        return
+    import light
+    if not light.local_brains_first():
+        _s["state"] = "later"
         return
 
     def go():
+        light.low()
         while idle is not None and not idle():
             time.sleep(20)
         with _s["lock"]:
             if _s["state"] in ("waiting", "error"):
                 _setup()
     threading.Thread(target=go, daemon=True).start()
+
+
+def ensure():
+    """3.7: set the model up now if it was left for later (only when Gemini couldn't answer). True when ready."""
+    if ready() or not ON:
+        return ready()
+    with _s["lock"]:
+        if _s["state"] in ("later", "waiting", "error"):
+            _setup()
+    return ready()
 
 
 def ask(system, user, max_tokens=350, temperature=0.2):

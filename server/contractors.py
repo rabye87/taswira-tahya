@@ -249,7 +249,8 @@ def roster():
     import lipsync_agent as AG
     return [
         {"id": "director", "icon": "🎬", "name": "المخرج", "job": "الإنتاج والمونتاج: يفهم كلامك ويعمل الخطّة",
-         "brain": DA.brain() or "يتحطّ في السرفار", "on": DA.ready() or OA.ready()},
+         "brain": DA.brain() or ("Gemini بلاش" if AG.GEMINI_KEY else "يتحطّ في السرفار"),
+         "on": DA.ready() or OA.ready() or bool(AG.GEMINI_KEY)},
         {"id": "open", "icon": "🧠", "name": "الـ agent المفتوح", "job": "يقرا الأرقام ويقترح",
          "brain": OA.NAME, "on": OA.ready()},
         {"id": "gemini", "icon": "🤖", "name": "Gemini", "job": "يسمع ويتفرّج في الصور ويراجع",
@@ -391,12 +392,18 @@ def discuss(db, text, video=None, step=None, idle=None):
             _thinking(None)
         data = json.dumps({"his_words": text, "numbers": {k: f[k] for k in ("n", "avg", "best", "worst", "ratings", "video")
                                                             if k in f}}, ensure_ascii=False)[:900]
-        # 🎬 the director plans
-        plan = _timed("director", lambda: DA.ask("You answer only JSON.", DIRECT.replace("{actions}", AG.ACTIONS if video else "")
+        # 🎬 the director plans (3.7, light.py: Gemini first when its key is set, the open models only if it fails)
+        import light
+        plan, who_plan = None, "director"
+        if not light.local_brains_first():
+            plan, who_plan = _timed("gemini", lambda: T._gemini([{"text": DIRECT.replace("{actions}", AG.ACTIONS if video else "") + "\nDATA:\n" + data}], 900)), "gemini"
+            if not plan:
+                who_plan = "director"
+                DA.ensure()
+        plan = plan or _timed("director", lambda: DA.ask("You answer only JSON.", DIRECT.replace("{actions}", AG.ACTIONS if video else "")
                       + ("\nVideo given: " + json.dumps(f.get("video", {})) if video else "\nNo video given.")
                       + "\nDATA:\n" + data, max_tokens=220))
-        who_plan = "director"
-        if plan is None and AG.GEMINI_KEY:
+        if plan is None and AG.GEMINI_KEY and who_plan != "gemini":
             plan, who_plan = _timed("gemini", lambda: T._gemini([{"text": DIRECT.replace("{actions}", AG.ACTIONS if video else "") + "\nDATA:\n" + data}], 900)), "gemini"
         if not plan:
             say("measurer", measure_line(f))
