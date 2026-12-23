@@ -146,7 +146,7 @@ def health():
     """3.2: the public page says only what the app needs (which tools are on); the owner's numbers are in /me."""
     return {"ok": bool(BOT_TOKEN), "engine": bool(BOT_TOKEN) and engine_ok(), "service": "taswira-tahya server",
             "agent": bool(GEMINI_KEY), "lipsync": bool(BOT_TOKEN) and lipsync_ok(), "enhance": bool(BOT_TOKEN) and enhance_ok(),
-            "team": TEAM, "chat": BOT_CHAT and bridge_ok(), "telegram": bridge_ok()}
+            "captions": bool(BOT_TOKEN) and cap_ok(), "team": TEAM, "chat": BOT_CHAT and bridge_ok(), "telegram": bridge_ok()}
 
 
 def owner_state() -> dict:
@@ -554,6 +554,95 @@ def run_enhance(job: dict) -> Path:
     st.close()
     job["enh"] = r
     job["caption"] = (job.get("caption") or "✨ حسّن · تصويرة تحيا") + f"\n📐 {r['w']}x{r['h']} · 🎨 {LOOK_AR[look]}"
+    return out
+
+
+# ✍️ 3.5 Arabic captions and 🎞️ motion graphics (captions.py)
+CAP_SEC = float(os.environ.get("CAP_MAX_SEC", "60"))
+CAP_WORDS = ("كتابة", "كتابه", "اكتب", "اكتبلي", "ترجمة", "ترجمه", "سوتيتر", "سوتيتراج", "subtitle", "caption", "/captions",
+             "/cap", "موشن", "motion")
+last_cap: dict = {}                                   # user -> their last captions job (what «كتابة:» corrects)
+
+
+def cap_wanted(cap: str) -> bool:
+    c = re.sub("[\u064b-\u0652]", "", cap or "").lower()
+    return any(w in c for w in CAP_WORDS)
+
+
+def cap_opts(cap: str) -> dict:
+    c = re.sub("[\u064b-\u0652]", "", cap or "")
+    lc = c.lower()
+    style = "box" if re.search(r"صندوق|box|خلفية", lc) else "clean" if re.search(r"بسيط|clean|عادي", lc) else "tiktok"
+    m = re.search(r"عنوان\s*[:：]\s*([^\n]{1,60})", c)
+    return {"style": style, "zoom": bool(re.search(r"موشن|motion|zoom|زوم", lc)), "title": m.group(1).strip() if m else ""}
+
+
+def cap_ok() -> bool:
+    try:
+        import captions  # noqa: F401
+        return lipsync_ok()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def create_cap_job(uid: int, data: bytes, style="tiktok", zoom=False, title="", tg=False, chat=None, caption="",
+                   lines=None, segs=None, parent=None) -> str:
+    jid = secrets.token_urlsafe(12)
+    d = WORK / jid
+    d.mkdir()
+    (d / "video.in").write_bytes(data)
+    now = time.time()
+    jobs[jid] = {"user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now, "seed": 1, "head": None,
+                 "tg": bool(tg), "caption": caption[:1000], "chat": chat, "status_msg": None, "id": jid, "kind": "captions",
+                 "style": style if style in ("tiktok", "clean", "box") else "tiktok", "zoom": bool(zoom),
+                 "title": (title or "")[:60], "lines": lines, "segs": segs, "parent": parent,
+                 "log": ["📥 وصل الفيديو" if lines is None else "✍️ وصلت الكتابة المصلّحة"]}
+    made[uid].append(now)
+    last_cap[uid] = jid
+    todo.put(jid)
+    return jid
+
+
+def run_captions(job: dict) -> Path:
+    import captions as C
+    import lipsync_agent as agent
+    d = Path(job["dir"])
+    src, out = d / "video.in", d / "out.mp4"
+    st = agent.Stages(d / "stages")
+    names = {"hear": ("hear", "👂 نسمعو الكلام", "موديل مفتوح (Whisper) يكتب كل كلمة ووقتها"),
+             "fix": ("fix", "🇹🇳 نصلّحو الكلمات بالتونسي", "Gemini يسمع نفس الصوت ويصلّح اللي غلط فيه"),
+             "draw": ("draw", "✍️ نكتبو على الفيديو", "خطّ Cairo، كلمات قليلة في كل مرّة، والكلمة اللي تتقال بالذهبي"
+                      + (" · 🎞️ zoom في كل جملة" if job.get("zoom") else "") + (" · 🏷️ عنوان في الأول" if job.get("title") else ""))}
+    seen = set()
+
+    def progress(stage, frac):
+        if job.get("cancel"):
+            raise RuntimeError("cancelled")
+        job["progress"] = max(job.get("progress", 0.0), min(0.97, float(frac)))
+        if stage in names:
+            key, title, text = names[stage]
+            if stage not in seen:
+                seen.add(stage)
+                step(job, title)
+                job["now_pct"] = stage == "draw"
+                st.set(key, title, text)
+    most = CAP_SEC if is_owner(job["user"]) else min(CAP_SEC, 20.0)
+    if media_seconds(src) > most + 0.5:
+        job["caption"] = (job.get("caption") or "") + f"\n✂️ الفيديو طويل: كتبنا أول {int(most)} ثانية"
+    r, segs = C.make(src, out, d, style=job.get("style", "tiktok"), zoom=job.get("zoom"), title=job.get("title", ""),
+                     progress=progress, lines=job.get("lines"), segs=job.get("segs"), max_sec=most)
+    job["caps"] = [x["t"] for x in segs]
+    job["cap_segs"] = segs
+    HOW = {"whisper+gemini": "Whisper + Gemini صلّح التونسي", "whisper": "Whisper", "gemini": "Gemini",
+           "his words": "كلامك المصلّح", "none": "ما سمعتش كلام", "no sound": "الفيديو ما فيهش صوت", "given": "الكلمات القدم"}
+    st.set("done", "✍️ الفيديو حاضر", f"{r['lines']} سطر · {HOW.get(r['how'], r['how'])} · {r['w']}x{r['h']} · {r['sec']} ث",
+           state="done")
+    st.close()
+    job["cap"] = r
+    words = "\n".join("• " + t for t in job["caps"][:12])
+    job["caption"] = ((job.get("caption") or "✅ ✍️ كتابة · تصويرة تحيا")
+                      + (f"\n\n{words}" if words else "\n\n⚠️ ما سمعتش كلام في الفيديو")
+                      + ("\n\n✏️ باش تصلّح: ابعث «كتابة:» والسطور مصلّحة، كل سطر في سطر." if words else ""))
     return out
 
 
@@ -1156,10 +1245,11 @@ def worker():
         job.update(state="working", started=time.time(), progress=0.0)
         step(job, "📼 نقراو الفيديو والصوت" if job.get("kind") == "lipsync" else "🤖 الـ agent يحضّر التصليح"
                    if job.get("kind") == "lipsync_fix" else "✨ نحضّرو التحسين" if job.get("kind") == "enhance"
-                   else "🎧 نحضّر الصوت")
+                   else "✍️ نحضّرو الكتابة" if job.get("kind") == "captions" else "🎧 نحضّر الصوت")
         try:
             job["out"] = str(run_lipsync(job) if job.get("kind") in ("lipsync", "lipsync_fix") else
-                             run_enhance(job) if job.get("kind") == "enhance" else make_best(job))
+                             run_enhance(job) if job.get("kind") == "enhance" else
+                             run_captions(job) if job.get("kind") == "captions" else make_best(job))
             if not is_owner(job["user"]) and job.get("kind") in ("lipsync", "lipsync_fix", "talk", None):
                 step(job, "🏷️ نزيدو العلامة الصغيرة «AI»")
                 mark_ai(job)                                     # 3.2: other people's talking videos say they are AI
@@ -1384,6 +1474,19 @@ def start_watcher():
 
 
 threading.Thread(target=start_watcher, daemon=True).start()
+
+
+def start_captions():
+    """✍️ 3.5: the captions' open model gets ready in the background when the server is free."""
+    try:
+        import captions
+        captions.warm(watch_idle)
+    except Exception as e:  # noqa: BLE001
+        print("captions: not started:", str(e)[:120], flush=True)
+
+
+if os.environ.get("CAPTIONS_WARM", "1") != "0":
+    threading.Thread(target=start_captions, daemon=True).start()
 
 
 def tell(chat: int, text: str):
@@ -1987,6 +2090,52 @@ async def enhance_start(request: Request, init_data: str = Form(...), media: Upl
                                  wm=None if photo else wm)}
 
 
+@app.post("/captions")
+async def captions_start(request: Request, init_data: str = Form(...), media: UploadFile = File(...), tg: int = Form(0),
+                         style: str = Form("tiktok"), zoom: int = Form(0), title: str = Form(""), caption: str = Form("")):
+    """✍️ 3.5 the app's «كتابة»: the words heard, corrected in Tunisian and written on the video; 🎞️ zoom and a title."""
+    uid = check_request(request, init_data)
+    if not cap_ok():
+        raise HTTPException(503, "«كتابة» is off on this server")
+    sweep()
+    why = limit_reason(uid)
+    if why:
+        raise HTTPException(429, "two videos are already waiting" if why == "busy" else "too many videos today")
+    data = await media.read(MAX_VIDEO + 1)
+    if len(data) > MAX_VIDEO:
+        raise HTTPException(413, "over 40 MB")
+    if not is_video(data):
+        raise HTTPException(415, "an mp4/mov/webm video")
+    return {"id": create_cap_job(uid, data, style=style, zoom=bool(zoom), title=title, tg=bool(tg) and uid > 0,
+                                 chat=uid if tg and uid > 0 else None, caption=caption)}
+
+
+@app.post("/captions/{jid}/again")
+def captions_again(jid: str, request: Request, init_data: str = Form(...), lines: str = Form(...), tg: int = Form(0),
+                   style: str = Form(""), zoom: int = Form(-1), title: Optional[str] = Form(None)):
+    """✏️ His corrected lines on the same video: only drawn again (the voice is not heard again), so it is quick."""
+    uid = check_request(request, init_data)
+    j = own(jid, uid)
+    if j.get("kind") != "captions" or not j.get("cap_segs"):
+        raise HTTPException(409, "this is not a captions video, or it isn't finished")
+    try:
+        got = json.loads(lines)
+        assert isinstance(got, list)
+    except Exception:  # noqa: BLE001
+        got = [x for x in str(lines).splitlines()]
+    src = Path(j["dir"]) / "video.in"
+    if not src.exists():
+        raise HTTPException(410, "the video was cleared from the server: send it again")
+    why = limit_reason(uid)
+    if why:
+        raise HTTPException(429, "two videos are already waiting" if why == "busy" else "too many videos today")
+    new = create_cap_job(uid, src.read_bytes(), style=style or j.get("style", "tiktok"),
+                         zoom=j.get("zoom") if zoom < 0 else bool(zoom), title=j.get("title", "") if title is None else title,
+                         tg=bool(tg) and uid > 0, chat=uid if tg and uid > 0 else None,
+                         caption="✅ ✍️ كتابة مصلّحة · تصويرة تحيا", lines=got, segs=j["cap_segs"], parent=jid)
+    return {"id": new}
+
+
 CONSENT_KEY = "✅ الوجه متاعي ولا عندي الإذن"
 CONSENT_TXT = ("✋ قبل ما نبداو: تنجم تخدم كان بوجهك انت، ولا بوجه واحد عطاك الإذن. ما تستعملوش باش تخلّي حد يقول حاجة "
                "ما قالهاش. الفيديوات اللي يحكي فيها وجه تخرج بعلامة صغيرة «AI».")
@@ -2076,7 +2225,8 @@ def render_status(jid: str, request: Request, x_init_data: str = Header("")):
             "sent": bool(j.get("sent")), "send_error": j.get("send_error"), "review": j.get("review"), "try": j.get("try", 1), "sending": bool(j.get("sending")),
             "tries": j.get("tries", 1), "dl": f"/dl/{jid}/{dl_sig(jid)}" if j["state"] == "done" else None,
             "watch": f"/watch/{jid}/{watch_sig(jid)}" if str(j.get("kind", "")).startswith("lipsync")
-            or (j.get("kind") == "enhance" and not j.get("photo")) else None}
+            or (j.get("kind") == "enhance" and not j.get("photo")) or j.get("kind") == "captions" else None,
+            "caps": j.get("caps") if j.get("kind") == "captions" else None}
 
 
 def dl_sig(jid: str) -> str:
@@ -2192,7 +2342,8 @@ def vault_links(uid: int, jid: str, meta: dict) -> dict:
     return {"video": base + "/video", "thumb": base + "/thumb" if meta.get("thumb") else None}
 
 
-JOB_TITLE = {"lipsync": "👄 يحكي فيديو", "lipsync_fix": "🔧 نسخة مصلّحة", "talk": "🗣️ تصويرة تحكي", "upload": "📤 من التطبيق"}
+JOB_TITLE = {"lipsync": "👄 يحكي فيديو", "lipsync_fix": "🔧 نسخة مصلّحة", "talk": "🗣️ تصويرة تحكي", "upload": "📤 من التطبيق",
+             "captions": "✍️ كتابة"}
 
 
 @app.get("/mine")
@@ -2269,6 +2420,18 @@ def mine_again(jid: str, request: Request, init_data: str = Form(...), tg: int =
     kind = (m or {}).get("kind") or (j or {}).get("kind") or "talk"
     if kind == "upload":
         raise HTTPException(409, "this video was made on the phone, it can't be made again here")
+    if kind == "captions":                                   # 3.5: heard and written again from the same video
+        if not cap_ok():
+            raise HTTPException(503, "«كتابة» is off on this server")
+        why = limit_reason(uid)
+        if why:
+            raise HTTPException(429, "two videos are already waiting" if why == "busy" else "too many videos today")
+        src = (Path(j["dir"]) / "video.in") if j and (Path(j["dir"]) / "video.in").exists() else (vault.local(uid, jid, "video.in") if m else None)
+        if not src:
+            raise HTTPException(410, "what this video was made from wasn't kept")
+        return {"id": create_cap_job(uid, Path(src).read_bytes(), style=(j or m or {}).get("style", "tiktok"),
+                                     zoom=bool((j or {}).get("zoom")), title=(j or {}).get("title", ""),
+                                     tg=bool(tg) and uid > 0, chat=uid if tg else None)}
     lip = kind.startswith("lipsync")
     if lip and not lipsync_ok() or not lip and not engine_ok():
         raise HTTPException(503, "the video engine is off on this server")
@@ -2346,7 +2509,7 @@ TXT_HELP = ("🧭 كيفاش:\n"
             "🎬🧠🤖📏 أربعة agents (المخرج، الـ agent المفتوح، Gemini والقيّاس) يتناقشو على كلامك وعلى كل فيديو\n"
             "💬 احكي معاهم: «/team كلامك» هوني، ولا 🏗️ الفريق في التطبيق، ولا تحت المراحل متاع كل فيديو\n"
             "🏗️ كل نهار يتلاقاو كيف المقاولين ويبعثولك اقتراحات: ما يتطبّق شي بلا «✅ موافق»\n\n"
-            "/new فيديو جديد · /enhance حسّن 4K · /videos خدماتي · /brain شنوّة تعلّم · /report التقرير توّا · /team المقاولين · /work الورشة · /help المعاونة")
+            "/new فيديو جديد · /enhance حسّن 4K · /captions كتابة وموشن · /videos خدماتي · /brain شنوّة تعلّم · /report التقرير توّا · /team المقاولين · /work الورشة · /help المعاونة")
 
 
 def hook_key() -> str:
@@ -2385,6 +2548,42 @@ def say(acts: list, chat: int, text: str, markup=None, ack: Optional[str] = None
 
 def is_image(b: bytes) -> bool:
     return b[:3] == b"\xff\xd8\xff" or b[:8] == b"\x89PNG\r\n\x1a\n" or (b[:4] == b"RIFF" and b[8:12] == b"WEBP")
+
+
+cap_req: dict = {}                                     # user -> the captions style asked with the video on its way
+
+
+def cap_go(uid: int, cid: int, data: bytes, opts: dict, acts: list, parent=None, lines=None, segs=None):
+    sweep()
+    why = limit_reason(uid)
+    if why:
+        say(acts, cid, "⏳ عندك جوج خدمات يتعملو توّا. استنّى يكملو." if why == "busy" else "⏳ عملت برشا خدمات اليوم. نكمّلو غدوة.")
+        return
+    jid = create_cap_job(uid, data, style=opts.get("style", "tiktok"), zoom=opts.get("zoom", False),
+                         title=opts.get("title", ""), tg=True, chat=cid, parent=parent, lines=lines, segs=segs,
+                         caption="✅ ✍️ كتابة" + (" · 🎞️ موشن" if opts.get("zoom") else "") + " · 🖥️ تعملت على سرفارك · تصويرة تحيا")
+    jobs[jid]["status_wait"] = True
+    shown[jid] = progress_text(jobs[jid])
+    say(acts, cid, shown[jid], watch_button(jid), ack=f"status:{jid}")
+
+
+def cap_chat(uid: int, cid: int, text: str, acts: list) -> bool:
+    """«كتابة:» + lines: his corrected words on the last captions video. «كتابة» alone: on the video just made."""
+    body = re.sub(r"^\s*(✍️\s*)?(كتابة|كتابه|اكتب|/captions|/cap)\s*[:：]?", "", text, count=1).strip()
+    cj = jobs.get(last_cap.get(uid, ""))
+    if body and "\n" in text and cj and cj.get("cap_segs") and (Path(cj["dir"]) / "video.in").exists():
+        lines = [x.strip(" •-") for x in body.splitlines() if x.strip(" •-")]
+        cap_go(uid, cid, (Path(cj["dir"]) / "video.in").read_bytes(), {"style": cj.get("style"), "zoom": cj.get("zoom"),
+               "title": cj.get("title", "")}, acts, parent=cj["id"], lines=lines, segs=cj["cap_segs"])
+        return True
+    lj = jobs.get(last_lipsync.get(uid, ""))
+    if lj and lj["state"] == "done" and lj.get("out") and Path(lj["out"]).exists() and time.time() - lj.get("finished", 0) < 6 * 3600:
+        cap_go(uid, cid, Path(lj["out"]).read_bytes(), cap_opts(text), acts, parent=lj["id"])
+        return True
+    say(acts, cid, "✍️ ابعثلي فيديو واكتب معاه «كتابة»: نسمعو الكلام ونكتبوه عليه بالتونسي.\n"
+                   "🎞️ زيد «موشن» باش يعمل zoom في كل جملة، و«عنوان: ...» باش يحطّ عنوان في الأول.\n"
+                   "🎨 «صندوق» = الكتابة على خلفية، «بسيط» = بلا ألوان.")
+    return True
 
 
 def enh_go(uid: int, cid: int, data: bytes, photo: bool, opts: dict, acts: list, parent=None):
@@ -2556,6 +2755,10 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         return None
     if text in PV_KEYS and preview_answer(uid, cid, text, acts):
         return None
+    if cap_ok() and (text.startswith("/captions") or text.startswith("/cap") or re.match(r"^\s*(✍️\s*)?(كتابة|كتابه)\s*[:：]", text)
+                     or (text and len(text.split()) <= 4 and cap_wanted(text) and not enh_wanted(text))):
+        cap_chat(uid, cid, text, acts)
+        return None
     if text.startswith("/enhance") or text.startswith("/hd") or text == ENH_KEY or (
             text and len(text.split()) <= 4 and enh_wanted(text)):
         enh_chat(uid, cid, text, acts)
@@ -2637,6 +2840,11 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
             say(acts, cid, "📥 الفيديو وصل، نحفظوه avatar...")
             wanted[(uid, "avvideo")] = time.time()
             return {"file_id": vid["file_id"], "kind": "avvideo", "uid": uid, "chat": cid}
+        if cap_wanted(cap) and cap_ok():
+            cap_req[uid] = cap_opts(m.get("caption") or "")
+            say(acts, cid, "📥 الفيديو وصل، نسمعو الكلام ونكتبوه...")
+            wanted[(uid, "capvid")] = time.time()
+            return {"file_id": vid["file_id"], "kind": "capvid", "uid": uid, "chat": cid}
         if enh_wanted(cap):
             enh_req[uid] = enh_opts(cap)
             say(acts, cid, "📥 الفيديو وصل، نحسّنوه...")
@@ -2682,6 +2890,12 @@ def on_file(uid: int, cid: int, kind: str, data: bytes, acts: list):
             say(acts, cid, "⚠️ التصويرة لازمها jpg ولا png." if photo else "⚠️ الفيديو لازمو mp4 ولا mov.")
             return
         enh_go(uid, cid, data, photo, enh_req.pop(uid, {}), acts)
+        return
+    if kind == "capvid":
+        if not is_video(data):
+            say(acts, cid, "⚠️ الفيديو لازمو mp4 ولا mov.")
+            return
+        cap_go(uid, cid, data, cap_req.pop(uid, {}), acts)
         return
     if kind == "learnvid":
         if not is_video(data):
@@ -2736,7 +2950,7 @@ def progress_text(j: dict) -> str:
                      "⚠️ الفيديو كمل، أما Telegram ما قبلش يبعثو. ابعث /new وعاود."), 100
     else:
         pct = min(99, int(j["progress"] * 100)) if j["state"] == "working" else (99 if j["state"] == "done" else 0)
-        head = f"{'👄 يحكي فيديو' if str(j.get('kind', '')).startswith('lipsync') else '✨ حسّن ' + j.get('size', '4k').upper() if j.get('kind') == 'enhance' else '🎬 تصويرة تحيا'} · {pct}%"
+        head = f"{'👄 يحكي فيديو' if str(j.get('kind', '')).startswith('lipsync') else '✨ حسّن ' + j.get('size', '4k').upper() if j.get('kind') == 'enhance' else '✍️ كتابة' if j.get('kind') == 'captions' else '🎬 تصويرة تحيا'} · {pct}%"
     lines = [head]
     if pct is not None:
         full = pct // 10
@@ -2793,7 +3007,7 @@ async def hook_update(request: Request, x_hook_key: str = Header("")):
 async def hook_file(request: Request, kind: str, uid: int, chat: int, ok: int = 1, x_hook_key: str = Header("")):
     check_hook(x_hook_key)
     acts: list = []
-    if kind not in ("photo", "voice", "video", "talk"):
+    if kind not in ("photo", "voice", "video", "talk", "avphoto", "avvideo", "enhphoto", "enhvid", "learnvid", "capvid"):
         return {"actions": acts}
     data = await request.body() if ok else b""
     try:

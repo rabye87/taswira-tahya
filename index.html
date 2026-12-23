@@ -28,6 +28,7 @@
     <symbol id="i-talk" viewBox="0 0 24 24"><circle cx="10" cy="8.5" r="4"/><path d="M3 21c.8-4 3.6-6.3 7-6.3s6.2 2.3 7 6.3"/><path d="M18 6.5c1 1 1.5 2.1 1.5 3.4S19 12.3 18 13.3M20.5 4c1.6 1.6 2.4 3.6 2.4 5.9s-.8 4.3-2.4 5.9"/></symbol>
     <symbol id="i-mirror" viewBox="0 0 24 24"><rect x="2.5" y="5" width="8" height="14" rx="2.5"/><rect x="13.5" y="5" width="8" height="14" rx="2.5"/><path d="M6.5 15c.8-1 1.6-1 2.4 0M15.1 15c.8-1 1.6-1 2.4 0"/></symbol>
     <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 2.8 20.5 7.5v9L12 21.2l-8.5-4.7v-9z"/><path d="M3.5 7.5 12 12.2l8.5-4.7M12 12.2v9"/></symbol>
+    <symbol id="i-type" viewBox="0 0 24 24"><path d="M4.5 6.5V4.5h15v2M12 4.5v15M9 19.5h6"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
@@ -58,6 +59,7 @@
     <button class="sc main" data-sc="sync"><svg class="ico" aria-hidden="true"><use href="#i-lips"/></svg><span><b>فيديو يحكي بصوت جديد</b><small>فيديو + صوت ← الفم يمشي مع الكلام</small></span><svg class="ico" aria-hidden="true"><use href="#i-chev"/></svg></button>
     <div class="chips">
       <button class="sc" data-sc="enh"><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg><b>حسّن 4K</b></button>
+      <button class="sc" data-sc="cap"><svg class="ico" aria-hidden="true"><use href="#i-type"/></svg><b>كتابة وموشن</b></button>
       <button class="sc" data-sc="rec"><svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg><b>سجّل صوت</b></button>
       <button class="sc" data-sc="avatar"><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg><b>الـ avatar متاعي</b></button>
       <button class="sc" data-sc="talk"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg><b>تصويرة تحكي</b></button>
@@ -104,6 +106,19 @@
       <button data-w=""><b>بلا</b><small>الفيديو كيف هو</small></button>
       <button data-w="auto"><b>فسخ الـ watermark</b><small>يلقى العلامة الثابتة وحدو</small></button>
       <button data-w="br"><b>تحت يمين</b><small>كي تكون في الركن</small></button>
+    </div>
+    <div class="seg hidden" id="capSeg">
+      <button data-c="tiktok"><b>TikTok</b><small>أبيض، والكلمة اللي تتقال بالذهبي</small></button>
+      <button data-c="box"><b>صندوق</b><small>الكتابة على خلفية داكنة</small></button>
+      <button data-c="clean"><b>بسيط</b><small>أبيض بظلّ خفيف</small></button>
+    </div>
+    <div class="seg hidden" id="motSeg">
+      <button data-z="0"><b>كتابة برك</b><small>الفيديو كيف هو</small></button>
+      <button data-z="1"><b>كتابة + موشن</b><small>zoom في كل جملة</small></button>
+    </div>
+    <div class="card hidden" id="capCard">
+      <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-type"/></svg> عنوان في الأول <span class="muted">اختياري، يدخل ويخرج في 3 ثواني</span></p>
+      <input id="capTitle" maxlength="60" placeholder="مثلاً: أحلى نهار في غنّوش">
     </div>
     <p class="small muted hidden" id="wmNote">فسخ الـ watermark ليك انت برك: لفيديواتك وللعلامات متاع أدوات الـ AI اللي خدمت بيهم.</p>
 
@@ -217,6 +232,7 @@
       <button class="chip" data-q="enh"><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg> حسّن فيديو</button>
       <button class="chip" data-q="sync"><svg class="ico" aria-hidden="true"><use href="#i-lips"/></svg> فيديو بصوت جديد</button>
       <button class="chip" data-q="avatar"><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg> الـ avatar متاعي</button>
+      <button class="chip" data-q="cap"><svg class="ico" aria-hidden="true"><use href="#i-type"/></svg> كتابة وموشن</button>
       <button class="chip" data-q="mine"><svg class="ico" aria-hidden="true"><use href="#i-folder"/></svg> خدماتي</button>
     </div>
     <div class="talk" id="tTalk"></div>
@@ -250,9 +266,15 @@
     <div class="cands hidden" id="vCands"></div>
     <details class="jlog hidden" id="vLog"><summary>شنوّة صار خطوة بخطوة</summary><ol></ol></details>
     <p class="small muted" id="vMeta"></p>
+    <div class="capedit hidden" id="vCapEdit">
+      <p class="small muted">كل سطر وحدو، كيف ما تحبّو يتكتب. السطور تبقى في نفس الوقت.</p>
+      <textarea id="vCapText" rows="6"></textarea>
+      <button class="btn sm" id="vCapGo"><svg class="ico" aria-hidden="true"><use href="#i-type"/></svg> اكتب من جديد</button>
+    </div>
     <div class="acts">
       <button class="btn sm" id="vSave"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> نزّل</button>
       <button class="btn ghost sm" id="vShare"><svg class="ico" aria-hidden="true"><use href="#i-share"/></svg> بارتاجي</button>
+      <button class="btn ghost sm hidden" id="vCap"><svg class="ico" aria-hidden="true"><use href="#i-type"/></svg> صلّح الكتابة</button>
       <button class="btn ghost sm hidden" id="vBot"><svg class="ico" aria-hidden="true"><use href="#i-send"/></svg> للبوت</button>
       <button class="btn ghost sm" id="vDel"><svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg> امسح</button>
     </div>

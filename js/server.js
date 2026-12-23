@@ -48,6 +48,7 @@ export async function check(timeoutMs = 60000) {
     localStorage.setItem("server_engine", j.engine ? "1" : "0");
     localStorage.setItem("server_lipsync", j.lipsync ? "1" : "0"); // «👄 يحكي فيديو» on the server
     localStorage.setItem("server_enh", j.enhance ? "1" : "0");       // ✨ «حسّن» on the server
+    localStorage.setItem("server_cap", j.captions ? "1" : "0");      // ✍️ «كتابة وموشن» on the server
     if (typeof j.telegram === "boolean") localStorage.setItem("server_tg", j.telegram ? "1" : "0"); // can it reach Telegram
     return !!j.engine;
   } catch { return localStorage.getItem("server_engine") === "1"; }
@@ -93,6 +94,25 @@ export async function startEnh(media, { tg = false, caption = "", size = "4k", l
   fd.append("media", media, "media." + ext);
   const r = await fetch(base() + "/enhance", { method: "POST", body: fd, signal });
   if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(r.status === 413 ? "الملف فوق 40 MB" : r.status === 503 ? "«حسّن» موش مركّب في سرفارك" : WHY[r.status] || d.detail || "HTTP " + r.status), { status: r.status }); }
+  return (await r.json()).id;
+}
+// ✍️ 3.5 «كتابة وموشن»: the words heard, corrected in Tunisian, written on the video; a zoom on each sentence; a title
+export async function startCap(video, { tg = false, caption = "", style = "tiktok", zoom = false, title = "", signal } = {}) {
+  const fd = new FormData();
+  fd.append("init_data", initData()); fd.append("tg", tg ? "1" : "0"); fd.append("caption", caption);
+  fd.append("style", style); fd.append("zoom", zoom ? "1" : "0"); fd.append("title", title);
+  const t = video.type || "";
+  fd.append("media", video, "video." + (/webm/.test(t) ? "webm" : /quicktime/.test(t) ? "mov" : "mp4"));
+  const r = await fetch(base() + "/captions", { method: "POST", body: fd, signal });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(r.status === 413 ? "الفيديو فوق 40 MB" : r.status === 503 ? "«كتابة» موش خدّامة في سرفارك توّا" : WHY[r.status] || d.detail || "HTTP " + r.status), { status: r.status }); }
+  return (await r.json()).id;
+}
+// ✏️ his corrected lines on the same video (drawn again with the same times)
+export async function capAgain(id, lines, { tg = false, signal } = {}) {
+  const fd = new FormData();
+  fd.append("init_data", initData()); fd.append("tg", tg ? "1" : "0"); fd.append("lines", JSON.stringify(lines));
+  const r = await fetch(`${base()}/captions/${id}/again`, { method: "POST", body: fd, signal });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(r.status === 404 || r.status === 410 ? "سرفارك نسى الفيديو (يتفسخ بعد 6 سوايع): ابعثو مرّة أخرى" : WHY[r.status] || d.detail || "HTTP " + r.status), { status: r.status }); }
   return (await r.json()).id;
 }
 // where a video handed to the server stands (gone: the server restarted, or the video was kept longer than it keeps them)

@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "3.4.0";
+const VERSION = "3.5.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
@@ -41,6 +41,9 @@ const MODES = {
            tip: "التصويرة تعاود نفس حركات الوجه اللي في الفيديو. كل ما الفيديو أوضح، الحركة أطبع. يلزمو إنترنت." },
   enh:   { ic: "spark", e: "✨", name: "حسّن 4K", sub: "تصويرة ولا فيديو ← 4K صافي", needs: ["video"], remote: true, kind: "video",
            vid: "تصويرة ولا فيديو", vidHint: "حتى 30 ثانية", tip: "سرفارك يطلّعو حتى 4K: يفسخ الضغط والنويز، يصلّح الوجه، ويلوّنو تلوين احترافي. الفيديو 4K ياخذ حوالي دقيقتين ونص لكل ثانية، تنجم تسكّر ويجيك في Telegram." },
+  cap:   { ic: "type", e: "✍️", name: "كتابة وموشن", sub: "فيديو ← كتابة تونسية تتحرّك", needs: ["video"], remote: true, kind: "video",
+           vid: "فيديو فيه كلام", vidHint: "حتى دقيقة",
+           tip: "سرفارك يسمع الكلام ويكتبو على الفيديو بالتونسي بخطّ Cairo، كلمات قليلة في كل مرّة والكلمة اللي تتقال بالذهبي. «موشن» يزيد zoom في كل جملة، والعنوان يدخل في الأول. كي يكمل تنجم تصلّح أي كلمة وتعاود في ثواني." },
   avatar: { ic: "users", e: "🧑", name: "الـ avatar متاعي", sub: "صوت برك ← تحكي انت", needs: ["audio"], remote: true, kind: "video",
            tip: "حطّ تصويرتك ولا فيديو قصير ليك مرّة وحدة، ومبعد كل صوت تبعثو (صوتك ولا أي صوت) يتركّب عليه بـ lip sync. التصويرة تحكي بحركة راس، والفيديو يبقى حركتو الحقيقية." },
   "3d":  { ic: "cube", e: "🧊", name: "3D", sub: "تصويرة ← موديل تدوّرو بصبعك", needs: ["img"], remote: true, kind: "model", wide: true,
@@ -68,6 +71,13 @@ document.querySelectorAll("#lookSeg button").forEach(b => b.onclick = () => { ha
 document.querySelectorAll("#sizeSeg button").forEach(b => b.onclick = () => { haptic(); setSize(b.dataset.s); });
 function setWm(w) { ewm = w; document.querySelectorAll("#wmSeg button").forEach(b => b.classList.toggle("on", b.dataset.w === w)); }
 document.querySelectorAll("#wmSeg button").forEach(b => b.onclick = () => { haptic(); setWm(b.dataset.w); });
+// ✍️ 3.5 «كتابة وموشن»: the style of the words and the motion
+let cstyle = localStorage.getItem("cap_style") || "tiktok", czoom = localStorage.getItem("cap_zoom") === "1" ? "1" : "0";
+function setCStyle(c) { cstyle = c; localStorage.setItem("cap_style", c); document.querySelectorAll("#capSeg button").forEach(b => b.classList.toggle("on", b.dataset.c === c)); }
+function setCZoom(z) { czoom = z; localStorage.setItem("cap_zoom", z); document.querySelectorAll("#motSeg button").forEach(b => b.classList.toggle("on", b.dataset.z === z)); }
+document.querySelectorAll("#capSeg button").forEach(b => b.onclick = () => { haptic(); setCStyle(b.dataset.c); });
+document.querySelectorAll("#motSeg button").forEach(b => b.onclick = () => { haptic(); setCZoom(b.dataset.z); });
+setCStyle(cstyle); setCZoom(czoom);
 // 3.3 🧑 the avatar: one photo or short video of the person, kept on the phone (Cache Storage), used with every voice
 const AV = { kind: null, blob: null };
 async function avLoad() {
@@ -110,10 +120,11 @@ function setMode(m) {
   $("lookSeg").classList.toggle("hidden", m !== "enh"); $("sizeSeg").classList.toggle("hidden", m !== "enh");
   const own = !!meNow().owner; $("wmSeg").classList.toggle("hidden", m !== "enh" || !own); $("wmNote").classList.toggle("hidden", m !== "enh" || !own);
   $("avCard").classList.toggle("hidden", m !== "avatar");
+  $("capSeg").classList.toggle("hidden", m !== "cap"); $("motSeg").classList.toggle("hidden", m !== "cap"); $("capCard").classList.toggle("hidden", m !== "cap");
   $("vid").accept = m === "enh" ? "video/*,image/*" : "video/*";
   if (!files.video) { const t = $("pickVid").querySelector("span:last-child"); if (t) t.textContent = m === "enh" ? "اضغط واختار تصويرة ولا فيديو" : "اضغط واختار فيديو"; }
   if (m !== "enh" && files.video && /^image\//.test(files.video.type || "")) { files.video = null; $("pickVid").classList.remove("has"); $("pickVid").innerHTML = `<span class="ic">${ico("plus")}</span><span>اضغط واختار فيديو</span>`; }
-  $("tokHint").classList.toggle("hidden", !M.remote || m === "enh" || m === "avatar" || !!localStorage.getItem("hf_token"));
+  $("tokHint").classList.toggle("hidden", !M.remote || m === "enh" || m === "cap" || m === "avatar" || !!localStorage.getItem("hf_token"));
   $("vidLbl").innerHTML = M.vid ? `${ico("film")} ${M.vid} <span class="muted">${M.vidHint}</span>` : "";
   $("modeTip").textContent = M.tip;
   refresh();
@@ -148,7 +159,7 @@ $("vid").onchange = async e => {
   }
   const info = await videoInfo(f);
   if (f.size > 60e6) toast("⚠️ الفيديو كبير برشا (" + Math.round(f.size / 1e6) + " MB). قصّو لـ 10 ثواني باش يتبعث أسرع.");
-  else if (info.duration > 15) toast("⚠️ الفيديو " + Math.round(info.duration) + " ثانية. الموديلات تخدم خير بـ 3 لـ 10 ثواني.");
+  else if (info.duration > 15 && (mode === "sync" || mode === "mimic")) toast("⚠️ الفيديو " + Math.round(info.duration) + " ثانية. الموديلات تخدم خير بـ 3 لـ 10 ثواني.");
   files.video = f; showPick($("pickVid"), URL.createObjectURL(f), "video"); haptic(); refresh();
 };
 $("audBtn").onclick = () => $("aud").click();
@@ -249,6 +260,7 @@ async function enqueue() {
   const job = { id: db.uid(), mode, created: Date.now(), status: "queued", files: {}, quality: CAN_BEST.includes(mode) ? quality : "fast" };
   for (const k of M.needs) job.files[k] = files[k];
   job.thumb = files.img ? await thumbOf(files.img, "img") : files.video ? await thumbOf(files.video, /^image\//.test(files.video.type || "") ? "img" : "video") : null;
+  if (mode === "cap") { job.style = cstyle; job.zoom = czoom === "1"; job.title = $("capTitle").value.trim().slice(0, 60); }
   if (mode === "enh") { job.look = look; job.size = esize; if (ewm && meNow().owner && !/^image\//.test(files.video?.type || "")) job.wm = ewm; }
   await db.put("jobs", job);
   return job;
@@ -274,6 +286,7 @@ const lightOn = () => srvOn() && localStorage.getItem("srv_light") !== "0";
 // 👄 «يحكي فيديو» on the person's own server (no GPU quota): used whenever the server has it
 const srvSync = () => okUrl(botUrl()) && localStorage.getItem("server_lipsync") === "1" && hasId();
 const srvEnh = () => okUrl(botUrl()) && localStorage.getItem("server_enh") === "1" && hasId();
+const srvCap = () => okUrl(botUrl()) && localStorage.getItem("server_cap") === "1" && hasId();
 // can the server reach Telegram to send the video? (Hugging Face blocks it unless the Cloudflare relay is set)
 const srvTg = () => !!tg()?.initData && botOn() && localStorage.getItem("server_tg") !== "0";
 const quotaMsg = t => `⏳ الـ GPU البلاش يرجع ${fmtAt(t)}. اضغط 🔁 عاود وقتها.`;
@@ -291,6 +304,14 @@ async function goMode() {
   haptic("medium"); busy.held = false;
   if (!MODES[mode].remote) return runLite();
   const offline = !navigator.onLine;
+  if (mode === "cap") {
+    if (!srvCap()) { toast("✍️ «كتابة» تخدم على سرفارك، ومازالت ما وصلتش. عاود بعد دقيقة."); return; }
+    const job = await enqueue(); await db.put("jobs", job);
+    toast(offline ? "📥 تسجّلت. تتبعث لسرفارك كي ترجع الكونكسيون." : srvTg() ? "✍️ سرفارك يسمع ويكتب. تنجم تسكّر، Rabyebot يبعثهولك في Telegram." : "✍️ سرفارك يسمع ويكتب. كي يكمل تنجم تصلّح أي كلمة.");
+    haptic("success"); window.scrollTo({ top: 0, behavior: "smooth" });
+    if (offline || busy.running) { renderOutbox(); return; }
+    busy.fg = false; processQueue(); return;
+  }
   if (mode === "enh") {
     if (!srvEnh()) { toast("✨ «حسّن» يخدم على سرفارك: حطّ رابط السرفار في الإعدادات، وحلّ التطبيق من Rabyebot."); return openSet(); }
     const job = await enqueue(); await db.put("jobs", job);
@@ -376,6 +397,10 @@ function stageText(s, etaRef) {
 async function runJob(job) {
   if (job.mode === "talk" && (job.srv || lightOn()) && srvOn()) return handToServer(job);
   if (job.mode === "sync" && srvSync()) return handToServer(job);
+  if (job.mode === "cap") {
+    if (srvCap()) return handToServer(job);
+    job.status = "failed"; job.error = "✍️ «كتابة» تخدم كان على سرفارك."; await db.put("jobs", job); renderOutbox(); return;
+  }
   if (job.mode === "enh") {
     if (srvEnh()) return handToServer(job);
     job.status = "failed"; job.error = "✨ «حسّن» يخدم كان على سرفارك (الإعدادات)."; await db.put("jobs", job); renderOutbox(); return;
@@ -507,12 +532,14 @@ async function smallPhoto(f) {
 }
 async function handToServer(job) {
   const S = await import("./js/server.js");
-  busy.running = job.id; job.status = "running"; await db.put("jobs", job); srvLive[job.id] = job.mode === "enh" ? "📤 نبعثوها لسرفارك..." : job.mode === "sync" ? "📤 نبعثو الفيديو والصوت لسرفارك..." : "📤 نبعثو التصويرة والصوت لسرفارك..."; renderOutbox();
+  busy.running = job.id; job.status = "running"; await db.put("jobs", job); srvLive[job.id] = job.mode === "cap" ? (job.again ? "📤 نبعثو الكتابة المصلّحة..." : "📤 نبعثو الفيديو لسرفارك...") : job.mode === "enh" ? "📤 نبعثوها لسرفارك..." : job.mode === "sync" ? "📤 نبعثو الفيديو والصوت لسرفارك..." : "📤 نبعثو التصويرة والصوت لسرفارك..."; renderOutbox();
   try {
     const M = MODES[job.mode];
     job.tg = srvTg();
     const cap = `✅ ${M.e} ${M.name} · 🖥️ تعمل على سرفارك · تصويرة تحيا`;
-    job.srvId = job.mode === "enh" ? await S.startEnh(job.files.video, { tg: job.tg, caption: cap, size: job.size || "4k", look: job.look || "natural", wm: job.wm || "" })
+    job.srvId = job.mode === "cap" ? (job.again ? await S.capAgain(job.again.id, job.again.lines, { tg: job.tg })
+        : await S.startCap(job.files.video, { tg: job.tg, caption: cap, style: job.style || "tiktok", zoom: !!job.zoom, title: job.title || "" }))
+      : job.mode === "enh" ? await S.startEnh(job.files.video, { tg: job.tg, caption: cap, size: job.size || "4k", look: job.look || "natural", wm: job.wm || "" })
       : job.mode === "sync" ? await S.startSync(job.files.video, job.files.audio, { tg: job.tg, caption: cap })
       : await S.start(await smallPhoto(job.files.img), job.files.audio, { tg: job.tg, caption: cap });
     job.status = "server"; job.srvAt = Date.now(); job.error = null; await db.put("jobs", job);
@@ -567,6 +594,7 @@ async function srvPollOnce() {
           score: rv.score != null ? Math.round(rv.score * 10) : undefined, notes: [rv.note, rv.tries > 1 ? `🔁 العون عمل ${rv.tries} نسخ وخلّالك الأحلى` : ""].filter(Boolean),
           secs: Math.round((Date.now() - (j.srvAt || j.created)) / 1000), thumb: j.thumb, sentTg: s.sent ? Date.now() : null,
           remoteUrl: s.dl ? (await import("./js/server.js")).base_() + s.dl : null, // a link Telegram can download from
+          caps: Array.isArray(s.caps) ? s.caps : undefined, srvId: Array.isArray(s.caps) ? j.srvId : undefined, // ✍️ 3.5: to correct the words
           warn: s.send_error && !/unreachable/.test(s.send_error) ? ["📨 Rabyebot ما بعثوش: " + s.send_error] : [] };
         await db.put("results", rec); await db.del("jobs", j.id); delete srvLive[j.id]; updateCount(); haptic("success");
         if (s.send_error && /unreachable/.test(s.send_error)) localStorage.setItem("server_tg", "0");
@@ -884,9 +912,27 @@ async function openViewer(id) {
   renderCands(r, $("vCands"), $("vMedia"), v => { viewing = { ...v, id: r.id }; });
   renderLog(r, $("vLog"));
   $("vBot").classList.toggle("hidden", !botReady(r));
+  $("vCap").classList.toggle("hidden", !(r.caps && r.srvId)); $("vCapEdit").classList.add("hidden");
   openSheet("viewSheet"); if (el.play) el.play().catch(() => {});
 }
 $("vSave").onclick = () => saveRec(viewing);
+// ✍️ 3.5: correct the words of a captions video: drawn again on the server with the same times (quick, no new hearing)
+$("vCap").onclick = () => {
+  if (!viewing?.caps) return;
+  haptic(); $("vCapText").value = viewing.caps.join("\n"); $("vCapEdit").classList.remove("hidden");
+  $("vCapText").focus(); $("vCapEdit").scrollIntoView({ behavior: "smooth", block: "center" });
+};
+$("vCapGo").onclick = async () => {
+  const lines = $("vCapText").value.split("\n").map(x => x.trim()).filter(Boolean);
+  if (!viewing?.srvId || !lines.length) return;
+  haptic("medium");
+  const job = { id: db.uid(), mode: "cap", created: Date.now(), status: "queued", files: {}, quality: "fast", thumb: viewing.thumb,
+                again: { id: viewing.srvId, lines } };
+  await db.put("jobs", job); closeSheet();
+  toast("✍️ نعاودو نكتبوه بكلامك. يكمل في ثواني.");
+  busy.held = false;
+  if (!busy.running) { busy.fg = false; processQueue(); } else renderOutbox();
+};
 $("vShare").onclick = () => shareRec(viewing);
 $("vDel").onclick = async () => {
   if (!viewing || !(await ask("نمسحو هالفيديو من تلفونك؟"))) return;
@@ -1055,6 +1101,7 @@ async function peekTeam() {                             // one quiet look when t
 // 3.4: the chat bar makes the work easier: short asks open the right tool at once, everything else goes to the team
 const INTENTS = [                                       // matched on the text without its vowel marks (حسّن = حسن)
   { re: /^(حسن|4k|تلوين|لون|watermark|واترمارك|فسخ)/i, go: () => { setMode("enh"); toast("✨ حطّ التصويرة ولا الفيديو، واختار كيفاش، واضغط «ابدا»"); } },
+  { re: /^(كتابة|كتابه|اكتب|ترجمة|ترجمه|سوتيتر|موشن|motion|subtitle|caption)/i, go: () => { setMode("cap"); toast("✍️ حطّ الفيديو، اختار الشكل، واضغط «ابدا»"); } },
   { re: /^(avatar|أفاتار|افاتار|الافاتار|الأفاتار)/i, go: () => { setMode("avatar"); toast("🧑 الـ avatar متاعك: ابعث صوت برك وهو يحكي بيه"); } },
   { re: /^(lip|ليب|فيديو يحكي|ركب الصوت|صوت جديد|فيديو بصوت)/i, go: () => { setMode("sync"); toast("👄 حطّ الفيديو والصوت واضغط «ابدا»"); } },
   { re: /^(تصويرة تحكي|صورة تحكي|يحكي)$/i, go: () => { setMode("talk"); toast("🗣️ حطّ التصويرة والصوت واضغط «ابدا»"); } },
@@ -1136,7 +1183,7 @@ $("tChips").querySelectorAll("[data-q]").forEach(b => b.onclick = () => {
   haptic(); const q = b.dataset.q;
   if (q === "prog") { teamProg = true; teamSig = ""; loadTeam(); return; }
   closeAll().then(() => {
-    if (q === "mine") openHist(); else { setMode(q); toast(q === "avatar" ? "🧑 ابعث صوت برك والـ avatar يحكي بيه" : "حطّ الملفات واضغط «ابدا»"); }
+    if (q === "mine") openHist(); else { setMode(q); toast(q === "avatar" ? "🧑 ابعث صوت برك والـ avatar يحكي بيه" : q === "cap" ? "✍️ حطّ الفيديو، اختار الشكل، واضغط «ابدا»" : "حطّ الملفات واضغط «ابدا»"); }
   });
 });
 $("tSend").onclick = async () => {
