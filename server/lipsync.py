@@ -62,6 +62,7 @@ def ensure_models():
 def models_ready():
     return all(os.path.exists(os.path.join(MODELS, n + ".ok")) for n in FILES)
 THREADS = int(os.environ.get("LIPSYNC_THREADS", os.cpu_count() or 2))
+cv2.setNumThreads(THREADS)                            # 3.8.1: as many OpenCV threads as the server really has CPUs
 FFHQ = np.array([[0.37691676, 0.46864664], [0.62285697, 0.46912813], [0.50123859, 0.61331904],
                  [0.39308822, 0.72541100], [0.61150205, 0.72490465]], np.float32) * 512
 EYE_L = [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246]

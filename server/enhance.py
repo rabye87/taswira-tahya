@@ -404,7 +404,7 @@ def video(src, out, size="4k", look="natural", face=0.42, progress=None, live=No
         silent = os.path.join(tmp, "silent.mp4")
         enc = subprocess.Popen([L.FF, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}",
                                 "-r", f"{fps}", "-i", "-", "-vf", f"lut3d=file={cube}:interp=tetrahedral,cas=strength=0.25",
-                                "-c:v", "libx264", "-preset", "fast", "-profile:v", "high", "-b:v", str(vbr),
+                                "-c:v", "libx264", "-threads", str(THREADS), "-preset", "fast", "-profile:v", "high", "-b:v", str(vbr),
                                 "-maxrate", str(int(vbr * 1.3)), "-bufsize", str(int(vbr * 2)), "-pix_fmt", "yuv420p",
                                 "-movflags", "+faststart", silent], stdin=subprocess.PIPE)
         fx = FaceFix(face) if lms is not None else None

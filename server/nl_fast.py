@@ -19,6 +19,7 @@ import sys
 import time
 
 import cv2
+cv2.setNumThreads(int(os.environ.get("NL_THREADS", "2")))   # 3.8.1: no more threads than CPUs
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -335,7 +336,7 @@ def main(tl, voice, out, live=None, lmk=None):
     bank = Bank(ref, lm[kr], C, log=lambda m: print(m, flush=True), live=live, video=tl, lms=lm[:n])
     print(f"STEP bank {time.time() - t0:.0f}", flush=True)
     enc = subprocess.Popen([FF, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(fps),
-                            "-i", "-", "-c:v", "libx264", "-preset", "fast", "-crf", "16",
+                            "-i", "-", "-c:v", "libx264", "-threads", os.environ.get("NL_THREADS", "2"), "-preset", "fast", "-crf", "16",
                             "-pix_fmt", "yuv420p", "-movflags", "+faststart", out], stdin=subprocess.PIPE)
     t1 = time.time()
     prev = None

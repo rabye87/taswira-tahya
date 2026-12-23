@@ -314,6 +314,12 @@ os.environ.setdefault("LIPSYNC_MAX_SECONDS", str(LIPSYNC_SEC + 0.3))
 import open_agent as _OA                              # 3.4.1: the CPUs the Space really has, not the machine's
 os.environ.setdefault("LIPSYNC_THREADS", str(_OA.cpus()))
 os.environ.setdefault("NL_THREADS", str(_OA.cpus()))
+os.environ.setdefault("OPENCV_FOR_THREADS_NUM", str(_OA.cpus()))   # 3.8.1: OpenCV in the scripts this server starts
+try:                                                  # 3.8.1: OpenCV made 16 threads for 2 CPUs and they stalled each other
+    import cv2 as _cv2
+    _cv2.setNumThreads(_OA.cpus())
+except Exception:  # noqa: BLE001
+    pass
 print("cpus:", os.cpu_count(), "machine,", _OA.cpus(), "for this server", flush=True)
 KEEP_S = 6 * 3600                                     # finished videos are deleted after six hours
 PER_DAY = 20                                          # videos per person per day
@@ -1979,7 +1985,8 @@ def watch_stages(jid: str, sig: str):
     except Exception:  # noqa: BLE001
         st = {"items": [], "timeline": {}}
     st.update(state=j["state"], progress=round(j.get("progress", 0.0), 3), now=j.get("now"), error=j.get("error"),
-              video=j["state"] == "done", score=(j.get("review") or {}).get("score"))
+              video=j["state"] == "done", score=(j.get("review") or {}).get("score"),
+              title=JOB_TITLE.get(j.get("kind", ""), "🎬 فيديو"), tg=bool(j.get("tg")))   # 3.8.1: the page names its own job
     try:          # 2.28: the frames drawn so far (the page plays them as they come)
         st["live"] = json.loads((Path(j["dir"]) / "stages" / "live" / "state.json").read_text())
     except Exception:  # noqa: BLE001
@@ -2509,7 +2516,7 @@ def vault_links(uid: int, jid: str, meta: dict) -> dict:
 
 
 JOB_TITLE = {"lipsync": "👄 يحكي فيديو", "lipsync_fix": "🔧 نسخة مصلّحة", "talk": "🗣️ تصويرة تحكي", "upload": "📤 من التطبيق",
-             "captions": "✍️ كتابة", "voice": "🎙️ صوتي"}
+             "captions": "✍️ كتابة وموشن", "voice": "🎙️ صوتي", "enhance": "✨ حسّن 4K"}
 
 
 @app.get("/mine")

@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "3.8.0";
+const VERSION = "3.8.1";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
@@ -40,7 +40,7 @@ const MODES = {
            vid: "فيديو وجه يتحرّك", vidHint: "صوّر روحك، 3 لـ 10 ثواني",
            tip: "التصويرة تعاود نفس حركات الوجه اللي في الفيديو. كل ما الفيديو أوضح، الحركة أطبع. يلزمو إنترنت." },
   enh:   { ic: "spark", e: "✨", name: "حسّن 4K", sub: "تصويرة ولا فيديو ← 4K صافي", needs: ["video"], remote: true, kind: "video",
-           vid: "تصويرة ولا فيديو", vidHint: "حتى 30 ثانية", tip: "سرفارك يطلّعو حتى 4K: يفسخ الضغط والنويز، يصلّح الوجه، ويلوّنو تلوين احترافي. الفيديو 4K ياخذ حوالي دقيقتين ونص لكل ثانية، تنجم تسكّر ويجيك في Telegram." },
+           vid: "تصويرة ولا فيديو", vidHint: "حتى 30 ثانية", tip: "سرفارك يطلّعو حتى 4K: يفسخ الضغط والنويز، يصلّح الوجه، ويلوّنو تلوين احترافي. كل ثانية فيديو تاخذ قريب دقيقتين في 2K وقريب أربعة في 4K. تنجم تسكّر التطبيق، وكي يكمل تلقاه في «خدماتي» (وفي Telegram كان جيت من Rabyebot)." },
   cap:   { ic: "type", e: "✍️", name: "كتابة وموشن", sub: "فيديو ← كتابة تونسية تتحرّك", needs: ["video"], remote: true, kind: "video",
            vid: "فيديو فيه كلام", vidHint: "حتى دقيقة",
            tip: "سرفارك يسمع الكلام ويكتبو على الفيديو بالتونسي بخطّ Cairo، كلمات قليلة في كل مرّة والكلمة اللي تتقال بالذهبي. «موشن» يزيد zoom في كل جملة، والعنوان يدخل في الأول. كي يكمل تنجم تصلّح أي كلمة وتعاود في ثواني." },
@@ -160,18 +160,27 @@ function setMode(m) {
   if (!files.video) { const t = $("pickVid").querySelector("span:last-child"); if (t) t.textContent = m === "enh" ? "اضغط واختار تصويرة ولا فيديو" : "اضغط واختار فيديو"; }
   if (m !== "enh" && files.video && /^image\//.test(files.video.type || "")) { files.video = null; $("pickVid").classList.remove("has"); $("pickVid").innerHTML = `<span class="ic">${ico("plus")}</span><span>اضغط واختار فيديو</span>`; }
   $("tokHint").classList.toggle("hidden", !M.remote || m === "enh" || m === "cap" || m === "voice" || m === "avatar" || !!localStorage.getItem("hf_token"));
-  $("vidLbl").innerHTML = M.vid ? `${ico("film")} ${M.vid} <span class="muted">${M.vidHint}</span>` : "";
+  $("vidLbl").innerHTML = M.vid ? `${ico("film")} ${M.vid} <span class="muted">${vidHint(m)}</span>` : "";
+  $("imgLbl").innerHTML = m === "3d" ? `${ico("image")} تصويرة حاجة <span class="muted">حاجة وحدها، خلفية بسيطة</span>`
+    : `${ico("image")} تصويرة شخص <span class="muted">الوجه يبان مليح وقدّام</span>`;   // 3.8.1: 3D takes a thing, not a face
   $("modeTip").textContent = M.tip;
   refresh();
 }
 
+// 3.8.1: the length shown is the one this server really takes from this person (a guest has shorter limits)
+function vidHint(m) {
+  const me = meNow(), sec = n => n >= 60 ? "حتى دقيقة" : `حتى ${Math.round(n)} ثانية`;
+  if (m === "enh" && me.enh_sec) return `فيديو ${sec(me.enh_sec)} في 4K، ${sec(me.enh_sec * 2)} في 2K`;
+  if (m === "sync" && me.lipsync_sec) return "وجهو يبان، يحكي، " + sec(me.lipsync_sec);
+  return MODES[m].vidHint;
+}
 function refresh() {
   const M = MODES[mode];
   const missing = M.needs.filter(k => !files[k]).concat(mode === "avatar" && !AV.blob ? ["avatar"] : []);
   const off = !navigator.onLine;
   $("go").disabled = missing.length > 0 || busy.fg;
   $("go").innerHTML = !M.remote ? ico("bolt") + " ابدا على التلفون" : off ? ico("clock") + " سجّلها، تتبعث كي ترجع الكونكسيون" : ico("spark") + " ابدا";
-  $("goHint").textContent = missing.length ? "ناقص: " + missing.map(k => NEED_NAME[k]).join(" و ") : off && M.remote ? "توّا ما ثماش كونكسيون" : "";
+  $("goHint").textContent = missing.length ? "ناقص: " + missing.map(k => k === "video" && M.vid ? M.vid : NEED_NAME[k]).join(" و ") : off && M.remote ? "توّا ما ثماش كونكسيون" : "";
 }
 
 // ---------------- pickers ----------------
@@ -647,11 +656,21 @@ async function srvPollOnce() {
           remoteUrl: s.dl ? (await import("./js/server.js")).base_() + s.dl : null, // a link Telegram can download from
           caps: Array.isArray(s.caps) ? s.caps : undefined, srvId: Array.isArray(s.caps) ? j.srvId : undefined, // ✍️ 3.5: to correct the words
           warn: s.send_error && !/unreachable/.test(s.send_error) ? ["📨 Rabyebot ما بعثوش: " + s.send_error] : [] };
-        await db.put("results", rec); await db.del("jobs", j.id); delete srvLive[j.id]; updateCount(); haptic("success");
+        try { await db.put("results", rec); }
+        catch (e) {                    // 3.8.1: no room left in the app's storage (a big 4K video): straight to the phone instead
+          logErr("save-result", e?.name + " " + (e?.message || ""));
+          const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+          a.download = `taswira-${j.mode}-${Date.now()}.${/^image\//.test(blob.type || "") ? "jpg" : "mp4"}`;
+          document.body.append(a); a.click(); a.remove();
+          await db.del("jobs", j.id); delete srvLive[j.id]; haptic("success");
+          toast(`✅ كمل «${M.name}». ما بقاتش بلاصة في التطبيق، فتنزّل لتلفونك مباشرة (شوف التنزيلات).`);
+          continue;
+        }
+        await db.del("jobs", j.id); delete srvLive[j.id]; updateCount(); haptic("success");
         if (s.send_error && /unreachable/.test(s.send_error)) localStorage.setItem("server_tg", "0");
         if (!s.sent) { autoSave(rec); if (srvTg() && botReady(rec)) sendToBot(rec, { quiet: true }); }
         toast(`✅ كمل «${M.name}» على سرفارك${s.sent ? " وبعثهولك Rabyebot في Telegram" : rec.remoteUrl ? " ⬇️ يتنزّل لتلفونك" : ""}. تلقاه في 🗂️`, () => openViewer(rec.id));
-      } catch (e) { srvLive[j.id] = "⬇️ الفيديو حاضر في سرفارك، نجيبوه بعد شوية"; }
+      } catch (e) { srvLive[j.id] = "⬇️ الفيديو حاضر في سرفارك، نجيبوه بعد شوية"; logErr("get-result", e?.name + " " + (e?.message || "")); }
     }
   }
   renderOutbox();
@@ -1305,7 +1324,9 @@ async function openSet() {
   });
   const u = await db.usage(); $("sUse").textContent = u ? `${(u.used / 1e6).toFixed(1)} MB` : "—";
   $("sCount").textContent = await updateCount();
+  limitsUI();
   openSheet("setSheet");
+  if (navigator.onLine) import("./js/server.js").then(S => S.me()).then(m => m && limitsUI(m)).catch(() => {}); // the count left today, fresh
 }
 $("sWarm").onclick = async () => { haptic(); const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); toast(r?.waiting || r?.installing ? "🔄 نسخة جديدة تتحضّر..." : "✅ عندك آخر نسخة"); };
 // 🎮 the phone's own GPU: say whether this phone can run it, and download its model only when asked
@@ -1368,6 +1389,7 @@ addEventListener("popstate", () => {
   if (id === "histSheet") clearTimeout(mineT);
   if (id === "teamSheet") clearTimeout(teamT);
   if (id === "setSheet") teamUI();
+  if (id === "guideSheet") localStorage.setItem("guide_done", "1");   // 3.8.1: shown once; a face job asks for the tick itself
   if (!stack.length) tg()?.BackButton?.hide();
 });
 document.querySelectorAll(".sheet").forEach(s => {
@@ -1479,6 +1501,7 @@ async function connect() {
     await S.check(60000);
     const me = await S.me();
     teamUI(); limitsUI(me); refresh();
+    const M = MODES[mode]; if (M.vid) $("vidLbl").innerHTML = `${ico("film")} ${M.vid} <span class="muted">${vidHint(mode)}</span>`;
   } catch (e) { logErr("connect", e?.message || e); }
 }
 function limitsUI(me = meNow()) {

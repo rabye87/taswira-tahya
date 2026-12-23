@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>👄 يحكي فيديو · الـ agent يخدم</title>
+<title>الـ agent يخدم</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
@@ -109,14 +109,14 @@ background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding
 </head>
 <body>
 <header>
-  <div class="top"><h1>👄 يحكي فيديو · الـ agent يخدم</h1><span class="pct" id="pct">0%</span></div>
+  <div class="top"><h1 id="ttl">الـ agent يخدم</h1><span class="pct" id="pct">0%</span></div>
   <div class="bar"><i id="bar"></i></div>
   <div class="now" id="now">…</div>
 </header>
 <main>
   <div class="monitor" id="mon"><div class="empty">نستنّاو أوّل صورة…</div></div>
 
-  <div class="tlwrap">
+  <div class="tlwrap" id="tlwrap">
     <div class="tlhead"><span>🎞️ الـ timeline</span><span id="dur"></span></div>
     <div class="tl" id="tl">
       <div class="ruler" id="ruler"></div>
@@ -181,13 +181,15 @@ function drawWave(t) {
 }
 
 function render(s) {
+  if (s.title) { const tt = s.title + " · الـ agent يخدم"; if (document.title !== tt) { document.title = tt; document.getElementById("ttl").textContent = tt; } }
   const t = s.timeline || {}, dur = t.dur || 0;
   const pct = s.state === "done" ? 100 : Math.min(99, Math.round((s.progress || 0) * 100));
   document.getElementById("pct").textContent = s.state === "failed" ? "❌" : pct + "%";
   document.getElementById("bar").style.width = pct + "%";
   document.getElementById("now").textContent = s.state === "failed" ? "❌ ما كمّلش: " + (s.error || "") :
-    s.state === "done" ? "✅ كمل! الفيديو في التلغرام وهوني فوق" : s.state === "queued" ? "⏳ يستنّى دورو…" : (s.now || "…");
+    s.state === "done" ? (s.tg ? "✅ كمل! الفيديو في التلغرام وهوني فوق" : "✅ كمل! تلقاه هوني فوق وفي «خدماتي» في التطبيق") : s.state === "queued" ? "⏳ يستنّى دورو…" : (s.now || "…");
   document.getElementById("dur").textContent = dur ? dur.toFixed(1) + " ثانية" : "";
+  document.getElementById("tlwrap").style.display = dur ? "" : "none";   // 3.8.1: no voice timeline on a job without a voice
   // ruler
   if (dur) {
     const step = dur > 20 ? 5 : dur > 8 ? 2 : 1; let h = "";
@@ -399,7 +401,7 @@ async function teamTick() {
   let d = null;
   try {
     const r = await fetch(base + "/team", {cache: "no-store"});
-    if (r.status === 404) { document.getElementById("team").style.display = "none"; return; }
+    if (r.status === 404 || r.status === 403) { document.getElementById("team").style.display = "none"; return; }   // 3.8.1: not the owner's job: no team box
     if (r.ok) { d = await r.json(); const k = JSON.stringify(d); if (k !== teamLast) { teamLast = k; renderTeam(d); } }
   } catch (e) {}
   teamT = setTimeout(teamTick, d && d.busy || Date.now() - sentAt < 8000 ? 2500 : LV.on ? 5000 : 12000);
