@@ -74,3 +74,7 @@ Telegram Mini App + installable PWA, no server, no build step (plain static file
 - `lib/`, `fonts/`: bundled libraries and the Cairo font (see `lib/licenses/`).
 
 When you change a file, bump `VERSION` in `sw.js` so phones pick up the new version.
+
+## بالكود (Google Colab)
+
+نفس الموديلات البلاش بلا تطبيق، والصوت حتى 30 ثانية في «يحكي بيديه»: [حلّ الكود في Colab](https://colab.research.google.com/github/rabye87/taswira-tahya/blob/main/colab/taswira.ipynb)
