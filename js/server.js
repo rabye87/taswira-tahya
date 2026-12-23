@@ -49,6 +49,7 @@ export async function check(timeoutMs = 60000) {
     localStorage.setItem("server_lipsync", j.lipsync ? "1" : "0"); // «👄 يحكي فيديو» on the server
     localStorage.setItem("server_enh", j.enhance ? "1" : "0");       // ✨ «حسّن» on the server
     localStorage.setItem("server_cap", j.captions ? "1" : "0");      // ✍️ «كتابة وموشن» on the server
+    localStorage.setItem("server_voice", j.voice ? "1" : "0");       // 🎙️ «صوتي» on the server
     if (typeof j.telegram === "boolean") localStorage.setItem("server_tg", j.telegram ? "1" : "0"); // can it reach Telegram
     return !!j.engine;
   } catch { return localStorage.getItem("server_engine") === "1"; }
@@ -64,8 +65,9 @@ const H = () => ({ "X-Init-Data": initData() });
 
 // 🪶 light: hand the whole video to the server and return at once. With tg, Rabyebot sends it when it's done,
 // so the app can be closed meanwhile. The phone does nothing heavy.
-export async function start(photo, voice, { seed = 1, head, tg = false, caption = "", signal } = {}) {
+export async function start(photo, voice, { seed = 1, head, tg = false, caption = "", myvoice = false, signal } = {}) {
   const fd = new FormData();
+  if (myvoice) fd.append("myvoice", "1");
   fd.append("init_data", initData()); fd.append("seed", String(seed));
   if (head != null) fd.append("head", String(head)); // left out: the server's agent starts from the motion it learned
   fd.append("tg", tg ? "1" : "0"); fd.append("caption", caption); fd.append("consent", consent());
@@ -76,8 +78,9 @@ export async function start(photo, voice, { seed = 1, head, tg = false, caption 
   return (await r.json()).id;
 }
 // 👄 a video + a voice: the server redraws the mouth so it speaks the voice (no GPU, no daily limit)
-export async function startSync(video, voice, { tg = false, caption = "", signal } = {}) {
+export async function startSync(video, voice, { tg = false, caption = "", myvoice = false, signal } = {}) {
   const fd = new FormData();
+  if (myvoice) fd.append("myvoice", "1");
   fd.append("init_data", initData()); fd.append("tg", tg ? "1" : "0"); fd.append("caption", caption); fd.append("consent", consent());
   fd.append("video", video, "video." + (/webm/.test(video.type || "") ? "webm" : /quicktime/.test(video.type || "") ? "mov" : "mp4"));
   fd.append("voice", voice, voiceName(voice));
@@ -105,6 +108,22 @@ export async function startCap(video, { tg = false, caption = "", style = "tikto
   fd.append("media", video, "video." + (/webm/.test(t) ? "webm" : /quicktime/.test(t) ? "mov" : "mp4"));
   const r = await fetch(base() + "/captions", { method: "POST", body: fd, signal });
   if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(r.status === 413 ? "الفيديو فوق 40 MB" : r.status === 503 ? "«كتابة» موش خدّامة في سرفارك توّا" : WHY[r.status] || d.detail || "HTTP " + r.status), { status: r.status }); }
+  return (await r.json()).id;
+}
+// 🎙️ 3.6 «صوتي»: his reference voice (once), then any voice in his voice
+export async function voiceRef(blob, { signal } = {}) {
+  const fd = new FormData();
+  fd.append("init_data", initData()); fd.append("media", blob, voiceName(blob));
+  const r = await fetch(base() + "/voice/ref", { method: "POST", body: fd, signal });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(r.status === 422 ? "قصير برشا: احكي 10 ثواني على الأقل" : r.status === 403 ? "«صوتي» ليك انت برك" : WHY[r.status] || d.detail || "HTTP " + r.status), { status: r.status }); }
+  return r.json();
+}
+export async function startVoice(voice, { tg = false, caption = "", signal } = {}) {
+  const fd = new FormData();
+  fd.append("init_data", initData()); fd.append("tg", tg ? "1" : "0"); fd.append("caption", caption);
+  fd.append("media", voice, voiceName(voice));
+  const r = await fetch(base() + "/voice", { method: "POST", body: fd, signal });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(r.status === 409 ? "سجّل مرجع صوتك قبل" : r.status === 503 ? "«صوتي» موش خدّام في سرفارك توّا" : WHY[r.status] || d.detail || "HTTP " + r.status), { status: r.status }); }
   return (await r.json()).id;
 }
 // ✏️ his corrected lines on the same video (drawn again with the same times)

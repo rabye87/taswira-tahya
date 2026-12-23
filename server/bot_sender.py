@@ -146,7 +146,7 @@ def health():
     """3.2: the public page says only what the app needs (which tools are on); the owner's numbers are in /me."""
     return {"ok": bool(BOT_TOKEN), "engine": bool(BOT_TOKEN) and engine_ok(), "service": "taswira-tahya server",
             "agent": bool(GEMINI_KEY), "lipsync": bool(BOT_TOKEN) and lipsync_ok(), "enhance": bool(BOT_TOKEN) and enhance_ok(),
-            "captions": bool(BOT_TOKEN) and cap_ok(), "team": TEAM, "chat": BOT_CHAT and bridge_ok(), "telegram": bridge_ok()}
+            "captions": bool(BOT_TOKEN) and cap_ok(), "voice": bool(BOT_TOKEN) and voice_ok(), "team": TEAM, "chat": BOT_CHAT and bridge_ok(), "telegram": bridge_ok()}
 
 
 def owner_state() -> dict:
@@ -219,6 +219,7 @@ def me(request: Request, x_init_data: str = Header("")):
         q.popleft()
     return {"owner": is_owner(uid), "guest": uid < 0, "left_today": max(0, lim["day"] - len(q)), "per_day": lim["day"],
             "lipsync_sec": lim["lipsync_sec"], "enh_sec": lim["enh_sec"], "team": is_owner(uid),
+            "voice": is_owner(uid) and voice_ref(uid) is not None,
             **({"server": owner_state()} if is_owner(uid) else {})}
 
 
@@ -643,6 +644,94 @@ def run_captions(job: dict) -> Path:
     job["caption"] = ((job.get("caption") or "✅ ✍️ كتابة · تصويرة تحيا")
                       + (f"\n\n{words}" if words else "\n\n⚠️ ما سمعتش كلام في الفيديو")
                       + ("\n\n✏️ باش تصلّح: ابعث «كتابة:» والسطور مصلّحة، كل سطر في سطر." if words else ""))
+    return out
+
+
+# 🎙️ 3.6 «صوتي» (voice.py): any voice in the owner's own voice. His only: a voice is as personal as a face.
+def voice_ok() -> bool:
+    if os.environ.get("VOICE", "on") == "off":
+        return False
+    try:
+        import voice  # noqa: F401
+        return lipsync_ok()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def voice_ref(uid: int):
+    p = _av_dir(uid) / "voice_ref.in"
+    return p if p.exists() and p.stat().st_size > 1000 else None
+
+
+def want_my_voice(jid: str, uid: int, on) -> None:
+    """A talking video made with the owner's voice: the voice given is turned into his first (the worker does it)."""
+    if on and is_owner(uid) and voice_ref(uid) is not None and voice_ok():
+        jobs[jid]["myvoice"] = True
+        jobs[jid]["log"].append("🎙️ الصوت يتحوّل لصوتك قبل")
+
+
+def to_my_voice(job: dict):
+    """Before a talking video: voice.in -> the same words in the owner's voice (the original kept as voice.orig)."""
+    import voice as VC
+    d = Path(job["dir"])
+    step(job, "🎙️ نحوّلو الصوت لصوتك")
+    src = d / "voice.in"
+    out = d / "myvoice.wav"
+    r = VC.convert(src, out, voice_ref(job["user"]))
+    os.replace(src, d / "voice.orig")
+    os.replace(out, src)
+    job["caption"] = (job.get("caption") or "") + "\n🎙️ بصوتك"
+    return r
+
+
+def create_voice_job(uid: int, data: bytes, tg=False, chat=None, caption="") -> str:
+    jid = secrets.token_urlsafe(12)
+    d = WORK / jid
+    d.mkdir()
+    (d / "media.in").write_bytes(data)
+    now = time.time()
+    jobs[jid] = {"user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now, "seed": 1, "head": None,
+                 "tg": bool(tg), "caption": caption[:1000], "chat": chat, "status_msg": None, "id": jid, "kind": "voice",
+                 "log": ["📥 وصل"]}
+    made[uid].append(now)
+    todo.put(jid)
+    return jid
+
+
+def run_voice(job: dict) -> Path:
+    import voice as VC
+    import lipsync_agent as agent
+    d = Path(job["dir"])
+    st = agent.Stages(d / "stages")
+    import lipsync as LS
+    src = d / "media.in"
+    job["video_in"] = LS.video_info(str(src)) is not None    # a phone's m4a is an mp4 too: only a picture makes it a video
+    if media_seconds(src) > 60.5:
+        job["caption"] = (job.get("caption") or "") + "\n✂️ طويل: حوّلنا أول دقيقة"
+        L_cut = d / "cut.wav"
+        subprocess.run([L_ffmpeg(), "-v", "error", "-y", "-i", str(src), "-vn", "-t", "60", str(L_cut)], check=True, timeout=300)
+        src = L_cut
+    step(job, "🎙️ نحوّلو الصوت لصوتك")
+    st.set("voice", "🎙️ نحوّلو الصوت لصوتك", "OpenVoice (مفتوح المصدر): نفس الكلام ونفس الإيقاع، بلون صوتك انت")
+    wav = d / "myvoice.wav"
+
+    def prog(f):
+        if job.get("cancel"):
+            raise RuntimeError("cancelled")
+        job["progress"] = min(0.9, f * 0.9)
+    r = VC.convert(src, wav, voice_ref(job["user"]), progress=prog)
+    if job.get("video_in"):                               # a video: the same picture, his voice in place of the sound
+        out = d / "out.mp4"
+        subprocess.run([L_ffmpeg(), "-v", "error", "-y", "-i", str(d / "media.in"), "-i", str(wav), "-map", "0:v:0", "-map", "1:a:0",
+                        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(out)],
+                       check=True, timeout=600)
+    else:
+        out = d / "out.m4a"
+        subprocess.run([L_ffmpeg(), "-v", "error", "-y", "-i", str(wav), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+                        str(out)], check=True, timeout=600)
+    st.set("done", "🎙️ حاضر بصوتك", f"{r['dur']} ث صوت · {r['sec']} ث خدمة", state="done")
+    st.close()
+    job["caption"] = (job.get("caption") or "✅ 🎙️ بصوتك · تصويرة تحيا")
     return out
 
 
@@ -1245,9 +1334,13 @@ def worker():
         job.update(state="working", started=time.time(), progress=0.0)
         step(job, "📼 نقراو الفيديو والصوت" if job.get("kind") == "lipsync" else "🤖 الـ agent يحضّر التصليح"
                    if job.get("kind") == "lipsync_fix" else "✨ نحضّرو التحسين" if job.get("kind") == "enhance"
-                   else "✍️ نحضّرو الكتابة" if job.get("kind") == "captions" else "🎧 نحضّر الصوت")
+                   else "✍️ نحضّرو الكتابة" if job.get("kind") == "captions"
+                   else "🎙️ نحضّرو صوتك" if job.get("kind") == "voice" else "🎧 نحضّر الصوت")
         try:
+            if job.get("myvoice"):
+                to_my_voice(job)
             job["out"] = str(run_lipsync(job) if job.get("kind") in ("lipsync", "lipsync_fix") else
+                             run_voice(job) if job.get("kind") == "voice" else
                              run_enhance(job) if job.get("kind") == "enhance" else
                              run_captions(job) if job.get("kind") == "captions" else make_best(job))
             if not is_owner(job["user"]) and job.get("kind") in ("lipsync", "lipsync_fix", "talk", None):
@@ -1335,7 +1428,7 @@ def queue_video(job: dict) -> bool:
         job["send_error"] = "unreachable: the bot bridge is not set up"
         return False
     jid = job["id"]
-    webm = str(job["out"]).endswith((".webm", ".jpg"))          # a 4K photo goes as a file: Telegram keeps it whole
+    webm = str(job["out"]).endswith((".webm", ".jpg", ".m4a"))  # a 4K photo (and 3.6 a voice) go as a file
     job["sending"], job["queued_at"] = True, time.time()
     outbox.append({"method": "sendDocument" if webm else "sendVideo", "ack": f"sent:{jid}",
                    "params": {"chat_id": job.get("chat") or job["user"], "caption": caption_for(job)[:1000],
@@ -1487,6 +1580,19 @@ def start_captions():
 
 if os.environ.get("CAPTIONS_WARM", "1") != "0":
     threading.Thread(target=start_captions, daemon=True).start()
+
+
+def start_voice():
+    """🎙️ 3.6: torch and the voice model get ready in the background when the server is free."""
+    try:
+        import voice
+        voice.warm(watch_idle)
+    except Exception as e:  # noqa: BLE001
+        print("voice: not started:", str(e)[:120], flush=True)
+
+
+if os.environ.get("VOICE_WARM", "1") != "0" and os.environ.get("VOICE", "on") != "off":
+    threading.Thread(target=start_voice, daemon=True).start()
 
 
 def tell(chat: int, text: str):
@@ -1726,7 +1832,7 @@ def own(jid: str, uid: int) -> dict:
 @app.post("/render")
 async def render_start(request: Request, init_data: str = Form(...), photo: UploadFile = File(...),
                        voice: UploadFile = File(...), seed: int = Form(1), head: Optional[float] = Form(None),
-                       tg: int = Form(0), caption: str = Form(""), consent: int = Form(0)):
+                       tg: int = Form(0), caption: str = Form(""), consent: int = Form(0), myvoice: int = Form(0)):
     uid = check_request(request, init_data)
     need_consent(uid, consent)
     if not engine_ok():
@@ -1741,7 +1847,9 @@ async def render_start(request: Request, init_data: str = Form(...), photo: Uplo
         raise HTTPException(413, "file over 15 MB")
     if not (img[:3] == b"\xff\xd8\xff" or img[:8] == b"\x89PNG\r\n\x1a\n" or (img[:4] == b"RIFF" and img[8:12] == b"WEBP")):
         raise HTTPException(415, "the photo must be jpg, png or webp")
-    return {"id": create_job(uid, img, aud, seed=seed, head=head, tg=bool(tg) and uid > 0, caption=caption)}
+    jid = create_job(uid, img, aud, seed=seed, head=head, tg=bool(tg) and uid > 0, caption=caption)
+    want_my_voice(jid, uid, myvoice)
+    return {"id": jid}
 
 
 def is_video(b: bytes) -> bool:
@@ -2047,7 +2155,8 @@ def watch_team_answer(jid: str, sig: str, n: int = Form(...), yes: int = Form(..
 
 @app.post("/lipsync")
 async def lipsync_start(request: Request, init_data: str = Form(...), video: UploadFile = File(...),
-                        voice: UploadFile = File(...), tg: int = Form(0), caption: str = Form(""), consent: int = Form(0)):
+                        voice: UploadFile = File(...), tg: int = Form(0), caption: str = Form(""), consent: int = Form(0),
+                        myvoice: int = Form(0)):
     uid = check_request(request, init_data)
     need_consent(uid, consent)
     if not lipsync_ok():
@@ -2062,7 +2171,9 @@ async def lipsync_start(request: Request, init_data: str = Form(...), video: Upl
         raise HTTPException(413, "video over 40 MB or voice over 15 MB")
     if not is_video(vid):
         raise HTTPException(415, "the video must be mp4, mov or webm")
-    return {"id": create_job(uid, vid, aud, tg=bool(tg) and uid > 0, caption=caption, kind="lipsync")}
+    jid = create_job(uid, vid, aud, tg=bool(tg) and uid > 0, caption=caption, kind="lipsync")
+    want_my_voice(jid, uid, myvoice)
+    return {"id": jid}
 
 
 @app.post("/enhance")
@@ -2134,6 +2245,44 @@ def captions_again(jid: str, request: Request, init_data: str = Form(...), lines
                          tg=bool(tg) and uid > 0, chat=uid if tg and uid > 0 else None,
                          caption="✅ ✍️ كتابة مصلّحة · تصويرة تحيا", lines=got, segs=j["cap_segs"], parent=jid)
     return {"id": new}
+
+
+@app.post("/voice/ref")
+async def voice_ref_set(request: Request, init_data: str = Form(...), media: UploadFile = File(...)):
+    """🎙️ 3.6: the owner's reference: 10 to 60 seconds of him talking normally, once."""
+    uid = owner_only(check_request(request, init_data))
+    data = await media.read(MAX_IN + 1)
+    if len(data) > MAX_IN or len(data) < 2000:
+        raise HTTPException(413, "the recording must be under 15 MB")
+    (_av_dir(uid) / "voice_ref.in").write_bytes(data)
+    sec = media_seconds(_av_dir(uid) / "voice_ref.in")
+    if sec and sec < 5:
+        (_av_dir(uid) / "voice_ref.in").unlink(missing_ok=True)
+        raise HTTPException(422, "too short: at least 10 seconds")
+    try:
+        import lipsync_agent as agent
+        agent.db_push([], "voice reference saved")
+    except Exception:  # noqa: BLE001
+        pass
+    return {"ok": True, "seconds": round(sec or 0, 1)}
+
+
+@app.post("/voice")
+async def voice_start(request: Request, init_data: str = Form(...), media: UploadFile = File(...), tg: int = Form(0),
+                      caption: str = Form("")):
+    """🎙️ 3.6 «صوتي»: a voice (or a video's sound) in the owner's voice."""
+    uid = owner_only(check_request(request, init_data))
+    if not voice_ok():
+        raise HTTPException(503, "«صوتي» is off on this server")
+    if voice_ref(uid) is None:
+        raise HTTPException(409, "record your reference voice first")
+    why = limit_reason(uid)
+    if why:
+        raise HTTPException(429, "two videos are already waiting" if why == "busy" else "too many videos today")
+    data = await media.read(MAX_VIDEO + 1)
+    if len(data) > MAX_VIDEO:
+        raise HTTPException(413, "over 40 MB")
+    return {"id": create_voice_job(uid, data, tg=bool(tg), chat=uid if tg else None, caption=caption)}
 
 
 CONSENT_KEY = "✅ الوجه متاعي ولا عندي الإذن"
@@ -2243,6 +2392,8 @@ def download(jid: str, sig: str):
         raise HTTPException(404, "no such video")
     if str(j["out"]).endswith(".jpg"):
         return FileResponse(j["out"], media_type="image/jpeg", filename="taswira-4k.jpg")
+    if str(j["out"]).endswith(".m4a"):
+        return FileResponse(j["out"], media_type="audio/mp4", filename="taswira-sawti.m4a")
     webm = str(j["out"]).endswith(".webm")
     return FileResponse(j["out"], media_type="video/webm" if webm else "video/mp4", filename="taswira.webm" if webm else "taswira.mp4")
 
@@ -2263,6 +2414,8 @@ def render_video(jid: str, request: Request, x_init_data: str = Header("")):
         raise HTTPException(409, "not ready")
     if str(j["out"]).endswith(".jpg"):
         return FileResponse(j["out"], media_type="image/jpeg", filename="taswira-4k.jpg")
+    if str(j["out"]).endswith(".m4a"):
+        return FileResponse(j["out"], media_type="audio/mp4", filename="taswira-sawti.m4a")
     return FileResponse(j["out"], media_type="video/mp4", filename="taswira.mp4")
 
 
@@ -2343,7 +2496,7 @@ def vault_links(uid: int, jid: str, meta: dict) -> dict:
 
 
 JOB_TITLE = {"lipsync": "👄 يحكي فيديو", "lipsync_fix": "🔧 نسخة مصلّحة", "talk": "🗣️ تصويرة تحكي", "upload": "📤 من التطبيق",
-             "captions": "✍️ كتابة"}
+             "captions": "✍️ كتابة", "voice": "🎙️ صوتي"}
 
 
 @app.get("/mine")
@@ -2509,7 +2662,7 @@ TXT_HELP = ("🧭 كيفاش:\n"
             "🎬🧠🤖📏 أربعة agents (المخرج، الـ agent المفتوح، Gemini والقيّاس) يتناقشو على كلامك وعلى كل فيديو\n"
             "💬 احكي معاهم: «/team كلامك» هوني، ولا 🏗️ الفريق في التطبيق، ولا تحت المراحل متاع كل فيديو\n"
             "🏗️ كل نهار يتلاقاو كيف المقاولين ويبعثولك اقتراحات: ما يتطبّق شي بلا «✅ موافق»\n\n"
-            "/new فيديو جديد · /enhance حسّن 4K · /captions كتابة وموشن · /videos خدماتي · /brain شنوّة تعلّم · /report التقرير توّا · /team المقاولين · /work الورشة · /help المعاونة")
+            "/new فيديو جديد · /enhance حسّن 4K · /captions كتابة وموشن · /voice صوتي · /videos خدماتي · /brain شنوّة تعلّم · /report التقرير توّا · /team المقاولين · /work الورشة · /help المعاونة")
 
 
 def hook_key() -> str:
@@ -2551,6 +2704,7 @@ def is_image(b: bytes) -> bool:
 
 
 cap_req: dict = {}                                     # user -> the captions style asked with the video on its way
+vc_wait: dict = {}                                     # owner -> ("ref" | "go", time) after «صوتي مرجع» / «صوتي»
 
 
 def cap_go(uid: int, cid: int, data: bytes, opts: dict, acts: list, parent=None, lines=None, segs=None):
@@ -2755,6 +2909,15 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         return None
     if text in PV_KEYS and preview_answer(uid, cid, text, acts):
         return None
+    if is_owner(uid) and voice_ok() and (text.startswith("/voice") or re.match(r"^\s*(🎙️\s*)?صوتي", text or "")):
+        ref = "مرجع" in text or "/voiceref" in text
+        vc_wait[uid] = ("ref" if ref else "go", time.time())
+        say(acts, cid, "🎙️ ابعثلي توّا رسالة صوتية من 20 ثانية تحكي فيها عادي، في بلاصة هادية. هذي تولّي المرجع متاع صوتك." if ref
+            else ("🎙️ ابعثلي الصوت (ولا الفيديو) اللي تحبّو يولّي بصوتك." if voice_ref(uid) else
+                  "🎙️ قبل كل شي سجّل صوتك مرّة: ابعث «صوتي مرجع» ومبعد رسالة صوتية من 20 ثانية."))
+        if not ref and not voice_ref(uid):
+            vc_wait.pop(uid, None)
+        return None
     if cap_ok() and (text.startswith("/captions") or text.startswith("/cap") or re.match(r"^\s*(✍️\s*)?(كتابة|كتابه)\s*[:：]", text)
                      or (text and len(text.split()) <= 4 and cap_wanted(text) and not enh_wanted(text))):
         cap_chat(uid, cid, text, acts)
@@ -2796,6 +2959,17 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         return {"file_id": photo["file_id"], "kind": "photo", "uid": uid, "chat": cid}
     doc = m.get("document") or {}
     audio = m.get("voice") or m.get("audio") or (doc if doc.get("mime_type", "").startswith("audio/") else None)
+    w = vc_wait.get(uid)
+    if (audio or m.get("video") or m.get("video_note")) and w and time.time() - w[1] < 900 and is_owner(uid):
+        vc_wait.pop(uid, None)
+        f = audio or m.get("video") or m.get("video_note")
+        if (f.get("file_size") or 0) > MAX_IN:
+            say(acts, cid, "⚠️ الملف كبير برشا (أكثر من 15 MB).")
+            return None
+        kind = "vcref" if w[0] == "ref" else "vcgo"
+        say(acts, cid, "📥 وصل، نحفظوه مرجع صوتك..." if kind == "vcref" else "📥 وصل، نحوّلوه لصوتك...")
+        wanted[(uid, kind)] = time.time()
+        return {"file_id": f["file_id"], "kind": kind, "uid": uid, "chat": cid}
     if audio:
         p = pending.get(uid)
         lj = jobs.get(last_lipsync.get(uid, ""))
@@ -2891,6 +3065,19 @@ def on_file(uid: int, cid: int, kind: str, data: bytes, acts: list):
             return
         enh_go(uid, cid, data, photo, enh_req.pop(uid, {}), acts)
         return
+    if kind == "vcref":
+        (_av_dir(uid) / "voice_ref.in").write_bytes(data)
+        say(acts, cid, "✅ صوتك تحفظ مرجع. توّا ابعث «صوتي» ومبعد أي صوت ولا فيديو، ويرجعلك بصوتك.")
+        return
+    if kind == "vcgo":
+        if voice_ref(uid) is None:
+            say(acts, cid, "🎙️ سجّل صوتك قبل: ابعث «صوتي مرجع».")
+            return
+        jid = create_voice_job(uid, data, tg=True, chat=cid, caption="✅ 🎙️ بصوتك · 🖥️ تعمل على سرفارك · تصويرة تحيا")
+        jobs[jid]["status_wait"] = True
+        shown[jid] = progress_text(jobs[jid])
+        say(acts, cid, shown[jid], None, ack=f"status:{jid}")
+        return
     if kind == "capvid":
         if not is_video(data):
             say(acts, cid, "⚠️ الفيديو لازمو mp4 ولا mov.")
@@ -2950,7 +3137,7 @@ def progress_text(j: dict) -> str:
                      "⚠️ الفيديو كمل، أما Telegram ما قبلش يبعثو. ابعث /new وعاود."), 100
     else:
         pct = min(99, int(j["progress"] * 100)) if j["state"] == "working" else (99 if j["state"] == "done" else 0)
-        head = f"{'👄 يحكي فيديو' if str(j.get('kind', '')).startswith('lipsync') else '✨ حسّن ' + j.get('size', '4k').upper() if j.get('kind') == 'enhance' else '✍️ كتابة' if j.get('kind') == 'captions' else '🎬 تصويرة تحيا'} · {pct}%"
+        head = f"{'👄 يحكي فيديو' if str(j.get('kind', '')).startswith('lipsync') else '✨ حسّن ' + j.get('size', '4k').upper() if j.get('kind') == 'enhance' else '✍️ كتابة' if j.get('kind') == 'captions' else '🎙️ صوتي' if j.get('kind') == 'voice' else '🎬 تصويرة تحيا'} · {pct}%"
     lines = [head]
     if pct is not None:
         full = pct // 10
@@ -3007,7 +3194,8 @@ async def hook_update(request: Request, x_hook_key: str = Header("")):
 async def hook_file(request: Request, kind: str, uid: int, chat: int, ok: int = 1, x_hook_key: str = Header("")):
     check_hook(x_hook_key)
     acts: list = []
-    if kind not in ("photo", "voice", "video", "talk", "avphoto", "avvideo", "enhphoto", "enhvid", "learnvid", "capvid"):
+    if kind not in ("photo", "voice", "video", "talk", "avphoto", "avvideo", "enhphoto", "enhvid", "learnvid", "capvid",
+                    "vcref", "vcgo"):
         return {"actions": acts}
     data = await request.body() if ok else b""
     try:

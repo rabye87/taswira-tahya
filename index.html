@@ -141,6 +141,19 @@
       <input type="file" id="avFile" accept="image/*,video/*" hidden>
       <p class="small muted" id="avNote">يتحفظ في تلفونك. مبعد ابعث أي صوت، والـ avatar يحكي بيه.</p>
     </div>
+    <div class="card hidden" id="vrefCard">
+      <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg> مرجع صوتك <span class="muted" id="vrefState">مرّة وحدة</span></p>
+      <p class="small muted">سجّل 20 ثانية تحكي عادي في بلاصة هادية (تنجم تسجّل بتلفونك وتختار الملف). منها يتعلّم لون صوتك.</p>
+      <div class="row">
+        <button class="btn ghost sm" id="vrefRec"><svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg> سجّل توّا</button>
+        <button class="btn ghost sm" id="vrefPick"><svg class="ico" aria-hidden="true"><use href="#i-file"/></svg> ملف صوت</button>
+      </div>
+      <input id="vrefFile" type="file" accept="audio/*,video/*" class="hidden">
+    </div>
+    <div class="seg hidden" id="vcSeg">
+      <button data-v="0"><b>الصوت كيف هو</b><small>كيف ما بعثتو</small></button>
+      <button data-v="1"><b>بصوتي</b><small>يتحوّل لصوتك قبل</small></button>
+    </div>
     <div class="card" id="audioCard">
       <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg> الكلام <span class="muted" id="audInfo">حتى 30 ثانية</span></p>
       <div class="row">
