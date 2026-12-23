@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "3.3.0";
+const VERSION = "3.3.1";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
@@ -529,8 +529,18 @@ async function handToServer(job) {
   busy.running = null; renderOutbox(); srvPoll();
 }
 // the phone only asks now and then how far the server is, and only while the app is on the screen
-let pollT = null;
+let pollT = null, polling = false, pollAgain = false;
+// 3.3.1: one check at a time. Two at once (the app coming back on screen while the timer fires) fetched the same
+// finished video twice and sent it twice to Telegram.
 async function srvPoll() {
+  if (polling) { pollAgain = true; return; }
+  polling = true;
+  try { await srvPollOnce(); } finally {
+    polling = false;
+    if (pollAgain) { pollAgain = false; setTimeout(srvPoll, 1500); }
+  }
+}
+async function srvPollOnce() {
   clearTimeout(pollT); pollT = null;
   const mine = (await db.all("jobs").catch(() => [])).filter(j => j.status === "server");
   if (!mine.length) return;

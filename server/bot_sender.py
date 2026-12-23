@@ -135,6 +135,12 @@ def vault_state():
     return v.state() if v and v.S["started"] else "not opened yet"
 
 
+@app.get("/favicon.ico")
+def favicon():
+    from fastapi import Response
+    return Response(status_code=204)
+
+
 @app.get("/")
 def health():
     """3.2: the public page says only what the app needs (which tools are on); the owner's numbers are in /me."""
@@ -246,6 +252,9 @@ def check_request(request: Request, init_data: str) -> int:
     return uid
 
 
+_sent_same = {}     # (person, video hash) -> (id, when), so one video is sent to the chat once
+
+
 @app.post("/send")
 async def send(request: Request, init_data: str = Form(...), video: UploadFile = File(...), caption: str = Form("")):
     uid = check_request(request, init_data)
@@ -263,6 +272,14 @@ async def send(request: Request, init_data: str = Form(...), video: UploadFile =
     if not data[4:8] == b"ftyp" and not data[:4] == b"\x1aE\xdf\xa3":
         raise HTTPException(415, "not an mp4 / webm video")
     webm = data[:4] == b"\x1aE\xdf\xa3"
+    # 3.3.1: the app could ask twice for the same video (two checks at once); the chat gets it once
+    digest = hashlib.sha256(data).hexdigest()
+    for k, o in list(_sent_same.items()):
+        if now - o[1] > 900:
+            _sent_same.pop(k, None)
+    seen = _sent_same.get((uid, digest))
+    if seen:
+        return {"ok": True, "queued": True, "id": seen[0], "again": True}
     sweep()
     jid = secrets.token_urlsafe(12)
     d = WORK / jid
@@ -275,6 +292,7 @@ async def send(request: Request, init_data: str = Form(...), video: UploadFile =
     if not queue_video(jobs[jid]):
         raise HTTPException(503, "the bot bridge is not set up")
     q.append(now)
+    _sent_same[(uid, digest)] = (jid, now)
     return {"ok": True, "queued": True, "id": jid}
 
 
@@ -2006,9 +2024,29 @@ def create_job(uid: int, img: bytes, aud: bytes, seed=1, head=None, tg=False, ca
     return jid
 
 
+def _kept(jid: str, uid: int):
+    """3.3.1: after a restart the jobs in memory are gone, but a finished video kept in «خدماتي» is still there."""
+    if jid in jobs or uid <= 0:
+        return None
+    try:
+        import vault
+        if not vault.has(uid, jid):
+            return None
+        meta = vault.items(uid).get(jid) or {}
+        return meta
+    except Exception:  # noqa: BLE001
+        return None
+
+
 @app.get("/render/{jid}")
 def render_status(jid: str, request: Request, x_init_data: str = Header("")):
-    j = own(jid, check_request(request, x_init_data))
+    uid = check_request(request, x_init_data)
+    kept = _kept(jid, uid)
+    if kept is not None:
+        return {"state": "done", "progress": 1.0, "ahead": 0, "seconds": 0, "error": None, "where": "kept",
+                "sent": True, "send_error": None, "review": None, "try": 1, "sending": False, "tries": 1,
+                "dl": None, "watch": None, "kept": True}
+    j = own(jid, uid)
     ahead = sum(1 for k, o in jobs.items() if o["state"] == "queued" and o["created"] < j["created"])
     took = (j.get("finished") or time.time()) - j.get("started", time.time())
     return {"state": j["state"], "progress": round(j["progress"], 3), "ahead": ahead,
@@ -2039,7 +2077,16 @@ def download(jid: str, sig: str):
 
 @app.get("/render/{jid}/video")
 def render_video(jid: str, request: Request, x_init_data: str = Header("")):
-    j = own(jid, check_request(request, x_init_data))
+    uid = check_request(request, x_init_data)
+    kept = _kept(jid, uid)
+    if kept is not None:
+        import vault
+        name = kept.get("file") or "out.mp4"
+        p = vault.local(uid, jid, name)
+        if not p:
+            raise HTTPException(404, "no such video")
+        return FileResponse(p, media_type="video/webm" if name.endswith(".webm") else "video/mp4", filename="taswira.mp4")
+    j = own(jid, uid)
     if j["state"] != "done":
         raise HTTPException(409, "not ready")
     if str(j["out"]).endswith(".jpg"):
