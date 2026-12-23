@@ -22,6 +22,29 @@ NAME = "Qwen2.5 مفتوح المصدر"
 _s = {"state": "off" if not ON else "waiting", "llm": None, "error": "", "lock": threading.Lock(), "busy": threading.Lock()}
 
 
+
+def cpus() -> int:
+    """3.4.1: the CPUs this container may really use. os.cpu_count() gives the whole machine's (many more than the
+    2 of the free Space), and llama.cpp with too many threads crawls: the team took minutes to answer «مرحبا»."""
+    n = os.cpu_count() or 2
+    try:
+        n = min(n, len(os.sched_getaffinity(0)))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        q, per = open("/sys/fs/cgroup/cpu.max").read().split()[:2]
+        if q != "max":
+            n = min(n, max(1, int(round(int(q) / int(per)))))
+    except Exception:  # noqa: BLE001
+        try:
+            q = int(open("/sys/fs/cgroup/cpu/cpu.cfs_quota_us").read())
+            per = int(open("/sys/fs/cgroup/cpu/cpu.cfs_period_us").read())
+            if q > 0:
+                n = min(n, max(1, int(round(q / per))))
+        except Exception:  # noqa: BLE001
+            pass
+    return max(1, n)
+
 def folder():
     import lipsync as L
     d = os.path.join(L.MODELS, "open_agent")
@@ -55,9 +78,9 @@ def _setup():
         path = hf_hub_download(REPO, FILE, local_dir=folder())
         _s["state"] = "loading"
         from llama_cpp import Llama
-        _s["llm"] = Llama(model_path=path, n_ctx=3072, n_threads=max(1, os.cpu_count() or 2), verbose=False)
+        _s["llm"] = Llama(model_path=path, n_ctx=3072, n_threads=cpus(), verbose=False)
         _s["state"] = "ready"
-        print("open agent ready:", FILE, flush=True)
+        print("open agent ready:", FILE, "threads", cpus(), flush=True)
     except Exception as e:  # noqa: BLE001
         _s["state"], _s["error"] = "error", str(e)[:200]
         print("open agent off:", _s["error"], flush=True)

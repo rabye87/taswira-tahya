@@ -328,6 +328,26 @@ the measurer checked them. Write the owner ONE or TWO short sentences in Tunisia
 decided and that nothing changes until he says «✅ موافق». Answer ONLY JSON: {"say":"..."}"""
 
 
+HELLO = re.compile(r"^(مرحبا|مرحبتين|اهلا|أهلا|سلام|السلام|عسلامة|عالسلامة|صباح|مساء|بونجور|سلامات|ahla|hi|hello|salut|bonjour|"
+                   r"وينكم|وينك|شنحوالكم|شنحوالك|لاباس|كيفكم|شبيكم|يا فريق|تسمعوني|موجودين)")
+NOT_HELLO = re.compile(r"(حسّن|حسن|زيد|بدّل|بدل|صلّح|صلح|اعمل|اعمللي|فيديو|صوت|lip|شفايف|فم|وجه|لون|watermark|avatar|طوّر|طور)")
+
+
+def _bare(t):
+    return re.sub(r"[\u064B-\u0652\u0640]", "", (t or "").strip().lower())
+
+
+def hello(text):
+    """3.4.1: «مرحبا», «وينكم», «تسمعوني؟»… are answered at once by the team, in a few words, with what they can do.
+    Anything that asks for work goes to the real talk."""
+    b = _bare(text)
+    if len(b) > 40 or not HELLO.match(b) or NOT_HELLO.search(b):
+        return None
+    return [("director", "أهلا بيك! هاني هنا مع الفريق، الأربعة حاضرين."),
+            ("open", "قلّنا شنوّة نعملو: «حسّن فيديو»، «فيديو بصوت جديد»، «avatar»، ولا اسألنا «شنوّة طوّرتو؟»."),
+            ("measurer", "وأي فكرة نقترحوها ما تتطبّقش كان بـ «✅ موافق» متاعك.")]
+
+
 def discuss(db, text, video=None, step=None, idle=None):
     """He wrote to the team. The four talk it over, each turn saved (and told through step) as it happens.
     video: {"jid","dur","score","sync","lag","pause_ratio"} when he writes from a video's page.
@@ -353,6 +373,13 @@ def discuss(db, text, video=None, step=None, idle=None):
             _turn(db, tid, who, t, vj)
             step(who, t)
         _turn(db, tid, "owner", text, vj)
+        hi = hello(text)
+        if hi:                                   # 3.4.1: a greeting gets its answer at once, no model to wait for
+            for who, t in hi:
+                say(who, t)
+            return talk, []
+        say("director", "وصلني كلامك. نخمّمو فيه مع بعضنا ونرجعولك هنا.")
+        t0 = time.time()
         f = facts(db, video)
         said_numbers = False
         if idle is not None and not idle():
@@ -367,7 +394,7 @@ def discuss(db, text, video=None, step=None, idle=None):
         # 🎬 the director plans
         plan = _timed("director", lambda: DA.ask("You answer only JSON.", DIRECT.replace("{actions}", AG.ACTIONS if video else "")
                       + ("\nVideo given: " + json.dumps(f.get("video", {})) if video else "\nNo video given.")
-                      + "\nDATA:\n" + data, max_tokens=320))
+                      + "\nDATA:\n" + data, max_tokens=220))
         who_plan = "director"
         if plan is None and AG.GEMINI_KEY:
             plan, who_plan = _timed("gemini", lambda: T._gemini([{"text": DIRECT.replace("{actions}", AG.ACTIONS if video else "") + "\nDATA:\n" + data}], 900)), "gemini"
@@ -382,7 +409,7 @@ def discuss(db, text, video=None, step=None, idle=None):
         q = "\nThe director's plan: " + json.dumps({"proposals": props}, ensure_ascii=False) + "\nDATA:\n" + data
         # 🧠 the open agent reviews (when the director is its own model, or when Gemini planned)
         if OA.ready() and (DA.ready() or who_plan == "gemini"):
-            o = _timed("open", lambda: OA.ask("You answer only JSON.", REVIEW.format(who="the open-source agent") + q, max_tokens=180))
+            o = _timed("open", lambda: OA.ask("You answer only JSON.", REVIEW.format(who="the open-source agent") + q, max_tokens=140))
             if o:
                 say("open", str(o.get("say", ""))[:200] or ("متّفق." if o.get("agree") else "بدّلت شويّة."))
                 if o.get("agree") is not True and o.get("proposals") is not None:
@@ -406,7 +433,7 @@ def discuss(db, text, video=None, step=None, idle=None):
         if lines:
             say("measurer", "\n".join(lines))
         # 🎬 the director closes
-        c = _timed("director", lambda: DA.ask("You answer only JSON.", CLOSE + "\nHis words: " + text + "\nTalk: "
+        c = None if time.time() - t0 > 75 else _timed("director", lambda: DA.ask("You answer only JSON.", CLOSE + "\nHis words: " + text + "\nTalk: "
                    + json.dumps(talk[-6:], ensure_ascii=False)[:900] + "\nProposals: "
                    + json.dumps(props, ensure_ascii=False)[:600], max_tokens=110))
         say("director" if DA.ready() or OA.ready() else "team",

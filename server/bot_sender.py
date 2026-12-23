@@ -310,7 +310,10 @@ LIPSYNC_QUALITY = "fast" if os.environ.get("LIPSYNC_QUALITY", "best").strip().lo
 MAX_VIDEO = 40 * 1024 * 1024                          # a video from the app (the chat's limit is the bridge's 15 MB)
 os.environ.setdefault("LIPSYNC_FPS", "25")            # each frame costs CPU: 25 a second is enough for a phone
 os.environ.setdefault("LIPSYNC_MAX_SECONDS", str(LIPSYNC_SEC + 0.3))
-os.environ.setdefault("LIPSYNC_THREADS", str(os.cpu_count() or 2))
+import open_agent as _OA                              # 3.4.1: the CPUs the Space really has, not the machine's
+os.environ.setdefault("LIPSYNC_THREADS", str(_OA.cpus()))
+os.environ.setdefault("NL_THREADS", str(_OA.cpus()))
+print("cpus:", os.cpu_count(), "machine,", _OA.cpus(), "for this server", flush=True)
 KEEP_S = 6 * 3600                                     # finished videos are deleted after six hours
 PER_DAY = 20                                          # videos per person per day
 WORK = Path(tempfile.gettempdir()) / "taswira-engine"
@@ -1356,13 +1359,24 @@ def server_idle() -> bool:
     return not any(j["state"] in ("queued", "working") for j in list(jobs.values()))
 
 
+def watch_idle() -> bool:
+    """3.4.1: the films wait while the team talks too, so the agents' brains get the whole CPU and answer fast."""
+    try:
+        import contractors
+        if contractors.busy():
+            return False
+    except Exception:  # noqa: BLE001
+        pass
+    return server_idle()
+
+
 def start_watcher():
     """👀 the agent watches public-domain films when the server is free (AGENT_WATCH=0 turns it off)."""
     if not LIPSYNC or os.environ.get("AGENT_WATCH", "1") == "0":
         return
     try:
         import watch_learn
-        _watcher["t"] = watch_learn.Watcher(server_idle)
+        _watcher["t"] = watch_learn.Watcher(watch_idle)
         _watcher["t"].start()
         _watcher["state"] = "started"
     except Exception as e:  # noqa: BLE001

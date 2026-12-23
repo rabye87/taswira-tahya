@@ -46,7 +46,7 @@ def _setup():
         path = hf_hub_download(REPO, FILE, local_dir=OA.folder())
         _s["state"] = "loading"
         from llama_cpp import Llama
-        _s["llm"] = Llama(model_path=path, n_ctx=3072, n_threads=max(1, os.cpu_count() or 2), verbose=False)
+        _s["llm"] = Llama(model_path=path, n_ctx=3072, n_threads=OA.cpus(), verbose=False)
         _s["state"] = "ready"
         print("director agent ready:", FILE, flush=True)
     except Exception as e:  # noqa: BLE001
