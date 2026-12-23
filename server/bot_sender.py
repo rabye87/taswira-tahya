@@ -1709,6 +1709,84 @@ def send_report(chat: int, asked: bool = False) -> bool:
         return False
 
 
+# 💾 a copy of the database sent back to the bot is put in place again (owner only). A copy in several parts waits for all
+# of them. Before anything is replaced, the server sends its own copy as it is now, so this can be taken back too.
+db_in: dict = {}                              # uid -> {"stamp", "n", "parts": {i: bytes}, "names": deque, "t"}
+
+
+def db_part(uid: int, doc: dict, caption: str):
+    """Remembers which part is on its way; None when this file isn't a copy of the database."""
+    import brain_report
+    g = brain_report.COPY.fullmatch(doc.get("file_name") or "")
+    if not g:
+        return None
+    n = re.search(r"من (\d+)", caption or "")
+    one = g.group(2) is None
+    w = db_in.get(uid)
+    if not w or w["stamp"] != g.group(1) or one or time.time() - w["t"] > 3600:
+        w = db_in[uid] = {"stamp": g.group(1), "n": 1 if one else 0, "parts": {}, "names": deque(), "t": time.time()}
+    if n and not one:
+        w["n"] = min(200, int(n.group(1)))
+    w["names"].append(1 if one else int(g.group(2)))
+    w["t"] = time.time()
+    return w
+
+
+def db_back(uid: int, cid: int, data: bytes, acts: list):
+    w = db_in.get(uid)
+    if not w or not w["names"]:
+        return
+    w["parts"][w["names"].popleft()] = data
+    if not w["n"]:
+        say(acts, cid, "💾 الجزء وصل. ابعث الأجزاء الأخرين بـ forward كيما هوما (بالكتابة اللي تحتهم).")
+        return
+    left = [i for i in range(1, w["n"] + 1) if i not in w["parts"]]
+    if left:
+        say(acts, cid, "💾 وصل. مازال الأجزاء: " + "، ".join(map(str, left)))
+        return
+    db_in.pop(uid, None)
+    say(acts, cid, "💾 وصلت النسخة كاملة، نثبّتو فيها ونرجّعوها...")
+    threading.Thread(target=db_put_back, args=(cid, b"".join(w["parts"][i] for i in sorted(w["parts"])), w["stamp"]), daemon=True).start()
+
+
+def db_put_back(chat: int, data: bytes, stamp: str):
+    try:
+        import brain_report
+        import lipsync_agent as agent
+        import watch_learn
+        try:
+            files = brain_report.db_check(data)
+        except Exception:  # noqa: BLE001
+            tell(chat, "⚠️ الملف هذا موش نسخة صحيحة من الداتابيز. ما بدّلنا شي.")
+            return
+        while not server_idle():
+            time.sleep(10)
+        db = agent.memory()
+        if db.index():                        # the server isn't empty: its own copy goes out first
+            keep = report_files_dir() / f"before-{int(time.time())}"
+            keep.mkdir(parents=True, exist_ok=True)
+            with db.lock:
+                parts, size = brain_report.db_zip(db.folder, brain_report.now().strftime("%Y-%m-%d"))
+                parts = [Path(shutil.copy(p, keep / p.name)) for p in parts]
+            for i, p in enumerate(parts):
+                cap = f"💾 اللي كان في السرفار قبل الترجيع · {size / 1e6:.1f} MB" + (f" · جزء {i + 1} من {len(parts)}" if len(parts) > 1 else "")
+                outbox.append({"method": "sendDocument", "params": {"chat_id": chat, "document": report_link(p), "caption": cap}})
+        with db.lock:
+            n = brain_report.db_restore(db.folder, files)
+            db.faces.clear()
+        watch_learn.forget()
+        agent.db_push(list(db.index()), "database brought back from Telegram")
+        tell(chat, f"✅ رجعت الداتا متاع {stamp}: {n} وجوه وكل اللي تعلّمو الـ agent.")
+    except Exception as e:  # noqa: BLE001
+        print("[report] not restored:", e, flush=True)
+        tell(chat, "⚠️ ما نجّمتش نرجّع الداتا: " + str(e)[:100])
+
+
+def report_files_dir() -> Path:
+    import brain_report
+    return brain_report.OUT
+
+
 def reporter():
     """Every 10 minutes: once a day after REPORT_HOUR (Tunis time), the report goes to the owner."""
     time.sleep(180)
@@ -2679,6 +2757,7 @@ TXT_HELP = ("🧭 كيفاش:\n"
             "🧠 ابعث فيديو تحكي فيه واكتب معاه «تعلّم»: الـ agent يتعلّم منو\n"
             "📂 كل فيديو يكمل يتحفظ في بلاصة مسكّرة متاعك، ما يتفسخش\n\n"
             "📊 كل ليلة على 9 نبعثلك شنوّة تعلّم الـ agent ونسخة من الداتابيز متاعو\n"
+            "💾 باش ترجّع الداتا: ابعث النسخة (agent-db) هوني بـ forward، كل الأجزاء\n"
             "🎬🧠🤖📏 أربعة agents (المخرج، الـ agent المفتوح، Gemini والقيّاس) يتناقشو على كلامك وعلى كل فيديو\n"
             "💬 احكي معاهم: «/team كلامك» هوني، ولا 🏗️ الفريق في التطبيق، ولا تحت المراحل متاع كل فيديو\n"
             "🏗️ كل نهار يتلاقاو كيف المقاولين ويبعثولك اقتراحات: ما يتطبّق شي بلا «✅ موافق»\n\n"
@@ -2978,6 +3057,13 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         wanted[(uid, "photo")] = time.time()
         return {"file_id": photo["file_id"], "kind": "photo", "uid": uid, "chat": cid}
     doc = m.get("document") or {}
+    if is_owner(uid) and doc.get("file_name"):
+        if (doc.get("file_size") or 0) <= MAX_IN and db_part(uid, doc, m.get("caption") or ""):
+            wanted[(uid, "dbfile")] = time.time()
+            return {"file_id": doc["file_id"], "kind": "dbfile", "uid": uid, "chat": cid}
+        if doc["file_name"].startswith("agent-db-"):
+            say(acts, cid, "⚠️ النسخة هاذي أكبر من 15 MB والجسر ما يهبّطهاش. النسخ الجدد يتقصّو أصغر.")
+            return None
     audio = m.get("voice") or m.get("audio") or (doc if doc.get("mime_type", "").startswith("audio/") else None)
     w = vc_wait.get(uid)
     if (audio or m.get("video") or m.get("video_note")) and w and time.time() - w[1] < 900 and is_owner(uid):
@@ -3062,6 +3148,10 @@ def on_file(uid: int, cid: int, kind: str, data: bytes, acts: list):
         return
     if not data or len(data) > MAX_IN:
         say(acts, cid, "⚠️ ما نجّمتش نهبّط الملف من Telegram. ابعثو مرّة أخرى.")
+        return
+    if kind == "dbfile":
+        if is_owner(uid):
+            db_back(uid, cid, data, acts)
         return
     if kind == "talk":
         lipsync_talk(uid, cid, None, data, acts)
@@ -3215,7 +3305,7 @@ async def hook_file(request: Request, kind: str, uid: int, chat: int, ok: int = 
     check_hook(x_hook_key)
     acts: list = []
     if kind not in ("photo", "voice", "video", "talk", "avphoto", "avvideo", "enhphoto", "enhvid", "learnvid", "capvid",
-                    "vcref", "vcgo"):
+                    "vcref", "vcgo", "dbfile"):
         return {"actions": acts}
     data = await request.body() if ok else b""
     try:

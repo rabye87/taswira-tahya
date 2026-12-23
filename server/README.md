@@ -135,3 +135,8 @@ and the `libegl1 libgles2` packages already in `packages.txt`).
 - Every change, and engine-wide ones (LatentSync timing, CPU mouth, a face that no longer needs the GPU), is written in
   Tunisian Arabic in `global/changelog.json` of the agent's database (pushed with it). The owner sees them on the stages
   page of the job, in the chat while it runs, in the evening report and in /brain.
+
+### 💾 The database in Telegram, both ways
+- Every evening something was learned, the bot sends its owner the whole database (`agent-db-<date>.zip`, in parts of 14 MB).
+- Bringing it back: the owner forwards the parts, with their captions, to the bot. Names inside are checked, the server's
+  present copy is sent first, then the files are put in place. Files the copy doesn't have stay.

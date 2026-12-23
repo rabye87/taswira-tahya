@@ -78,3 +78,10 @@ When you change a file, bump `VERSION` in `sw.js` so phones pick up the new vers
 ## بالكود (Google Colab)
 
 نفس الموديلات البلاش بلا تطبيق، والصوت حتى 30 ثانية في «يحكي بيديه»: [حلّ الكود في Colab](https://colab.research.google.com/github/rabye87/taswira-tahya/blob/main/colab/taswira.ipynb)
+
+## 🧠 اليدين تتعلّم وحدها
+
+الكود (`motion/`) يرسم حركة اليدين على الصوت بلا GPU، وGemini يتفرّج ويسمع ويصلّح، وما يتحفظ كان اللي طلع خير: [حلّ الدرس في Colab](https://colab.research.google.com/github/rabye87/taswira-tahya/blob/main/colab/yetaallem.ipynb)
+
+- `motion/engine.py`: the puppet and the drawing. Movements are data (`KNOBS`, `GESTURES`), never code.
+- `motion/learn.py`: lessons (kept against new, judged with the sound), learning gestures from a real video, the memory (`motion.json`, in the user's Drive).

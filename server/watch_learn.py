@@ -201,6 +201,13 @@ def watched(db=None):
         return _W
 
 
+def forget():
+    """The database on disk was replaced: read it again next time."""
+    global _W
+    with _wlock:
+        _W = None
+
+
 def ML_DB():
     import lipsync_agent
     return lipsync_agent.memory()

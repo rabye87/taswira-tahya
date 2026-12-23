@@ -5,11 +5,13 @@ Every evening (REPORT_HOUR, Tunis time, default 21) the bot sends its owner:
   2. a picture: how many seconds of speech it learned each day of the last week;
   3. a copy of the whole database (zip, split in parts under Telegram's 20 MB), so the database grows in Telegram
      too, next to its main copy on Hugging Face. Only the owner gets it.
-Nothing here learns or changes the database; it only reads it.
+A copy sent back to the bot (forwarded, or picked from the chat) is put in place again by db_restore(): Telegram is
+then enough to bring everything the agent learned to a new or emptied server.
 """
 import io
 import json
 import os
+import re
 import tempfile
 import time
 import zipfile
@@ -23,7 +25,7 @@ except Exception:  # noqa: BLE001
     TZ = None
 
 OUT = Path(tempfile.gettempdir()) / "taswira-report"
-PART = 19 * 1024 * 1024                    # Telegram takes files up to 20 MB by link
+PART = 14 * 1024 * 1024                    # the bridge brings files back up to 15 MB, so every part can come back
 FONT = Path(__file__).resolve().parent / "Cairo-Bold.ttf"
 
 
@@ -156,7 +158,7 @@ def chart(log, path):
 
 
 def db_zip(folder, stamp):
-    """The database folder (faces, index, what was watched) zipped, then cut in parts under 19 MB."""
+    """The database folder (faces, index, what was watched) zipped, then cut in parts of 14 MB."""
     folder = Path(folder)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -176,6 +178,48 @@ def db_zip(folder, stamp):
         p.write_bytes(data[i * PART:(i + 1) * PART])
         parts.append(p)
     return parts, len(data)
+
+
+# ------------------------------------------------------------------ back from Telegram
+COPY = re.compile(r"agent-db-(\d{4}-\d{2}-\d{2})\.zip(?:\.(\d{3}))?")
+KEEP = re.compile(r"index\.json|report\.json|faces/f\d{3,6}/(bank\.npz|meta\.json)|global/[\w-]{1,40}\.(npz|json)|global/avatar/(avatar\.bin|kind\.txt)")
+BIGGEST = 800 * 1024 * 1024
+
+
+def db_check(data):
+    """The files inside a copy of the database: {name: bytes}. Anything that isn't one of the database's own files
+    is refused, so a zip from elsewhere can't write outside it."""
+    out, total = {}, 0
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        for i in z.infolist():
+            if i.is_dir():
+                continue
+            if not KEEP.fullmatch(i.filename):
+                continue
+            total += i.file_size
+            if total > BIGGEST:
+                raise ValueError("too big")
+            b = z.read(i)
+            if i.filename.endswith(".json"):
+                json.loads(b)
+            out[i.filename] = b
+    if "index.json" not in out:
+        raise ValueError("not a copy of the database")
+    return out
+
+
+def db_restore(folder, files):
+    """Puts a checked copy in place, file by file. What is on the server and not in the copy stays."""
+    folder = Path(folder)
+    for name, b in sorted(files.items(), key=lambda f: f[0] == "index.json"):     # the index last: it points at the rest
+        if name == "report.json":                                                 # the evening schedule stays the server's own
+            continue
+        p = folder / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(p.name + ".part")
+        tmp.write_bytes(b)
+        os.replace(tmp, p)
+    return len({n.split("/")[1] for n in files if n.startswith("faces/")})
 
 
 class Schedule:
@@ -209,9 +253,9 @@ class Schedule:
         self.save()
 
     def copy_due(self, size):
-        """A new database copy only when it grew (2% or more) or a week went by: no pile of the same files."""
+        """A new database copy every evening something was learned, or once a week: no pile of the same files."""
         last, t = self.s.get("copy_size", 0), self.s.get("copy_t", 0)
-        return size > last * 1.02 or time.time() - t > 7 * 86400
+        return size != last or time.time() - t > 7 * 86400
 
     def copied(self, size):
         self.s["copy_size"], self.s["copy_t"] = size, time.time()
