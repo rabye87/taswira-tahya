@@ -6,7 +6,10 @@ const VERSION = "3.2.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
-const idData = () => tg()?.initData || (localStorage.getItem("guest") ? "guest:" + localStorage.getItem("guest") : "");
+// 3.3: the owner's own pass (from /app in Rabyebot) arrives in the address's #k=…, is kept, and the address is cleaned
+(() => { const m = location.hash.match(/[#&]k=(\d+\.[0-9a-f]{40})/); if (m) { localStorage.setItem("owner_key", m[1]); history.replaceState(null, "", location.pathname + location.search); } })();
+const idData = () => tg()?.initData || (localStorage.getItem("owner_key") ? "owner:" + localStorage.getItem("owner_key") : "")
+  || (localStorage.getItem("guest") ? "guest:" + localStorage.getItem("guest") : "");
 const hasId = () => !!idData();
 const meNow = () => { try { return JSON.parse(localStorage.getItem("me") || "null") || {}; } catch { return {}; } };
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
@@ -714,7 +717,14 @@ async function mediaEl(rec) {
   return v;
 }
 const ext = rec => rec.kind === "model" ? "glb" : rec.kind === "image" ? "jpg" : /webm/.test(rec.mime) ? "webm" : "mp4";
-const fname = rec => `taswira-${rec.mode}-${new Date(rec.created).toISOString().slice(0, 16).replace(/[:T]/g, "-")}.${ext(rec)}`;
+// 3.3: every saved file says its day, its time (the phone's own clock) and its number: taswira_2026-12-23_01-24_n7.mp4
+function recNum(rec) {
+  const nums = JSON.parse(localStorage.getItem("nums") || "{}");
+  const key = rec.id || rec.created; if (!nums[key]) { const n = +(localStorage.getItem("num_last") || 0) + 1; localStorage.setItem("num_last", n); nums[key] = n; localStorage.setItem("nums", JSON.stringify(nums)); }
+  return nums[key];
+}
+const fname = rec => { const d = new Date(rec.created || Date.now()), z = v => String(v).padStart(2, "0");
+  return `taswira_${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}_n${recNum(rec)}.${ext(rec)}`; };
 
 function renderLog(rec, el) {
   const ol = el.querySelector("ol"); ol.replaceChildren();

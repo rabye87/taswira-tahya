@@ -236,7 +236,7 @@ def work_size(w, h, size="4k"):
 
 
 # ------------------------------------------------------------------ 📷 a photo
-def photo(src, out, size="4k", look="natural", face=0.45, progress=None):
+def photo(src, out, size="4k", look="natural", face=0.45, progress=None, live=None):
     say = progress or (lambda *a: None)
     ensure_models()
     img = cv2.imread(src, cv2.IMREAD_COLOR)
@@ -263,6 +263,11 @@ def photo(src, out, size="4k", look="natural", face=0.45, progress=None):
     rgb = cv2.cvtColor(big, cv2.COLOR_BGR2RGB).astype(np.float32) / 255
     big = cv2.cvtColor((f(rgb) * 255 + 0.5).astype(np.uint8), cv2.COLOR_RGB2BGR)
     cv2.imwrite(out, big, [cv2.IMWRITE_JPEG_QUALITY, 95] if out.lower().endswith((".jpg", ".jpeg")) else [])
+    if live:            # 3.3: before | after on the stages page, the tool seen fixing the face and painting the colours
+        os.makedirs(live, exist_ok=True)
+        before = cv2.resize(cv2.imread(src, cv2.IMREAD_COLOR), (img.shape[1], img.shape[0]), interpolation=cv2.INTER_AREA)
+        _live(live, 0, 1, before, big, W, H, None, 1 if lm is not None else 0, 0.0,
+              _box(lm, img.shape[1], img.shape[0]) if lm is not None else None)
     say("done", 1.0, f"{W}x{H}")
     return {"w": W, "h": H, "face": lm is not None}
 
@@ -345,7 +350,8 @@ def video(src, out, size="4k", look="natural", face=0.42, progress=None, live=No
                 big = cv2.resize(big, (W, H), interpolation=cv2.INTER_AREA)
                 enc.stdin.write(big.tobytes())
                 if live:
-                    _live(live, k, n, raw, big, W, H, gf, fx.runs if fx else 0, time.time() - t0)
+                    _live(live, k, n, raw, big, W, H, gf, fx.runs if fx else 0, time.time() - t0,
+                          _box(lms[k], raw.shape[1], raw.shape[0]) if lms is not None and ok[k] else None)
                 el = time.time() - t0
                 say("render", 0.08 + 0.86 * (k + 1) / n, f"{k + 1}/{n} eta {el / (k + 1) * (n - k - 1):.0f}s")
         finally:
@@ -368,7 +374,17 @@ def video(src, out, size="4k", look="natural", face=0.42, progress=None, live=No
             shutil.rmtree(tmp, ignore_errors=True)
 
 
-def _live(folder, k, n, before, after, W, H, gf=None, runs=0, el=0.0):
+def _box(lm, w, h):
+    """3.3: where the face is, 0..1 of the picture (for the tool that is seen fixing it on the stages page)."""
+    try:
+        p = np.asarray(lm, np.float32)[:, :2]
+        x0, y0 = p.min(0); x1, y1 = p.max(0)
+        return [round(float(np.clip(v, 0, 1)), 3) for v in (x0 / w, y0 / h, x1 / w, y1 / h)]
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _live(folder, k, n, before, after, W, H, gf=None, runs=0, el=0.0, box=None):
     """2.28's live view for this job too: each finished frame, small, before | after (graded as the video will be)."""
     try:
         h = 480
@@ -383,7 +399,7 @@ def _live(folder, k, n, before, after, W, H, gf=None, runs=0, el=0.0):
             f.write(buf.tobytes())
         os.replace(tmp, os.path.join(folder, f"{k:05d}.jpg"))
         with open(tmp, "w") as f:
-            json.dump({"k": k, "n": n, "kind": "enhance", "w": W, "h": H, "face": runs, "t": round(el, 1)}, f)
+            json.dump({"k": k, "n": n, "kind": "enhance", "w": W, "h": H, "face": runs, "t": round(el, 1), "box": box}, f)
         os.replace(tmp, os.path.join(folder, "state.json"))
     except Exception:  # noqa: BLE001  the page is a bonus: the video goes on
         pass

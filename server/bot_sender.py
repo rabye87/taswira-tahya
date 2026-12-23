@@ -155,6 +155,19 @@ def guest_token(gid: str) -> str:
     return gid + "." + hmac.new(_guest_key(), gid.encode(), hashlib.sha256).hexdigest()[:32]
 
 
+def owner_pass(oid: int) -> str:
+    """3.3: the owner's own pass for the app in any browser (outside Telegram): sent only to his Telegram chat."""
+    k = hashlib.sha256(b"taswira-owner:" + BOT_TOKEN.encode()).digest()
+    return f"{oid}." + hmac.new(k, str(oid).encode(), hashlib.sha256).hexdigest()[:40]
+
+
+def owner_uid(tok: str) -> int:
+    oid, _, _ = (tok or "").partition(".")
+    if oid.isdigit() and int(oid) in OWNER_IDS and hmac.compare_digest(tok, owner_pass(int(oid))):
+        return int(oid)
+    raise HTTPException(401, "bad owner pass")
+
+
 def guest_uid(tok: str) -> int:
     """A person using the app outside Telegram: a signed random id the server gave that phone. Negative numbers, so it
     can never be taken for a Telegram account (the owner's or anyone's)."""
@@ -219,6 +232,8 @@ def check_request(request: Request, init_data: str) -> int:
         raise HTTPException(403, "wrong origin")
     if not BOT_TOKEN:
         raise HTTPException(503, "BOT_TOKEN secret is not set")
+    if (init_data or "").startswith("owner:"):
+        return owner_uid(init_data[6:])
     if (init_data or "").startswith("guest:"):
         if not PUBLIC or ALLOWED_USERS:
             raise HTTPException(403, "not allowed")
@@ -494,7 +509,7 @@ def run_enhance(job: dict) -> Path:
                 job["now_pct"] = stage == "render"
             st.set(key, title, (text + (" · " + note if note and stage != "render" else "")).strip(" ·"))
     if photo:
-        r = E.photo(str(src), str(out), size=size, look=look, progress=progress)
+        r = E.photo(str(src), str(out), size=size, look=look, progress=progress, live=str(d / "stages" / "live"))
         st.set("done", "✨ التصويرة حاضرة", f"{r['w']}x{r['h']}" + (" · الوجه تصلّح" if r["face"] else ""), state="done")
     else:
         most = min(ENH_SEC, limits(job["user"])["enh_sec"] * (2 if size != "4k" else 1))
@@ -1115,6 +1130,8 @@ def worker():
             if not is_owner(job["user"]) and job.get("kind") in ("lipsync", "lipsync_fix", "talk", None):
                 step(job, "🏷️ نزيدو العلامة الصغيرة «AI»")
                 mark_ai(job)                                     # 3.2: other people's talking videos say they are AI
+            if is_owner(job["user"]) and not job.get("tg"):     # 3.3: the owner's videos always reach his chat
+                job["tg"], job["chat"] = True, job.get("chat") or job["user"]
             if job.get("tg"):
                 step(job, "📤 نبعثلك التصويرة" if job.get("photo") else "📤 نبعثلك الفيديو")
                 queue_video(job)
@@ -2323,6 +2340,12 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         return None
     if text.startswith("/help"):
         say(acts, cid, (TXT_HELP if is_owner(uid) else TXT_PUBLIC).format(sec=sec), app_button())
+        return None
+    if is_owner(uid) and (text.startswith("/app") or text in ("🔑", "التطبيق برا", "التطبيق برّا")):
+        url = APP_URL.split("#")[0] + "#k=" + owner_pass(uid)        # in the fragment: never sent to any server
+        say(acts, cid, "🔑 هذا الرابط متاعك انت وحدك: حلّو في Chrome ولا أي متصفّح، والتطبيق يعرفك كمولى برّا Telegram زادة "
+                       "(الفريق، الحدود متاعك، وكل فيديو يوصلك هوني). ما تبعثوش لحد.",
+            {"inline_keyboard": [[{"text": "🔑 حلّ التطبيق", "url": url}]]})
         return None
     if is_owner(uid) and (text.startswith("/brain") or text in ("🧠", "شنوة تعلمت", "شنوّة تعلّمت")):
         threading.Thread(target=brain, args=(cid,), daemon=True).start()

@@ -7,7 +7,8 @@ const base = () => ((localStorage.getItem("bot_url") || "").trim() || DEFAULT_BO
 const okUrl = u => /^https:\/\//.test(u) || /^http:\/\/localhost(:\d+)?$/.test(u);
 const tgData = () => window.Telegram?.WebApp?.platform && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp.initData || "" : "";
 // inside Telegram: Telegram's signed data. Anywhere else: the server's guest pass for this phone (no account, no name)
-const initData = () => tgData() || (localStorage.getItem("guest") ? "guest:" + localStorage.getItem("guest") : "")
+const initData = () => tgData() || (localStorage.getItem("owner_key") ? "owner:" + localStorage.getItem("owner_key") : "")
+  || (localStorage.getItem("guest") ? "guest:" + localStorage.getItem("guest") : "")
   || (location.hostname === "localhost" ? localStorage.getItem("dev_init_data") || "" : ""); // tests only
 export async function ensureId() {
   if (initData()) return true;
@@ -24,6 +25,7 @@ export const hasId = () => !!initData();
 export async function me() {
   try {
     const r = await fetch(base() + "/me", { headers: { "X-Init-Data": initData() }, cache: "no-store", signal: AbortSignal.timeout(30000) });
+    if (r.status === 401 && localStorage.getItem("owner_key") && !tgData()) { localStorage.removeItem("owner_key"); return null; }
     if (r.status === 401 && localStorage.getItem("guest")) { localStorage.removeItem("guest"); return null; }
     if (!r.ok) return null;
     const j = await r.json(); localStorage.setItem("me", JSON.stringify(j)); return j;

@@ -129,6 +129,11 @@ def _env(move=False, gain=None, preview=0, live=None):
     e.update(NL_DIR=DIR, NL_FL=os.path.join(L.MODELS, "face_landmarker.task"), NL_FF=L.FF,
              NL_THREADS=str(L.THREADS), MOVE="1" if move else "0", NL_PIX="yuv444p", PYTHONPATH=HERE + os.pathsep + e.get("PYTHONPATH", ""),
              NL_LEARN=_learn_file(), NL_LIVE=live or "")
+    try:
+        import gpu_draw                                        # 3.3: the faces drawn on the owner's free GPU Space
+        e["NL_GPU"] = "1" if gpu_draw.wanted() else "0"
+    except Exception:  # noqa: BLE001
+        e["NL_GPU"] = "0"
     return e
 
 
@@ -262,6 +267,21 @@ def make(video, voice, out, tmp, progress=None, note=None, dur=None, gain=None, 
             chat(f"رسمنا {k} تصويرة من {n} ({k / FPS:.1f} ثانية من الفيديو) في {_dur(s)}. "
                  f"الرسم الكامل {_times(dr)}، وحركة الوجه تحسبت {_times(fr)} برك، و{md} تصويرة تعملت من جيرانها"
                  + (f"، و{sk} تصويرة سكات خلّيناها كيف هي" if sk else "") + ".")
+            return
+        m = re.match(r"GPU_PREP (\d+) frames", line)
+        if m:       # 3.3: the faces go to the GPU
+            tell("⚡ نرسمو الوجه على الـ GPU (أسرع برشا)")
+            chat(f"حضّرنا {m.group(1)} تصويرة، وتوّا يترسمو على الـ GPU متاعك: هاذي أسرع برشا من الـ CPU.")
+            say("render", 0.2)
+            return
+        m = re.match(r"GPU (\d+)/(\d+) frames", line)
+        if m:
+            k, n = int(m.group(1)), int(m.group(2))
+            say("render", 0.2 + 0.4 * k / max(n, 1), f"GPU {k}/{n}")
+            return
+        if line.startswith("GPU off"):
+            tell("🖥️ الـ GPU موش متوفّر توّا: نكمّلو بالـ CPU")
+            chat("الـ GPU ما جاوبش (يمكن دقايق النهار كملو)، نكمّلو الرسم بالـ CPU.")
             return
         m = re.match(r"PLAN (\d+) to draw, (\d+) made", line)
         if m:
