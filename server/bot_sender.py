@@ -1853,7 +1853,15 @@ def team_answer(uid: int, n: int, yes: int):
 def team_view(video: Optional[str] = None):
     import contractors
     import lipsync_agent as agent
-    return JSONResponse(contractors.chat_state(agent.memory(), video), headers={"Cache-Control": "no-store"})
+    d = contractors.chat_state(agent.memory(), video)
+    # 3.4: what the engine learned and changed on its own, so the chat bar can remind him of the progress
+    try:
+        import self_tune
+        d["progress"] = [{"t": e.get("t", 0), "text": e["text"]} for e in self_tune.recent(agent.memory(), n=12)
+                         if e.get("text")]
+    except Exception:  # noqa: BLE001
+        d["progress"] = []
+    return JSONResponse(d, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/team/chat")

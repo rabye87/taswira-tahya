@@ -171,6 +171,12 @@
   </section>
 
   <div class="dock" id="dock">
+    <!-- 3.4 the chat bar: talk to the agents from any screen -->
+    <div class="chatbar hidden" id="chatBar">
+      <button class="cb-av" id="cbOpen" aria-label="افتح الشات مع الفريق"><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg><span class="badge hidden" id="cbNew"></span></button>
+      <input id="cbSay" maxlength="600" enterkeyhint="send" autocomplete="off" placeholder="احكي مع الفريق: شنوّة نعملو؟">
+      <button class="cb-send" id="cbSend" aria-label="ابعث"><svg class="ico" aria-hidden="true"><use href="#i-send"/></svg></button>
+    </div>
     <div class="go-wrap"><button class="btn" id="go" disabled>ابدا</button><small id="goHint"></small></div>
     <nav class="tabbar" aria-label="القائمة">
       <button class="tab on" id="tabHome"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg><span>الرئيسية</span></button>
@@ -205,6 +211,14 @@
     <h2><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg> الفريق <button class="iconbtn x" data-close aria-label="سكّر"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></h2>
     <p class="small muted">أربعة agents يخدمو على محرّك الإنتاج والمونتاج. قلّهم شنوّة يعملو ولا يزيدو: يتناقشو قدّامك، وما يتبدّل شي بلا «موافق» متاعك.</p>
     <div class="roster" id="tRoster"></div>
+    <div class="tprog hidden" id="tProg"></div>
+    <div class="tchips" id="tChips">
+      <button class="chip" data-q="prog"><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg> شنوّة طوّرتو؟</button>
+      <button class="chip" data-q="enh"><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg> حسّن فيديو</button>
+      <button class="chip" data-q="sync"><svg class="ico" aria-hidden="true"><use href="#i-lips"/></svg> فيديو بصوت جديد</button>
+      <button class="chip" data-q="avatar"><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg> الـ avatar متاعي</button>
+      <button class="chip" data-q="mine"><svg class="ico" aria-hidden="true"><use href="#i-folder"/></svg> خدماتي</button>
+    </div>
     <div class="talk" id="tTalk"></div>
     <p class="small typing" id="tTyping"></p>
     <div class="row teamauto"><span class="small muted" id="tNext"></span><button class="btn sm ghost" id="tMeet"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg> جلسة توّا</button></div>

@@ -2,7 +2,7 @@
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 
-const VERSION = "3.3.1";
+const VERSION = "3.4.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
@@ -1023,7 +1023,62 @@ const TWHO = { owner: "👤 انت", director: "🎬 المخرج", open: "🧠 
 const TST = { waiting: "⏳ يستنّى كلمتك", yes: "✅ وافقت", no: "❌ رفضت" };
 const tesc = x => String(x ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 let teamT = null, teamSig = "", teamSent = 0;
-function teamUI() { $("openTeam").classList.toggle("hidden", !(vaultOn() && meNow().owner)); }   // the team is the owner's
+function teamUI() {                                    // the team is the owner's
+  const on = vaultOn() && !!meNow().owner;
+  $("openTeam").classList.toggle("hidden", !on);
+  $("chatBar").classList.toggle("hidden", !on); document.body.classList.toggle("has-chat", on);
+  if (on && !teamUI.peeked) { teamUI.peeked = true; peekTeam(); }
+}
+// 3.4: what the engine changed on its own since he last looked: a badge on the chat bar, a card in the chat
+const seenAt = () => +(localStorage.getItem("team_seen") || 0);
+function progNew(d) { return (d.progress || []).filter(e => e.t > seenAt()); }
+function renderProg(d, force) {
+  const all = d.progress || [], fresh = progNew(d), el = $("tProg");
+  const show = fresh.length ? fresh.slice(-6) : force ? all.slice(-5) : [];
+  el.classList.toggle("hidden", !show.length && !force);
+  const when = t => new Date(t * 1000).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  el.innerHTML = `<h3>${fresh.length ? `📈 ${fresh.length} حاجات جديدة طوّروها من آخر مرّة` : "📈 آخر حاجات طوّروها"}</h3>` + (show.length
+    ? `<ul>${show.slice().reverse().map(e => `<li>${e.t > seenAt() ? '<span class="new">جديد</span>' : ""}${tesc(e.text)}<small>${when(e.t)}</small></li>`).join("")}</ul>`
+    : `<p class="small muted">مازالو ما بدّلو حتى شي وحدهم. كل فيديو تعملو يتعلّمو منو.</p>`);
+  const b = $("cbNew"); b.textContent = fresh.length; b.classList.toggle("hidden", !fresh.length);
+}
+function markSeen(d) {                                  // he has seen them now: the badge goes, the card keeps its «جديد» until next time
+  const t = Math.max(0, ...(d.progress || []).map(e => e.t)); if (t > seenAt()) localStorage.setItem("team_seen", String(t));
+  $("cbNew").classList.add("hidden");
+}
+async function peekTeam() {                             // one quiet look when the app opens, for the badge
+  try {
+    const r = await fetch(botUrl() + "/team/chat", { headers: mineH(), cache: "no-store", signal: AbortSignal.timeout(20000) });
+    if (r.ok) renderProg(await r.json(), false);
+  } catch {}
+}
+// 3.4: the chat bar makes the work easier: short asks open the right tool at once, everything else goes to the team
+const INTENTS = [                                       // matched on the text without its vowel marks (حسّن = حسن)
+  { re: /^(حسن|4k|تلوين|لون|watermark|واترمارك|فسخ)/i, go: () => { setMode("enh"); toast("✨ حطّ التصويرة ولا الفيديو، واختار كيفاش، واضغط «ابدا»"); } },
+  { re: /^(avatar|أفاتار|افاتار|الافاتار|الأفاتار)/i, go: () => { setMode("avatar"); toast("🧑 الـ avatar متاعك: ابعث صوت برك وهو يحكي بيه"); } },
+  { re: /^(lip|ليب|فيديو يحكي|ركب الصوت|صوت جديد|فيديو بصوت)/i, go: () => { setMode("sync"); toast("👄 حطّ الفيديو والصوت واضغط «ابدا»"); } },
+  { re: /^(تصويرة تحكي|صورة تحكي|يحكي)$/i, go: () => { setMode("talk"); toast("🗣️ حطّ التصويرة والصوت واضغط «ابدا»"); } },
+  { re: /^(خدماتي|فيديوهاتي|فيديواتي|فيديوات|الفيديوهات)$/i, go: () => openHist() },
+];
+const PROG_RE = /^(شنو+ة?|شنية|اش|آش|وريني|قلي)?\s*(طور|تعلم|عملتو|زدتو|الجديد|جديد|التطور|التقدم)/i;
+const bare = t => t.replace(/[\u064B-\u0652\u0640]/g, "").replace(/[؟?!.،]+$/g, "").trim();
+function chatIntent(text) {
+  const t = bare(text);
+  if (t.length <= 30) for (const it of INTENTS) if (it.re.test(t)) { closeAll().then(it.go); haptic("success"); return true; }
+  if (t.length <= 40 && PROG_RE.test(t)) { openTeamSheet(true); return true; }
+  return false;
+}
+function closeAll() {
+  return new Promise(res => {
+    const step = () => { if (!stack.length) return res(); addEventListener("popstate", () => setTimeout(step, 0), { once: true }); history.back(); };
+    step();
+  });
+}
+function openTeamSheet(prog) {
+  if (!$("teamSheet").classList.contains("open")) openSheet("teamSheet");
+  teamSig = ""; teamProg = !!prog; loadTeam();
+}
+let teamProg = false;
 function renderTeam(d) {
   $("tRoster").innerHTML = (d.team || []).map(a => `<div class="who ${a.on ? "" : "off"}"><b>${tesc(a.icon)} ${tesc(a.name)}<span class="dot"></span></b>` +
     `<small>${tesc(a.job)}</small><small>🧩 ${tesc(a.brain)}</small></div>`).join("");
@@ -1042,6 +1097,7 @@ function renderTeam(d) {
     (p.state === "waiting" ? `<div class="row"><button class="btn sm" data-n="${p.n}" data-y="1">${ico("check")} موافق</button><button class="btn sm ghost" data-n="${p.n}" data-y="0">${ico("x")} لا</button></div>`
       : `<div class="why">${TST[p.state] || ""}</div>`) + `</div>`).join("");
   $("tProps").querySelectorAll("button").forEach(b => b.onclick = () => teamAnswer(b.dataset.n, b.dataset.y, b));
+  renderProg(d, teamProg); markSeen(d);
 }
 async function loadTeam() {
   clearTimeout(teamT);
@@ -1065,10 +1121,27 @@ async function teamAnswer(n, y, b) {
 $("openTeam").onclick = () => {
   haptic();
   if (!vaultOn()) { toast("🏗️ الفريق يخدم كي يكون التطبيق محلول من Rabyebot وسرفارك مركّب"); return; }
-  openSheet("teamSheet"); teamSig = ""; loadTeam();
+  openTeamSheet(false);
 };
+$("cbOpen").onclick = () => { haptic(); openTeamSheet(!$("cbNew").classList.contains("hidden")); };
+async function cbGo() {
+  const text = $("cbSay").value.trim();
+  if (!text) { $("cbOpen").click(); return; }
+  if (chatIntent(text)) { $("cbSay").value = ""; return; }
+  openTeamSheet(false); $("tSay").value = text; $("cbSay").value = ""; $("tSend").click();
+}
+$("cbSend").onclick = () => { haptic(); cbGo(); };
+$("cbSay").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); cbGo(); } });
+$("tChips").querySelectorAll("[data-q]").forEach(b => b.onclick = () => {
+  haptic(); const q = b.dataset.q;
+  if (q === "prog") { teamProg = true; teamSig = ""; loadTeam(); return; }
+  closeAll().then(() => {
+    if (q === "mine") openHist(); else { setMode(q); toast(q === "avatar" ? "🧑 ابعث صوت برك والـ avatar يحكي بيه" : "حطّ الملفات واضغط «ابدا»"); }
+  });
+});
 $("tSend").onclick = async () => {
   const text = $("tSay").value.trim(); if (!text) return;
+  if (chatIntent(text)) { $("tSay").value = ""; return; }
   $("tSend").disabled = true; haptic();
   const fd = new FormData(); fd.append("init_data", idData()); fd.append("text", text);
   try {
