@@ -400,7 +400,7 @@ def video(src, out, size="4k", look="natural", face=0.42, progress=None, live=No
         cube = write_cube(grade_fn(p, look), os.path.join(tmp, "grade.cube"))
         # 📦 a bitrate that keeps it under 50 MB with the voice
         has_audio = bool(v.get("audio"))
-        vbr = int(min(40e6 if size == "4k" else 24e6, (TG_MAX * 8 / max(dur, 1)) - (192e3 if has_audio else 0)) * 0.94)
+        vbr = int(min({"4k": 40e6, "2k": 16e6}.get(size, 10e6), (TG_MAX * 8 / max(dur, 1)) - (192e3 if has_audio else 0)) * 0.94)   # 3.8.1: 2K at 16 Mb/s (YouTube's own 1440p rate), a lighter file
         silent = os.path.join(tmp, "silent.mp4")
         enc = subprocess.Popen([L.FF, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}",
                                 "-r", f"{fps}", "-i", "-", "-vf", f"lut3d=file={cube}:interp=tetrahedral,cas=strength=0.25",

@@ -142,10 +142,28 @@ export async function status(id) {
   if (!r.ok) throw Object.assign(new Error(WHY[r.status] || s?.detail || "HTTP " + r.status), { status: r.status });
   return s;
 }
+// 3.8.1: a big video comes in pieces of 4 MB, each tried up to 3 times (one long download could break half way,
+// and then it started again from zero, forever)
 export async function video(id) {
-  const r = await fetch(`${base()}/render/${id}/video`, { headers: H() });
-  if (!r.ok) throw new Error("ما نجمناش نجيبو الفيديو من سرفارك");
-  return r.blob();
+  const url = `${base()}/render/${id}/video`, PART = 4 << 20, parts = [];
+  let type = "";
+  for (let at = 0; at < 2e9; at += PART) {
+    let r, err;
+    for (let t = 0; t < 3; t++) {
+      try {
+        r = await fetch(url, { headers: { ...H(), Range: `bytes=${at}-${at + PART - 1}` }, cache: "no-store" });
+        if (r.status === 416 && at > 0) return new Blob(parts, { type });   // past the end: it was exactly a whole number of parts
+        if (!r.ok) throw new Error("ما نجمناش نجيبو الفيديو من سرفارك (" + r.status + ")");
+        const b = await r.blob(); type = type || r.headers.get("content-type") || b.type;
+        if (r.status !== 206) return new Blob([b], { type });            // the server sent it whole
+        parts.push(b);
+        if (b.size < PART) return new Blob(parts, { type });
+        err = null; break;
+      } catch (e) { err = e; await new Promise(res => setTimeout(res, 1500 * (t + 1))); }
+    }
+    if (err) throw err;
+  }
+  return new Blob(parts, { type });
 }
 export const base_ = base;
 export const cancel = id => fetch(`${base()}/render/${id}`, { method: "DELETE", headers: H() }).catch(() => {});
