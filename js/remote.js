@@ -28,6 +28,27 @@ export const PROVIDERS = {
     { space: "KwaiVGI/LivePortrait", label: "LivePortrait (الأصلي)", ep: "/gpu_wrapped_execute_video", flags: true,
       legacy: f => [handle_file(f.img), { video: handle_file(f.video), subtitles: null }, true, true, true], pick: d => d[0] },
   ],
+  // 4.0 the photo talks with its hands: photo + voice, the whole body follows the speech
+  hands: [
+    { space: "multimodalart/ltx2-audio-to-video", label: "يحكي بيديه (LTX-2)", ep: "/generate",
+      legacy: (f, s) => [handle_file(f.img), handle_file(f.audio), s.prompt, "", s.video_duration, -1], pick: d => d[0] },
+  ],
+  // 4.0 the photo moves: photo + a movement in words
+  move: [
+    { space: "zerogpu-aoti/wan2-2-fp8da-aoti-faster", label: "تحريك (Wan 2.2)", ep: "/generate_video",
+      set: { steps: 4, randomize_seed: true },
+      legacy: (f, s) => ({ input_image: handle_file(f.img), prompt: s.prompt, steps: 4, duration_seconds: s.duration_seconds, randomize_seed: true }), pick: d => d[0] },
+    // end_image stays empty: with the same photo there, the video would come back to where it started
+    { space: "Upsampler/wan-2-2-14b-image-to-video", label: "تحريك (Wan 2.2، نسخة ثانية)", ep: "/generate_video",
+      set: { steps: 4, randomize_seed: true, end_image: null },
+      legacy: (f, s) => ({ input_image: handle_file(f.img), prompt: s.prompt, steps: 4, duration_seconds: s.duration_seconds, randomize_seed: true }), pick: d => d[0] },
+  ],
+  // 4.0 the photo copies a whole body, hands and fingers included
+  body: [
+    { space: "alexnasa/Wan2.2-Animate-ZEROGPU", label: "حركة البدن (Wan Animate)", ep: "/animate_scene",
+      set: { rc_str: "Pose Retarget", resolution_choice: "Low Res" },
+      legacy: (f, s) => [{ video: handle_file(f.video), subtitles: null }, s.max_duration_s, handle_file(f.img), "Pose Retarget", "Low Res"], pick: d => d[0] },
+  ],
   "3d": [
     { space: "tencent/Hunyuan3D-2", label: "3D (Hunyuan3D-2)", ep: "/generation_all",
       set: { caption: null, steps: 30, guidance_scale: 5, seed: 1234, octree_resolution: 256, check_box_rembg: true, num_chunks: 8000, randomize_seed: true },
@@ -40,7 +61,7 @@ export const PROVIDERS = {
 // build the call from the Space's own list of inputs
 export function buildArgs(p, files, info) {
   const params = info?.parameters;
-  if (!params?.length) return p.legacy(files);
+  if (!params?.length) return p.legacy(files, p.set || {});
   const out = [], named = {};
   let allNamed = true;
   for (const prm of params) {
@@ -100,7 +121,17 @@ export async function runOne(p, files, { token, onStage = () => {}, signal } = {
     },
   }), CONNECT_MS, "الموديل ما فاقش (connect timeout)");
   // each call closes its connection when done: open ones pile up during a long job and block new calls
-  try { return await runOnApp(app, p, files, { onStage, signal }); }
+  // a Space that refuses at once can close the call before we start listening: the client then only says "404: Not Found".
+  // Ask again to hear the real reason; when it keeps doing it, the free quota is what refuses that fast.
+  try {
+    for (let i = 0; ; i++) {
+      try { return await runOnApp(app, p, files, { onStage, signal }); }
+      catch (e) {
+        if (!/^404: Not Found$/.test(errText(e))) throw e;
+        if (i >= 2) throw new Error("refused at once, most likely the free GPU quota");
+      }
+    }
+  }
   finally { try { app.close(); } catch {} }
 }
 
@@ -152,8 +183,9 @@ async function runOnApp(app, p, files, { onStage, signal }) {
 
 // run(mode, files, opts) -> first Space of the mode that works
 export async function run(mode, files, opts = {}) {
-  const list = PROVIDERS[mode], onStage = opts.onStage || (() => {});
-  let lastErr;
+  // opts.set: this job's own values (the movement in words, the length), on top of the Space's
+  const list = PROVIDERS[mode].map(p => opts.set ? { ...p, set: { ...p.set, ...opts.set } } : p), onStage = opts.onStage || (() => {});
+  let lastErr, quotaErr;
   for (let i = 0; i < list.length; i++) {
     try {
       onStage({ kind: "connect", label: list[i].label, try: i + 1, of: list.length });
@@ -164,11 +196,14 @@ export async function run(mode, files, opts = {}) {
       if (e?.cancelled || opts.signal?.aborted) throw new Cancelled();
       lastErr = e;
       const m = errText(e);
+      if (isQuota(m)) quotaErr = e;
       console.warn(list[i].space, "failed:", m);
       if (isNetwork(m) && !navigator.onLine) throw e;
       if (i < list.length - 1) onStage({ kind: "fallback", from: list[i].label, to: list[i + 1].label, reason: m });
     }
   }
+  // the quota is the useful reason, even when the last Space only dropped the line
+  if (quotaErr && isNetwork(errText(lastErr))) throw quotaErr;
   throw lastErr || new Error("ما خدم حتى موديل");
 }
 

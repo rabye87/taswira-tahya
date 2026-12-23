@@ -1,8 +1,9 @@
 // تصويرة تحيا — main app
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
+import { MOVES, movePrompt, HANDS_PROMPT } from "./js/moves.js";
 
-const VERSION = "3.8.2";
+const VERSION = "4.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
@@ -29,14 +30,21 @@ addEventListener("unhandledrejection", e => logErr("promise", e.reason?.message 
 
 // ---------------- modes ----------------
 const MODES = {
+  hands: { ic: "hand", e: "👐", name: "يحكي بيديه", sub: "بصوتك، ويديه يتحرّكو", needs: ["img", "audio"], remote: true, kind: "video", tag: "جديد",
+           tip: "الشخص يحكي بصوتك ويديه وبدنو يتحرّكو مع الكلام. خير تصويرة: من الوسط لفوق واليدين يبانو. ياخذ أول 5 ثواني من الصوت." },
+  move:  { ic: "play", e: "🎬", name: "حرّك تصويرة", sub: "اختار الحركة، بلا صوت", needs: ["img"], remote: true, kind: "video", tag: "جديد",
+           tip: "التصويرة تولّي فيديو: يسلّم، يصفّق، يمشي، ولا المنظر يتحرّك. لحركة اليدين، خير تصويرة اليدين يبانو فيها." },
+  body:  { ic: "body", e: "🕺", name: "يقلّد البدن", sub: "البدن واليدين كيف الفيديو", needs: ["img", "video"], remote: true, kind: "video", tag: "جديد",
+           vid: "فيديو الحركة", vidHint: "شخص واحد، بدنو ويديه يبانو",
+           tip: "التصويرة تعاود حركة البدن واليدين متاع الفيديو. ياخذ أول 5 ثواني (بلا مفتاح Hugging Face: ثانيتين). خلّي التصويرة والفيديو مصوّرين من نفس البعد." },
   talk:  { ic: "talk", e: "🗣️", name: "يحكي", sub: "تصويرة + صوت ← فيديو طبيعي", needs: ["img", "audio"], remote: true, kind: "video",
            tip: "الشخص يحكي بصوتك بحركة طبيعية (راس، عينين، يدين). ياخذ أول 5 ثواني من الصوت. يلزمو إنترنت." },
   lite:  { ic: "bolt", e: "⚡", name: "يحكي خفيف", sub: "على التلفون، في ثواني", needs: ["img", "audio"], remote: false, kind: "video", tag: "بلا إنترنت",
            tip: "يخدم كامل على تلفونك: يلقى الوجه ويحرّك الفم والعينين والراس مع صوتك. أسرع وبلا إنترنت، أما الحركة أبسط من «يحكي»." },
-  sync:  { ic: "lips", e: "👄", name: "يحكي فيديو", sub: "فيديو + صوت ← lip-sync", needs: ["video", "audio"], remote: true, kind: "video",
+  sync:  { ic: "lips", e: "👄", name: "يحكي فيديو", sub: "الفم يمشي مع صوت جديد", needs: ["video", "audio"], remote: true, kind: "video",
            vid: "فيديو حقيقي لشخص", vidHint: "وجهو يبان، يحكي، حتى دقيقة",
            tip: "الحركة حقيقية من الفيديو، والموديل يبدّل الفم برك باش يحكي بالصوت الجديد. مع سرفارك: كل شكل فم يترسم مرّة وحدة، وكي يكون موجود في الفيديو ياخذ فمّك الحقيقي (حتى دقيقة صوت، والدقيقة تكمل في دقايق) والفيديو يجيك في Telegram. كل ما يكون الفيديو فيه كلام أكثر، يطلع أحسن. يلزمو إنترنت." },
-  mimic: { ic: "mirror", e: "🎭", name: "يقلّد", sub: "تصويرة + فيديو حركة", needs: ["img", "video"], remote: true, kind: "video",
+  mimic: { ic: "mirror", e: "🎭", name: "يقلّد الوجه", sub: "الراس والوجه كيف الفيديو", needs: ["img", "video"], remote: true, kind: "video",
            vid: "فيديو وجه يتحرّك", vidHint: "صوّر روحك، 3 لـ 10 ثواني",
            tip: "التصويرة تعاود نفس حركات الوجه اللي في الفيديو. كل ما الفيديو أوضح، الحركة أطبع. يلزمو إنترنت." },
   enh:   { ic: "spark", e: "✨", name: "حسّن 4K", sub: "تصويرة ولا فيديو ← 4K صافي", needs: ["video"], remote: true, kind: "video",
@@ -51,6 +59,14 @@ const MODES = {
   "3d":  { ic: "cube", e: "🧊", name: "3D", sub: "تصويرة ← موديل تدوّرو بصبعك", needs: ["img"], remote: true, kind: "model", wide: true,
            tip: "يعمل موديل 3D (.glb) من تصويرة. يخدم خير مع حاجة وحدها وخلفية بسيطة. يلزمو إنترنت." },
 };
+// 4.0: the tools in three short lists instead of one long one
+const GROUPS = {
+  photo: { name: "تصويرة", ic: "image", modes: ["hands", "move", "body", "talk", "mimic", "avatar", "enh", "lite", "3d"] },
+  video: { name: "فيديو", ic: "film", modes: ["sync", "cap", "enh"] },
+  sound: { name: "صوت", ic: "mic", modes: ["voice"], owner: true },
+};
+const groupOf = m => Object.keys(GROUPS).find(g => GROUPS[g].modes.includes(m)) || "photo";
+let group = "photo";
 const NEED_NAME = { img: "تصويرة", audio: "صوت", video: "فيديو", avatar: "الـ avatar" };
 // 3.0: one set of line icons (the sprite in index.html) instead of emoji in the app's own chrome
 const ico = (n, c = "") => `<svg class="ico${c ? " " + c : ""}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
@@ -132,16 +148,37 @@ $("avFile").onchange = async () => {
 setLook(look); setSize(esize);
 
 function buildModes() {
-  $("modes").innerHTML = Object.entries(MODES).map(([k, m]) =>
-    `<button class="mode${m.wide ? " wide" : ""}" data-m="${k}">${m.tag ? `<span class="tag">${m.tag}</span>` : ""}
+  $("groups").innerHTML = Object.entries(GROUPS).map(([k, g]) => `<button data-g="${k}" role="tab">${ico(g.ic)} ${g.name}</button>`).join("");
+  $("groups").querySelectorAll("button").forEach(b => b.onclick = () => {
+    haptic(); const g = b.dataset.g; if (g === group) return;
+    group = g;
+    setMode(GROUPS[g].modes.includes(lastIn[g]) ? lastIn[g] : GROUPS[g].modes[0]);
+  });
+  $("modes").innerHTML = [...new Set(Object.values(GROUPS).flatMap(g => g.modes))].map(k => [k, MODES[k]]).map(([k, m]) =>
+    `<button class="mode" data-m="${k}">${m.tag ? `<span class="tag">${m.tag}</span>` : ""}
       <span class="e">${ico(m.ic)}</span><b>${m.name}</b><small>${m.sub}</small></button>`).join("");
-  $("modes").querySelectorAll(".mode").forEach(b => b.onclick = () => { haptic(); setMode(b.dataset.m); });
+  $("modes").querySelectorAll(".mode").forEach(b => b.onclick = () => { haptic(); setMode(b.dataset.m); $("needTitle").scrollIntoView({ behavior: "smooth", block: "center" }); });
 }
+const lastIn = {};
+const tokHintText = $("tokHintTxt").textContent;
+// 🎬 the movement of the photo, and its length
+let mvKey = localStorage.getItem("move_key") in MOVES ? localStorage.getItem("move_key") : "wave", mvSec = localStorage.getItem("move_sec") === "5" ? 5 : 3;
+$("moveChips").innerHTML = Object.entries(MOVES).map(([k, m]) => `<button class="chip" data-k="${k}">${ico(m.ic)} ${m.name}</button>`).join("");
+function setMove(k) { mvKey = k; localStorage.setItem("move_key", k); document.querySelectorAll("#moveChips .chip").forEach(b => { b.classList.toggle("on", b.dataset.k === k); b.setAttribute("aria-pressed", b.dataset.k === k); }); }
+function setMoveSec(n) { mvSec = n; localStorage.setItem("move_sec", n); document.querySelectorAll("#moveSec button").forEach(b => b.classList.toggle("on", +b.dataset.n === n)); }
+document.querySelectorAll("#moveChips .chip").forEach(b => b.onclick = () => { haptic(); setMove(b.dataset.k); });
+document.querySelectorAll("#moveSec button").forEach(b => b.onclick = () => { haptic(); setMoveSec(+b.dataset.n); });
+setMove(mvKey); setMoveSec(mvSec);
 
 function setMode(m) {
   mode = m; localStorage.setItem("mode", m);
   const M = MODES[m];
-  document.querySelectorAll(".mode").forEach(x => x.classList.toggle("on", x.dataset.m === m));
+  if (!GROUPS[group].modes.includes(m)) group = groupOf(m);   // «حسّن» is in two lists: stay in the one on screen
+  lastIn[group] = m;
+  document.querySelectorAll("#groups button").forEach(b => { const on = b.dataset.g === group; b.classList.toggle("on", on); b.setAttribute("aria-selected", on);
+    b.classList.toggle("hidden", !!GROUPS[b.dataset.g].owner && !meNow().owner); });
+  document.querySelectorAll(".mode").forEach(x => { x.classList.toggle("on", x.dataset.m === m); x.classList.toggle("hidden", !GROUPS[group].modes.includes(x.dataset.m)); });
+  $("moveCard").classList.toggle("hidden", m !== "move");
   $("imgCard").classList.toggle("hidden", !M.needs.includes("img"));
   $("vidCard").classList.toggle("hidden", !M.needs.includes("video"));
   $("audioCard").classList.toggle("hidden", !M.needs.includes("audio"));
@@ -151,7 +188,6 @@ function setMode(m) {
   const own = !!meNow().owner; $("wmSeg").classList.toggle("hidden", m !== "enh" || !own); $("wmNote").classList.toggle("hidden", m !== "enh" || !own);
   $("avCard").classList.toggle("hidden", m !== "avatar");
   const ownV = !!meNow().owner;
-  document.querySelector('.mode[data-m="voice"]')?.classList.toggle("hidden", !ownV);
   $("vrefCard").classList.toggle("hidden", m !== "voice" || !ownV);
   $("vcSeg").classList.toggle("hidden", !(ownV && (m === "sync" || m === "avatar" || m === "talk")));
   if (m === "voice") vrefUI();
@@ -159,9 +195,12 @@ function setMode(m) {
   $("vid").accept = m === "enh" ? "video/*,image/*" : "video/*";
   if (!files.video) { const t = $("pickVid").querySelector("span:last-child"); if (t) t.textContent = m === "enh" ? "اضغط واختار تصويرة ولا فيديو" : "اضغط واختار فيديو"; }
   if (m !== "enh" && files.video && /^image\//.test(files.video.type || "")) { files.video = null; $("pickVid").classList.remove("has"); $("pickVid").innerHTML = `<span class="ic">${ico("plus")}</span><span>اضغط واختار فيديو</span>`; }
+  $("tokHintTxt").textContent = m === "hands" ? "«يحكي بيديه» يحجز قريب 3 دقايق GPU، وبلا مفتاح عندك دقيقتين برك في النهار. حطّ مفتاح Hugging Face (بلاش) باش يخدم." : tokHintText;
   $("tokHint").classList.toggle("hidden", !M.remote || m === "enh" || m === "cap" || m === "voice" || m === "avatar" || !!localStorage.getItem("hf_token"));
   $("vidLbl").innerHTML = M.vid ? `${ico("film")} ${M.vid} <span class="muted">${vidHint(m)}</span>` : "";
   $("imgLbl").innerHTML = m === "3d" ? `${ico("image")} تصويرة حاجة <span class="muted">حاجة وحدها، خلفية بسيطة</span>`
+    : m === "move" ? `${ico("image")} التصويرة <span class="muted">شخص ولا منظر</span>`
+    : m === "hands" || m === "body" ? `${ico("image")} تصويرة شخص <span class="muted">البدن واليدين يبانو</span>`
     : `${ico("image")} تصويرة شخص <span class="muted">الوجه يبان مليح وقدّام</span>`;   // 3.8.1: 3D takes a thing, not a face
   $("modeTip").textContent = M.tip;
   refresh();
@@ -203,7 +242,7 @@ $("vid").onchange = async e => {
   }
   const info = await videoInfo(f);
   if (f.size > 60e6) toast("⚠️ الفيديو كبير برشا (" + Math.round(f.size / 1e6) + " MB). قصّو لـ 10 ثواني باش يتبعث أسرع.");
-  else if (info.duration > 15 && (mode === "sync" || mode === "mimic")) toast("⚠️ الفيديو " + Math.round(info.duration) + " ثانية. الموديلات تخدم خير بـ 3 لـ 10 ثواني.");
+  else if (info.duration > 15 && (mode === "sync" || mode === "mimic" || mode === "body")) toast("⚠️ الفيديو " + Math.round(info.duration) + " ثانية. الموديلات تخدم خير بـ 3 لـ 10 ثواني.");
   files.video = f; showPick($("pickVid"), URL.createObjectURL(f), "video"); haptic(); refresh();
 };
 $("audBtn").onclick = () => $("aud").click();
@@ -216,6 +255,7 @@ async function setAudio(blob) {
   files.audio = new File([wav], "voice.wav", { type: "audio/wav" });
   $("audPrev").src = URL.createObjectURL(files.audio); $("audPrev").classList.remove("hidden");
   $("audInfo").textContent = fmtSec(duration) + (cut ? " (قصّيتو لـ 30 ث)" : "");
+  if (mode === "hands" && duration > 5) toast("ℹ️ «يحكي بيديه» ياخذ أول 5 ثواني.");
   if (mode === "talk" && duration > 5) toast("ℹ️ «يحكي» ياخذ أول 5 ثواني. «يحكي خفيف» ياخذ حتى 30.");
   haptic(); refresh();
 }
@@ -305,6 +345,13 @@ async function enqueue() {
   for (const k of M.needs) job.files[k] = files[k];
   job.thumb = files.img ? await thumbOf(files.img, "img") : files.video ? await thumbOf(files.video, /^image\//.test(files.video.type || "") ? "img" : "video") : null;
   if ((mode === "sync" || mode === "talk") && myv === "1" && meNow().owner && meNow().voice) job.myvoice = true;
+  if (mode === "move") job.set = { prompt: movePrompt(mvKey, $("moveText").value.slice(0, 200)), duration_seconds: mvSec };
+  if (mode === "body") job.set = { max_duration_s: Math.max(2, Math.min(localStorage.getItem("hf_token") ? 5 : 2, Math.floor((await videoInfo(files.video)).duration || 2))) };
+  if (mode === "hands") {   // the model makes 5 seconds at most: send it that much voice, so the sound and the picture end together
+    const cut = await toWav(files.audio, 5);
+    job.files.audio = new File([cut.wav], "voice.wav", { type: "audio/wav" });
+    job.set = { prompt: HANDS_PROMPT, video_duration: Math.max(1, Math.min(5, Math.ceil(cut.duration * 2) / 2)) };
+  }
   if (mode === "cap") { job.style = cstyle; job.zoom = czoom === "1"; job.title = $("capTitle").value.trim().slice(0, 60); }
   if (mode === "enh") { job.look = look; job.size = esize; if (ewm && meNow().owner && !/^image\//.test(files.video?.type || "")) job.wm = ewm; }
   await db.put("jobs", job);
@@ -524,7 +571,7 @@ async function runJob(job) {
     } else {
       if (fg()) progStep(0);
       const eta = {};
-      const out = await remote.run(job.mode, job.files, { token, signal: ac.signal, onStage: s => {
+      const out = await remote.run(job.mode, job.files, { token, set: job.set, signal: ac.signal, onStage: s => {
         if (s.label && fg()) $("pWho").textContent = s.label;
         const idx = { connect: 0, waking: 0, down: 0, fallback: 0, upload: 1, queue: 2, work: 3, fetch: 4 }[s.kind];
         if (fg()) { if (idx != null) progStep(idx); $("pMsg").textContent = stageText(s, eta);
@@ -913,7 +960,7 @@ async function showResult(rec) {
   renderCands(rec, $("rCands"), $("rMedia"), v => { current = v; });
   renderLog(rec, $("rLog"));
   $("rWarn").textContent = (rec.warn || []).join(" "); $("rWarn").classList.toggle("hidden", !rec.warn?.length);
-  if (el.play) el.play().catch(() => {});
+  if (el.play) el.play()?.catch(() => {});
   $("result").classList.remove("hidden"); $("form").classList.add("hidden"); $("dock").classList.add("hidden");
   tgNote(rec, $("rTgNote"));
   $("rBot").classList.toggle("hidden", !botReady(rec));
@@ -983,7 +1030,7 @@ async function openViewer(id) {
   renderLog(r, $("vLog"));
   $("vBot").classList.toggle("hidden", !botReady(r));
   $("vCap").classList.toggle("hidden", !(r.caps && r.srvId)); $("vCapEdit").classList.add("hidden");
-  openSheet("viewSheet"); if (el.play) el.play().catch(() => {});
+  openSheet("viewSheet"); if (el.play) el.play()?.catch(() => {});
 }
 $("vSave").onclick = () => saveRec(viewing);
 // ✍️ 3.5: correct the words of a captions video: drawn again on the server with the same times (quick, no new hearing)
@@ -1141,7 +1188,7 @@ const tesc = x => String(x ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": 
 let teamT = null, teamSig = "", teamSent = 0;
 function teamUI() {                                    // the team is the owner's
   const on = vaultOn() && !!meNow().owner;
-  document.querySelector('.mode[data-m="voice"]')?.classList.toggle("hidden", !meNow().owner);
+  document.querySelector('#groups [data-g="sound"]')?.classList.toggle("hidden", !meNow().owner);
   if (!meNow().owner && mode === "voice") setMode("sync");
   $("openTeam").classList.toggle("hidden", !on);
   $("chatBar").classList.toggle("hidden", !on); document.body.classList.toggle("has-chat", on);
@@ -1522,18 +1569,5 @@ $("guideGo").onclick = () => {
 addEventListener("online", () => { if (!hasId()) connect(); });
 start();
 
-// ---------------- 3.0: shortcuts and the tab bar ----------------
-// the shortcuts on top start the common jobs in one tap: they pick the mode and open what it needs first
-document.querySelectorAll("#hero .sc").forEach(b => b.onclick = () => {
-  haptic();
-  const k = b.dataset.sc;
-  if (k === "hist") return openHist();
-  if (k === "rec") { if (!MODES[mode].needs.includes("audio")) setMode("sync"); $("audioCard").scrollIntoView({ behavior: "smooth", block: "center" }); return $("recBtn").click(); }
-  setMode(k);
-  if (k === "avatar") { if (!AV.blob) { $("avCard").scrollIntoView({ behavior: "smooth", block: "center" }); return $("avFile").click(); }
-    $("audioCard").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
-  const first = MODES[k].needs.find(n => !files[n]);
-  document.querySelector(first === "video" ? "#vidCard" : first === "img" ? "#imgCard" : "#audioCard")?.scrollIntoView({ behavior: "smooth", block: "center" });
-  if (first === "video") $("vid").click(); else if (first === "img") $("img").click();
-});
+// ---------------- the tab bar ----------------
 $("tabHome").onclick = () => { haptic(); window.scrollTo({ top: 0, behavior: "smooth" }); };

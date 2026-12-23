@@ -414,3 +414,27 @@ body.has-chat .toast{bottom:calc(206px + var(--safe-b))}
 .capedit{display:flex;flex-direction:column;gap:10px;margin:10px 0;padding:12px;border-radius:var(--r2);background:var(--card2)}
 .capedit textarea{width:100%;min-height:120px;resize:vertical;border:1px solid var(--line2);border-radius:12px;background:var(--bg2);padding:10px 12px;line-height:1.9;direction:rtl}
 #capCard input{width:100%;border:1px solid var(--line2);border-radius:12px;background:var(--bg2);padding:10px 12px;direction:rtl}
+
+/* 4.0: the tools in three short lists, two per row; the files right under them; the options last */
+.hero{margin:4px 0 12px}
+.hero h2{font-size:23px;margin:8px 2px 0}
+.groups{display:flex;gap:4px;background:var(--card);border-radius:24px;padding:4px;margin-bottom:12px}
+.groups button{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;border-radius:20px;font-weight:600;color:var(--hint)}
+.groups button.on{background:var(--accs);color:var(--acc2)}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:12px 8px;padding-top:6px}
+.mode,.mode:has(.tag){grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:10px;padding:11px;min-height:72px;align-content:center;border:1px solid transparent}
+.mode,.mode:first-child,.mode:last-child{border-radius:var(--r2)}
+.mode::after{display:none}
+.mode.on{border:1px solid var(--acc)}
+.mode .e{width:36px;height:36px;align-self:center}
+.mode b{font-size:14.5px;align-self:end}
+.mode small{font-size:12px;align-self:start}
+.mode .tag{position:absolute;grid-area:auto;top:-9px;left:10px;margin:0;background:var(--acc);color:var(--ink);line-height:1.7}
+.mchips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.mchips .chip{display:flex;align-items:center;gap:6px;min-height:42px;padding:0 14px;border-radius:21px;border:1px solid var(--line2);font-size:14px;font-weight:600}
+.mchips .chip .ico{width:17px;height:17px;color:var(--hint)}
+.mchips .chip.on{background:var(--accs);border-color:var(--acc);color:var(--acc2)}
+.mchips .chip.on .ico{color:var(--acc)}
+#moveText{width:100%;padding:11px 14px;border-radius:12px;border:1px solid var(--line2);background:transparent;margin-bottom:12px}
+#moveCard .seg{margin:0;background:var(--bg2);grid-template-columns:1fr 1fr}
+.groups button:focus-visible,.mode:focus-visible,.chip:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
