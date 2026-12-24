@@ -1,5 +1,5 @@
 {
- "commit": "5a7ac83949e79475247862d89f24538a572599be",
+ "commit": "75c1ccdd9df911984e82960ee9ba7ff84343177b",
  "files": {
   "motion/engine.py": "f5c73a3a7aa41450a5baceede746eac7d50377b4df3a028837f1c6b113bab2b9",
   "motion/learn.py": "7aeab8b729304daa6aa0cc0a3387bda475d6a283c2718ab5957d5dc18e9b3fdf",
@@ -7,7 +7,7 @@
   "server/Cairo-Bold.ttf": "cad8564334938a5867e2b8200e9b882067811bc09e26314f2d3aa95ccfe54015",
   "server/OPENVOICE_LICENSE.txt": "bb3541f421e6273d3a3e3dd5bdba2bd3b79a3c2eadca65cde9c62c2467903ac0",
   "server/agents_team.py": "7dc9d8372efa96f5e186df6f907caaf04a215c313770fd5c79587521b7fe49e5",
-  "server/bot_sender.py": "38bd0bedf7318be8cf6e65f0e43b228f900278c2ab5b2e9529abb4ca26998976",
+  "server/bot_sender.py": "2ee765107de02071a7424da4a4c18482ccca6c0fd7ab262388b76a7f1b23b3c2",
   "server/brain_report.py": "c4e5e523e2c8a354f70b40eca0c6f45e1c576fd485ccc682e57516b94dc17744",
   "server/captions.py": "2396a10087b72f99b0500dc93058df78a5a750e0490ed2d5ae9a36b4e197b984",
   "server/coach.py": "d45f8f5ff9eb5528a658d4fcab47ea2fbbfac6e146c53d3e9588e593421783a9",
@@ -43,6 +43,7 @@
   "server/ov_transforms.py": "5b34769dfb6e3a3f49a1163ce8d9aad93a29f8fed68b88b2905b10ccc4157c20",
   "server/pool.json": "4f79e37268d308c43bf25a25da7392e6481a081a2e431e5658f7e6b233a4dc6a",
   "server/reader.py": "8dcc65c9ec9b119225d802a9b234ccf8f8420f09361ffc5feb3cb45cbabc68f6",
+  "server/remake.py": "3ddd71094095ae3988cf72c7f05da21a4409d4e6babd304dda9b641f5b6cfd1a",
   "server/self_tune.py": "95410fb174c5aa6e6a76004d67010ef8b778654797e08ea3bbae1dea058025cd",
   "server/shelf.py": "ba82b2b48708ae2e4940a218f096ddf969c152e0acfb1e8a10a3a0321473043d",
   "server/studio.py": "e7e4a140d1a9da8b9178a7179a7eff15b307b60be2d6a5781e40cfbe2772456a",
