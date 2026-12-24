@@ -1390,5 +1390,10 @@ $("pjTwin").onclick = async () => { const id = await (await PJ()).twin(pj.id); i
 $("pjDel").onclick = async () => { if (!(await ask(`نمسحو «${$("pjTitle").textContent}»؟ ما يرجعش.`))) return; await (await PJ()).remove(pj.id); closeSheet(); renderProjects(); toast("تمسح"); };
 $("toCopy").onclick = () => { haptic(); $("copyFile").click(); };
 $("copyFile").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; toast("نحلّو الفيديو..."); try { await (await PJ()).pass({ what: "copy", file: f }); location.href = "studio.html#in"; } catch (x) { logErr("copy", x?.message || x); toast("التلفون ما عندوش بلاصة كافية للفيديو هذا"); } };
-renderProjects(); addEventListener("pageshow", e => { if (e.persisted) renderProjects(); });
+// what the app learned from the person: said on the home page, seen and taken out in its sheet
+const TS = () => import("./js/taste.js"), things = n => n === 1 ? "حاجة" : n === 2 ? "زوز حوايج" : n < 11 ? n + " حوايج" : n + " حاجة";
+async function renderLearnt() { const T = await TS(); await T.wake(); const n = T.count(); $("toLearn").classList.toggle("hidden", !n); $("learnN").textContent = things(n); $("sLearnN").textContent = n ? things(n) : "مازال"; $("learnClear").classList.toggle("hidden", !n); }
+$("toLearn").onclick = $("sMine").onclick = async () => { haptic(); await (await TS()).show($("learnList"), renderLearnt); openSheet("learnSheet"); };
+$("learnClear").onclick = async () => { if (!(await ask("ننساو كل شي تعلّمناه عليك؟ ما يرجعش."))) return; const T = await TS(); await T.clear(); await T.show($("learnList"), renderLearnt); renderLearnt(); toast("نسينا الكل"); };
+renderProjects(); renderLearnt(); addEventListener("pageshow", e => { if (e.persisted) { renderProjects(); renderLearnt(); } });
 window.appReady?.();

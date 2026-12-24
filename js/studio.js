@@ -510,7 +510,7 @@ async function mend(ops, mine, out) {
 // 5.9 the finished video has its own screen (js/ready.js): in the phone at once, in the chat when the app is open inside Telegram; the reviewer answers there
 let fin = null;
 function done(v) {
-  closeAi(); fin = Ready.show({ blob: v, ratio: RATIOS[P.ratio], name: `taswira-${new Date().toISOString().slice(0, 16).replace(/\D/g, "")}.mp4`, caption: "✅ الفيديو متاعك · تصويرة تحيا", sub: `${fmt(total()).replace(/\.\d$/, "")} · ${(v.size / 1e6).toFixed(1)} MB`, more: [["ارجع للمونتاج", f => f.close()]], onClose: () => { fin = null; look2?.abort(); } });
+  try { Remix.finished(desk); } catch (e) { console.warn(e); } closeAi(); fin = Ready.show({ blob: v, ratio: RATIOS[P.ratio], name: `taswira-${new Date().toISOString().slice(0, 16).replace(/\D/g, "")}.mp4`, caption: "✅ الفيديو متاعك · تصويرة تحيا", sub: `${fmt(total()).replace(/\.\d$/, "")} · ${(v.size / 1e6).toFixed(1)} MB`, more: [["ارجع للمونتاج", f => f.close()]], onClose: () => { fin = null; look2?.abort(); } });
 }
 const by4 = A => { const by = new Set((P.credits || []).filter(c => [...P.clips, ...P.over].some(x => x.m === c.m)).map(c => c.t)); if (by.size) A.log("", "فيه حاجات من مكتبات مجانية تطلب ذكر صاحبها. حطّ هذا في الوصف: " + [...by].join(" · ")); };
 const little = (cl, s) => { const m = media.get(cl.m), n = m?.thumbs.length; return n ? m.thumbs[clamp(Math.floor(s / (m.dur || 1) * n), 0, n - 1)] : m?.img || null; };
@@ -975,7 +975,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) { sto
 addEventListener("keydown", e => { if (/INPUT|TEXTAREA/.test(e.target.tagName)) return; if (e.code === "Space") { e.preventDefault(); playing ? stop() : start(); } if (e.ctrlKey && e.key === "z") step(undoS, redoS); if (e.key === "Delete" && sel && !busy) { const f = find(sel); if (f) edit(() => { P[f.k].splice(f.i, 1); sel = null; }); } });
 (async () => {
   // what is to be opened: a video that was just chosen on the home page, one of the projects, a new one, else the last one
-  const q = new URLSearchParams(location.search), go = location.hash, clean = () => history.replaceState(null, "", location.pathname), got = /^#in/.test(go) ? await Proj.passed() : null, bot = q.get("open") === "copy" && q.get("v"); if (/^#(copy|films|new|in|p=)/.test(go) || q.get("open")) clean();
+  const q = new URLSearchParams(location.search), go = location.hash, clean = () => history.replaceState(null, "", location.pathname + (/tgWebApp/.test(go) ? go : "")), got = /^#in/.test(go) ? await Proj.passed() : null, bot = q.get("open") === "copy" && q.get("v"); if (/^#(copy|films|new|in|p=)/.test(go) || q.get("open")) clean();
   try { const l = await Proj.list(), id = got || bot || /^#(new|copy|films)/.test(go) ? "" : go.match(/^#p=(\w+)/)?.[1] || (sessionStorage.getItem("studio_in") ? "" : await Proj.last()) || l[0]?.id; if (!id || !(await openProject(id))) changed(); Proj.tidy([...media.keys()]).catch(() => {}); } catch (e) { console.warn(e); changed(); }
   if (P.brief && !P.brief.end) { ag.dot(true); ag.open(); ag.log("", `البرومت «${P.brief.title || ""}» وقف في النصّ. نكمّلو؟`); ag.buttons([["كمّل", () => brief(P.brief.text, P.brief)], ["لا، خلّيه هكا", (b, r) => { r.remove(); delete P.brief; save(); }, true]]); }
   appDb.persist(); fromHome().catch(() => {}); if (got?.what === "copy" && got.file) Remix.begin(desk, got.file); else if (/^#films/.test(go)) Desk.shelfOf(desk); if (bot) Desk.fromBot(desk, () => S.sent(bot)); if (P.jobs.length) watch(); document.fonts?.ready.then(paint);

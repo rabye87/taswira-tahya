@@ -91,6 +91,7 @@
     </section>
     <section class="hidden" id="outbox"><h2 id="outboxT">يخدمو توّا</h2><div class="card" id="jobs"></div><p class="small muted" id="outboxHint"></p></section>
     <section class="hidden" id="myProj"><h2>مشاريعي</h2><div class="projs" id="projs"></div></section>
+    <button class="learnt hidden" id="toLearn"><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg><span><b>تعلّمنا عليك <i id="learnN"></i></b><small>نستعملوهم وحدنا في الفيديو الجاي</small></span><svg class="ico go" aria-hidden="true"><use href="#i-chev"/></svg></button>
     <section id="modes"></section>
   </main>
 
@@ -319,6 +320,14 @@
     </div>
   </div></div>
 
+  <!-- what the app learned from the person (js/taste.js) -->
+  <div class="sheet" id="learnSheet"><div class="panel">
+    <div class="grab"></div>
+    <h2><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg> شنوّة تعلّمنا عليك <button class="iconbtn x" data-close aria-label="سكّر"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></h2>
+    <div id="learnList"></div>
+    <button class="btn ghost sm hidden" id="learnClear"><svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg> انسى الكل</button>
+  </div></div>
+
   <!-- settings -->
   <div class="sheet" id="guideSheet"><div class="panel">
     <div class="grab"></div>
@@ -349,6 +358,7 @@
       <button class="pill" id="installBtn">ثبّت</button>
     </div>
     <p class="small muted" id="sLimits"></p>
+    <button class="kv" id="sMine"><span>شنوّة تعلّمنا عليك</span><span id="sLearnN">—</span></button>
     <div class="kv"><span>البلاصة المستعملة</span><span id="sUse" dir="ltr">—</span></div>
     <div class="kv"><span>عدد اللي عملتهم</span><span id="sCount">—</span></div>
     <label class="kv"><span>نزّل الفيديو وحدو كي يكمل</span><input type="checkbox" id="autoSave"></label>

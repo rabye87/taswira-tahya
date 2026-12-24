@@ -162,8 +162,8 @@ export function current(d) { const P = d.P(), v = P.clips.filter(c => d.media.ge
 export const copyThis = (d, m) => { const v = m || current(d); return v ? copy(d, v.blob.name ? v.blob : new File([v.blob], v.name || "فيديو", { type: v.blob.type }), "") : pick(d); };
 // 5.8 opened from the bot, on the video that was just sent there: it is fetched and copied, nothing to choose
 export async function fromBot(d, get) {
-  d.openAi(); d.ag.wait(true); d.ag.step("نجيبو في الفيديو اللي بعثتو لـ Rabyebot"); const f = await get().catch(() => null); d.ag.wait(false); if (f && !d.isBusy()) return copy(d, f);
-  d.log("", "الفيديو اللي بعثتو ما عادش في السرفار. اختارو من تليفونك ونقلّدو."); d.ag.buttons([["اختار الفيديو", () => pick(d)]]);
+  const w = document.createElement("div"); w.id = "coming"; w.innerHTML = "<i></i><b>نجيبو الفيديو متاعك...</b><p>بعثتو لـ Rabyebot، ثواني ويتحلّ هوني.</p>"; w.setAttribute("role", "status"); d.stage.append(w); document.body.classList.add("coming"); const f = await get().catch(() => null); w.remove(); document.body.classList.remove("coming"); if (f && !d.isBusy()) return copy(d, f);
+  d.openAi(); d.log("", "الفيديو اللي بعثتو ما عادش في السرفار. اختارو من تليفونك ونقلّدو."); d.ag.buttons([["اختار الفيديو", () => pick(d)]]);
 }
 // orders about films: true = done here
 export function heard(d, text) {

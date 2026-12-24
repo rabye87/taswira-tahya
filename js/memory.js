@@ -68,12 +68,9 @@ export function about(text) {
   if (/^(?:قلي )?(?:شنوه|شنوا|اش|شني) (?:اللي )?(?:عملت|عملتلي|عملنا|بدلت|خدمت|زدت|طلبت|طلبت منك|قلتلك|قلت لك)(?: (?:توا|قبل|اليوم|الكل|في الفيديو))*$|^وين وصلنا$/.test(k)) return { what: "done" }; return null;
 }
 export function forget(of) { const k = plain(of).split(" ").filter(x => x.length > 2 && !/^(ديما|نحب|خلي)$/.test(x)), hit = facts().filter(f => { const t = plain(f.t); return k.length && k.every(x => t.includes(x.replace(/^ال/, "").slice(0, 4))); }); hit.forEach(f => drop(f.t)); return hit; }
-// the list, with an ✕ on each one
-export function card(ag) {
-  const l = facts(); if (!l.length) { ag.log("", "مازلت ما حفظت شي عليك. قلّي مثلاً: «ديما الكتابة صفرا»، «ما تزيدش موسيقى أبدا»، «اسمي ...»."); return; } const box = document.createElement("div"), h = document.createElement("b"); box.className = "brief mem"; h.textContent = "هذا اللي نتفكّرو عليك"; box.append(h);
-  for (const f of l) { const p = document.createElement("p"), t = document.createElement("span"), b = document.createElement("button"); t.textContent = f.t; b.type = "button"; b.textContent = "✕"; b.setAttribute("aria-label", `انسى ${f.t}`); b.onclick = () => { drop(f.t); p.remove(); if (!box.querySelector("p")) { box.remove(); ag.log("", "نسيتهم الكل."); } }; p.append(t, b); box.append(p); } ag.put(box);
-}
-export function wipe(ag) { const l = clear(); ag.log("", l.length ? "نسيت كل شي حفظتو عليك." : "ما كنت حافظ شي."); if (l.length) ag.buttons([["لا، رجّعهم", (b, r) => { r.remove(); back(l); ag.log("", "رجّعتهم."); }, true]]); }
+// the list of all that was learned, with an ✕ on each thing (js/taste.js)
+export async function card(ag) { const T = await import("./taste.js"), box = document.createElement("div"); box.className = "brief mem"; ag.put(box); await T.show(box); }
+export async function wipe(ag) { const T = await import("./taste.js"), n = T.count(), was = await T.clear(); clear(); ag.log("", n ? "نسينا كل شي تعلّمناه عليك." : "ما كنّا حافظين شي."); if (n) ag.buttons([["لا، رجّعهم", (b, r) => { r.remove(); T.back(was); ag.log("", "رجّعناهم."); }, true]]); }
 export function saved(ag, f) { ag.log("", `حفظتها: «${f.t}». نتفكّرها في كل مرّة.`); }
 // what is remembered shapes what is added, unless this very order says otherwise
 export function shape(ops, said, P) {

@@ -2,7 +2,8 @@
 // it plays and when it is made (js/retouch.js). A project keeps only what the person changed: P.words[video][line] = { to: "..." } or { off: true }.
 // Reading goes on by itself in small steps, the lines that were changed first; whoever listens is told what is there already.
 import { scan, words } from "./remix.js";
-import { change, closely, trace } from "./retouch.js";
+import { change, closely, poseAt, spot as spotOf, trace } from "./retouch.js";
+import { need, ready } from "./letters.js";
 import { reel } from "./eye.js";
 import * as Read from "./read.js";
 import * as Proj from "./projects.js";
@@ -64,7 +65,7 @@ export function ask(m, ids) { const w = team.get(m.id); if (!w) return; for (con
 export async function settle(p, media, on = () => {}, off = () => false) {
   for (const id of Object.keys(p.words || {})) {
     const m = media.get(id), ids = Object.keys(p.words[id]); if (!m || !ids.length || !p.clips.some(c => c.m === id)) continue; if (!team.has(id)) await load([id]); if (!lines(id)) { const go = start(m); while (!lines(id) && team.get(id)?.state !== "bad") { on("نقراو الكتابة", team.get(id)?.p || 0); await Promise.race([go, wait(400)]); if (off()) return; } }
-    ask(m, ids); const w = team.get(id), left = () => ids.filter(k => { const q = w?.by.get(k); return q?.look && (!q.keys || w.now?.has(q)); }).length, all = left(); while (left()) { on("نتبّعو الكلام الجديد في الفيديو", 1 - (left() - (w.part || 0) * Math.min(left(), 6)) / Math.max(1, all)); if (!w.going) ask(m, ids); await wait(250); if (off() || w.ctl.signal.aborted) return; }
+    await Promise.all(ids.map(k => need(p.words[id][k].f))); ask(m, ids); const w = team.get(id), left = () => ids.filter(k => { const q = w?.by.get(k); return q?.look && (!q.keys || w.now?.has(q)); }).length, all = left(); while (left()) { on("نتبّعو الكلام الجديد في الفيديو", 1 - (left() - (w.part || 0) * Math.min(left(), 6)) / Math.max(1, all)); if (!w.going) ask(m, ids); await wait(250); if (off() || w.ctl.signal.aborted) return; }
   }
 }
 
@@ -74,10 +75,12 @@ let slow = 1, costs = 0;                          // while it plays the picture 
 // f: the picture (a video, a canvas); its second in the file; ch: what was changed in this video; W, H: how big it will be shown -> the picture with the new words
 export function on(f, m, ch, sec, W, H, { out = false, playing = false } = {}) {
   const w = team.get(m.id); if (!w?.read?.lines) return f; const t = sec - (w.read.first || 0), l = [];
-  for (const id in ch) { const q0 = w.by.get(id); if (!q0) continue; const q = !w.now?.has(q0) && q0.keys?.length ? q0 : w.rough.get(q0); if (!q?.look?.size || t < q.keys[0][0] - .1 || t > q.keys.at(-1)[0] + .15) continue; l.push([q, ch[id].off ? "" : ch[id].to || ""]); }
+  for (const id in ch) { const q0 = w.by.get(id); if (!q0) continue; const q = !w.now?.has(q0) && q0.keys?.length ? q0 : w.rough.get(q0); if (!q?.look?.size || t < q.keys[0][0] - .1 || t > q.keys.at(-1)[0] + .15) continue; l.push([q, ch[id].off ? "" : ch[id].to || "", ch[id]]); if (ch[id].f && !ready(ch[id].f)) need(ch[id].f).then(ok => { if (ok) { tell(w, { done: [] }); w.done = null; } }); }
   if (!l.length) return f; const fw = f.videoWidth || f.width, fh = f.videoHeight || f.height, k = Math.min(1, Math.max(W / fw, H / fh)) * (playing ? slow : 1), cw = Math.max(2, Math.round(fw * k)), chh = Math.max(2, Math.round(fh * k)), [c, g] = two[out ? 1 : 0]; if (c.width !== cw || c.height !== chh) { c.width = cw; c.height = chh; }
   const t0 = performance.now(); g.drawImage(f, 0, 0, cw, chh); try { change(g, cw, chh, t, l); } catch (e) { console.warn(e); } if (playing) { costs = costs * .8 + (performance.now() - t0) * .2; if (costs > 26 && slow > .45) { slow = Math.max(.42, slow * .8); costs = 14; } } return c;
 }
 // where a line is at a second of the file, in parts of the picture: { x, y, w, h, a } or null
 export function place(id, k, sec) { const w = team.get(id), q = w?.by.get(k); if (!q) return null; const t = sec - (w.read.first || 0), K = q.keys?.length && !w.now?.has(q) ? q.keys : null; if (t < (K ? K[0][0] : q.t0) - .04 || t > (K ? K.at(-1)[0] : q.t1) + .06) return null; let i = K ? K.findIndex(x => x[0] > t) : -1; if (!K) return { ...q.box }; if (i < 0) i = K.length; const a = K[Math.max(0, i - 1)], b = K[i] || a, f = a === b ? 0 : Math.min(1, Math.max(0, (t - a[0]) / (b[0] - a[0]))), v = n => a[n] + (b[n] - a[n]) * f; return { x: q.box.x + v(1), y: q.box.y + v(2), w: q.box.w * v(3), h: q.box.h * v(3), a: q.box.a }; }
+// where the new words of a changed line are at a second of the file
+export function spot(id, k, sec, v) { const w = team.get(id), q0 = w?.by.get(k), q = q0 && (!w.now?.has(q0) && q0.keys?.length ? q0 : w.rough.get(q0)); if (!q?.look?.size || !v?.to) return null; const p = poseAt(q, sec - (w.read.first || 0)); return p && p.o > .2 ? spotOf(q, v.to, w.read.w / w.read.h, v, p) : null; }
 export const rest = (id, k) => { const w = team.get(id), q = w?.by.get(k); return q ? r2(q.t + (w.read.first || 0) + .005) : 0; };
