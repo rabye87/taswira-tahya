@@ -6,7 +6,9 @@ import { plain } from "./library.js";
 const MOVE_W = [["dance", /رقص|شطح/], ["clap", /صفق|تصفيق/], ["wave", /سلم|يوشر|باي/], ["gest", /يشرح/], ["near", /قرب|زوم/], ["far", /بعد الكاميرا|تبعد/], ["side", /جنب/], ["turn", /يدور|راسو/]];
 // words -> { say, do }. loose: nobody to ask, so any sign will do; else only short and plain orders
 export function order(text, loose = false) {
-  const t = plain(text), short = t.length <= 24, yes = (say, ...d) => ({ say, do: d }), make = (mode, opts = {}) => ({ do: "make", mode, opts }); if (!t || (!short && !loose)) return null;
+  const t = plain(text), short = t.length <= 24, yes = (say, ...d) => ({ say, do: d }), make = (mode, opts = {}) => ({ do: "make", mode, opts });
+  if (/^(نحب |نحبك |حبيت |تنجم )?(ت|ن)?(ولد|ارسم|رسم|تخيل|generi|genere|generate|dessine)(لي)?( |$)/.test(t)) return yes("الرسّام في الاستوديو، نحلّوه ونرسموها غادي.", { do: "studio", use: "none", ask: text });
+  if (!t || (!short && !loose)) return null;
   if (/[؟?]\s*$/.test(text) || /(^| )(علاش|كيفاش|وقتاش|شنوه|شنيه|قداش|فين|هل)( |$)|(^| )ما ?\S+ش( |$)|(^| )(موش|مش|بلاش|مشوه|مشوهين|مشوهه|غالط|خايب)( |$)/.test(t)) return null;      // a question or a complaint is never an order
   if (/^(اهلا|سلام|عسلامه|صباح الخير|مسا الخير|salut|hello|bonjour)( .{0,8})?$/.test(t)) return yes("أهلا بيك! قلّي شنوّة نعملولك: تصويرة تحكي، فيديو صافي، كتابة، ولا مونتاج.");
   if (/^(خدماتي|فيديوهاتي|فيديواتي|وين (ال)?فيديو.*)$/.test(t)) return yes("هاهي خدماتك.", { do: "open", what: "mine" });

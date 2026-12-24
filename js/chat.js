@@ -9,7 +9,7 @@ export function popup({ title, hello, hint, chips = [], onSay, onOpen, onClose, 
   document.body.insertAdjacentHTML("beforeend", `<section id="ai" class="hide" role="dialog" aria-label="${title}"><header><span class="ag-f">${svg(I.face)}</span><div><b>${title}</b><small id="aiSub"></small></div><button id="aiX" aria-label="سكّر">${svg(I.x)}</button></header>
     <div id="aiLog" aria-live="polite"></div><div id="aiChips"></div><form id="aiForm">${onFiles ? `<button type="button" id="aiAdd" aria-label="زيد فيديوات، تصاور وموسيقى">${svg(I.add)}</button><input type="file" id="aiFiles" accept="video/*,image/*,audio/*" multiple hidden>` : ""}<textarea id="aiSay" rows="1" maxlength="6000" enterkeyhint="send" autocomplete="off" placeholder="${hint}"></textarea><button type="button" id="aiMic" aria-label="احكي بصوتك">${svg(I.mic)}</button><button id="aiGo" aria-label="ابعث">${svg(I.send)}</button></form></section>`);
   const box = $("ai"), L = $("aiLog"), fab = $("agFab"), say = $("aiSay"), on = () => !box.classList.contains("hide");
-  const end = () => { L.scrollTop = L.scrollHeight; };
+  let ticks = 0; const end = () => { L.scrollTop = L.scrollHeight; };
   const me = {
     get isOpen() { return on(); }, get talk() { return past.slice(-8); },
     open() { if (on()) return; box.classList.remove("hide", "mini"); fab.classList.add("on"); fab.setAttribute("aria-expanded", "true"); me.dot(false); if (!L.children.length) { me.log("", hello); for (const m of past.slice(-4)) me.log("", m.t, !m.a); } end(); onOpen?.(); },
@@ -20,7 +20,10 @@ export function popup({ title, hello, hint, chips = [], onSay, onOpen, onClose, 
     log(who, t, mine) { const p = document.createElement("p"); if (mine) p.className = "me"; else if (who) p.className = "did"; if (who) { const b = document.createElement("b"); b.textContent = who + ": "; p.append(b); } p.append(t); L.append(p); while (L.children.length > 60) L.firstChild.remove(); end(); return p; },
     put(el) { L.append(el); end(); },
     keep(t, a) { if (t) { past.push({ a: a ? 1 : 0, t: String(t).slice(0, 300) }); past.splice(0, past.length - 12); try { sessionStorage.setItem("ag_talk", JSON.stringify(past)); } catch {} } },
-    wait(v) { box.querySelector(".dots")?.remove(); if (v) { const d = document.createElement("p"); d.className = "dots"; d.setAttribute("aria-label", "يخمّم"); d.innerHTML = "<i></i><i></i><i></i>"; L.append(d); end(); } fab.classList.toggle("busy", !!v); },
+    // 5.4 the seconds are counted, and a long wait can be stopped (stop); step(text) says what is being done
+    wait(v, stop) { clearInterval(ticks); box.querySelector(".dots")?.remove(); if (v) { const d = document.createElement("p"), t0 = Date.now(), s = document.createElement("span"); d.className = "dots"; d.setAttribute("aria-label", "يخمّم"); d.innerHTML = "<i></i><i></i><i></i>"; d.append(s); L.append(d); end();
+      ticks = setInterval(() => { const n = Math.round((Date.now() - t0) / 1000); if (n < 2) return; s.textContent = `${d.dataset.t || ""} ${n} ث`; if (stop && !d.querySelector("button")) { const b = document.createElement("button"); b.type = "button"; b.textContent = "بطّل"; b.onclick = () => { b.remove(); stop(); }; d.append(b); end(); } }, 500); } fab.classList.toggle("busy", !!v); },
+    step(t) { const d = box.querySelector(".dots"); if (d) d.dataset.t = t; },
     buttons(list) { const r = document.createElement("div"); r.className = "ag-b"; r.append(...list.map(([n, f, soft]) => { const b = document.createElement("button"); b.type = "button"; b.textContent = n; b.className = soft ? "soft" : "cta"; b.onclick = () => f(b, r); return b; })); L.append(r); end(); return r; },
     chips(list) { $("aiChips").replaceChildren(...list.map(c => { const [n, f] = Array.isArray(c) ? c : [c, null], b = document.createElement("button"); b.type = "button"; b.textContent = n; b.onclick = () => f ? f() : onSay(n); return b; })); },
     fab,

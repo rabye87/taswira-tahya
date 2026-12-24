@@ -1114,7 +1114,20 @@ def frames_b64(video: Path, photo: Path, n: int = 4) -> list:
     return out
 
 
+_names = {"t": 0.0, "l": []}
+
+
 def gemini_models(client) -> list:
+    """5.4: asked once in six hours, not before each question"""
+    if _names["l"] and time.time() - _names["t"] < 21600:
+        return list(_names["l"])
+    l = gemini_names(client)
+    if len(l) > 2:
+        _names.update(t=time.time(), l=l)
+    return list(l)
+
+
+def gemini_names(client) -> list:
     names = ["gemini-flash-latest", "gemini-2.5-flash"]
     try:
         r = client.get(f"{GEMINI_API}?pageSize=200", headers={"x-goog-api-key": GEMINI_KEY})
@@ -2717,6 +2730,47 @@ async def studio_plan(request: Request, init_data: str = Form(...), ask: str = F
         return await run_in_threadpool(studio.plan, GEMINI_API, GEMINI_KEY, gemini_models, p, ask[:500], shots, ts, snd)
     except RuntimeError as e:
         raise HTTPException(502, "Gemini: " + str(e)[:80])
+
+
+@app.post("/draw")
+async def draw_now(request: Request, init_data: str = Form(...), text: str = Form(...), ratio: str = Form("9:16")):
+    """🎨 5.4 a picture from words (draw.py), made on this CPU -> the job's id"""
+    import crew
+    import draw
+    import studio
+    from starlette.concurrency import run_in_threadpool
+    uid = check_request(request, init_data)
+    if not GEMINI_KEY:
+        raise HTTPException(503, "the painter needs Gemini to read the words")
+    if not 2 <= len(text.strip()) <= 600:
+        raise HTTPException(422, "say what to draw")
+    if not studio.allowed(("draw", uid), is_owner(uid), 200, 12):
+        raise HTTPException(429, "too many today")
+    try:
+        en = await run_in_threadpool(draw.describe, lambda parts, n: crew.ask(parts, n, good=lambda d: d.get("ok") is False or bool(d.get("en"))), text, ratio)
+        return {"id": draw.start(uid, en, ratio)}
+    except ValueError as e:
+        return {"no": str(e).partition(": ")[2] or "هذي ما نجّموش نرسموها."}
+    except RuntimeError as e:
+        raise HTTPException(503 if str(e) == "busy" else 502, "the painter: " + str(e)[:60])
+
+
+@app.get("/draw/{jid}")
+def draw_look(jid: str, request: Request, x_init_data: str = Header("")):
+    import draw
+    try:
+        return draw.look(check_request(request, x_init_data), jid)
+    except KeyError:
+        raise HTTPException(404, "no such picture")
+
+
+@app.get("/draw/{jid}/jpg")
+def draw_jpg(jid: str, request: Request, x_init_data: str = Header("")):
+    import draw
+    uid, j = check_request(request, x_init_data), draw.jobs.get(jid)
+    if not j or j["uid"] != uid or not j.get("jpg"):
+        raise HTTPException(404, "no such picture")
+    return Response(j["jpg"], media_type="image/jpeg")
 
 
 @app.post("/studio/words")

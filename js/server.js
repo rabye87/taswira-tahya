@@ -138,10 +138,20 @@ export async function say(text, speed = 1) {
   if (!r.ok) throw Object.assign(new Error({ 400: "ما ثمّا حتى كلمة تتقرا", 404: "باش نقراو الكتابة ابعث /update لـ Rabyebot، استنّى دقيقتين وعاود", 429: "كمّلت القراية متاع اليوم، عاود غدوة", 502: "الصوت مازال يتحضّر، عاود بعد دقيقة" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status }); return r.blob();
 }
 // 💬 4.3 the popup agent: one line or a few spoken words -> { say, heard, do / ops, by, sec }
-export async function agent(place, text, state, hist, voice) {
-  const r = await ask("/agent", { place, text, state: JSON.stringify(state), hist: JSON.stringify(hist), voice: voice || null }, 30000);
+export async function agent(place, text, state, hist, voice, signal) {
+  const r = await ask("/agent", { place, text, state: JSON.stringify(state), hist: JSON.stringify(hist), voice: voice || null }, 30000, signal && AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(30000)]) : undefined);
   if (!r.ok) throw Object.assign(new Error({ 404: "سرفارك قديم: ابعث /update لـ Rabyebot", 429: "كمّلت كلامك مع الـ agent اليوم", 502: "الـ agents ما جاوبوش توّا", 503: "الـ agent يلزمو Gemini في سرفارك" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status });
   return r.json();
+}
+// 🎨 5.4 a new picture painted from words on the server's CPU: on({ p, stage, ahead, secs }) while it works -> a jpg
+export async function draw(text, ratio, on = () => {}, signal) {
+  const bad = (st, m) => Object.assign(new Error({ 404: "باش نرسملك تصاور ابعث /update لـ Rabyebot، استنّى دقيقتين وعاود", 429: "كمّلت الرسم متاع اليوم، عاود غدوة", 502: "الرسّام ما فهمش توّا، عاود بعد شوية", 503: "الرسّام عندو خدمة برشا ولا مازال يفيق، عاود بعد دقيقة" }[st] || m || WHY[st] || "HTTP " + st), { status: st });
+  const r = await ask("/draw", { text, ratio }, 45000, signal); if (!r.ok) throw bad(r.status); const j = await r.json(); if (j.no) throw new Error(j.no); let lost = 0;
+  for (;;) {
+    await sleep(1500, signal); let s = null; try { const q = await fetch(`${base()}/draw/${j.id}`, { headers: H(), cache: "no-store", signal: AbortSignal.timeout(15000) }); if (q.status === 404) throw bad(500, "السرفار عاود بدا في وسط الرسم. عاود اطلبها."); if (q.ok) s = await q.json(); } catch (e) { if (e.status || ++lost > 10) throw e.status ? e : new Error("تقطعت الكونكسيون مع السرفار"); }
+    if (!s) continue; lost = 0; on(s); if (s.state === "error") throw new Error(s.why || "الرسّام وقف"); if (s.state === "done") break;
+  }
+  const g = await fetch(`${base()}/draw/${j.id}/jpg`, { headers: H(), signal: AbortSignal.timeout(60000) }); if (!g.ok) throw bad(g.status); return g.blob();
 }
 // 🎓 4.4 an order that was done wrong and what it really meant: the server's agents remember it too
 export async function lesson(l) { const fd = new FormData(); for (const [k, v] of Object.entries({ init_data: initData(), said: l.said, did: l.did || "", meant: l.meant })) fd.append(k, v); const r = await fetch(base() + "/agent/lesson", { method: "POST", body: fd, signal: AbortSignal.timeout(15000) }); return r.ok; }

@@ -167,8 +167,13 @@ def _look(o, r, size=True):
             r["size"] = _n(o["size"], 0.5, 2)
 
 
+OPS_54 = """
+| {"op":"draw","text":"what the picture shows, in the person's own words","as":"clip|over|back","t":s,"d":s} a NEW picture painted from words by the app's own painter (about half a minute): only when they ask to draw, generate or imagine a picture (ولّد، ارسم، تخيّل); clip = a clip of the timeline, over = a small picture on top,
+back = behind the person. A real photo of something is «find» | {"op":"move_style","id":text or motion id or "all","name":"exactly one of moves"} how a text or animation enters or moves (the ones this phone learnt: «moves» in the JSON)"""
+
+
 def ops_for(project) -> str:
-    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "") + (OPS_47 if project.get("v", 0) >= 47 else "") + (OPS_48 if project.get("v", 0) >= 48 else "") + (OPS_49 if project.get("v", 0) >= 49 else "") + (OPS_50 if project.get("v", 0) >= 50 else "") + (OPS_51 if project.get("v", 0) >= 51 else "") + (OPS_52 if project.get("v", 0) >= 52 else "")        # an older page doesn't know them
+    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "") + (OPS_47 if project.get("v", 0) >= 47 else "") + (OPS_48 if project.get("v", 0) >= 48 else "") + (OPS_49 if project.get("v", 0) >= 49 else "") + (OPS_50 if project.get("v", 0) >= 50 else "") + (OPS_51 if project.get("v", 0) >= 51 else "") + (OPS_52 if project.get("v", 0) >= 52 else "") + (OPS_54 if project.get("v", 0) >= 54 else "")        # an older page doesn't know them
 
 
 def _n(v, lo, hi):
@@ -225,6 +230,16 @@ def clean(ops, project) -> list:
                         continue
                 elif (m in ("title", "lower", "quote", "intro") and not r.get("text")) or (m in ("list", "chart") and not r.get("items")) or (m in ("count", "ring") and "to" not in r):
                     continue
+            elif k == "draw":
+                q = re.sub(r"\s+", " ", str(o.get("text") or "")).strip()[:300]
+                if project.get("v", 0) < 54 or len(q) < 2:
+                    continue
+                r = {"text": q, "as": o.get("as") if o.get("as") in ("clip", "over", "back") else "clip", **({"t": _n(o["t"], 0, dur)} if _has(o.get("t")) else {}), **({"d": _n(o["d"], 0.5, 60)} if _has(o.get("d")) else {})}
+            elif k == "move_style":
+                ids = {x.get("id") for n in ("texts", "motions") for x in project.get(n) or [] if isinstance(x, dict)}
+                if project.get("v", 0) < 54 or o.get("name") not in (project.get("moves") or []) or (o.get("id") != "all" and o.get("id") not in ids):
+                    continue
+                r = {"id": o["id"], "name": o["name"]}
             elif k == "scene":
                 if project.get("v", 0) < 52 or o.get("kind") not in WALLS:
                     continue
@@ -434,28 +449,47 @@ def _parts(pics, sound):
     return [{"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(p).decode()}} for p in pics] + ([{"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(sound).decode()}}] if sound else [])
 
 
-def _json(api, key, models, parts, temp=0.4) -> dict:
-    """one careful question to Gemini, answered in JSON; the next model when one doesn't answer"""
-    body, why = {"contents": [{"role": "user", "parts": parts}], "generationConfig": {"responseMimeType": "application/json", "temperature": temp}}, "no model"
-    with httpx.Client(timeout=150) as c:
-        for m in models(c)[:4]:
-            try:
-                r = c.post(f"{api}/{m}:generateContent", headers={"x-goog-api-key": key}, json=body)
-                if r.status_code != 200:
-                    why = f"HTTP {r.status_code}"
-                    continue
-                d = json.loads(re.sub(r"^```(?:json)?|```$", "", "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought")).strip()))
-                if isinstance(d, dict):
-                    return d
-                why = "not an object"
-            except (KeyError, IndexError, ValueError, AttributeError, httpx.HTTPError) as e:
-                why = type(e).__name__
+THINK, _best = ({"thinkingLevel": "low"}, {"thinkingBudget": 1024}, None), {}
+
+
+def _call(api, key, models, parts, temp=0.4, wait=75) -> dict:
+    """5.4 one careful question answered in JSON, as quickly as it can be: a little thinking only (left alone, Gemini thinks for half a
+    minute), the model and the setting that worked are asked first the next time, and a busy model is left at once for the next one"""
+    why, end = "no model", time.time() + wait * 1.6
+    with httpx.Client(timeout=wait) as c:
+        names = models(c)[:4]
+        for m in ([_best["m"]] if _best.get("m") in names else []) + [m for m in names if m != _best.get("m")]:
+            for think in ([_best[m]] if m in _best else THINK):
+                if time.time() > end:
+                    raise RuntimeError(why)
+                try:
+                    r = c.post(f"{api}/{m}:generateContent", headers={"x-goog-api-key": key}, json={"contents": [{"role": "user", "parts": parts}], "generationConfig": {
+                        "responseMimeType": "application/json", "temperature": temp, **({"thinkingConfig": think} if think else {})}})
+                    if r.status_code == 400:                    # this model doesn't know this way of saying how long to think
+                        why = "HTTP 400"
+                        _best.pop(m, None)
+                        continue
+                    if r.status_code != 200:
+                        why = f"HTTP {r.status_code}"
+                        break
+                    d = json.loads(re.sub(r"^```(?:json)?|```$", "", "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought")).strip()))
+                    if isinstance(d, dict):
+                        _best["m"], _best[m] = m, think
+                        return d
+                    why = "not an object"
+                except (KeyError, IndexError, ValueError, AttributeError, httpx.HTTPError) as e:
+                    why = type(e).__name__
+                break
     raise RuntimeError(why)
+
+
+def _json(api, key, models, parts, temp=0.4) -> dict:
+    return _call(api, key, models, parts, temp)
 
 
 # ------------------------------------------------------------------ 📋 5.2 a long brief: understood whole, done in steps, then checked
 STEPS = {"cut": ("cut", "move", "speed", "length", "copy", "freeze", "reverse", "turn", "ratio", "drop", "scene", "find"), "sound": ("clean", "voice", "music", "beat", "volume", "sfx", "read", "find", "drop", "set"),
-         "picture": ("bg", "wear", "track", "adjust", "look", "zoom", "trans", "fx", "find", "sticker", "drop", "set"), "words": ("captions", "text", "motion", "nudge", "set", "drop", "remove")}
+         "picture": ("bg", "wear", "track", "adjust", "look", "zoom", "trans", "fx", "find", "draw", "sticker", "drop", "set"), "words": ("captions", "text", "motion", "move_style", "nudge", "set", "drop", "remove")}
 NEVER = ("learn", "skill", "auto", "tool")
 BRIEF = """You lead a professional video editing team that works inside a phone editor like CapCut. A client gives you material (pictures of the timeline in order, at {times} s, and its sound) and a brief. Nothing is edited yet: first understand
 the WHOLE brief, slowly, sentence by sentence. The timeline as JSON (audio with music true = the client's own song: it is used, no other music):
@@ -480,9 +514,9 @@ The client's brief: «{ask}»
 The checklist: {items}
 Measured by the phone (these are facts): {checks}
 Go through the checklist one by one, honestly, by what is really in the pictures, the sound and the timeline: an item is ok only if it is truly there. Look also for mistakes of the work: a text over a face or over another text, a wrong or misspelt word, a title too short to read,
-an empty or black picture, music over the voice, two things at once, a cut in the middle of a word.
+an empty or black picture, music over the voice, two things at once, a cut in the middle of a word. Tell each of them in "found", with its time.
 Then give the edits that repair what isn't right, and only those (never do again what is already there; to change a thing use set or drop with its id). Times are those of the timeline as it is now.
-Answer JSON: {{"items": [{{"n": number of the item, "ok": true or false, "why": "at most 10 words, Tunisian Arabic, only when not ok"}}], "say": "one or two short sentences in Tunisian Arabic: an honest verdict", "ops": [at most 25 of: {ops}, each with "why": 3 to 8 words in Tunisian Arabic]}}"""
+Answer JSON: {{"items": [{{"n": number of the item, "ok": true or false, "why": "at most 10 words, Tunisian Arabic, only when not ok"}}], "found": [at most 6 real mistakes nobody asked about, seen or heard by you: {{"t": s, "what": "at most 12 words, Tunisian Arabic"}}], "say": "one or two short sentences in Tunisian Arabic: an honest verdict", "ops": [at most 25 of: {ops}, each with "why": 3 to 8 words in Tunisian Arabic]}}"""
 
 
 def _listed(b) -> list:
@@ -521,7 +555,8 @@ def big(api, key, models, who: str, project: dict, ask: str, pics: list, times: 
     for x in d.get("items") if isinstance(d.get("items"), list) else []:
         if isinstance(x, dict) and _has(x.get("n")) and 1 <= int(x["n"]) <= len(items) and isinstance(x.get("ok"), bool):
             seen[int(x["n"])] = {"n": int(x["n"]), "ok": x["ok"], **({"why": str(x["why"])[:120]} if x.get("why") and not x["ok"] else {})}
-    return {"say": str(d.get("say") or "")[:400], "items": [seen[i] for i in sorted(seen)], "ops": [o for o in clean(d.get("ops"), project) if o["op"] not in NEVER][:25]}
+    found = [{"t": _n(x["t"], 0, 36000) if _has(x.get("t")) else 0, "what": re.sub(r"\s+", " ", str(x["what"])).strip()[:140]} for x in (d.get("found") if isinstance(d.get("found"), list) else []) if isinstance(x, dict) and str(x.get("what") or "").strip()][:6]
+    return {"say": str(d.get("say") or "")[:400], "found": found, "items": [seen[i] for i in sorted(seen)], "ops": [o for o in clean(d.get("ops"), project) if o["op"] not in NEVER][:25]}
 
 
 def plan(api: str, key: str, models, project: dict, ask: str, pics: list, times: list, sound: bytes) -> dict:
@@ -529,18 +564,5 @@ def plan(api: str, key: str, models, project: dict, ask: str, pics: list, times:
     if sound:
         parts.append({"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(sound).decode()}})
     parts.append({"text": PROMPT.format(ops=ops_for(project), times=times, project=json.dumps(project, ensure_ascii=False), ask=ask.replace("»", ""))})
-    body = {"contents": [{"role": "user", "parts": parts}], "generationConfig": {"responseMimeType": "application/json", "temperature": 0.4}}
-    why = "no model"
-    with httpx.Client(timeout=120) as c:
-        for m in models(c)[:4]:
-            try:
-                r = c.post(f"{api}/{m}:generateContent", headers={"x-goog-api-key": key}, json=body)
-                if r.status_code != 200:
-                    why = f"HTTP {r.status_code}"
-                    continue
-                t = "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought"))
-                d = json.loads(re.sub(r"^```(?:json)?|```$", "", t.strip()))
-                return {"say": str(d.get("say", ""))[:300], "ops": clean(d.get("ops"), project)}
-            except (KeyError, IndexError, ValueError, AttributeError, httpx.HTTPError) as e:
-                why = type(e).__name__
-    raise RuntimeError(why)
+    d = _call(api, key, models, parts)
+    return {"say": str(d.get("say", ""))[:300], "ops": clean(d.get("ops"), project)}

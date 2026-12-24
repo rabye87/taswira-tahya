@@ -38,7 +38,7 @@ Answer JSON {{{heard}{say}, "do": [0 to 2 actions]}}. Actions:
 {{"do":"make","mode":one of the services,"opts":{{...}}}} starts it with the files already chosen; when a file is missing the app shows
 the buttons to add it and starts alone right after, so still return the action and say what is missing |
 {{"do":"studio","use":"last|file|none","ask":"what the agents there must do, in the person's words"}} for any editing: cutting, music, joining,
-titles, montage (last = the newest finished video, file = the video or photo chosen now) |
+titles, montage, and for painting a new picture from words (use none, ask = "ولّد تصويرة ..." with what it shows) (last = the newest finished video, file = the video or photo chosen now) |
 {{"do":"open","what":"mine|settings|team|studio"}} (mine = the finished videos) | {{"do":"cancel"}} stops the work under way, only when clearly asked |
 {{"do":"retry"}} again what failed | {{"do":"team","text":"..."}} the owner wants the app itself changed or has an idea or complaint about it: it
 goes to the team that improves it. When the owner asks for something the app can't do yet, use it too, with what is missing
@@ -111,7 +111,7 @@ def clean_home(acts, owner: bool) -> list:
 DROP = re.compile(r"(^|\s)(و?(نح[يّ]|فسخ|فسّخ|امسح|احذف|شيل|طف[يّ]|بلا )\S*)")
 LESS = re.compile(r"(^|\s)و?(خفض|اخفض|أخفض|نزّل|نقص|نقّص|هبط|هبّط|وطي|وطّي|صغر|صغّر|خفف|خفّف)\S*")
 ADD = re.compile(r"(^|\s)و?(زيد|زبد|حط|حطّ|ضيف|أضف|اكتب|ركب|ركّب|اعمل|اعملي|دير|هات|جيب|نزيد|تزيد|نحط|تحط|منتج|خل[يّ]|بدل|بدّل|غير|غيّر|رجع|رجّع)\S*")
-ADDS = {"music", "sfx", "find", "fx", "text", "sticker", "motion", "scene"}
+ADDS = {"draw", "music", "sfx", "find", "fx", "text", "sticker", "motion", "scene"}
 ASKS = re.compile(r"[؟?]\s*$|(^|\s)(علاش|كيفاش|وقتاش|شنو[ّة]*|شنية|شنيّة|قدّاش|قداش|وين|فين)(\s|$)")
 
 

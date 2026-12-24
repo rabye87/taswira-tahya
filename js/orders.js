@@ -105,7 +105,7 @@ function word(w, i) {                            // one written word -> the word
 
 // ------------------------------------------------------------------ what was learned from the person's corrections
 // «that was wrong» without saying what was meant only counts for this version of the app: a newer one may do it right
-const EDITION = "5.3"; export const lessons = () => { try { return JSON.parse(localStorage.getItem("orders_learned") || "[]").filter(x => x.meant || x.v === EDITION); } catch { return []; } };
+const EDITION = "5.4"; export const lessons = () => { try { return JSON.parse(localStorage.getItem("orders_learned") || "[]").filter(x => x.meant || x.v === EDITION); } catch { return []; } };
 export const teach = l => { const k = plain(l.said); if (k) try { localStorage.setItem("orders_learned", JSON.stringify([{ ...l, k, v: EDITION }, ...lessons().filter(x => x.k !== k)].slice(0, 60))); } catch {} };
 
 // ------------------------------------------------------------------ the order
@@ -116,8 +116,22 @@ function rid(k, st) {
   if (ADDED.test(k)) return { runs: ["reset"] }; if (ALL53.test(k)) return { runs: ["empty"] }; if (!VID.test(k) || !st.clips.length) return null;
   const n = st.clips.findIndex(c => st.cursor < c.start + c.len), i = n < 0 ? st.clips.length - 1 : n, one = { ops: [{ op: "drop", id: st.clips[i].id, why: "المقطع" }], say: `نحّيت المقطع ${i + 1}.` }; if (st.clips.length === 1) return { runs: ["empty"] }; return /مقطع/.test(k) ? one : { ask: "شنوّة نفسّخ؟", picks: [["كل شي", { runs: ["empty"] }], [`المقطع ${i + 1} برك`, one]] };
 }
+// 5.4 «ولّد تصويرة قطوس»: a new picture is painted (a real one is «زيد تصويرة»); «تعلّم موشن»; «راجع الفيديو»
+const NEWP = "(?:ولد|تولد|نولد|ولدلي|ارسم|ارسملي|ترسم|ترسملي|رسم|رسملي|تخيل|تخيلي|اخلق|اخلقلي|generi|generili|genere|generer|generate|dessine|draw|imagine|walled|walledli|wallad|waladli)", PIC = "(?:(?:ال)?(?:تصويره|صوره|تصاور|صور|رسمه)|taswira|tsawer|image|images|photo|picture)", PRE = "(?:(?:نحب|نحبك|حبيت|تنجم|ممكن|اي|ايا|باهي) )?";
+function made(text, k, st) {
+  if (new RegExp(`^${PRE}(?:نتعلم|تعلم|تتعلم|يتعلم|لوج|لوجلي|جيب|جيبلي|وريني|زيد|زيدني)(?: علي)? (?:ال)?(?:موشن|حركات|موشن غرافيك|انيميشن|motion)(?: (?:جديد|جديده|جداد|اخرين|اخري|من (?:ال)?(?:نات|انترنات|انترنت|مواقع)(?: (?:ال)?مفتوحه)?|من مواقع مفتوحه))*$`).test(k) && !/^(زيد|جيب|جيبلي) (موشن|انيميشن|motion|موشن غرافيك)$/.test(k)) return { runs: ["learn"] };
+  if (/^(?:قلي )?(?:شنوه|شنوا|اش|شني|وريني (?:شنوه|اش)) ?(?:اللي )?(?:تعلمت|تعلمتو|تعرف حركات)(?: (?:جديد|توا|اليوم|من النات))?$|^(?:ال)?حركات (?:اللي )?(?:تعلمتهم|تعلمتها|عجبوني)$/.test(k)) return { runs: ["learned"] };
+  if (new RegExp(`^${PRE}(?:راجع|راجعلي|ثبت|ثبتلي|قارن|افحص|شيك|check|verifie|review)(?: (?:في|علي))?(?: (?:ال)?(?:فيديو|مونتاج|خدمه|غلطات|اغلاط|اخطاء|نتيجه|طلب|طلبات|video)(?: (?:الكل|بالطلب|بالطلبات|بالنتيجه|والنتيجه|متاعي|مليح|بالرسمي))*)?$|^(?:لوج|اكتشف|شوف|لقي)(?: (?:علي|في))? (?:ال)?(?:غلطات|اغلاط|اخطاء|اخطا)(?: .{0,20})?$|^(?:ثما|فما) (?:غلطات|اغلاط|اخطاء|غلطه)$`).test(k)) return { runs: ["review"] };
+  const now = st.cursor >= st.dur - .1 ? 0 : st.cursor || 0, N = { "زوز": 2, "ثلاثه": 3, "اثنين": 2 }; let q = after1(text, `${PRE}${NEWP}(?: (?:لي|لنا))?(?: (?:\\d|زوز|ثلاثه))?(?: ${PIC})?(?: (?:جديده|جداد|بالذكاء|بال ?ai|ai|اصطناعي|بالذكاء الاصطناعي))*(?: (?:متاع|ل|فيها|فيهم|of|de|a|une|un))?`), sure = q != null; if (q == null) q = after1(text, `${PRE}(?:اعمل|اعملي|اعمللي|اصنع|اصنعلي|خدم|اخدملي|صمم|صمملي|create|make)(?: لي)? (?:تصويره|صوره|image|a picture|an image)(?: (?:جديده|بالذكاء|بال ?ai|ai|اصطناعي|بالذكاء الاصطناعي))*(?: (?:متاع|ل|فيها|of|de))?`);
+  if (q == null || (!sure && (!q || /^(?:كبير|صغير|ابيض|اكحل|شفاف|فوق|ورا|في |من |علي )/.test(plain(q))))) return null; if (sure && !new RegExp(PIC).test(k) && /(?:عنوان|زر|شريط|عداد|رسم بياني|غراف|دايره|دائره|سهم|كتابه)/.test(k)) return null;
+  if (/^(?:ال)?(?:فيديو|video)(?: |$)/.test(plain(q))) return null;
+  { const m = q.match(/^(.+?)[\s،,]+(?:و\s*)?(?:مبعد\s+)?و?((?:زيد|حطّ|حط|اكتب|نحّي|نحي)\s+(?!فيها|فيهم).*)$/s); if (m && !/^(?:حط|زيد)ها/.test(m[2])) { const a = made(`ولد تصويرة ${m[1]}`, plain(`ولد تصويرة ${m[1]}`), st), b = understand(m[2], st.clips.length ? st : { ...st, dur: 4, clips: [{ id: "new", type: "image", start: 0, len: 4, vol: 1, speed: 1 }] }); if (a?.ops && b?.picks?.every(x => x[1].ops)) return { ask: b.ask, picks: b.picks.map(([n, x]) => [n, { ...x, ops: [...a.ops, ...x.ops] }]) }; return a?.ops && b?.ops && !b.picks && !b.look ? { ops: [...a.ops, ...b.ops], say: "" } : null; } }
+  let as = "clip"; const cut = (re, v) => { if (re.test(q)) { as = v; q = q.replace(re, " ").replace(/\s+/g, " ").trim(); } }; cut(/(?:^|\s)(?:و?(?:حطها|حطّها) )?(?:ورايا|وراي|ورا (?:الشخص|ي)|في ?(?:ال)?(?:خلفية|خلفيه)|ك?خلفية(?= |$))(?=\s|$)/, "back"); cut(/(?:^|\s)(?:و?(?:حطها|حطّها) )?فوق (?:ال)?فيديو(?=\s|$)/, "over");
+  if (plain(q).length < 2) return { say: "قلّي شنوّة نرسملك، مثلاً: «ولّد تصويرة قطوس لابس شاشية»." }; const m = k.match(/ (\d|زوز|ثلاثه) (?:تصاور|صور|tsawer|images)/), n = Math.min(3, m ? N[m[1]] || +m[1] || 1 : 1);
+  return { ops: Array.from({ length: n }, () => ({ op: "draw", text: q.slice(0, 300), as, ...(as === "over" && { t: now }) })), say: "" };
+}
 export function understand(text, st, more = [], loose = false, deep = 0) {
-  { const r = rid(plain(text), st); if (r) return r; }
+  { const r = rid(plain(text), st) || made(text, plain(text), st); if (r) return r; }
   const said = plain(text); text = tidy(text); const k = plain(text), l = !deep && lessons().find(x => x.k === said || x.k === k); if (l) { if (l.meant) return understand(l.meant, st, more, loose, 1); const r = understand(text, st, more, loose, 1); return r?.ops?.length && r.ops.every(o => /^(captions|clean|auto|read)$/.test(o.op)) ? r : null; }   // a badly heard word doesn't mean that the captions weren't wanted
         // said before and corrected: what was meant; without a correction, never the same thing again
   if (/^(لا |لالا )?(غالط|غلط|غالطه|موش هكا|مش هكا|موش هذا|موش هذي|موش هكه|ماهوش هكا|ما هوش هكا)$/.test(k)) return { runs: ["wrong"] };
@@ -386,6 +400,7 @@ const cur = (st, T) => st.clips.find(c => T >= c.start && T < c.start + c.len) |
 
 // «اكتب مرحبا بيكم في الأول»: the words exactly as they were written
 function write(raw, st) {
+  raw = raw.replace(/^\s*(\S+?)\s*[:：]\s*(?=\S)/, "$1 ");      // «اكتب: أهلا»
   const w = raw.trim().split(/\s+/), f = word(plain(w[0]), 0), dur = st.dur || 0, T = st.cursor >= dur - .1 ? 0 : st.cursor || 0; let i = 1, title = false; const noun = w[1] && word(plain(w[1]), 1);
   if (V.write.test(f)) { if (/^(كتابه|كلمه|عنوان|نص|جمله)$/.test(noun) && w.length > 2) { i = 2; title = noun === "عنوان"; } } else if (V.add.test(f) && /^(كتابه|كلمه|عنوان|نص|جمله)$/.test(noun) && w.length > 2 && !/^(ال|لل)/.test(plain(w[1]))) { i = 2; title = noun === "عنوان"; } else return null;
   let s = w.slice(i).join(" "); const q = s.match(/[«"“](.+?)[»"”]/), p = plain(s); if (!s) return V.write.test(f) ? { say: "شنوّة نكتب؟ اكتبها لوطى.", runs: ["text"] } : null;

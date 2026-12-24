@@ -12,6 +12,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait as wait
 
 import httpx
 
+web = httpx.Client(timeout=30, limits=httpx.Limits(max_keepalive_connections=8, keepalive_expiry=50), transport=httpx.HTTPTransport(retries=1))       # 5.4: one open line to Google instead of a new one for each question
 pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="crew")
 S = {"gemma": None, "gemma_t": 0.0, "off": 0.0, "stats": {}}
 lock = threading.Lock()
@@ -56,7 +57,7 @@ def _gemma(parts, n, wait):
     if time.time() < S["off"]:
         return None
     for m in gemma_models(AG.GEMINI_API, AG.GEMINI_KEY):
-        r = httpx.post(f"{AG.GEMINI_API}/{m}:generateContent", headers={"x-goog-api-key": AG.GEMINI_KEY}, timeout=wait,
+        r = web.post(f"{AG.GEMINI_API}/{m}:generateContent", headers={"x-goog-api-key": AG.GEMINI_KEY}, timeout=wait,
                        json={"contents": [{"role": "user", "parts": parts}], "generationConfig": {"temperature": 0.2, "maxOutputTokens": n}})
         if r.status_code == 200:
             return loads("".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought")))
@@ -75,7 +76,7 @@ def _strong(parts, n, wait):
         left = end - time.time()
         if left < 2 or time.time() < S.get("strong_off", 0):
             return None
-        r = httpx.post(f"{AG.GEMINI_API}/{m}:generateContent", headers={"x-goog-api-key": AG.GEMINI_KEY}, timeout=left,
+        r = web.post(f"{AG.GEMINI_API}/{m}:generateContent", headers={"x-goog-api-key": AG.GEMINI_KEY}, timeout=left,
                        json={"contents": [{"role": "user", "parts": parts}], "generationConfig": {"temperature": 0.1, "maxOutputTokens": n + 1500, "responseMimeType": "application/json", "thinkingConfig": t}})
         if r.status_code == 200:
             S["strong"] = (m, t)
@@ -85,9 +86,10 @@ def _strong(parts, n, wait):
     return None
 
 
-def sure(parts, n=1800, wait=14, good=lambda d: True, same=lambda a, b: False, odd=lambda d: "", heavy=lambda d: False):
+def sure(parts, n=1800, wait=14, good=lambda d: True, same=lambda a, b: False, odd=lambda d: "", heavy=lambda d: False, soon=3.5):
     """🎯 4.4 for orders: right before quick. The better Gemini, the light one and Gemma work on it at the same time. Two that agree are
     enough (not for taking something away: heavy(d), there the better one is waited for); else the better one decides. odd(d) says what doesn't fit the order: then the better one looks once more, knowing it.
+    5.4: after «soon» seconds an answer that fits is enough (not for taking something away), so nobody waits for the slowest one.
     -> (answer, who, seconds, does everything fit?)"""
     import agents_team
     t0, got, jobs = time.time(), {}, {}
@@ -107,7 +109,8 @@ def sure(parts, n=1800, wait=14, good=lambda d: True, same=lambda a, b: False, o
         jobs[pool.submit(run, "Gemma", lambda: _gemma(parts, n, wait))] = "Gemma"
     left, pick, by = set(jobs), None, ""
     while left and time.time() - t0 < wait:
-        done, left = wait_for(left, timeout=max(.1, wait - (time.time() - t0)), return_when=FIRST_COMPLETED)
+        now = time.time() - t0
+        done, left = wait_for(left, timeout=max(.05, (soon if now < soon else wait) - now), return_when=FIRST_COMPLETED)
         for f in done:
             if f.result() is not None:
                 got[jobs[f]] = f.result()
@@ -118,6 +121,10 @@ def sure(parts, n=1800, wait=14, good=lambda d: True, same=lambda a, b: False, o
             break
         if pair:
             pick, by = fit[pair[0]], " + ".join(pair)
+            break
+        one = next((w for w in ("Gemini", "Gemma") if w in fit and not heavy(fit[w])), None) if time.time() - t0 >= soon - .02 else None
+        if one:
+            pick, by = fit[one], one
             break
     if pick is None and got:
         by = next(w for w in ("Gemini+", "Gemini", "Gemma") if w in got)

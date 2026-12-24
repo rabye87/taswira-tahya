@@ -11,6 +11,12 @@
 | ⚡ يحكي خفيف | تصويرة + صوت ← الفم والعينين والراس يتحرّكو مع الصوت | **التلفون، بلا إنترنت** |
 | 👄 يحكي فيديو | فيديو + صوت ← lip-sync | سرفارك |
 
+## 🎨 يولّد تصاور، يتعلّم الموشن، ويراجع بالرسمي (5.4)
+- **تصاور جديدة:** «ولّد تصويرة قطوس لابس شاشية». السرفار يرسمها بالـ CPU متاعو، بلاش وبلا GPU. تجي مقطع، ولا فوق الفيديو، ولا ورا الشخص، و«وحدة أخرى» يعاود. («زيد تصويرة» تلوّج على تصويرة حقيقية مجانية.) أول مرّة السرفار ينزّل الرسّام (1 جيغا). ما يرسمش عرا، ولا ناس معروفين، ولا وثائق مزوّرة.
+- **يتعلّم الموشن من النات:** «تعلّم موشن» يقرا مكتبات مفتوحة بالرخصة متاعها، ياخو منها أرقام الحركة برك، يقلّك شنوّة تعلّم ومنين، ويوريك كل حركة تتحرّك. «طبّق» على اللي تعجبك. مرّة في النهار يتعلّم وحدو. تلقاهم في «دخلة وخرجة».
+- **يراجع بالرسمي:** كي يخرج الفيديو، يحلّ الملف ويقيس الصورة والصوت والطول، ويقارن كل طلب طلبتو بالنتيجة، ويقلّك شنوّة صار وشنوّة ناقص. «صلّحهم» يصلّح ويخرّج من جديد. ولا قلّو «راجع الفيديو» وقت ما تحب. (للمقارنة، تصاور صغار من الفيديو والصوت متاعو يمشيو للسرفار و Gemini.)
+- **أخفّ:** ما عادش يستنّى أثقل موديل، الموسيقى تتعمل أسرع برشا، وكل استنّاء فيه الثواني وزرّ «بطّل».
+
 ## 🗑️ فسّخ كل شي (5.3)
 - الزرّ 🗑️ لفوق، ولا بالكلام: «فسّخ كل شي»، «نحّي الكل»، «فسّخ المشروع». يفسّخ طول من غير أسئلة، و«رجّع كل شي» يرجّعو (ما دام المونتاج محلول).
 - «فسّخ المقطع» ينحّي المقطع اللي تحت الخط برك. «فسّخ اللي زدتو» ينحّي الزيادات والفيديو يقعد.
@@ -99,6 +105,10 @@ Telegram ما يخلّيش الصفحات تحفظ فيديو مصنوع على 
 ## English
 
 Sound library: free CC0 recordings that stay where they were published, read from fixed revisions: `Robj1925/free-sfx-library` (GitHub) and the CC0-licensed clips of FSD50K (E. Fonseca et al., Freesound; `Fhrozen/FSD50k` on Hugging Face). `library/build.py` and `library/build_more.py` write the indexes; `server/shelf.py` grows it (FSD50K's other CC0 clips, public-domain audio of Wikimedia Commons) and packs it for Telegram.
+
+Pictures from words (`server/draw.py`): LCM Dreamshaper v7 (MIT; `SimianLuo/LCM_Dreamshaper_v7`, Intel's int8 OpenVINO copy at a pinned commit) on OpenVINO (Apache-2.0), checked by `Falconsai/nsfw_image_detection` (Apache-2.0, ONNX copy at a pinned commit). It runs in its own process on the CPU and gives its memory back when it rests.
+
+Learnt movements (`js/entrances.js`): only the numbers of CSS `@keyframes` are read, on the phone, from npm packages under MIT, ISC, BSD, Apache-2.0, Unlicense or CC0 (among them animate.css 3.7.2, magic.css, csshake, woah.css, tachyons-animate); each movement keeps the name and the licence of its source. No code of a package is ever run. `js/review.js` measures the finished file.
 
 Phone GPU engine: Ampixa talkinghead (Apache-2.0) runs on the phone's own GPU via WebGPU. Its libraries are copied into `lib/talkinghead` (checked against their npm packages, see `lib/talkinghead/SHA256SUMS`); its 8 model files download once from Hugging Face at a pinned commit and are checked against their SHA-256 before they are stored.
 
