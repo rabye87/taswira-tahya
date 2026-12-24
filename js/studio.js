@@ -149,7 +149,7 @@ function draw(g, W, H, t, src, p = P) {
   const { c, x, l } = h, sec = c.in + x * (c.speed || 1), f00 = src(c, sec), m = media.get(c.m), ch = f00 && m && p.words?.[c.m], f0 = ch ? Lines.on(f00, m, ch, f00 === m.el ? shown(m) : f00.at ?? sec, W, H, { out: p !== P, playing: p === P && playing }) : f00, f1 = f0 && m && (c.rot || c.flip) ? turned(f0, m, c) : f0, f = f1 && m && c.wear && worn(p) ? wearing(f1, c, m, x, W, H) : f1;
   if (c.wall) { c.wall === "own" ? page(g, W, H, c.own, t) : wall(g, W, H, c.wall, t); if (c.own?.slot && p === P) hole(g, W, H, c.own); for (const o of [...p.over, ...p.texts]) if (o.behind && !o.fx && !o.off && t >= o.at && t < o.at + o.d) item(g, W, H, o, t, p); const e = c.trans === "fade" || c.trans === "white" ? clamp(x / .4, 0, 1) : 1; if (e < 1) { g.globalAlpha = 1 - e; g.fillStyle = c.trans === "fade" ? "#000" : "#fff"; g.fillRect(0, 0, W, H); g.globalAlpha = 1; } }
   else if (f && m) {
-    const [w0, h0] = size(c, m), cover = Math.max(W / w0, H / h0), fit = Math.min(W / w0, H / h0), path = c.track && m.face?.length ? m.face : null, full = path || cover / fit < 1.45 && !c.fit, bg = c.bg && c.bg.k !== "none" ? c.bg : null, behind = [...p.over.filter(o => o.behind && !o.fx), ...p.texts.filter(x => x.behind && !x.off)].filter(o => t >= o.at && t < o.at + o.d), cut = (bg || behind.length) && who(p);
+    const [w0, h0] = size(c, m), cover = Math.max(W / w0, H / h0), fit = Math.min(W / w0, H / h0), path = c.track && m.face?.length ? m.face : null, full = path || c.fit === "fill" || cover / fit < 1.45 && !c.fit, bg = c.bg && c.bg.k !== "none" ? c.bg : null, behind = [...p.over.filter(o => o.behind && !o.fx), ...p.texts.filter(x => x.behind && !x.off)].filter(o => t >= o.at && t < o.at + o.d), cut = (bg || behind.length) && who(p);
     const q = x / l, tr = c.trans !== "none" ? clamp(x / 0.4, 0, 1) : 1, e = 1 - (1 - tr) ** 3;
     let z = c.zoom === "in" ? 1 + 0.12 * q : c.zoom === "out" ? 1.12 - 0.12 * q : 1; if (c.trans === "zoom") z *= 1.35 - 0.35 * e; const jx = c.trans === "shake" ? Math.sin(x * 90) * (1 - tr) * W * .03 : 0, a = c.adj;
     if (!full && !bg) { const s = cover * 1.1; g.filter = "blur(24px) brightness(.45)"; g.drawImage(f, (W - w0 * s) / 2, (H - h0 * s) / 2, w0 * s, h0 * s); }
@@ -171,6 +171,8 @@ function item(g, W, H, o, t, p) {
 }
 // a clip turned by quarters or mirrored: its picture as it is seen, its size, and where a point of it went
 const size = (c, m = media.get(c.m)) => c.rot % 180 ? [m.h, m.w] : [m.w, m.h];
+// does this picture fill the frame, or is it shown whole with its edges beside it
+const fills = c => { if (!media.get(c.m)) return true; const [w, h] = size(c), [W, H] = RATIOS[P.ratio] || [9, 16], a = Math.max(W / w, H / h) / Math.min(W / w, H / h); return !!c.track || c.fit === "fill" || a < 1.45 && !c.fit; };
 let turnC; function turned(f, m, c) { const [w, h] = size(c, m), z = Math.min(1, 1920 / Math.max(w, h)), k = turnC ??= document.createElement("canvas"), W = Math.round(w * z), H = Math.round(h * z); if (k.width !== W || k.height !== H) { k.width = W; k.height = H; } const g = k.getContext("2d"); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); g.translate(W / 2, H / 2); if (c.flip) g.scale(-1, 1); g.rotate((c.rot || 0) * Math.PI / 180); g.drawImage(f, -m.w * z / 2, -m.h * z / 2, m.w * z, m.h * z); return k; }
 function look1([x, y, s], c) { const r = ((c.rot || 0) + 360) % 360; [x, y] = r === 90 ? [1 - y, x] : r === 180 ? [1 - x, 1 - y] : r === 270 ? [y, 1 - x] : [x, y]; return [c.flip ? 1 - x : x, y, s]; }
 // the model that finds the person comes the first time it is needed; the picture is drawn again when it is there
@@ -207,7 +209,7 @@ let dk = 1;
 let ac; const gains = new Map();
 function gain(m, v) {
   if (!ac || !m.el) return;
-  if (!gains.has(m.id)) { const g = ac.createGain(); ac.createMediaElementSource(m.el).connect(g).connect(ac.destination); gains.set(m.id, g); } gains.get(m.id).gain.value = v;
+  if (!gains.has(m.id)) { const g = ac.createGain(); ac.createMediaElementSource(m.el).connect(g).connect(ac.destination); gains.set(m.id, g); } gains.get(m.id).gain.value = rec ? 0 : v;
 }
 function seek(t) {                              // paused: show this moment
   T = clamp(t, 0, total()); const h = at(T); $("tNow").textContent = fmt(T, 1);
@@ -236,15 +238,17 @@ function tick(n) {
 }
 const ICON = { play: '<path d="M8 5v14l11-7z"/>', stop: '<path d="M7 5h3.500v14H7zM13.500 5H17v14h-3.500z"/>' };
 function start() { if (!P.clips.length || busy) return; if (T >= total() - 0.05) T = 0; ac ??= new AudioContext(); ac.resume(); playing = true; waited = 0; last = performance.now(); $("play").firstElementChild.innerHTML = ICON.stop; requestAnimationFrame(tick); }
-function stop() { playing = false; for (const m of media.values()) m.el?.pause(); $("play").firstElementChild.innerHTML = ICON.play; }
+function stop() { playing = false; if (rec?.state === "recording") rec.stop(); for (const m of media.values()) m.el?.pause(); $("play").firstElementChild.innerHTML = ICON.play; }
 
 // ------------------------------------------------------------------ the timeline on screen
 const buttonsNow = () => { $("undo").disabled = !undoS.length; $("redo").disabled = !redoS.length; };
 function lanes() {
   const all = Math.max(total(), ...P.audio.map(a => a.at + a.out - a.in), 0), st = starts();
   $("lane").style.width = all * PX + "px"; $("tAll").textContent = fmt(total()); $("undo").disabled = !undoS.length; $("redo").disabled = !redoS.length; $("ridAll").disabled = ![P.clips, P.over, P.texts, P.audio, P.jobs].some(l => l.length);
-  const put = (box, arr) => box.replaceChildren(...arr.map(({ x, s, l, label, paint }) => {
-    const d = document.createElement("div"); d.className = "ck" + (sel === x.id ? " on" : ""); d.dataset.id = x.id; d.style.left = s * PX + "px"; d.style.width = Math.max(6, l * PX) + "px";
+  // things that are there at the same moment lie one under the other (up to three), so that each can be seen and touched
+  let more = 0; const rows = (box, arr) => { const ends = [], at = new Map(); if (box.id !== "trMain") for (const q of [...arr].sort((a, b) => a.s - b.s)) { let r = ends.findIndex(e => e <= q.s + .02); if (r < 0) r = ends.length < 3 ? ends.length : ends.indexOf(Math.min(...ends)); ends[r] = Math.max(ends[r] || 0, q.s + q.l); at.set(q.x.id, r); } const n = Math.max(1, ends.length); box.style.height = n > 1 ? n * 22 - 2 + "px" : ""; more += n > 1 ? n * 22 - 30 : 0; return [n, at]; };
+  const put = (box, arr, [n, row] = rows(box, arr)) => box.replaceChildren(...arr.map(({ x, s, l, label, paint }) => {
+    const d = document.createElement("div"); d.className = "ck" + (sel === x.id ? " on" : ""); d.dataset.id = x.id; d.style.left = s * PX + "px"; d.style.width = Math.max(6, l * PX) + "px"; if (n > 1) { d.style.top = row.get(x.id) * 22 + "px"; d.style.height = d.style.lineHeight = "20px"; }
     if (paint) { const c = document.createElement("canvas"); c.width = Math.min(6000, Math.max(6, l * PX)); c.height = box.id === "trMain" ? 58 : 28; paint(c.getContext("2d"), c.width, c.height); d.append(c); }
     if (label) { const e = document.createElement("em"); e.textContent = label; e.dir = "auto"; d.append(e); }
     if (sel === x.id) for (const k of ["l", "r"]) { const g = document.createElement("i"); g.className = "hd " + k; g.dataset.k = k; d.append(g); }
@@ -256,7 +260,7 @@ function lanes() {
   put($("trText"), P.texts.filter(x => !x.off).map(x => ({ x, s: x.at, l: x.d, label: x.text })));
   put($("trOver"), P.over.map(x => ({ x, s: x.at, l: x.d, label: x.fx ? "✦ " + FX[x.fx]?.n : x.mg ? "◆ " + (x.text || x.name || MG[x.mg]?.n || "أنيميشن").replace(/\*/g, "") : x.e || "تصويرة" })));
   put($("trAud"), P.audio.map(x => ({ x, s: x.at, l: x.out - x.in, label: (x.music ? "♪ " : "") + (media.get(x.m)?.name || "صوت"), paint: (g, w, h) => { const m = media.get(x.m); if (!m?.wave) return; g.fillStyle = "rgba(255,255,255,.5)"; for (let i = 0; i < w; i += 3) { const v = (m.wave[Math.floor((x.in + i / PX) * 50)] || 0) * h * Math.min(1, x.vol); g.fillRect(i, (h - v) / 2, 2, Math.max(1, v)); } } })));
-  ruler();
+  $("tl").style.setProperty("--more", more + "px"); ruler();
 }
 function ruler() {
   const c = $("ruler"), w = $("scroll").clientWidth, r = devicePixelRatio || 1; if (!w) return; c.width = w * r; c.style.width = w + "px"; c.style.marginLeft = -w / 2 + "px"; c.style.marginRight = -w / 2 + "px"; c.height = 18 * r; c.style.height = "18px";
@@ -319,7 +323,7 @@ function tools() {
     const m = media.get(x.m), im = m.kind === "image", go = [btn("left", "قدّام", () => edit(() => { if (f.i) { P.clips.splice(f.i, 1); P.clips.splice(f.i - 1, 0, x); } })), btn("right", "لتالي", () => edit(() => { P.clips.splice(f.i, 1); P.clips.splice(f.i + 1, 0, x); })), btn("copy", "نسخة", () => edit(() => P.clips.splice(f.i + 1, 0, { ...x, id: uid() })))];
     if (x.own?.slot) b.push(btn("pic", "حطّ تصويرة ولا فيديو", () => Desk.one(desk, x), "hot"), btn("look", "لوّجلي على وحدة", () => Desk.askFree(desk, x), "ag"), del(), btn("size", "الطول", () => show("len")), btn("trans", "الدخلة", () => show("trans")), ...go); else {
       const inside = {
-        shape: () => [btn("look", "الألوان", () => show("look")), btn("size", "ضبط", () => show("adj")), btn("zoom", "الكاميرا", () => show("zoom")), btn("trans", "الدخلة", () => show("trans")), btn("size", x.fit ? "عبّي" : "كامل", () => edit(() => { x.fit = !x.fit; })), btn("right", "دوّر", () => edit(() => { x.rot = ((x.rot || 0) + 90) % 360; })), btn("copy", "مراية", () => edit(() => { x.flip = !x.flip; }))],
+        shape: () => [btn("look", "الألوان", () => show("look")), btn("size", "ضبط", () => show("adj")), btn("zoom", "الكاميرا", () => show("zoom")), btn("trans", "الدخلة", () => show("trans")), btn("size", fills(x) ? "كامل" : "عبّي", () => edit(() => { x.fit = fills(x) ? true : "fill"; })), btn("right", "دوّر", () => edit(() => { x.rot = ((x.rot || 0) + 90) % 360; })), btn("copy", "مراية", () => edit(() => { x.flip = !x.flip; }))],
         person: () => [btn("pic", "الخلفية", () => show("bg"), "ag"), btn("look", "المريول", () => show("wear"), "ag"), btn("zoom", x.track ? "ما عادش يتبّع" : "يتبّع الوجه", () => work("نلوّجو على الوجه", () => track([x], !x.track)), "ag")],
         voice: () => [btn("vol", "قدّاش عالي", () => show("vol")), btn("quiet", x.tone?.includes("clean") ? "الصوت الأصلي" : "نظّف الصوت", () => work("ننظّفو الصوت", () => setTone([x], x.tone?.includes("clean") ? "none" : "clean")), "ag"), btn("mic", "بدّل الصوت", () => show("voice"), "ag")],
         time: () => [btn("speed", "السرعة", () => show("speed")), btn("quiet", "جمّد اللقطة", () => work("نجمّدو اللقطة", () => freeze(T))), btn("left", x.rev0 ? "يمشي عادي" : "بالمقلوب", () => work("نقلبو الفيديو", () => reverse(x)), "ag")],
@@ -371,11 +375,13 @@ function changed() {
 }
 const need = () => P.clips.length || (toast("حطّ فيديو ولا تصويرة قبل"), 0);
 function addText() { if (!need()) return; edit(() => { const x = { id: uid(), text: "اكتب هوني", at: Math.min(T, Math.max(0, total() - 1)), d: 2.5, pos: "low", style: "bold" }; P.texts.push(x); sel = x.id; panel = "words"; }); }
-async function addSound(blob, name) { if (!need()) return; try { const m = await addMedia(/^video/.test(blob.type) ? new Blob([blob], { type: "audio/mp4" }) : blob, name); const t = T >= total() - 0.1 ? 0 : T; edit(() => { const a = { id: uid(), m: m.id, at: t, in: 0, out: m.dur, vol: 1 }; P.audio.push(a); sel = a.id; }); } catch (e) { toast(e.message || "الصوت ما تحلّش"); } }
+async function addSound(blob, name, at, from = 0) { if (!need()) return; try { const m = await addMedia(/^video/.test(blob.type) ? new Blob([blob], { type: "audio/mp4" }) : blob, name); const t = at ?? (T >= total() - 0.1 ? 0 : T); edit(() => { const a = { id: uid(), m: m.id, at: t, in: Math.min(from, m.dur / 2), out: m.dur, vol: 1 }; P.audio.push(a); sel = a.id; if (at != null && P.page === "copy") for (const c of P.clips) c.vol = Math.min(c.vol, .3); }); } catch (e) { toast(e.message || "الصوت ما تحلّش"); } }
+// a voice over the video: the video goes, without its sound, while the person speaks; it stops with the video, or with a tap
 async function record() {
-  if (rec) return rec.stop(); if (!need()) return;
-  try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }), parts = [], r = new MediaRecorder(st); r.ondataavailable = e => parts.push(e.data);
-    r.onstop = () => { st.getTracks().forEach(t => t.stop()); rec = null; tools(); addSound(new Blob(parts, { type: r.mimeType || "audio/webm" }), "صوتك"); }; r.start(); rec = r; tools(); toast("احكي توّا، واضغط «وقّف» كي تكمل"); }
+  if (rec) return stop(); if (!need() || busy) return; stop();
+  try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }), parts = [], r = new MediaRecorder(st); r.ondataavailable = e => parts.push(e.data); let t0 = 0, w0 = 0, late = 0;
+    r.onstop = async () => { st.getTracks().forEach(t => t.stop()); rec = null; tools(); await addSound(new Blob(parts, { type: r.mimeType || "audio/webm" }), "صوتك", t0, late); seek(t0); follow(); };
+    r.start(); rec = r; start(); t0 = T; w0 = performance.now(); const wait = () => { if (rec !== r) return; if (T > t0 + .05) late = clamp((performance.now() - w0) / 1000 - (T - t0), 0, 1.5); else requestAnimationFrame(wait); }; wait(); tools(); Remix.refresh(); toast("احكي توّا، واضغط «وقّف» كي تكمل"); }
   catch { toast("التلفون ما عطاش الإذن للميكرو. حطّ ملف صوت."); }
 }
 async function putMusic(kind, step) {

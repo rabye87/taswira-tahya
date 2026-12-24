@@ -52,6 +52,11 @@ export function popup({ title, hello, hint, chips = [], onSay, onOpen, onClose, 
       try { const { toWav } = await import("./media.js"), { wav } = await toWav(new Blob(parts, { type: r.mimeType || "audio/webm" }), 28); onSay("", wav); } catch { me.log("", "الصوت ما تقراش. اكتبلي لوطى."); } };
     r.start(250);
   };
+  // A button that is pressed while the keyboard is open: the field lets go after the press, not before it. Otherwise the page moves under the finger and the
+  // press falls beside the button
+  const field = () => { const f = document.activeElement; return f?.matches?.('textarea,[contenteditable],input:not([type=range],[type=checkbox],[type=radio],[type=file],[type=color])') ? f : null; }; let typed = null;
+  document.addEventListener("pointerdown", e => { const f = field(), b = f && e.target.closest?.("button,a,label,[role=button],[role=radio],[role=tab]"); typed = b && !b.contains(f) && !b.disabled ? f : null; if (typed) e.preventDefault(); }, true);
+  addEventListener("click", () => { const f = typed; typed = null; if (f) setTimeout(() => { if (document.activeElement === f) f.blur(); }, 60); });
   // the keyboard pushes the window up instead of covering it
   const vv = window.visualViewport; if (vv) vv.addEventListener("resize", () => { document.documentElement.style.setProperty("--kb", Math.max(0, innerHeight - vv.height - vv.offsetTop) + "px"); end(); });
   return me;

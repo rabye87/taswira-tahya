@@ -25,7 +25,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
 #side{flex:none;background:var(--pan);display:flex;flex-direction:column;min-width:0}
 #transport{display:flex;align-items:center;justify-content:center;gap:22px;height:48px;font-variant-numeric:tabular-nums;color:var(--dim);direction:ltr}#transport span{width:64px}#tNow{text-align:right;color:var(--fg)}
 #play{width:44px;height:44px;border-radius:50%;background:var(--fg);color:var(--bg);display:grid;place-items:center}#play svg{fill:currentColor;stroke:none}
-#tl{position:relative;height:190px}
+#tl{position:relative;height:calc(190px + var(--more,0px))}
 #scroll{position:absolute;inset:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;touch-action:pan-x}#scroll::-webkit-scrollbar{display:none}
 #lane{position:relative;height:100%;padding:0 50%;box-sizing:content-box}
 #ruler{position:sticky;left:0;margin:0 -50vw;display:block}
@@ -46,7 +46,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
 #tools button{flex:none;min-width:68px;height:60px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11.5px;border-radius:12px}#tools button.ag{color:var(--acc)}#tools button.hot{background:var(--acc);color:var(--ink);font-weight:750;margin-inline:2px;padding:0 10px}#tools button.rec{color:var(--bad)}#tools button:active{background:var(--up)}
 #cursor{position:fixed;left:0;top:0;z-index:30;pointer-events:none;transition:transform .45s cubic-bezier(.3,.7,.2,1);color:var(--acc);display:flex;align-items:flex-start;direction:ltr}#cursor svg{fill:var(--acc);stroke:#000;stroke-width:1}#cursor span{margin:16px 0 0 -4px;background:var(--acc);color:var(--ink);font-weight:700;font-size:12px;padding:2px 10px;border-radius:10px;max-width:210px;direction:rtl}
 #toast{position:fixed;left:16px;right:16px;top:calc(64px + env(safe-area-inset-top));z-index:40;text-align:center;pointer-events:none}#toast span{display:inline-block;background:#f4f4f4;color:#111;padding:9px 16px;border-radius:12px;max-width:100%}
-@media(min-width:900px){#tl{height:210px}#ai{left:16px;right:auto;bottom:16px;width:380px;border-radius:18px;max-height:70%}#tools{justify-content:center}}
+@media(min-width:900px){#tl{height:calc(210px + var(--more,0px))}#ai{left:16px;right:auto;bottom:16px;width:380px;border-radius:18px;max-height:70%}#tools{justify-content:center}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 /* 💬 4.3 the agent floats over the picture; its window leaves the picture in view */
 #stage #agFab{position:absolute;bottom:12px}body #ai{max-height:min(46dvh,calc(100dvh - var(--kb,0px) - 70px))}
