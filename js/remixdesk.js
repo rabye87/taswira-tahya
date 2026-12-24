@@ -17,7 +17,7 @@ export const pick = d => files("video/*", f => begin(d, f));
 // a new project out of a video; the page opens at once, what is written in it comes while the person looks
 export async function begin(d, file, on = "") {
   if (d.isBusy()) return d.toast("نكمّل اللي في يدّي ومبعد"); d.closeAi(); d.toast("نحلّو الفيديو..."); await d.fresh(); let m; try { m = await d.addMedia(file, file.name || "فيديو"); } catch (e) { return d.toast(e.message || "الفيديو هذا ما تحلّش"); } if (m.kind !== "video" || !m.w) return d.toast("الملف هذا موش فيديو");
-  const P = d.P(), r = m.w / m.h; Object.assign(P, { copy: m.id, page: "copy", words: { [m.id]: {} }, ratio: r > 1.3 ? "16:9" : r > .9 ? "1:1" : r > .7 ? "4:5" : "9:16", name: (file.name || "").replace(/\.\w+$/, "").replace(/^(VID|video|Screen|telegram|WhatsApp)[-_ \d.a-z]*/i, "").slice(0, 26) || "نسخة من فيديو" }); P.clips = [{ id: d.uid(), m: m.id, in: 0, out: m.dur, speed: 1, vol: 1, look: "none", zoom: "none", trans: "none" }]; d.changed(); open(d, m, on); d.seek(Math.min(.4, m.dur / 4)); d.start();
+  const P = d.P(), r = m.w / m.h; Object.assign(P, { copy: m.id, page: "copy", words: { [m.id]: {} }, ratio: r > 1.3 ? "16:9" : r > .9 ? "1:1" : r > .7 ? "4:5" : "9:16", name: (file.name || "").replace(/\.\w+$/, "").replace(/^(VID|video|Screen|telegram|WhatsApp)[-_ \d.a-z]*/i, "").slice(0, 26) || "نسخة من فيديو" }); P.clips = [{ id: d.uid(), m: m.id, in: 0, out: m.dur, speed: 1, vol: 1, look: "none", zoom: "none", trans: "none" }]; d.changed(); open(d, m, on); d.toast(""); d.seek(Math.min(.4, m.dur / 4)); d.start();
 }
 // its shots, once its cuts are known, as long as nobody touched it
 function cutUp(d, m) {
@@ -45,6 +45,8 @@ export function refresh() { const o = now; if (!o) return; if (!o.d.media.has(o.
 const sigOf = o => { const P = o.d.P(); return o.tab + JSON.stringify([P.clips.map(c => [c.id, c.m, c.in, c.out, c.vol, c.bed?.in]), P.audio.map(a => [a.id, a.m]), o.d.recording()]); };
 function show(o) { for (const b of o.box.querySelectorAll("nav button")) { const on = b.dataset.t === o.tab; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); } o.rows.clear(); o.body.replaceChildren(); o.sig = sigOf(o); ({ words: wordsTab, pics: picsTab, sound: soundTab })[o.tab](o); }
 function news(o, w) {
+  // it played while it was read and stands at its end now: back to the first writing
+  if (w.news === "lines" && !o.d.playing() && o.d.now() > o.d.total() - .2) { const q = groups(Lines.lines(o.m.id) || [], o.m)[0][0]?.[0], t = q && when(o, Lines.rest(o.m.id, q.id)); if (t != null) o.d.seek(t); }
   if (w.news === "cuts") cutUp(o.d, o.m); if (w.news === "lines" && !o.on) recall(o); if (w.news === "lines" && o.on) { const t = o.on; o.on = ""; o.d.toast("نكتبو الكلام على مشروعك..."); about(o.d, o.m, t).then(n => o.d.toast(n ? "كتبت الكلام على مشروعك" : "ما جاوش كلام جديد"), e => o.d.toast(`ما نجّمتش نكتبو توّا: ${e.message || e}`)); } if (o.tab === "words" && (w.news || w.state !== o.seen)) { o.seen = w.state; if (!o.body.contains(document.activeElement) || w.news === "lines") return show(o); } else if (w.news && o.tab === "pics") return show(o);
   const s = o.body.querySelector(".rm-s"); if (s) { s.firstChild.textContent = w.state === "bad" ? w.say : `${w.say || ""} ${Math.round(w.p * 100)}%`; s.style.setProperty("--p", w.p * 100 + "%"); found(o, w); } if (w.done || w.step !== undefined) { for (const r of o.rows.values()) r.state(); if (!o.d.playing()) o.d.paint(); }
 }

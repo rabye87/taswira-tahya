@@ -955,7 +955,7 @@ async function shelf(tab, q) {
 }
 
 // ------------------------------------------------------------------ wiring
-let toastT; function toast(t) { clearTimeout(toastT); const s = document.createElement("span"); s.textContent = t; $("toast").replaceChildren(s); toastT = setTimeout(() => $("toast").replaceChildren(), 3600); }
+let toastT; function toast(t) { clearTimeout(toastT); if (!t) return $("toast").replaceChildren(); const s = document.createElement("span"); s.textContent = t; $("toast").replaceChildren(s); toastT = setTimeout(() => $("toast").replaceChildren(), 3600); }
 async function fromApp() {
   const all = (await appDb.all("results").catch(() => [])).filter(r => r.blob && (r.kind === "video" || r.kind === "image")).slice(0, 12); if (!all.length) return toast("ما فمّاش خدمات في التلفون توّا");
   openAi(); log("", "اختار من خدماتك:"); const box = document.createElement("div"); box.style.cssText = "display:flex;flex-wrap:wrap;gap:8px"; $("aiLog").append(box);
