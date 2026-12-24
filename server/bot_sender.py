@@ -1894,7 +1894,13 @@ def send_report(chat: int, asked: bool = False) -> bool:
         day_ago = time.time() - 86400
         changes = (self_tune.lines(self_tune.recent(db, since=day_ago, n=8)), self_tune.count(db, since=day_ago),
                    self_tune.count(db))
-        tell(chat, brain_report.text(w.summary(), w.log, st, vs, copy, changes))
+        more = ""
+        try:
+            import shelf
+            more = "\n\n" + shelf.line()
+        except Exception as e:  # noqa: BLE001
+            print("[report] no library line:", type(e).__name__, flush=True)
+        tell(chat, brain_report.text(w.summary(), w.log, st, vs, copy, changes) + more)
         png = brain_report.chart(w.log, brain_report.OUT / f"agent-{stamp}.png") if brain_report.OUT.mkdir(
             parents=True, exist_ok=True) is None else None
         outbox.append({"method": "sendDocument", "params": {"chat_id": chat, "document": report_link(Path(png)),
@@ -2016,6 +2022,139 @@ def reporter():
 
 if REPORT and LIPSYNC:
     threading.Thread(target=reporter, daemon=True).start()
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 📚 4.5 the library that grows and is kept in Telegram (shelf.py)
+# ---------------------------------------------------------------------------------------------------------------
+lib_wait: dict = {}                            # owner -> when /library was asked: the next file goes in the library
+lib_name: dict = {}                            # owner -> the name written with the file on its way
+LIB = re.compile(r"مكتب[ةه]|/library|library", re.I)
+
+
+def lib_gem(parts, n):
+    import agents_team
+    return agents_team._gemini(parts, n, fast=True, wait=30)
+
+
+def lib_media(m: dict):
+    f = m.get("audio") or m.get("voice") or m.get("video") or m.get("video_note") or m.get("document") or (m.get("photo") or [None])[-1]
+    return f if f and (f.get("file_size") or 0) <= MAX_IN else None
+
+
+def lib_message(uid: int, cid: int, m: dict, text: str, acts: list) -> bool:
+    """A file for the library: said in its caption, or sent just after /library; or one of our packs coming back."""
+    import shelf
+    cap = m.get("caption") or ""
+    f = m.get("audio") or m.get("voice") or m.get("video") or m.get("video_note") or m.get("document") or m.get("photo")
+    if not f:
+        return False
+    ours = shelf.COPY.fullmatch((m.get("document") or {}).get("file_name") or "")
+    if not (ours or LIB.search(cap) or time.time() - lib_wait.get(uid, 0) < 900):
+        return False
+    if not ours and re.match(r"agent-db-", (m.get("document") or {}).get("file_name") or ""):
+        return False
+    if not lib_media(m):
+        say(acts, cid, "⚠️ الملف أكبر من 15 MB. ابعث واحد أصغر.")
+        return True
+    if not LIB.search(cap):
+        lib_wait[uid] = time.time()             # several files one after the other
+    x = m.get("audio") or m.get("document") or {}
+    lib_name[uid] = " ".join(re.sub(r"(زيد\S*|حط\S*|في|لل?)?\s*(ال|لل)?(مكتب[ةه]|/?library)\s*[:：]?", " ", cap, flags=re.I).split())[:40] or (x.get("title") or re.sub(r"\.\w+$", "", x.get("file_name") or ""))[:40]
+    return True
+
+
+def lib_file(chat: int, data: bytes, name: str):
+    try:
+        import shelf
+        if data[:4] == b"PK\x03\x04":
+            n = shelf.restore(data)
+            tell(chat, f"✅ رجعو {n} حاجة للمكتبة." if n else "👌 اللي في الملف هذا الكل موجود في المكتبة.")
+            return
+        _, x, new = shelf.add(data, name, "me", lib_gem if GEMINI_KEY else None)
+        tell(chat, (f"✅ «{x['name']}» دخل للمكتبة. تلقاه في التطبيق: المكتبة ← الجديد." if new else f"👌 «{x['name']}» موجود من قبل في المكتبة."))
+    except Exception as e:  # noqa: BLE001
+        print("[library] file:", type(e).__name__, str(e)[:120], flush=True)
+        tell(chat, "⚠️ ما نجّمناش نزيدوه. ابعث صوت (mp3)، تصويرة ولا فيديو.")
+
+
+def lib_status(chat: int, text: str):
+    import shelf
+    try:
+        w = text.split(None, 1)[1].strip() if len(text.split(None, 1)) > 1 else ""
+        if w in ("وقف", "وقّف", "stop"):
+            shelf.change(lambda d: d["tg"].__setitem__("off", True))
+            return tell(chat, "⏸️ وقّفنا تبعيث المكتبة هوني. ترجّعها بـ: /library كمل")
+        if w in ("كمل", "كمّل", "go"):
+            shelf.change(lambda d: d["tg"].__setitem__("off", False))
+            return tell(chat, "▶️ باهي، نكمّلو نبعثو المكتبة.")
+        tell(chat, shelf.line() + "\n\n📥 ابعثلي توّا صوت، تصويرة ولا فيديو، ونحطّوه في المكتبة متاعك."
+                                  "\n↩️ باش ترجّع حاجة ضاعت: اعمل forward لملف المكتبة هوني.\n⏸️ باش ما عادش نبعثو الملفات: /library وقف")
+    except Exception as e:  # noqa: BLE001
+        print("[library] status:", type(e).__name__, flush=True)
+        tell(chat, "⚠️ المكتبة ما جاوبتش. عاود بعد شويّة.")
+
+
+def lib_send(path: Path, caption: str, key: str):
+    for c in report_chats()[:1]:
+        outbox.append({"method": "sendDocument", "ack": "lib:" + key, "params": {"chat_id": c, "document": report_link(path), "caption": caption[:900], "disable_notification": True}})
+
+
+if os.environ.get("LIBRARY", "on") != "off" and LIPSYNC:
+    def _lib_loop():
+        import shelf
+        shelf.loop(watch_idle, lambda: bool(BOT_TOKEN and bridge_ok() and report_chats()), lib_send, lib_gem if GEMINI_KEY else None)
+    threading.Thread(target=_lib_loop, daemon=True).start()
+
+
+@app.get("/library")
+def library(request: Request, x_init_data: str = Header("")):
+    import shelf
+    return shelf.listing(is_owner(check_request(request, x_init_data)), lambda i: dl_sig("lib:" + i))
+
+
+@app.get("/library/f/{name}/{sig}")
+def library_file(name: str, sig: str):
+    import shelf
+    i, _, ext = name.partition(".")
+    if not BOT_TOKEN or not shelf.ID.fullmatch(i) or ext not in shelf.KINDS or not hmac.compare_digest(sig, dl_sig("lib:" + i)) or i not in shelf.read()["items"]:
+        raise HTTPException(404, "no such file")
+    p = shelf.local(i, ext)
+    if not p:
+        raise HTTPException(404, "no such file")
+    return FileResponse(p, media_type=shelf.KINDS[ext], headers={"Cache-Control": "private, max-age=604800"})
+
+
+@app.post("/library/add")
+async def library_add(request: Request, init_data: str = Form(...), file: UploadFile = File(...), name: str = Form(""), found: str = Form("")):
+    """The owner's own file, or («found») what a search brought for his video, with its author and licence."""
+    import shelf
+    from starlette.concurrency import run_in_threadpool
+    if not is_owner(check_request(request, init_data)):
+        raise HTTPException(403, "the owner adds")
+    data = await file.read(shelf.MOST + 1)
+    if len(data) > shelf.MOST:
+        raise HTTPException(413, "too big")
+    try:
+        about = json.loads(found) if found else {}
+        more = {"author": about.get("by"), "license": about.get("license"), "page": about.get("page"), "src": about.get("id"), "tags": about.get("tags")} if about else {}
+        i, x, new = await run_in_threadpool(lambda: shelf.add(data, name[:60], "found" if about else "me", lib_gem if GEMINI_KEY else None, **more))
+    except Exception:  # noqa: BLE001
+        raise HTTPException(415, "not a sound, photo or video")
+    return {"id": i, "name": x["name"], "new": new}
+
+
+@app.post("/library/do")
+async def library_do(request: Request, init_data: str = Form(...), what: str = Form(...), a: str = Form(""), b: str = Form("")):
+    """The owner's: delete an item or a skill, keep a taught skill, note what was looked for and not found."""
+    import shelf
+    from starlette.concurrency import run_in_threadpool
+    if not is_owner(check_request(request, init_data)):
+        return {"ok": False}
+    f = {"del": lambda: shelf.remove(a[:20]), "skill": lambda: bool(shelf.skill(a, b)), "wish": lambda: shelf.wish(a[:80], b[:60]) is None}.get(what)
+    if not f:
+        raise HTTPException(422, "what?")
+    return {"ok": bool(await run_in_threadpool(f))}
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -3301,6 +3440,12 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         return None
     sec = int(MAX_AUDIO_SEC)
     text = (m.get("text") or "").strip()
+    if is_owner(uid) and lib_message(uid, cid, m, text, acts):
+        f = lib_media(m)
+        if not f:
+            return None
+        wanted[(uid, "libfile")] = time.time()
+        return {"file_id": f["file_id"], "kind": "libfile", "uid": uid, "chat": cid}
     if text.startswith("/start"):
         pending.pop(uid, None)
         if is_owner(uid):
@@ -3329,6 +3474,10 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         say(acts, cid, "🔑 هذا الرابط متاعك انت وحدك: حلّو في Chrome ولا أي متصفّح، والتطبيق يعرفك كمولى برّا Telegram زادة "
                        "(الفريق، الحدود متاعك، وكل فيديو يوصلك هوني). ما تبعثوش لحد.",
             {"inline_keyboard": [[{"text": "🔑 حلّ التطبيق", "url": url}]]})
+        return None
+    if is_owner(uid) and (text.startswith("/library") or text in ("📚", "مكتبة", "المكتبة")):
+        lib_wait[uid] = time.time()
+        threading.Thread(target=lib_status, args=(cid, text), daemon=True).start()
         return None
     if is_owner(uid) and (text.startswith("/brain") or text in ("🧠", "شنوة تعلمت", "شنوّة تعلّمت")):
         threading.Thread(target=brain, args=(cid,), daemon=True).start()
@@ -3550,6 +3699,11 @@ def on_file(uid: int, cid: int, kind: str, data: bytes, acts: list):
         if is_owner(uid):
             db_back(uid, cid, data, acts)
         return
+    if kind == "libfile":
+        if is_owner(uid):
+            say(acts, cid, "📥 وصل، نحطّوه في المكتبة...")
+            threading.Thread(target=lib_file, args=(cid, data, lib_name.pop(uid, "")), daemon=True).start()
+        return
     if kind == "talk":
         lipsync_talk(uid, cid, None, data, acts)
         return
@@ -3709,7 +3863,7 @@ async def hook_file(request: Request, kind: str, uid: int, chat: int, ok: int = 
     check_hook(x_hook_key)
     acts: list = []
     if kind not in ("photo", "voice", "video", "talk", "avphoto", "avvideo", "enhphoto", "enhvid", "learnvid", "capvid",
-                    "vcref", "vcgo", "dbfile"):
+                    "vcref", "vcgo", "dbfile", "libfile"):
         return {"actions": acts}
     data = await request.body() if ok else b""
     try:
@@ -3728,6 +3882,11 @@ async def hook_ack(request: Request, x_hook_key: str = Header("")):
     except ValueError:
         return {"ok": True}
     what, _, jid = str(a.get("ack", "")).partition(":")
+    if what == "lib":                                    # 4.5 a pack of the library is in Telegram (or was refused)
+        import shelf
+        from starlette.concurrency import run_in_threadpool
+        await run_in_threadpool(shelf.acked, jid, bool(a.get("ok")))
+        return {"ok": True}
     j = jobs.get(jid)
     if not j:
         return {"ok": True}
@@ -3782,6 +3941,7 @@ def hook_setup(x_hook_key: str = Header("")):
                                                             {"command": "report", "description": "📊 شنوّة تعلّم الـ agent + نسخة الداتابيز"},
                                                             {"command": "team", "description": "🏗️ اجتماع المقاولين توّا، مرحلة بمرحلة"},
                                                             {"command": "work", "description": "📒 الورشة: شنوّة عملو، حكاو وحلّو"},
+                                                            {"command": "library", "description": "📚 المكتبة: زيد ملف وشوف قدّاش كبرت"},
                                                             {"command": "help", "description": "كيفاش"}]}},
         {"method": "setChatMenuButton", "params": {"menu_button": {"type": "web_app", "text": "🎬 تصويرة تحيا",
                                                                     "web_app": {"url": APP_URL}}}}]}

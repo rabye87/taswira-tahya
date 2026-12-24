@@ -1,5 +1,6 @@
 // 📚 4.3 the library's screen: sounds, effects, music and the AI's skills. Hear it, add it to the video, or save it on the phone.
-import { CATS, sounds, look4, grab, skills, learn, forget } from "./library.js";
+import { CATS, sounds, look4, grab, skills, learn, forget, news, refresh, drop, total } from "./library.js";
+import { base_, isOwner, libraryAdd, configured } from "./server.js";
 import { MUSIC, SFX, music, sfx } from "./sounds.js";
 import { FX, effect } from "./effects.js";
 import { saveFile } from "./media.js";
@@ -11,14 +12,14 @@ const $ = id => document.getElementById(id);
 const tell = t => { $("shBar").textContent = t; clearTimeout(tell.t); tell.t = setTimeout(() => { $("shBar").textContent = ""; }, 3500); };
 function quiet() { au?.pause(); now?.classList.remove("on"); if (now) now.innerHTML = svg("play"); now = null; }
 export function closeShelf() { if (!box || box.classList.contains("hide")) return false; quiet(); cancelAnimationFrame(raf); box.classList.add("hide"); o.closed?.(); return true; }
-// opt: { sound(blob, name, isMusic), fx(kind), skill(s), closed(), frame() -> canvas or null }
+// opt: { media(blob, name, about), sound(blob, name, isMusic), fx(kind), skill(s), closed(), frame() -> canvas or null }
 export function openShelf(opt, t = tab, q = "") {
   o = opt; tab = t;
   if (!box) {
     box = el("section", "hide"); box.id = "shelf"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "المكتبة");
     box.innerHTML = `<header><b>المكتبة</b><button class="ib" id="shX" aria-label="سكّر">${svg("x")}</button></header><div id="shTabs" role="tablist"></div><input id="shQ" autocomplete="off" enterkeyhint="search"><div id="shCats"></div><div id="shList"></div><div id="shBar" role="status"></div>`; document.body.append(box);
     $("shX").onclick = closeShelf; let w; $("shQ").oninput = () => { clearTimeout(w); w = setTimeout(fill, 220); }; $("shList").onscroll = () => { const L = $("shList"); if (more && L.scrollTop + L.clientHeight > L.scrollHeight - 500) more(); };
-    for (const [k, n] of [["sound", "أصوات"], ["fx", "مؤثرات"], ["music", "موسيقى"], ["skill", "مهارات AI"]]) { const b = el("button", "", n); b.dataset.k = k; b.setAttribute("role", "tab"); b.onclick = () => { tab = k; cat = ""; $("shQ").value = ""; fill(); }; $("shTabs").append(b); }
+    for (const [k, n] of [["sound", "أصوات"], ["fx", "مؤثرات"], ["music", "موسيقى"], ["skill", "مهارات AI"], ["new", "الجديد"]]) { const b = el("button", "", n); b.dataset.k = k; b.setAttribute("role", "tab"); b.onclick = () => { tab = k; cat = ""; $("shQ").value = ""; fill(); }; $("shTabs").append(b); }
   }
   $("shQ").value = q; cat = ""; box.classList.remove("hide"); fill();
 }
@@ -26,24 +27,44 @@ let more = null;
 async function fill() {
   quiet(); cancelAnimationFrame(raf); more = null; const L = $("shList"), mineNow = ++shown, q = $("shQ").value; L.replaceChildren(); L.scrollTop = 0;
   for (const b of $("shTabs").children) { b.classList.toggle("on", b.dataset.k === tab); b.setAttribute("aria-selected", b.dataset.k === tab); }
-  $("shQ").hidden = tab === "fx" || tab === "skill"; $("shQ").placeholder = tab === "music" ? "لوّج على موسيقى" : "لوّج: تصفيق، رعد، كرهبة، ضحكة...";
+  $("shQ").hidden = tab === "fx" || tab === "skill" || tab === "new"; $("shQ").placeholder = tab === "music" ? "لوّج على موسيقى" : "لوّج: تصفيق، رعد، كرهبة، ضحكة...";
   const C = $("shCats"); C.hidden = tab !== "sound"; C.style.display = C.hidden ? "none" : ""; $("shQ").style.display = $("shQ").hidden ? "none" : "";
   if (tab === "sound" && !C.children.length) for (const [k, n] of [["", "الكل"], ...Object.entries(CATS).filter(([k]) => k !== "music")]) { const b = el("button", "", n); b.dataset.k = k; b.onclick = () => { cat = k; fill(); }; C.append(b); }
   for (const b of C.children) b.classList.toggle("on", b.dataset.k === cat);
-  if (tab === "fx") return tiles(L); if (tab === "skill") return cards(L, mineNow);
+  if (tab === "fx") return tiles(L); if (tab === "skill") return cards(L, mineNow); if (tab === "new") return fresh(L, mineNow);
   const own = tab === "music" ? Object.entries(MUSIC).map(([k, v]) => ({ name: "موسيقى " + v[0], note: "تتصنع في التلفون، قدّ الفيديو", make: () => music(k, 30), add: () => o.music(k) })) : cat || q ? [] : Object.entries(SFX).map(([k, n]) => ({ name: n, note: "تتصنع في التلفون", make: () => sfx(k), add: null }));
   if (!q) L.append(...own.map(row)); let all; const w = el("p", "no", "نحلّو في المكتبة..."); L.append(w);
   try { await sounds(); all = look4(q, tab === "music" ? "music" : cat).filter(s => tab === "music" || cat || s.cat !== "music"); } catch { if (mineNow === shown) w.textContent = "المكتبة ما تحلّتش. ثبّت الكونكسيون وعاود."; return; }
   if (mineNow !== shown) return; w.remove(); if (!all.length) return L.append(el("p", "no", "ما لقيناش. جرّب كلمة أخرى."));
-  let i = 0; more = () => { L.append(...all.slice(i, i += 40).map(s => row({ name: s.name, note: `${s.dur < 10 ? s.dur.toFixed(1) : Math.round(s.dur)} s · ${s.path.split("/").pop().replace(/\.\w+$/, "").replace(/[-_]+/g, " ").slice(0, 34)}`, make: () => grab(s), file: s.path.split("/").pop(), s }))); if (i >= all.length) more = null; }; more();
+  let i = 0; more = () => { L.append(...all.slice(i, i += 40).map(s => row({ name: s.name, note: `${s.dur < 10 ? s.dur.toFixed(1) : Math.round(s.dur)} s · ${(s.note ?? s.path.split("/").pop().replace(/\.\w+$/, "").replace(/[-_]+/g, " ")).slice(0, 34)}`, make: () => grab(s), file: s.path.split("/").pop().replace(/^\d+$/, "$&.wav"), s }))); if (i >= all.length) more = null; }; more();
 }
 function row(x) {
   const r = el("div", "rw"), p = el("button", "ib pl", svg("play")), t = el("div"), b = el("b"), n = el("small"), d = el("button", "ib", svg("down")), a = el("button", "ib ad", svg("add")); b.textContent = x.name; n.textContent = x.note; t.append(b, n);
   p.setAttribute("aria-label", "اسمع " + x.name); d.setAttribute("aria-label", "نزّل " + x.name); a.setAttribute("aria-label", "زيد " + x.name + " للفيديو");
   const get = async (btn, f) => { btn.classList.add("wt"); try { const v = await x.make(); await f(v instanceof Blob ? v : new Blob([v], { type: "audio/wav" })); } catch (e) { tell(e.message || String(e)); } finally { btn.classList.remove("wt"); } };
   p.onclick = () => { if (now === p) return quiet(); quiet(); au ??= new Audio(); au.onended = quiet; get(p, async v => { quiet(); au.src = URL.createObjectURL(v); now = p; p.classList.add("on"); p.innerHTML = svg("stop"); await au.play(); }); };
-  d.onclick = () => get(d, v => saveFile(v, x.file || x.name + ".wav")); a.onclick = () => { quiet(); if (!o.ready()) return tell("حطّ فيديو ولا تصويرة في المونتاج قبل"); if (x.add) { closeShelf(); return x.add(); } get(a, async v => { await o.sound(v, x.name, x.s?.cat === "music"); closeShelf(); }); };
+  d.onclick = () => get(d, v => saveFile(v, x.file || x.name + ".wav")); a.onclick = () => { quiet(); if (!o.ready()) return tell("حطّ فيديو ولا تصويرة في المونتاج قبل"); if (x.add) { closeShelf(); return x.add(); } get(a, async v => { await (x.put ? x.put(v) : o.sound(v, x.name, x.s?.cat === "music")); closeShelf(); }); };
   r.append(p, t, d, a); return r;
+}
+// 🌱 what came in lately: by itself every day, and what the person put there
+async function fresh(L, mineNow) {
+  const w = el("p", "no", "نشوفو الجديد..."); L.append(w); try { await sounds(); await refresh(true); } catch {} if (mineNow !== shown) return; w.remove();
+  const d = news(), own = isOwner(), h = el("div", "nw"), g = d?.grew, t = d?.telegram, add = (k, s) => { const p = el(k); p.textContent = s; h.append(p); };
+  add("b", `${total().toLocaleString("en")} حاجة في المكتبة`); if (g?.day) add("p", `آخر مرّة كبرت وحدها: ${g.n} أصوات${g.skill ? ` ومهارة «${g.skill}»` : ""}`);
+  if (t) { add("p", t.part >= 1 ? "المكتبة الكل محفوظة في Telegram متاعك" : `نحفظو فيها في Telegram متاعك: ${Math.round(t.part * 100)}%`); const b = el("i", "bar"); b.style.setProperty("--p", t.part); h.append(b); }
+  if (own) { const b = el("button", "cta", "زيد من تلفونك"), f = el("input"); f.type = "file"; f.multiple = true; f.accept = "audio/*,image/*,video/*"; f.hidden = true; b.onclick = () => f.click(); h.append(b, f);
+    f.onchange = async () => { let n = 0, bad = ""; b.disabled = true; for (const x of f.files) { b.textContent = `نزيدو ${n + 1} من ${f.files.length}...`; try { await libraryAdd(x, x.name.replace(/\.\w+$/, "")); n++; } catch (e) { bad = e.message; } } if (box && tab === "new") { await fill(); } tell(bad || (n > 1 ? `زدنا ${n} للمكتبة` : "زدناه للمكتبة")); }; }
+  L.append(h); if (!d) return L.append(el("p", "no", configured() ? "السرفار ما جاوبش توّا. عاود بعد شويّة." : "ثبّت الكونكسيون وعاود."));
+  const items = d.items.filter(x => x.by !== "back"); if (!items.length) return L.append(el("p", "no", own ? "مازال ما ثمّا شي جديد. كل ليلة المكتبة تزيد وحدها، وانت تنجّم تزيد من تلفونك." : "مازال ما ثمّا شي جديد. ارجع غدوة."));
+  let i = 0; more = () => { for (const x of items.slice(i, i += 40)) L.append(piece(x, own)); if (i >= items.length) more = null; }; more();
+}
+const KIND = { sound: "صوت", photo: "تصويرة", video: "فيديو" }, FROM = { auto: "جات وحدها", me: "انت زدتها", found: "لقيناها لفيديو متاعك" };
+function piece(x, own) {
+  const get = async () => { const r = await fetch(base_() + x.url, { signal: AbortSignal.timeout(60000) }); if (!r.ok) throw new Error("ما تحلّتش، عاود"); return r.blob(); };
+  const r = row({ name: x.name, note: `${KIND[x.kind]}${x.dur ? ` · ${x.dur < 10 ? x.dur.toFixed(1) : Math.round(x.dur)} ث` : ""} · ${FROM[x.by] || ""}`, make: x.kind === "sound" ? () => grab({ path: "new/" + x.id + ".mp3", urls: [x.url] }) : get, file: `${x.name}.${{ sound: "mp3", photo: "jpg", video: "mp4" }[x.kind]}`, s: { cat: x.cat }, put: x.kind === "sound" ? null : b => o.media(b, x.name, x) });
+  if (x.kind !== "sound") { const p = r.querySelector(".pl"), v = el(x.kind === "photo" ? "img" : "video", "th"); if (x.kind === "photo") { v.loading = "lazy"; v.alt = ""; } else { v.muted = true; v.playsInline = true; v.preload = "metadata"; v.onclick = () => v.paused ? v.play() : v.pause(); } v.src = base_() + x.url; p.replaceWith(v); }
+  if (own) { const b = el("button", "ib", svg("del")); b.setAttribute("aria-label", "نحّي " + x.name); let sure = 0; b.onclick = async () => { if (Date.now() - sure > 4000) { sure = Date.now(); return tell(`اضغط مرّة أخرى باش ننحّيو «${x.name}»`); } b.classList.add("wt"); if (await drop(x.id).catch(() => false)) r.remove(); else { b.classList.remove("wt"); tell("ما تنحّاتش، عاود"); } }; r.append(b); }
+  return r;
 }
 function tiles(L) {                               // every effect moves on a small picture of the video itself
   const g = el("div", "gr"), pic = o.frame?.(), W = 108, H = 144, list = Object.entries(FX).map(([k, v]) => { const b = el("button"), c = el("canvas"); c.width = W; c.height = H; b.append(c, v.n); b.onclick = () => { if (!o.ready()) return tell("حطّ فيديو ولا تصويرة في المونتاج قبل"); closeShelf(); o.fx(k); }; g.append(b); return { k, c, g: c.getContext("2d"), d: v.d || 4 }; }); L.append(g);

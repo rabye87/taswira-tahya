@@ -17,6 +17,15 @@ async function commons(q, video) {
   }
   return out;
 }
+async function audio(q) {                         // a sound: the kind every phone plays, the short ones first
+  const u = new URLSearchParams({ origin: "*", action: "query", format: "json", generator: "search", gsrnamespace: 6, gsrlimit: 20, gsrsearch: "filetype:audio " + q, prop: "videoinfo", viprop: "url|size|mime|extmetadata|derivatives" });
+  const d = await (await ask("https://commons.wikimedia.org/w/api.php?" + u)).json(), out = [];
+  for (const x of Object.values(d.query?.pages || {}).sort((a, b) => a.index - b.index)) {
+    const i = x.videoinfo?.[0], m = i?.extmetadata || {}, license = clean(m.LicenseShortName?.value), s = +i?.duration || 0; if (!i || !FREE.test(license) || s < .2 || s > 120) continue;
+    const mp3 = (i.derivatives || []).find(v => /mpeg|mp3/.test(v.type) && String(v.src).startsWith(HOST))?.src || (/mpeg|wav|ogg/.test(i.mime) && i.size < 12e6 ? i.url : ""); if (String(mp3).startsWith(HOST)) out.push({ id: "cm:" + x.pageid, title: clean(x.title.slice(5).replace(/\.\w+$/, "").replace(/_/g, " ")).slice(0, 60), by: clean(m.Artist?.value).slice(0, 60), license, file: mp3, page: String(i.descriptionurl || ""), s });
+  }
+  return out.sort((a, b) => (a.s > 20) - (b.s > 20));
+}
 async function openverse(q) {
   const d = await (await ask(OV + "?" + new URLSearchParams({ q, page_size: 12, license_type: "commercial,modification", mature: "false" }))).json();
   return (d.results || []).filter(x => /^[0-9a-f-]{36}$/.test(x.id)).map(x => ({ id: "ov:" + x.id, title: clean(x.title).slice(0, 60), by: clean(x.creator).slice(0, 60), license: `${x.license || ""} ${x.license_version || ""}`.trim().toUpperCase(), file: `${OV}${x.id}/thumb/?full_size=true&compressed=false` }));
@@ -24,9 +33,9 @@ async function openverse(q) {
 // { blob, about } or null when there is nothing free; throws when no library answered
 export async function look(what, q, skip = []) {
   let err = null, said = false;
-  for (const f of what === "video" ? [() => commons(q, true)] : [() => commons(q, false), () => openverse(q)]) {
+  for (const f of what === "sound" ? [() => audio(q)] : what === "video" ? [() => commons(q, true)] : [() => commons(q, false), () => openverse(q)]) {
     let got; try { got = (await f()).filter(x => !skip.includes(x.id)); said = true; } catch (e) { err = e; continue; }
-    for (const x of got.slice(0, 3)) try { const b = await (await ask(x.file, 40000)).blob(); if (b.size > 2000 && b.type.startsWith(what === "video" ? "video/" : "image/")) return { blob: b, about: x }; } catch (e) { err = e; }
+    for (const x of got.slice(0, 3)) try { let b = await (await ask(x.file, 40000)).blob(); if (what === "sound" && b.size > 1000 && /audio|ogg/.test(b.type)) return { blob: b.type.startsWith("audio/") ? b : new Blob([b], { type: "audio/ogg" }), about: x }; if (b.size > 2000 && b.type.startsWith(what === "video" ? "video/" : "image/")) return { blob: b, about: x }; } catch (e) { err = e; }
   }
   if (err || !said) throw err || new Error("بلا جواب"); return null;
 }

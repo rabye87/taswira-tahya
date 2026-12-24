@@ -11,6 +11,12 @@
 | ⚡ يحكي خفيف | تصويرة + صوت ← الفم والعينين والراس يتحرّكو مع الصوت | **التلفون، بلا إنترنت** |
 | 👄 يحكي فيديو | فيديو + صوت ← lip-sync | سرفارك |
 
+## 📚 المكتبة تكبر وتتخزّن في Telegram (4.5)
+- **6400+ صوت مجاني** (CC0)، وتزيد وحدها كل ليلة: السرفار يلوّج، Gemini يسمع كل صوت، يسمّيه بالتونسي ويرمي الخايب. وكل ليلة مهارة AI جديدة.
+- **ما لقاتش صوت؟** يلوّج عليه في التلفون، وكان ما لقاش يكتبو في القايمة ويلوّج عليه في الليل.
+- **زيد متاعك:** المكتبة ← «الجديد» ← «زيد من تلفونك». ولا ابعث الملف للبوت ومعاه كلمة «مكتبة».
+- **في Telegram:** المكتبة الكل توصلك ملفات ZIP بالشويّة بلا صوت، والجديد متاع كل نهار في ملف. كان ضاعت حاجة، اعمل forward للملف للبوت وترجع. `/library` يورّيك وين وصلت، و`/library وقف` يوقّفها.
+
 ## 🎯 الأوامر تتفهم صحيح (4.4)
 - كل أمر يتقرا كلمة بكلمة في التلفون: «نقص الموسيقى» تهبّط، «نحي الموسيقى» تنحّي، «قص أول 3 ثواني»، «كبر الكتابة»، «سرع المقطع الثاني»...
 - كي يكون الأمر عندو زوز معاني، يسألك بأزرار وما يخمّنش.
@@ -19,7 +25,7 @@
 
 ## 💬 الـ agent والمكتبة (4.3)
 - **الـ agent في popup:** زر أصفر في الصفحة الأولى وفي المونتاج. قلّو بالكتابة ولا بصوتك، يجاوب ويعمل الخدمة وحدو: «خلّيها ترقص»، «زيد مطر وصوت رعد»، «زيد تصويرة بحر»، «رجّع».
-- **المكتبة:** 1900+ صوت مجاني (CC0)، 22 مؤثر، موسيقى، ومهارات AI جاهزة. تسمع، تزيد للفيديو، ولا تنزّل في التلفون. وتنجّم تعلّمو مهارة متاعك.
+- **المكتبة:** أصوات مجانية (CC0)، 22 مؤثر، موسيقى، ومهارات AI جاهزة. تسمع، تزيد للفيديو، ولا تنزّل في التلفون. وتنجّم تعلّمو مهارة متاعك.
 - **أسرع:** الأوامر الواضحة تتفهم في التلفون بلا AI. الباقي يتسابق عليه Gemini وGemma (مفتوح المصدر)، وواحد يسمع والآخر يتفرّج في نفس الوقت.
 
 تنحّاو في 4.2 على خاطر يلزمهم GPU: «يقلّد الوجه» و«3D».
@@ -41,6 +47,8 @@ Telegram ما يخلّيش الصفحات تحفظ فيديو مصنوع على 
 ---
 
 ## English
+
+Sound library: free CC0 recordings that stay where they were published, read from fixed revisions: `Robj1925/free-sfx-library` (GitHub) and the CC0-licensed clips of FSD50K (E. Fonseca et al., Freesound; `Fhrozen/FSD50k` on Hugging Face). `library/build.py` and `library/build_more.py` write the indexes; `server/shelf.py` grows it (FSD50K's other CC0 clips, public-domain audio of Wikimedia Commons) and packs it for Telegram.
 
 Phone GPU engine: Ampixa talkinghead (Apache-2.0) runs on the phone's own GPU via WebGPU. Its libraries are copied into `lib/talkinghead` (checked against their npm packages, see `lib/talkinghead/SHA256SUMS`); its 8 model files download once from Hugging Face at a pinned commit and are checked against their SHA-256 before they are stored.
 

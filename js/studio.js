@@ -454,6 +454,7 @@ async function point(el, text, ms = 520) { const c = $("cursor"), r = el.getBoun
 let asking = false; const next = [];      // asked while it works: done right after
 let known = [], later = "", quietAt = null;      // the skills' names; what to do once there is a video; the silences already measured
 Lib.skills().then(l => { known = l; }).catch(() => {});
+setTimeout(() => Lib.refresh().then(() => Lib.skills()).then(l => { known = l; }).catch(() => {}), 2500);      // what the library grew by since
 const sig = () => JSON.stringify([P.clips.map(c => [c.m, c.in, c.out, c.speed, c.vol]), P.audio.map(a => [a.m, a.at, a.in, a.out, a.vol])]);
 async function hear() { const k = sig(); if (quietAt?.k !== k) { const b = await mix(16000, 1, { bg: false, to: Math.min(total(), 90) }); let top = 0; for (const v of b.getChannelData(0)) top = Math.max(top, Math.abs(v)); quietAt = { k, sil: await silences(b), snd: top > 0.005 ? encodeWav(b.getChannelData(0), 16000) : null }; } return quietAt; }
 // one order: understood here at once when it is plain (js/orders.js); one that can mean two things is asked with buttons; else the quick
@@ -464,7 +465,7 @@ async function ask(text, voice, again = false, ans = null) {
   text = (text || "").trim(); if (!text && !voice) return; if (busy) { if (!asking) return toast("نكمّل اللي في يدّي ومبعد"); ag.log("", "نكمّل هذي ومبعد نعملها."); next.push([text, voice, false, ans]); return; } stop(); openAi(); row1?.remove(); row1 = null;
   const mine = again ? {} : log("", text || "🎙️ ...", true); let tools = [], r = ans || (text && understand(text, describe(), names())) || null; const local = !!r, said = text, runs = r?.runs || [], full = ans?.full || text;
   if (runs[0] === "wrong") return wrong(); if (runs[0] === "no") { lesson = { said: full, did: "" }; return log("", "باهي، ما بدّلت شي. قلّي بكلام آخر."); } const file = runs.find(k => PICK[k]); if (file) return $(PICK[file]).click(); if (runs[0] === "record") return record();
-  if (runs[0] === "library" || runs[0] === "libfx" || runs[0] === "libmusic") { closeAi(); return shelf({ library: "sound", libfx: "fx", libmusic: "music" }[runs[0]]); }
+  if (runs[0] === "library" || runs[0] === "libnew" || runs[0] === "libfx" || runs[0] === "libmusic") { closeAi(); return shelf({ library: "sound", libfx: "fx", libmusic: "music", libnew: "new" }[runs[0]]); }
   if (!P.clips.length && r && !r.ops && !r.look && !runs.length) return log("", r.say || r.ask); if (!P.clips.length && (r || !S.hasId())) { later = text; ag.log("", "حطّ فيديو ولا تصويرة قبل، ومبعد نعملها وحدي."); ag.buttons([["اختار فيديو ولا تصاور", () => $("fMain").click()]]); return; }
   if (r?.ask) { ag.keep(text); return which(r.ask, r.picks, text); }
   busy = asking = true; const depth = undoS.length, jobs = P.jobs.map(j => j.id); let act = "", said2 = "", more = r?.more;
@@ -554,17 +555,26 @@ async function recipe(k) {
 }
 const used = {};                                  // what was already found for these words: asking again brings another one
 async function putFound(o) {                      // «زيد صوت ... / تصويرة ...»: looked for in the free libraries, then on the timeline
-  const k = o.what + o.q, seen = used[k] ??= [];
+  if (o.lib) {                                    // something of the library, by its own name
+    const x = Lib.news()?.items.find(i => i.id === o.lib); if (!x) throw new Error("ما عادش موجودة في المكتبة"); const b = await Lib.grab({ path: "new/" + x.id + "." + { sound: "mp3", photo: "jpg", video: "mp4" }[x.kind], urls: [x.url] }), m = await addMedia(b, x.name), at = o.t ?? T;
+    if (x.kind === "video") { const c = clipOf(m); o.id = c.id; P.clips.push(c); } else if (x.kind === "photo") P.over.push({ id: uid(), m: m.id, at: Math.min(at, Math.max(0, total() - .5)), d: 3, x: .5, y: .35, s: .6 }); else P.audio.push(x.cat === "music" ? { id: uid(), m: m.id, at: 0, in: 0, out: Math.min(m.dur, total()), vol: .55, music: true } : { id: uid(), m: m.id, at: Math.min(at, Math.max(0, total() - .3)), in: 0, out: m.dur, vol: .8, fx: true });
+    if (x.license && !/^(cc0|pdm|public|pd)/i.test(x.license)) (P.credits ??= []).push({ m: m.id, t: `${x.name} — ${x.author || "?"} (${x.license.replace(/^BY/, "CC BY")})` }); return `زدت «${x.name}» من المكتبة.`;
+  }
+  const k = o.what + o.q, seen = used[k] ??= []; let credit = null;
+  const cite = (name, a) => m => { if (a.license && !/^(cc0|pdm|public|pd)/i.test(a.license)) (P.credits ??= []).push({ m: m.id, t: `${a.title || name} — ${a.by || "?"} (${a.license.replace(/^BY/, "CC BY")})` }); };
+  const keep = (b, name, a) => { if (S.isOwner() && b.size < 12e6) S.libraryAdd(b, name, a).then(() => Lib.refresh(true)).catch(() => {}); };      // found once: in the library from now on
   if (o.what === "sound" || o.what === "music") {
-    const s = await Lib.pick(o.q, o.what === "music", seen); if (!s) throw new Error(`ما لقيتش صوت «${o.said || o.q}» في المكتبة`); seen.push(s.path); const m = await addMedia(await Lib.grab(s), s.name);
+    let s = await Lib.pick(o.q, o.what === "music", seen), b; if (s) b = await Lib.grab(s);
+    else { const got = await import("./finder.js").then(F => F.look("sound", o.q, seen)).catch(() => null); if (!got) { S.libraryDo("wish", o.q, o.said || "").catch(() => {}); throw new Error(`ما لقيتش صوت «${o.said || o.q}» توّا. ${S.isOwner() ? "كتبتو في القايمة، والمكتبة تلوّج عليه الليلة وحدها." : "جرّب كلمة أخرى."}`); } b = got.blob; s = { path: got.about.id, name: Lib.EN[o.q] || o.said || got.about.title }; credit = cite(s.name, got.about); keep(b, s.name, { ...got.about, tags: o.q }); }
+    seen.push(s.path); const m = await addMedia(b, s.name); credit?.(m);
     if (o.what === "music") { P.audio = P.audio.filter(a => !a.music); P.audio.push({ id: o.id = uid(), m: m.id, at: 0, in: 0, out: Math.min(m.dur, total()), vol: .55, music: true }); return `زدت موسيقى «${s.name}».`; }
     P.audio.push({ id: o.id = uid(), m: m.id, at: Math.min(o.t, Math.max(0, total() - .3)), in: 0, out: m.dur, vol: .8, fx: true }); return `زدت صوت «${s.name}».`;
   }
   const { look: search } = await import("./finder.js"); let got; try { got = await search(o.what, o.q, seen); } catch { got = await S.find(o.what, o.q, seen); } if (!got) throw new Error(`ما لقيتش ${o.what === "video" ? "فيديو" : "تصويرة"} مجانية متاع «${o.q}»`);
-  const { blob, about } = got; if (about.id) seen.push(about.id); const m = await addMedia(blob, about.title || o.q);
+  const { blob, about } = got; if (about.id) seen.push(about.id); const m = await addMedia(blob, about.title || o.q); keep(blob, o.said || about.title || o.q, { ...about, tags: o.q });
   if (o.as === "clip" || m.kind === "video") { const st = starts(), i = st.findIndex((x, n) => o.t < x + len(P.clips[n]) / 2), c = clipOf(m); c.out = Math.min(m.kind === "image" ? clamp(o.d, 1, 10) : m.dur, clamp(o.d, 2, 12)); if (m.kind === "video") c.vol = 0; o.id = c.id; P.clips.splice(i < 0 ? P.clips.length : i, 0, c); }
   else P.over.push({ id: o.id = uid(), m: m.id, at: Math.min(o.t, Math.max(0, total() - .5)), d: clamp(o.d, 1, 10), x: .5, y: .35, s: .6 });
-  if (about.license && !/^(cc0|pdm|public|pd)/i.test(about.license)) (P.credits ??= []).push({ m: m.id, t: `${about.title || o.q} — ${about.by || "?"} (${about.license.replace(/^BY/, "CC BY")})` });
+  cite(o.q, about)(m);
   return `زدت ${o.what === "video" ? "فيديو" : "تصويرة"} «${about.title || o.q}».`;
 }
 async function apply(ops, quiet = false) {
@@ -605,7 +615,8 @@ async function shelf(tab, q) {
   const was = sel && find(sel)?.x?.fx ? sel : null; stop();
   L.openShelf({ ready: () => P.clips.length, frame: () => { if (!P.clips.length) return null; const c = document.createElement("canvas"); c.width = 216; c.height = Math.round(216 * cv.height / cv.width); c.getContext("2d").drawImage(cv, 0, 0, c.width, c.height); return c; },
     fx: k => { const f = was && find(was); if (f) { edit(() => { f.x.fx = k; }); return glance(f.x.at, f.x.d); } doit([{ op: "fx", kind: k, here: true }]); }, music: async k => { toast("نعملو الموسيقى..."); await putMusic(k, true); toast("الموسيقى تنقص وحدها كي يحكي واحد"); }, skill: s => s.ask ? ask(s.ask) : doit([{ op: "skill", id: s.id }]),
-    sound: async (b, name, isMusic) => { const m = await addMedia(b, name); edit(() => { if (isMusic) P.audio = P.audio.filter(a => !a.music); const a = isMusic ? { id: uid(), m: m.id, at: 0, in: 0, out: Math.min(m.dur, total()), vol: .55, music: true } : { id: uid(), m: m.id, at: T >= total() - .1 ? 0 : T, in: 0, out: m.dur, vol: .8, fx: true }; P.audio.push(a); sel = a.id; }); toast("زدناه للفيديو"); } }, tab, q);
+    sound: async (b, name, isMusic) => { const m = await addMedia(b, name); edit(() => { if (isMusic) P.audio = P.audio.filter(a => !a.music); const a = isMusic ? { id: uid(), m: m.id, at: 0, in: 0, out: Math.min(m.dur, total()), vol: .55, music: true } : { id: uid(), m: m.id, at: T >= total() - .1 ? 0 : T, in: 0, out: m.dur, vol: .8, fx: true }; P.audio.push(a); sel = a.id; }); toast("زدناه للفيديو"); },
+    media: async (b, name, a) => { const m = await addMedia(b, name); edit(() => { if (m.kind === "video") { const c = clipOf(m); P.clips.push(c); sel = c.id; } else { const x = { id: uid(), m: m.id, at: T >= total() - .1 ? 0 : T, d: 3, x: .5, y: .35, s: .6 }; P.over.push(x); sel = x.id; } if (a.license && !/^(cc0|pdm|public|pd)/i.test(a.license)) (P.credits ??= []).push({ m: m.id, t: `${name} — ${a.author || "?"} (${a.license.replace(/^BY/, "CC BY")})` }); }); toast(m.kind === "video" ? "زدناه في اللخر" : "زدناها فوق الفيديو. حرّكها بصبعك"); } }, tab, q);
 }
 
 // ------------------------------------------------------------------ wiring

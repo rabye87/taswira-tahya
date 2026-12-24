@@ -124,6 +124,15 @@ export async function agent(place, text, state, hist, voice) {
 }
 // 🎓 4.4 an order that was done wrong and what it really meant: the server's agents remember it too
 export async function lesson(l) { const fd = new FormData(); for (const [k, v] of Object.entries({ init_data: initData(), said: l.said, did: l.did || "", meant: l.meant })) fd.append(k, v); const r = await fetch(base() + "/agent/lesson", { method: "POST", body: fd, signal: AbortSignal.timeout(15000) }); return r.ok; }
+// 📚 4.5 the library that grows: what is new in it, the person's own things, what was looked for and not found
+export const isOwner = () => { try { return !!JSON.parse(localStorage.getItem("me") || "{}").owner; } catch { return false; } };
+export async function library() { await ensureId(); const r = await fetch(base() + "/library", { headers: H(), cache: "no-store", signal: AbortSignal.timeout(25000) }); return r.ok ? r.json() : null; }
+export async function libraryAdd(blob, name, found) {
+  const fd = new FormData(); fd.append("init_data", initData()); fd.append("file", blob, "file"); fd.append("name", name || ""); if (found) fd.append("found", JSON.stringify(found));
+  const r = await fetch(base() + "/library/add", { method: "POST", body: fd, signal: AbortSignal.timeout(180000) });
+  if (!r.ok) throw new Error({ 404: "سرفارك قديم: ابعث /update لـ Rabyebot", 403: "المكتبة يزيد فيها كان مولى التطبيق", 413: "الملف كبير برشا (40 MB بالكثير)", 415: "الملف هذا موش صوت ولا تصويرة ولا فيديو" }[r.status] || WHY[r.status] || "HTTP " + r.status); return r.json();
+}
+export async function libraryDo(what, a, b = "") { if (!isOwner()) return false; const fd = new FormData(); for (const [k, v] of Object.entries({ init_data: initData(), what, a, b })) fd.append(k, v); const r = await fetch(base() + "/library/do", { method: "POST", body: fd, signal: AbortSignal.timeout(20000) }); return r.ok && (await r.json()).ok; }
 // 🔎 4.3 a free photo or video from the open libraries, with its author and licence
 export async function find(what, q, skip = []) {
   const fd = new FormData(); for (const [k, v] of Object.entries({ init_data: initData(), what, q, skip: JSON.stringify(skip) })) fd.append(k, v);
