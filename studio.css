@@ -79,3 +79,4 @@ body.copying{height:calc(100% - var(--kb,0px))}body.copying #stage{flex:1 1 42%;
 .rm-r{position:absolute;left:0;top:0;border:2px solid var(--acc);border-radius:7px;pointer-events:none;opacity:0;transition:opacity .15s;box-shadow:0 0 0 1.500px rgba(0,0,0,.45)}.rm-r.on{opacity:1}
 #tools button.bk{color:var(--dim);min-width:52px}#tools button.gr{position:relative}
 @media(min-width:900px){body.copying main{flex-direction:row;flex-wrap:wrap}body.copying #stage{flex:1 1 55%}body.copying #remix{flex:0 0 440px;order:-1}body.copying #side{position:absolute;bottom:0;left:0;right:440px}}
+.rm-k{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}.rm-k span{max-width:100%;padding:6px 12px;border-radius:12px;background:#26282b;color:#d5d7da;font-size:14px;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;animation:rmk .35s ease-out}@keyframes rmk{from{opacity:0;transform:translateY(6px)}}

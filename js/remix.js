@@ -60,7 +60,7 @@ const unlike = (a, b) => { let d = 0, m = 0; for (let i = 0; i < a.length; i++) 
 export async function words(S, { on = () => {}, signal } = {}) {
   const { R, d } = S, side = Math.min(720, S.w, S.h), cutIn = (a, b) => S.cuts.some(c => c > a && c <= b), segs = [0, ...S.cuts, d].map((t, i, a) => [t, a[i + 1]]).filter(([a, b]) => b - a > .08);
   const base = segs.flatMap(([a, b]) => { const L = b - a; if (L < .5) return [r3((a + b) / 2)]; const n = Math.max(2, Math.ceil(L - .3) + 1); return Array.from({ length: n }, (_, i) => r3(a + .16 + (L - .3) * i / (n - 1))); });
-  await Read.open(p => on("نحضّرو القارئ (مرّة برك)", p * .15)); stop(signal); const obs = []; let old = [], pic = null, done = 0, all = base.length; const step = () => on("نقراو الكتابة", .15 + .6 * Math.min(1, ++done / all));
+  await Read.open(p => on("نحضّرو القارئ (مرّة برك)", p * .15)); stop(signal); const obs = []; let old = [], pic = null, done = 0, all = base.length; const step = () => on("نقراو الكتابة", .15 + .6 * Math.min(1, ++done / all), old);
   // the lines of one picture (or of a band of it); what looks as it did before is not read again
   const one = async (c, q, was) => { const k = stamp(c, q), o = was.find(o => over(o, q) > .72 && far(o.k, k) < 8), r = o ? { t: o.t, p: o.rp } : await Read.read(c, q); return { ...q, t: r.t, rp: r.p, k, ink: o?.ink }; };
   const lines = async (c, band, was) => {
@@ -106,7 +106,7 @@ function joined(l, cutIn) {
   const said = q => { const v = new Map(); for (const x of q.on) v.set(x.t, (v.get(x.t) || 0) + x.rp ** 4); return [...v].sort((a, b) => b[1] - a[1])[0][0]; }; l.sort((a, b) => a.on[0].at - b.on[0].at);
   for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) {
     const a = l[i], b = l[j], e = a.on.at(-1), f = b.on[0], g = f.at - e.at; if (g > 1.2) break; if (g <= 0 || cutIn(e.at, f.at) || Math.max(alike(e.t, f.t), alike(said(a), said(b)), within(e.t, f.t) ? .9 : 0) < .85) continue;
-    const near = abs(e.x - f.x) < .16 + g * .3 && abs(e.y - f.y) < .1 + g * .3, big = Math.max(e.h, f.h) / Math.min(e.h, f.h), rival = l.some(q => q !== a && q !== b && q.on[0].at <= f.at && q.on.at(-1).at >= e.at && alike(said(q), said(b)) > .85); if (big > (near ? rival ? 2.2 : 4 : 1.6) || !near && rival) continue;
+    const near = abs(e.x - f.x) < .16 + g * .3 && abs(e.y - f.y) < .1 + g * .3, big = Math.max(e.h, f.h) / Math.min(e.h, f.h), rival = l.some(q => q !== a && q !== b && q.on[0].at <= f.at && q.on.at(-1).at >= e.at && alike(said(q), said(b)) > .85); if (big > (rival ? near ? 2.2 : 1.6 : abs(e.x - f.x) < .025 && abs(e.y - f.y) < .02 ? 9 : near ? 4 : 1.6) || !near && rival) continue;
     a.on.push(...b.on); a.miss = b.miss; l.splice(j, 1); j = i;
   }
 }

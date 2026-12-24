@@ -38,7 +38,7 @@ export function start(m) {
         w.read = { v: V, first, d: S.d, long: S.long, w: S.w, h: S.h, ratio: S.ratio, cuts: S.cuts, pal: S.pal, hits: S.hits, loud: S.loud, shots, lines: null }; keep(w); tell(w, { state: "reading", say: "نقراو الكتابة", p: .25, news: "cuts" }); delete w.news;
       }
       if (!w.read.lines) {
-        const S = await film(w); tell(w, { state: "reading" }); const L = S.lines = await words(S, { signal, on: (t, p) => tell(w, { say: t, p: .25 + (p ?? 0) * .6 }) }); await closely(S, L, { signal, on: p => tell(w, { say: "نشوفو كيفاش مكتوبين", p: .85 + p * .15 }) });
+        const S = await film(w); tell(w, { state: "reading" }); const L = S.lines = await words(S, { signal, on: (t, p, l) => { for (const q of l || []) if (q.rp > .85 && q.t.length > 1) (w.found ??= new Set()).add(q.t); tell(w, { say: t, p: .25 + (p ?? 0) * .6 }); } }); await closely(S, L, { signal, on: p => tell(w, { say: "نشوفو كيفاش مكتوبين", p: .85 + p * .15 }) });
         w.read.lines = L; index(w); await keep(w); tell(w, { state: "ready", say: "", p: 1, news: "lines" }); delete w.news;
       } else if (w.state !== "ready") tell(w, { state: "ready", say: "", p: 1 });
       await pump(w);

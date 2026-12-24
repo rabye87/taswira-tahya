@@ -242,11 +242,13 @@ const CRISP = { box: 1, disc: 1, ring: 1, frame: 1 };
 function still(D, s) { const l = s.fr.map(f => D.sees[D.fr.indexOf(f)]), n = 24 * 42; let k = 0, m = 0; for (let i = 0; i < n; i++) { let c = 0, z = 0; for (let j = 1; j < l.length; j++) { const p = i * 4, d = abs(l[j][p] - l[j - 1][p]) + abs(l[j][p + 1] - l[j - 1][p + 1]) + abs(l[j][p + 2] - l[j - 1][p + 2]); z++; if (d > 0) c++; } if (z) { k += c / z; m++; } } return m ? k / m : 0; }
 // a drawn picture has a few colours: how much of it the six commonest cover
 function few(D, s) { const v = []; for (let j = 0; j < s.fr.length; j += 3) { const d = D.sees[D.fr.indexOf(s.fr[j])], m = new Map(); for (let i = 0; i < d.length; i += 4) { const k = d[i] >> 3 << 10 | d[i + 1] >> 3 << 5 | d[i + 2] >> 3; m.set(k, (m.get(k) || 0) + 1); } v.push([...m.values()].sort((a, b) => b - a).slice(0, 6).reduce((a, b) => a + b, 0) / (d.length / 4)); } return v.length ? mid(v) : 1; }
+// a designed ground: most of the picture, and its rim, is one dark colour that stays (a filmed night has grain and light everywhere)
+function night(D, s) { const v = []; for (let j = 0; j < s.fr.length; j += 3) { const d = D.sees[D.fr.indexOf(s.fr[j])], l = [], n = 24 * 42; for (let i = 0; i < n; i++) l.push(d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11); const m = mid(l); let k = 0; for (const x of l) if (abs(x - m) < 14) k++; v.push(m < 46 ? k / n : 0); } return v.length ? mid(v) : 0; }
 // filmed or drawn? a camera is never quite still and its picture has many colours; a drawn one has a few flat ones, shapes and writing. What can't tell goes with the rest
 function kinds(D, segs) {
   const m = (f, k) => mid(f.map(q => q[k])) || 0; for (const s of segs) {
     const f = s.fr, crisp = f.reduce((n, q) => n + q.things.filter(z => CRISP[z.k] && !z.thin && z.w * z.h > .004 && (z.r ?? 0) < .97 && (z.k !== "box" || !z.rot)).length + Math.min(4, q.things.filter(z => z.k === "text").length), 0) / Math.max(1, f.length), e = m(f, "even"), free = m(f, "free"), clean = still(D, s) < .1, c = few(D, s);
-    s.real = clean ? free > .6 && c < .3 ? .5 : -2 : free > .5 || c < .35 && e < .66 ? 2 : c < .6 && e < .8 ? 1 : crisp >= 1.5 ? -1 : .5;
+    s.real = clean ? free > .6 && c < .3 ? .5 : -2 : night(D, s) > .5 || free > .5 && c > .7 ? -1 : free > .5 || c < .35 && e < .66 ? 2 : c < .6 && e < .8 ? 1 : crisp >= 1.5 ? -1 : .5;
   }
   const sum = segs.filter(s => s.real > -2).reduce((n, s) => n + s.real * (s.t1 - s.t0), 0); for (const s of segs) s.film = s.real === 2 || s.real > -2 && sum > 0; return segs;
 }

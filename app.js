@@ -367,6 +367,7 @@ const srvTg = () => !!tg()?.initData && botOn() && localStorage.getItem("server_
 
 // 3.3 🧑 the avatar: the saved photo (a talking photo) or video (lip sync) with the voice just given
 $("go").onclick = async () => {
+  if (FACE.includes(mode) && !agreed()) return askFace(() => $("go").click());
   if (mode !== "avatar" || AV.blob) { $("go").disabled = true; $("go").textContent = "نبداو..."; }          // seen at once, also when the phone is slow
   if (mode !== "avatar") { try { await goMode(); } finally { refresh(); } return; }
   if (!AV.blob) { toast("🧑 اختار الـ avatar متاعك قبل"); return $("avFile").click(); }
@@ -507,7 +508,7 @@ async function handToServer(job) {
     srvLive[job.id] = "وصلت، تبدا توّا";
   } catch (e) {
     const m = String(e?.message || e); logErr("server", m);
-    if (e?.status === 428) { localStorage.removeItem("consent"); openGuide(); }
+    if (e?.status === 428) { localStorage.removeItem("consent"); askFace(); }
     job.status = /fetch|network|Failed/i.test(m) ? "queued" : "failed";
     job.error = job.status === "queued" ? null : "🖥️ سرفارك ما قبلهاش: " + m.slice(0, 120);
     await db.put("jobs", job); delete srvLive[job.id];
@@ -1361,16 +1362,13 @@ function limitsUI(me = meNow()) {
   el.textContent = !me || me.owner || me.per_day == null ? "" :
     `باقيلك اليوم ${me.left_today} من ${me.per_day} خدمات بلاش. الفيديو حتى ${Math.round(me.lipsync_sec)} ثانية، والـ 4K حتى ${Math.round(me.enh_sec)} ثانية.`;
 }
-function openGuide() {
-  $("consentBox").checked = localStorage.getItem("consent") === "1";
-  $("guideGo").disabled = !$("consentBox").checked;
-  openSheet("guideSheet");
-}
-$("consentBox").onchange = () => { $("guideGo").disabled = !$("consentBox").checked; haptic(); };
-$("guideGo").onclick = () => {
-  if (!$("consentBox").checked) return;
-  localStorage.setItem("consent", "1"); localStorage.setItem("guide_done", "1"); haptic("success"); closeSheet();
-};
+function openGuide() { openSheet("guideSheet"); }
+$("guideGo").onclick = () => { haptic("success"); closeSheet(); };
+// a face talks or moves only when it is his own or he has the leave of the one it belongs to; asked once, when it is needed
+const FACE = ["talk", "hands", "move", "body", "sync", "avatar", "lite"], agreed = () => localStorage.getItem("consent") === "1";
+let onYes = null;
+function askFace(then) { onYes = then; openSheet("consentSheet"); }
+$("consentYes").onclick = () => { localStorage.setItem("consent", "1"); haptic("success"); const f = onYes; onYes = null; if (f) addEventListener("popstate", () => setTimeout(f, 0), { once: true }); closeSheet(); };
 addEventListener("online", () => { if (!hasId()) connect(); });
 start();
 

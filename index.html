@@ -329,9 +329,16 @@
       <li><b>مونتاج</b><span>اجمع فيديوات وتصاور، وزيد صوت وكتابة. تنجم تطلب كل شي بالكلام من «المساعد».</span></li>
       <li><b>تصويرة تحكي وتتحرّك</b><span>حطّ تصويرة وصوت، والوجه يحكي بيه.</span></li>
     </ol>
-    <label class="consent"><input type="checkbox" id="consentBox"><span>الوجه اللي نخدم بيه متاعي، ولا عندي الإذن متاع صاحبو. ما نستعملوش باش نخلّي حد يقول حاجة ما قالهاش.</span></label>
+    <button class="btn" id="guideGo">نبداو</button>
+  </div></div>
+
+  <!-- the first time a face is asked to talk or move: whose face is it? -->
+  <div class="sheet" id="consentSheet"><div class="panel">
+    <div class="grab"></div>
+    <h2>الوجه هذا متاعك؟ <button class="iconbtn x" data-close aria-label="سكّر"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></h2>
+    <p>نخدمو كان على وجهك إنت، ولا وجه عطاك صاحبو الإذن. وما نستعملوش التطبيق باش نخلّيو حد يقول حاجة ما قالهاش.</p>
     <p class="small muted">الفيديوات اللي يحكي فيها وجه تخرج بعلامة صغيرة «AI».</p>
-    <button class="btn" id="guideGo" disabled><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg> يلا نبداو</button>
+    <button class="btn" id="consentYes">إي، عندي الإذن</button>
   </div></div>
 
   <div class="sheet" id="setSheet"><div class="panel">
