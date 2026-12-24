@@ -2732,6 +2732,35 @@ async def studio_plan(request: Request, init_data: str = Form(...), ask: str = F
         raise HTTPException(502, "Gemini: " + str(e)[:80])
 
 
+@app.post("/studio/remake")
+async def studio_remake(request: Request, init_data: str = Form(...), step: str = Form(...), job: str = Form(...), pics: Optional[list[UploadFile]] = File(None), sound: Optional[UploadFile] = File(None)):
+    """🔬 5.6 a video is taken apart and made again out of code (remake.py)"""
+    import remake
+    import studio
+    from starlette.concurrency import run_in_threadpool
+    uid = check_request(request, init_data)
+    if not GEMINI_KEY:
+        raise HTTPException(503, "this needs Gemini")
+    try:
+        j = json.loads(job) if len(job) <= remake.MAX_JOB else None
+    except ValueError:
+        j = None
+    if step not in remake.STEPS or not isinstance(j, dict):
+        raise HTTPException(422, "bad job")
+    shots = [await f.read(remake.MAX_SHEET + 1) for f in (pics or [])[:4]]
+    snd = await sound.read(studio.MAX_SOUND + 1) if sound else b""
+    if any(len(s) > remake.MAX_SHEET or not is_image(s) for s in shots) or len(snd) > studio.MAX_SOUND or (snd and snd[:4] != b"RIFF"):
+        raise HTTPException(413, "too big")
+    if not studio.allowed(("remake", uid), is_owner(uid), 300, 26):
+        raise HTTPException(429, "too many today")
+    try:
+        return await run_in_threadpool(remake.run, lambda parts, temp: studio._call(GEMINI_API, GEMINI_KEY, gemini_models, parts, temp, wait=100), step, j, studio._parts(shots, snd), bool(snd))
+    except ValueError as e:
+        raise HTTPException(422, str(e)[:60])
+    except RuntimeError as e:
+        raise HTTPException(502, "Gemini: " + str(e)[:80])
+
+
 @app.post("/draw")
 async def draw_now(request: Request, init_data: str = Form(...), text: str = Form(...), ratio: str = Form("9:16")):
     """🎨 5.4 a picture from words (draw.py), made on this CPU -> the job's id"""

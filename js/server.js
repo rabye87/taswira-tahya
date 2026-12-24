@@ -126,6 +126,12 @@ export async function plan(ask, project, pics, times, sound, { signal, who = "" 
   if (!r.ok) throw Object.assign(new Error({ 404: "سرفارك قديم: ابعث /update لـ Rabyebot", 429: "كمّلت طلبات الـ agents متاع اليوم", 502: "Gemini ما جاوبش توّا، عاود بعد شوية", 503: "الـ agents يلزمهم Gemini في سرفارك" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status });
   return r.json();
 }
+// 🔬 5.6 a video taken apart and made again (server/remake.py): step = story | shot | check | words
+export async function remake(step, job, pics = [], sound = null, { signal } = {}) {
+  const fd = new FormData(); fd.append("init_data", initData()); fd.append("step", step); fd.append("job", JSON.stringify(job)); pics.forEach((p, i) => fd.append("pics", p, i + ".jpg")); if (sound) fd.append("sound", sound, "sound.wav");
+  const r = await fetch(base() + "/studio/remake", { method: "POST", body: fd, signal: signal && AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(175000)]) : signal });
+  if (!r.ok) throw Object.assign(new Error({ 404: "سرفارك قديم: ابعث /update لـ Rabyebot", 429: "كمّلت التقليد متاع اليوم، عاود غدوة", 502: "Gemini ما جاوبش توّا، عاود بعد شوية", 503: "السرفار مازال يفيق ولا يلزمو Gemini" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status }); return r.json();
+}
 // ✍️ 4.6 what is said in a sound, each word with its time -> { lang, how, lines: [{ s, e, w: [[s, e, word]] }] }
 export async function words(sound, to = "", { signal } = {}) {
   const r = await ask("/studio/words", { to, sound }, 170000, signal);

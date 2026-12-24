@@ -11,6 +11,12 @@
 | ⚡ يحكي خفيف | تصويرة + صوت ← الفم والعينين والراس يتحرّكو مع الصوت | **التلفون، بلا إنترنت** |
 | 👄 يحكي فيديو | فيديو + صوت ← lip-sync | سرفارك |
 
+## 🔬 يقلّد فيديو: هندسة عكسية (5.6)
+- **«قلّد فيديو»:** تعطيه فيديو عجبك (أول 60 ثانية). التلفون يقيس القصّات والحركة والألوان وضربات الصوت، و Gemini يقسّمو مشاهد، ومبعد كل مشهد يتصنع من جديد بالكود، ويتقارن بالأصل ويتصلّح.
+- التصاور والصوت متاع الفيديو الأصلي يتشافو برك (يمشيو لـ Gemini)، ما يدخلش منهم شي في فيديوك. الموسيقى يصنعها التطبيق.
+- **22 قطعة متحرّكة جديدة:** وريقات تطيح وتتكدّس، ساعة تجري، رزنامة تتقلب، انفجار نقاط، خيوط توصل، تلفون، عدّاد، كتابة تتكتب، أعمدة...
+- **«أفلام جاهزة»:** إشهار تطبيق 27 ثانية، وكل فيديو قلّدتو. «بدّل الكلام» يوريك الكلام الكل في صفحة، «بدّلو لمشروعي» يكتبهم على مشروعك، «اللوغو متاعي»، «اللون».
+
 ## 🧠 ذاكرة، فهم وتنسيق (5.5)
 - **يتفكّر الكلام:** المحادثة تقعد كي تسكّر التطبيق وتعاود تحلّو. «شنوّة عملت؟» يوريك آخر اللي طلبتو.
 - **يحفظ شنوّة تحب:** «ديما الكتابة صفرا»، «ما تزيدش موسيقى أبدا»، «اسمي ...». يطبّقهم وحدو في كل فيديو، إلا كان قلت حاجة أخرى في الطلب. «شنوّة تتفكّر؟» يوريهملك، و ✕ ينحّي وحدة. «انسى كل شي» ينحّيهم الكل. محفوظين في التلفون وفي Telegram متاعك، ويمشيو مع الطلب لـ Gemini كي يلزمو AI.
@@ -112,6 +118,8 @@ Telegram ما يخلّيش الصفحات تحفظ فيديو مصنوع على 
 ## English
 
 Sound library: free CC0 recordings that stay where they were published, read from fixed revisions: `Robj1925/free-sfx-library` (GitHub) and the CC0-licensed clips of FSD50K (E. Fonseca et al., Freesound; `Fhrozen/FSD50k` on Hugging Face). `library/build.py` and `library/build_more.py` write the indexes; `server/shelf.py` grows it (FSD50K's other CC0 clips, public-domain audio of Wikimedia Commons) and packs it for Telegram.
+
+Reverse engineering: `js/copy.js` (measures, contact sheets, comparison) and `server/remake.py` (shots, layers, corrections) rebuild a video out of `js/film.js` parts; `js/films.js` holds ready films, `js/filmdesk.js` the desk.
 
 Memory and coordination: `js/memory.js` (the talk and the lasting wishes, in localStorage and Telegram CloudStorage), `js/follow.js` (orders about what was just touched), `js/arrange.js` (free places on the picture, one style).
 

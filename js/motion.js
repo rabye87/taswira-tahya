@@ -1,18 +1,18 @@
 // 🎞️ 5.2 motion graphics, drawn by code: titles, name bars, counters, charts, arrows, buttons, openings and endings, and free designs made of
 // layers with key moments (the agent composes those itself). The same moment always gives the same drawing, so the preview is the export.
 import { dirOf, visual } from "./captions.js";
-const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), TAU = Math.PI * 2, h = (i, k = 0) => { const v = Math.sin(i * 127.1 + k * 311.7 + 7) * 43758.5453; return v - Math.floor(v); };
+export const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), TAU = Math.PI * 2, h = (i, k = 0) => { const v = Math.sin(i * 127.1 + k * 311.7 + 7) * 43758.5453; return v - Math.floor(v); };
 // no movement here is even: things leave fast and settle softly, a few go a little too far and come back
-const out = t => 1 - (1 - t) ** 4, back = t => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2, io = t => t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2, spring = t => t >= 1 ? 1 : 1 - Math.exp(-6 * t) * Math.cos(10 * t) * (1 - t);
-const on = (u, a, d, f = out) => f(clamp((u - a) / d));
+export const out = t => 1 - (1 - t) ** 4, back = t => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2, io = t => t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2, spring = t => t >= 1 ? 1 : 1 - Math.exp(-6 * t) * Math.cos(10 * t) * (1 - t);
+export const on = (u, a, d, f = out) => f(clamp((u - a) / d));
 export const ACCENT = "#ffb52e"; const DARK = "#12151b";
 const lum = c => { const v = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); return v[0] * .3 + v[1] * .59 + v[2] * .11; }, over = c => lum(c) > 140 ? DARK : "#fff";
-const font = (g, s, w = 800) => { g.font = `${w} ${s}px Cairo, "Noto Color Emoji", sans-serif`; };
-const box = (g, x, y, w, hh, r) => { g.beginPath(); g.roundRect(x, y, Math.max(0, w), Math.max(0, hh), Math.max(0, Math.min(r, w / 2, hh / 2))); };
+export const font = (g, s, w = 800) => { g.font = `${w} ${s}px Cairo, "Noto Color Emoji", sans-serif`; };
+export const box = (g, x, y, w, hh, r) => { g.beginPath(); g.roundRect(x, y, Math.max(0, w), Math.max(0, hh), Math.max(0, Math.min(r, w / 2, hh / 2))); };
 const shade = (g, s, a = .5) => { g.shadowColor = `rgba(0,0,0,${a})`; g.shadowBlur = s * .22; g.shadowOffsetY = s * .05; }, flat = g => { g.shadowColor = "transparent"; g.shadowBlur = 0; g.shadowOffsetY = 0; };
 
 // a text cut into lines that fit, each word with its place. *between stars* is the word that matters
-function set(g, text, size, max, most = 3, w = 800) {
+export function set(g, text, size, max, most = 3, w = 800) {
   let hot = false; const words = String(text || "").trim().split(/\s+/).filter(Boolean).map(t => { const a = t.startsWith("*"), b = /\*[.!؟?،,]*$/.test(t); if (a) hot = true; const r = { t: t.replace(/\*/g, ""), hot }; if (b) hot = false; return r; }).filter(x => x.t), dir = dirOf(words.map(x => x.t).join(" ")); let lines;
   for (;; size *= .92) { font(g, size, w); const sp = size * .27; lines = [[]]; let x = 0; for (const q of words) { q.w = g.measureText(q.t).width; if (x && x + q.w > max) { lines.push([]); x = 0; } lines.at(-1).push(q); x += q.w + sp; } if (size < 8 || lines.length <= most && words.every(q => q.w <= max)) break; }
   if (lines.length > 1 && lines.at(-1).length === 1 && lines.at(-2).length > 2) lines.at(-1).unshift(lines.at(-2).pop());      // no word left alone on the last line
@@ -106,13 +106,13 @@ const DRAW = {
 };
 // ---------------------------------------------------------------- free designs: layers with their own shape, entrance and key moments
 const IN = ["pop", "up", "down", "left", "right", "fade", "draw", "spin", "wipe", "none"], LOOP = ["spin", "float", "pulse", "swing", "shake", "none"], KIND = ["rect", "circle", "ring", "line", "tri", "star", "heart", "text", "emoji"];
-const f = (v, a, b, d) => Number.isFinite(+v) && v !== null && v !== "" ? clamp(+v, a, b) : d, hex = c => /^#[0-9a-f]{6}$/i.test(c || "") ? c.toLowerCase() : null;
+const f = (v, a, b, d) => Number.isFinite(+v) && v !== null && v !== "" ? clamp(+v, a, b) : d; export const hex = c => /^#[0-9a-f]{6}$/i.test(c || "") ? c.toLowerCase() : null;
 // only what can be drawn is kept (the same limits as motion_ok() in server/studio.py)
 export function design(layers) {
   return (Array.isArray(layers) ? layers : []).filter(l => l && KIND.includes(l.k)).slice(0, 24).map(l => ({ k: l.k, x: f(l.x, -.5, 1.5, .5), y: f(l.y, -.5, 1.5, .5), w: f(l.w, .005, 3, .3), h: f(l.h, .005, 3, .3), c: hex(l.c) || "#ffffff", ...(hex(l.c2) && { c2: hex(l.c2) }), r: f(l.r, 0, 1, .2), a: f(l.a, 0, 1, 1), rot: f(l.rot, -720, 720, 0), line: f(l.line, 0, .2, 0), ...(/text|emoji/.test(l.k) && { text: String(l.text || "").slice(0, 120), size: f(l.size, .015, .8, .08) }), t: f(l.t, 0, 60, 0), ...(f(l.to, 0, 60, 0) && { to: f(l.to, 0, 60, 0) }), in: IN.includes(l.in) ? l.in : "pop", out: IN.includes(l.out) ? l.out : "fade", loop: LOOP.includes(l.loop) ? l.loop : "none", ...(Array.isArray(l.keys) && l.keys.length && { keys: l.keys.filter(q => q && Number.isFinite(+q.t)).slice(0, 12).map(q => ({ t: f(q.t, 0, 60, 0), ...Object.fromEntries([["x", -.5, 1.5], ["y", -.5, 1.5], ["s", 0, 8], ["rot", -1440, 1440], ["a", 0, 1]].filter(([n]) => q[n] != null && Number.isFinite(+q[n])).map(([n, a, b]) => [n, clamp(+q[n], a, b)])) })).sort((a, b) => a.t - b.t) }) })).filter(l => !/text|emoji/.test(l.k) || l.text.trim());
 }
 function key(l, n, u, d) { const q = (l.keys || []).filter(z => z[n] != null); if (!q.length) return d; if (u <= q[0].t) { const p = q[0].t > 0 ? io(clamp(u / q[0].t)) : 1; return d + (q[0][n] - d) * p; } for (let i = 1; i < q.length; i++) if (u < q[i].t) return q[i - 1][n] + (q[i][n] - q[i - 1][n]) * io(clamp((u - q[i - 1].t) / Math.max(.01, q[i].t - q[i - 1].t))); return q.at(-1)[n]; }
-function layer(g, W, H, S, l, u, d) {
+export function layer(g, W, H, S, l, u, d) {
   const end = Math.min(l.to || d, d), v = u - l.t; if (v < 0 || u >= end) return; const a = l.in === "none" ? 1 : on(v, 0, .55, /pop|spin/.test(l.in) ? back : out), e = l.out === "none" ? 0 : io(clamp(1 - (end - u) / .35)), w = l.w * S, hh = l.h * S; g.save(); g.globalAlpha *= clamp(key(l, "a", v, l.a)) * (/draw|wipe|none/.test(l.in) ? 1 : clamp(v / .2)) * (/fade|up|down|left|right/.test(l.out) ? 1 - e : 1);
   let x = key(l, "x", v, l.x) * W, y = key(l, "y", v, l.y) * H, s = key(l, "s", v, 1), r = key(l, "rot", v, l.rot) * Math.PI / 180; const go = (n, q) => { const z = S * .22 * q; if (n === "up") y += z; if (n === "down") y -= z; if (n === "left") x += z; if (n === "right") x -= z; if (/pop|spin/.test(n)) s *= Math.max(0, 1 - q); if (n === "spin") r -= q * Math.PI; }; go(l.in, 1 - a); if (e) go(l.out, l.out === "up" || l.out === "down" || l.out === "left" || l.out === "right" ? -e : e);
   if (l.loop === "spin") r += v * TAU / 5; if (l.loop === "float") y += Math.sin(v * 2.2 + l.x * 9) * S * .014; if (l.loop === "pulse") s *= 1 + .05 * Math.sin(v * 5); if (l.loop === "swing") r += Math.sin(v * 3) * .12; if (l.loop === "shake") r += Math.sin(v * 24) * .04;

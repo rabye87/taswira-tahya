@@ -1,0 +1,69 @@
+// 🎬 5.6 the desk of the films made by code (js/film.js): «قلّد فيديو» (js/copy.js), ready films, all their words on one page, their colour and logo.
+// d: what the studio lends: { P(), media, ag, log, S, uid, edit, mark, total, seek, start, save, changed, addMedia, putMusic, putSfx, wallClip, busy(v), isBusy, openAi, closeAi, toast, depth, back(n) }
+import { cast, film, page, PAL, putWords, soundsOf, tidyWords, wordsOf } from "./film.js";
+import { FILMS } from "./films.js";
+import { linesPage } from "./captions.js";
+import { byHand, remake } from "./copy.js";
+import { HUES, hue } from "./memory.js";
+const KEEP = "studio_films", r2 = v => Math.round(v * 100) / 100, deep = x => JSON.parse(JSON.stringify(x));
+export const mine = () => { try { return JSON.parse(localStorage.getItem(KEEP) || "[]"); } catch { return []; } };
+function keep(F) { const l = [{ ...F, at: Date.now() }, ...mine().filter(x => x.n !== F.n)].slice(0, 6); for (let n = l.length; n; n--) try { localStorage.setItem(KEEP, JSON.stringify(l.slice(0, n))); return; } catch {} }
+export const ready = () => [...Object.values(FILMS), ...mine().map(f => ({ ...f, own: true }))];
+export const shotsOn = P => P.over.filter(x => x.mg === "film").sort((a, b) => a.at - b.at);
+const list = P => shotsOn(P).map(x => ({ n: x.name, t: x.at, d: x.d, layers: x.layers, x }));
+export const films = P => P.over.some(x => x.mg === "film");
+
+// a film -> shots on the timeline, one page behind them, its music and its quiet sounds
+export async function lay(d, F, { end = false } = {}) {
+  F = deep(F); const icon = await d.logo?.(F).catch(() => null), P = d.P(), from = end ? d.total() : 0; if (!end) { P.clips = []; P.over = []; P.texts = []; P.audio = []; P.ratio = F.ratio || "9:16"; delete P.brief; } const all = Math.max(...F.shots.map(s => s.t + s.d));
+  P.clips.push(await d.wallClip("own", r2(all), F.bg)); const made = []; for (const s of F.shots) { const x = { id: d.uid(), mg: "film", at: r2(from + s.t), d: s.d, name: s.n, x: .5, y: .5, s: 1, layers: cast(s.layers), pal: { ...F.pal }, ...(s.cam && { cam: s.cam }) }; if (icon) for (const l of x.layers) if (l.k === "pic" && !l.m) l.m = icon; P.over.push(x); made.push(x); }
+  if (!end || !P.audio.some(a => a.music)) await d.putMusic(F.music || "calm"); for (const a of P.audio) if (a.music) a.vol = .5; let last = -1; for (const x of made) for (const [k, t] of soundsOf(x)) { if (x.at + t - last < .2) continue; last = x.at + t; await d.putSfx(k, x.at + t); Object.assign(P.audio.at(-1), { vol: { boom: .55, whoosh: .28, rise: .22, ding: .3 }[k] || .2, mgOf: x.id, off: r2(t) }); }
+  return made;
+}
+async function put(d, F, say) {
+  const go = async end => { if (d.isBusy()) return; d.busy(true); d.ag.wait(true); d.ag.step("نركّبو الفيلم"); try { d.mark(); await lay(d, F, { end }); d.changed(); d.seek(Math.min(3.4, F.d / 2)); d.ag.wait(false); d.openAi(); d.log("", say || `حطّيت «${F.n}». بدّل الكلام وحطّ اللوغو متاعك.`); offer(d); } catch (e) { d.ag.wait(false); d.back(1); d.log("", "ما تركّبش: " + (e.message || e)); } finally { d.busy(false); d.changed(); } };
+  if (!d.P().clips.length) return go(false); d.openAi(); d.log("", "عندك مونتاج محلول. وين نحطّو؟"); d.ag.buttons([["نبدّل اللي موجود", (b, r) => { r.remove(); go(false); }], ["نزيدو في اللخر", (b, r) => { r.remove(); go(true); }]]);
+}
+export const place = put;
+export function offer(d) { d.ag.buttons([["شوف الفيديو", () => { d.closeAi(); d.seek(0); d.start(); }], ["بدّل الكلام", () => wordsPage(d)], ["بدّلو لمشروعي", () => askAbout(d)], ["اللوغو متاعي", () => logo(d)], ["اللون", () => paint(d)]]); }
+export function shelfOf(d) {
+  d.openAi(); d.log("", "أفلام جاهزة بالكود: تختار وحدة وتبدّل كلامها. واللي تقلّدو إنت يتزاد هوني."); const box = document.createElement("div"); box.className = "mvs films"; const cs = [];
+  for (const f of ready()) { const c = document.createElement("canvas"), e = document.createElement("div"), b = document.createElement("b"), s = document.createElement("small"), row = document.createElement("div"), yes = document.createElement("button"); c.width = 180; c.height = 320; b.textContent = f.n; s.textContent = `${Math.round(f.d)} ثانية · ${f.shots.length} مشاهد`; yes.type = "button"; yes.textContent = "حطّو"; yes.onclick = () => { if (!d.isBusy()) put(d, f); }; row.append(yes); if (f.own) { const no = document.createElement("button"); no.type = "button"; no.textContent = "✕"; no.setAttribute("aria-label", "فسّخ"); no.onclick = () => { localStorage.setItem(KEEP, JSON.stringify(mine().filter(x => x.n !== f.n))); e.remove(); }; row.append(no); } e.append(c, b, s, row); box.append(e); cs.push([c, { ...f, shots: f.shots.map(q => ({ ...q, layers: cast(q.layers), pal: f.pal })) }]); }
+  d.ag.put(box); d.ag.buttons([["قلّد فيديو من عندي", () => pick(d), true]]); const t0 = performance.now(); let was = 0; const go = n => { if (!box.isConnected) return; requestAnimationFrame(go); if (!d.ag.isOpen || n - was < 50) return; was = n; for (const [c, f] of cs) { const g = c.getContext("2d"), t = (n - t0) / 1000 % f.d; page(g, c.width, c.height, f.bg, t); for (const q of f.shots) if (t >= q.t && t < q.t + q.d) film(g, c.width, c.height, q, t - q.t); } }; requestAnimationFrame(go);
+}
+
+// ---------------------------------------------------------------- «قلّد فيديو»
+let stopIt = null; export const copying = () => !!stopIt;
+export function pick(d, about = "") { const i = document.createElement("input"); i.type = "file"; i.accept = "video/*"; i.onchange = () => { if (i.files[0]) copy(d, i.files[0], about); }; i.click(); }
+export async function copy(d, file, about = "") {
+  if (d.isBusy()) return d.toast("نكمّل اللي في يدّي ومبعد"); d.busy(true); d.openAi(); const me = stopIt = new AbortController(); let R = null, F = null, why = ""; d.log("المخرج", "نتفرّج فيه لقطة بلقطة، نفهم كيفاش مصنوع، ونعاود نصنعو بالكود. ياخذ من دقيقتين لـ 5 دقايق، خلّي التطبيق محلول."); d.ag.wait(true); const row = d.ag.buttons([["بطّل", () => me.abort(), true]]);
+  try {
+    try { if (!(await d.S.ensureId())) throw Object.assign(new Error("السرفار ما جاوبش"), { status: 0 }); R = await remake(file, about, { signal: me.signal, step: (t, p) => d.ag.step(p != null && p < 1 ? `${t} ${Math.round(p * 100)}%` : t), on: (t, x) => { if (t !== "story") return d.ag.step(t); d.ag.log("المخرج", x.st.say || "فهمتو."); told(d, x); } }); F = R.film; }
+    catch (e) { if (me.signal.aborted) throw e; if (/ما يتحلّش|قصير برشا/.test(e.message)) throw e; why = e.status === 404 ? "ابعث /update لـ Rabyebot، استنّى دقيقتين وعاود، باش نفهمو المشاهد بالحق" : e.message || String(e); d.ag.step("نحسبو الإيقاع والألوان في التلفون"); F = await byHand(file, FILMS.app, (t, p) => d.ag.step(`${t} ${Math.round(p * 100)}%`)); F.n = "على إيقاع فيديوك"; }
+    row.remove(); d.ag.wait(false); if (R) keep(F); d.busy(false); const weak = F.shots.filter(s => s.weak).length; if (R?.long > R?.looked + 1) d.log("", `الفيديو ${Math.round(R.long)} ثانية. خدمت على أول ${Math.round(R.looked)} ثانية.`);
+    await put(d, F, R ? `قلّدتو: ${F.shots.length} مشاهد، ${Math.round(F.d)} ثانية، بنفس الإيقاع والألوان.${weak ? ` ${weak === 1 ? "مشهد واحد" : weak + " مشاهد"} ما نجّمتش نصنعو كيفو، حطّيت فيه الكتابة برك.` : ""} محفوظ في «أفلام جاهزة».` : `بالصراحة: ما نجّمتش نفهم المشاهد (${why}). خذيت من فيديوك الطول واللون برك، وحطّيتهم على فيلم جاهز.`);
+  } catch (e) { row.remove(); d.ag.wait(false); d.log("", me.signal.aborted ? "بطّلت. ما تبدّل شي." : `ما نجّمتش نقلّدو: ${e.message || e}.`); } finally { stopIt = null; d.busy(false); }
+}
+function told(d, { shots, st }) { const box = document.createElement("div"), h = document.createElement("b"), row = (t, s) => { const p = document.createElement("p"), i = document.createElement("i"), q = document.createElement("span"); p.className = "ok"; q.textContent = t; if (s) { const m = document.createElement("small"); m.textContent = s; q.append(m); } p.append(i, q); box.append(p); }; box.className = "brief"; h.textContent = `شنوّة لقيت: ${shots.length} مشاهد`; box.append(h); for (const s of shots) row(s.name || "مشهد", `من ${s.t.toFixed(1)} لـ ${s.to.toFixed(1)} ثانية`); if (st.learned?.length) { const b = document.createElement("b"); b.textContent = "شنوّة تعلّمت منّو"; box.append(b); for (const l of st.learned) row(l); } d.ag.put(box); }
+
+// ---------------------------------------------------------------- the words, the colour, the logo
+export function wordsPage(d) { const P = d.P(), L = list(P), W = wordsOf(L); if (!W.length) return d.toast("ما ثمّاش كلام في الفيلم"); d.mark(); let n = 0; const rows = W.map(w => { const s = L[w.i], q = s.layers[w.j]; return { at: s.t + (q.t || 0), see: Math.min(s.t + s.d - .2, s.t + (q.t || 0) + 1.4), text: w.v, w }; }); linesPage({ list: rows, seek: x => d.seek(x.see), set: (x, v) => { putWords(L, x.w, v); n++; d.save(); d.paint(); }, drop: x => { const q = L[x.w.i].layers[x.w.j]; if (x.w.n === "text" && /^(text|bubble|typing)$/.test(q.k)) q.a = 0; else putWords(L, x.w, ""); n++; d.paint(); }, close: () => { tidyWords(L); if (!n) d.unmark(); d.changed(); } }); }
+export function logo(d) { const i = document.createElement("input"); i.type = "file"; i.accept = "image/*"; i.onchange = async () => { const f = i.files[0]; if (!f) return; try { const m = await d.addMedia(f, f.name); d.edit(() => { const L = list(d.P()); let k = 0; for (const s of L) for (const l of s.layers) if (l.k === "pic") { l.m = m.id; k++; } if (!k && L.length) L.at(-1).layers.push(...cast([{ k: "pic", x: .5, y: .22, w: .22, h: .22, line: true, t: .2, m: m.id }])); }); d.log("", "حطّيت اللوغو متاعك."); } catch (e) { d.toast(e.message || "التصويرة ما تحلّتش"); } }; i.click(); }
+export function paint(d) { d.openAi(); d.log("", "اختار اللون اللي يبرز:"); const o = document.createElement("div"); o.className = "sws"; for (const c of [PAL.acc, ...Object.keys(HUES)].slice(0, 10)) { const b = document.createElement("button"); b.type = "button"; b.style.background = c; b.setAttribute("aria-label", HUES[c]?.split("|")[0] || "فيروزي"); b.onclick = () => tint(d, c); o.append(b); } d.ag.put(o); }
+export function tint(d, c) { d.edit(() => { for (const x of shotsOn(d.P())) { const was = x.pal?.acc || PAL.acc; x.pal = { ...x.pal, acc: c }; for (const l of x.layers) for (const n of ["c", "c2", "ink"]) if (l[n] === was) l[n] = "acc"; } }); }
+let waits = false; export function askAbout(d) { d.openAi(); waits = true; d.log("", "على شنوّة يحكي؟ اكتبلي إسم المشروع وشنوّة يعمل. مثلاً: «قهوة ليلى، قهوة عربي توصل للدار»."); }
+async function about(d, text) {
+  d.busy(true); d.ag.wait(true); d.ag.step("نكتبو الكلام من جديد"); try { const L = list(d.P()), W = wordsOf(L); if (!(await d.S.ensureId())) throw new Error("السرفار ما جاوبش"); const r = await d.S.remake("words", { about: text, texts: W.map((w, n) => ({ n, k: w.n, v: w.v })) }, [], null); d.mark(); for (const t of r.texts) if (W[t.n]) putWords(L, W[t.n], t.v); d.ag.wait(false); d.log("", `${r.say || "كتبت الكلام على مشروعك."} (${r.texts.length} من ${W.length})`); d.changed(); offer(d); } catch (e) { d.ag.wait(false); d.log("", `ما نجّمتش نكتبهم توّا: ${e.message || e}. تنجّم تكتبهم بيدّك.`); d.ag.buttons([["بدّل الكلام", () => wordsPage(d)]]); } finally { d.busy(false); d.changed(); }
+}
+const flat = s => s.replace(/[ًٌٍَُِّْـ]/g, "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").trim();
+export const COPY = /(?:^|\s)(?:و?قلد(?:لي|و|ه)?|عاود اصنع(?:لي)?) (?:هذا )?(?:ال)?(?:فيديو|فيدو|اشهار|كليب)|(?:اعمل|اصنع|اخدم|نحب|هات)(?:لي)?(?: \S+)?(?: واحد)? (?:كيف|كيما|مثل) (?:هذا |ه)?(?:ال)?(?:فيديو|فيدو|اشهار)(?: هذا)?(?: ل.*)?$|هندسه عكسيه/;
+// orders about films: true = done here
+export function heard(d, text) {
+  const t = flat(text), P = d.P(), on = films(P); if (waits) { waits = false; if (!/^(لا|بطل|خليها)$/.test(t) && on) { d.log("", text, true); about(d, text.slice(0, 500)); return true; } }
+  if (COPY.test(t) && !/حرك(ات|ه) (البدن|الجسم|الايدي)|يقلد (البدن|حركات)/.test(t)) { d.openAi(); d.log("", text, true); const m = text.match(/(?:\sلـ?\s?|\sعلى\s|\sمتاع\s|\sباش يحكي على\s)([^.،]{3,200})$/), a = m && !/^(ال)?في/.test(flat(m[1])) ? m[1].replace(/^(مشروعي|تطبيقي)$/, "") : ""; const v = P.clips.filter(c => d.media.get(c.m)?.kind === "video"); d.log("", v.length ? "أنا فيديو نقلّد؟" : "عطيني الفيديو اللي عجبك. نتفرّج فيه ونعاود نصنع واحد كيفو، بكلامك إنت."); d.ag.buttons([["اختار فيديو من التلفون", () => pick(d, a)], ...v.length ? [["اللي في المونتاج", () => copy(d, d.media.get(v[0].m).blob, a)]] : []]); return true; }
+  if (/^(وريني |نحب |حطلي |هات )?(ال)?(افلام|فيلم) ?(ال)?(جاهزه|جاهز)?$/.test(t)) { d.log("", text, true); shelfOf(d); return true; } if (!on) return false;
+  const c = t.match(/لون/) && /فيلم|موشن|اللون الي يبرز/.test(t) && t.split(/\s+/).map(w => hue(w)).find(Boolean); if (c) { d.openAi(); d.log("", text, true); tint(d, c); d.log("", "بدّلت اللون في المشاهد الكل."); return true; }
+  const ab = text.match(/بد[ّ]?ل(?:و|ي)?\s+(?:ال)?(?:كلام|فيلم|فيديو)\s*(?:باش يحكي\s+على|لـ?|على|متاع)\s*(.{3,400})$/); if (ab) { d.openAi(); d.log("", text, true); about(d, ab[1]); return true; }
+  const m = text.match(/بد[ّ]?ل\s+(?:كلمة\s+|إسم\s+)?[«"“]?(.+?)[»"”]?\s+(?:بـ?\s*|لـ?\s+)[«"“]?([^«»"“”]+?)[»"”]?$/); if (m) { const L = list(P), W = wordsOf(L).filter(w => flat(w.v.replace(/\*/g, "")).includes(flat(m[1]))); if (W.length) { d.openAi(); d.log("", text, true); d.edit(() => { for (const w of W) { const v = w.v.replace(/\*/g, ""), i = flat(v).length === v.length ? flat(v).indexOf(flat(m[1])) : v.indexOf(m[1]); putWords(L, w, i >= 0 ? v.slice(0, i) + m[2].trim() + v.slice(i + m[1].length) : m[2].trim()); } }); d.log("", `بدّلت «${m[1]}» بـ «${m[2].trim()}» في ${W.length === 1 ? "بلاصة وحدة" : W.length + " بلايص"}.`); return true; } }
+  if (/^بدل (ال)?كلام$/.test(t)) { d.log("", text, true); wordsPage(d); return true; } return false;
+}

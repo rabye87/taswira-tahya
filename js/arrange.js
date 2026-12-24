@@ -3,7 +3,7 @@ const N = { top: .15, mid: .5, low: .8 }, WH = { "9:16": [9, 16], "16:9": [16, 9
 const name = x => x.text ? `«${String(x.text).replace(/\*/g, "").slice(0, 24)}»` : x.e || (x.mg ? "الأنيميشن" : "التصويرة");
 // roughly where a thing is: [left, right, top, bottom], in parts of the picture
 export function area(x, ratio) {
-  const [W, H] = WH[ratio] || WH["9:16"], m = Math.min(W, H); if (x.mg) { if (/^(intro|outro|wipe|progress)$/.test(x.mg)) return null; const s = x.s || 1, h = .17 * s * m / H * 1.4, y = x.y ?? .5; return [.08, .92, y - h / 2, y + h / 2]; }
+  const [W, H] = WH[ratio] || WH["9:16"], m = Math.min(W, H); if (x.mg) { if (/^(intro|outro|wipe|progress|film)$/.test(x.mg)) return null; const s = x.s || 1, h = .17 * s * m / H * 1.4, y = x.y ?? .5; return [.08, .92, y - h / 2, y + h / 2]; }
   if ("text" in x) { const s = x.size || 1, per = Math.max(6, 17 / s * (W / m)), n = Math.min(4, Math.ceil(x.text.length / per)), h = .1 * s * n * m / H, w = Math.min(.94, x.text.length / per + .1), y = x.py ?? N[x.pos] ?? .8, c = x.px ?? .5; return [c - w / 2, c + w / 2, y - h / 2, y + h / 2]; }
   const s = (x.s || .2) * (x.e ? 1 : .95), w = s * m / W, h = s * m / H; return [x.x - w / 2, x.x + w / 2, x.y - h / 2, x.y + h / 2];
 }
