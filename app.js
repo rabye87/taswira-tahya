@@ -4,7 +4,6 @@ import * as db from "./js/db.js";
 import { MOVES } from "./js/moves.js";
 
 const VERSION = "5.9";
-try { document.getElementById("ver").textContent = VERSION; } catch {}
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
@@ -32,43 +31,40 @@ addEventListener("unhandledrejection", e => logErr("promise", e.reason?.message 
 // ---------------- modes ----------------
 const MODES = {
   hands: { ic: "hand", e: "👐", name: "يحكي بيديه", sub: "بصوتك، ويديه يتحرّكو", needs: ["img", "audio"], remote: true, kind: "video", tag: "جديد",
-           tip: "الشخص يحكي بصوتك ويديه وبدنو يتحرّكو مع الكلام. نحرّكو تصويرتك هي بيدها، ما نصنعوش واحد آخر. خير تصويرة: من الوسط لفوق، اليدين هابطين وباينين." },
+           tip: "تصويرتك تحكي بصوتك، ويديها وبدنها يتحرّكو مع الكلام. خير تصويرة: من الوسط لفوق، اليدين هابطين وباينين." },
   move:  { ic: "play", e: "🎬", name: "حرّك تصويرة", sub: "اختار الحركة، بلا صوت", needs: ["img"], remote: true, kind: "video", tag: "جديد",
-           tip: "نحرّكو تصويرتك هي بيدها بالكود، بلا GPU: يسلّم، يصفّق، يشطح، ولا الكاميرا تقرّب. لحركة اليدين، لازم اليدين يبانو في التصويرة." },
+           tip: "تصويرتك تتحرّك: تسلّم، تصفّق، تشطح، ولا الكاميرا تقرّب. لحركة اليدين، لازم اليدين يبانو في التصويرة." },
   body:  { ic: "body", e: "🕺", name: "يقلّد البدن", sub: "البدن واليدين كيف الفيديو", needs: ["img", "video"], remote: true, kind: "video", tag: "جديد",
            vid: "فيديو الحركة", vidHint: "شخص واحد، بدنو ويديه يبانو",
-           tip: "التصويرة تعاود حركة البدن واليدين متاع الفيديو. ياخذ حتى 30 ثانية من الفيديو، والوجه يقعد هو بيدو. خلّي التصويرة والفيديو مصوّرين من نفس البعد." },
+           tip: "تصويرتك تعمل نفس حركات الشخص اللي في الفيديو، حتى 30 ثانية. خلّي الزوز مصوّرين من نفس البعد." },
   talk:  { ic: "talk", e: "🗣️", name: "يحكي", sub: "تصويرة + صوت ← فيديو طبيعي", needs: ["img", "audio"], remote: true, kind: "video",
-           tip: "سرفارك يخلّي الوجه يحكي بصوتك، بلا GPU. باش يحرّك حتى اليدين، خوذ «يحكي بيديه»." },
+           tip: "الوجه اللي في التصويرة يحكي بصوتك. باش يحرّك حتى يديه، خوذ «يحكي بيديه»." },
   lite:  { ic: "bolt", e: "⚡", name: "يحكي خفيف", sub: "على التلفون، في ثواني", needs: ["img", "audio"], remote: false, kind: "video", tag: "بلا إنترنت",
-           tip: "يخدم كامل على تلفونك: يلقى الوجه ويحرّك الفم والعينين والراس مع صوتك. أسرع وبلا إنترنت، أما الحركة أبسط من «يحكي»." },
+           tip: "يخدم كامل على تلفونك، في ثواني وبلا إنترنت. الحركة أبسط من «يحكي»." },
   sync:  { ic: "lips", e: "👄", name: "يحكي فيديو", sub: "الفم يمشي مع صوت جديد", needs: ["video", "audio"], remote: true, kind: "video",
            vid: "فيديو حقيقي لشخص", vidHint: "وجهو يبان، يحكي، حتى دقيقة",
-           tip: "الحركة حقيقية من الفيديو، والموديل يبدّل الفم برك باش يحكي بالصوت الجديد. مع سرفارك: كل شكل فم يترسم مرّة وحدة، وكي يكون موجود في الفيديو ياخذ فمّك الحقيقي (حتى دقيقة صوت، والدقيقة تكمل في دقايق) والفيديو يجيك في Telegram. كل ما يكون الفيديو فيه كلام أكثر، يطلع أحسن. يلزمو إنترنت." },
+           tip: "الفيديو يقعد كيف ما هو، والفم برك يمشي مع الصوت الجديد. حتى دقيقة صوت، ويجيك كي يكمل." },
   mimic: { ic: "mirror", e: "🎭", name: "يقلّد الوجه", sub: "الراس والوجه كيف الفيديو", needs: ["img", "video"], remote: true, kind: "video",
            vid: "فيديو وجه يتحرّك", vidHint: "صوّر روحك، 3 لـ 10 ثواني",
            tip: "التصويرة تعاود نفس حركات الوجه اللي في الفيديو. كل ما الفيديو أوضح، الحركة أطبع. يلزمو إنترنت." },
   enh:   { ic: "spark", e: "✨", name: "حسّن 4K", sub: "تصويرة ولا فيديو ← 4K صافي", needs: ["video"], remote: true, kind: "video",
-           vid: "تصويرة ولا فيديو", vidHint: "حتى 30 ثانية", tip: "سرفارك يطلّعو حتى 4K: يفسخ الضغط والنويز، يصلّح الوجه، ويلوّنو تلوين احترافي. كل ثانية فيديو تاخذ قريب دقيقتين في 2K وقريب أربعة في 4K. تنجم تسكّر التطبيق، وكي يكمل تلقاه في «خدماتي» (وفي Telegram كان جيت من Rabyebot)." },
+           vid: "تصويرة ولا فيديو", vidHint: "حتى 30 ثانية", tip: "يصفّي التصويرة ولا الفيديو ويطلّعو حتى 4K. ثانية فيديو تاخذ من دقيقتين لأربعة، وتنجم تسكّر التطبيق." },
   cap:   { ic: "type", e: "✍️", name: "كتابة وموشن", sub: "فيديو ← كتابة تونسية تتحرّك", needs: ["video"], remote: true, kind: "video",
            vid: "فيديو فيه كلام", vidHint: "حتى دقيقة",
-           tip: "سرفارك يسمع الكلام ويكتبو على الفيديو بالتونسي بخطّ Cairo، كلمات قليلة في كل مرّة والكلمة اللي تتقال بالذهبي. «موشن» يزيد zoom في كل جملة، والعنوان يدخل في الأول. كي يكمل تنجم تصلّح أي كلمة وتعاود في ثواني." },
+           tip: "يسمع الكلام ويكتبو على الفيديو بالتونسي. كي يكمل تنجم تصلّح أي كلمة." },
   voice: { ic: "mic", e: "🎙️", name: "صوتي", sub: "أي صوت ← بصوتك انت", needs: ["audio"], remote: true, kind: "video", owner: true,
-           tip: "أي صوت (صوت واحد آخر، صوت AI، ولا فيديو) يرجع بصوتك انت: نفس الكلام ونفس الإيقاع، بلون صوتك. يلزمك مرجع صوتك مرّة وحدة. ليك انت برك." },
+           tip: "أي صوت يرجع بصوتك إنت: نفس الكلام ونفس الإيقاع. يلزمك مرجع صوتك مرّة وحدة." },
   avatar: { ic: "users", e: "🧑", name: "الـ avatar متاعي", sub: "صوت برك ← تحكي انت", needs: ["audio"], remote: true, kind: "video",
-           tip: "حطّ تصويرتك ولا فيديو قصير ليك مرّة وحدة، ومبعد كل صوت تبعثو (صوتك ولا أي صوت) يتركّب عليه بـ lip sync. التصويرة تحكي بحركة راس، والفيديو يبقى حركتو الحقيقية." },
+           tip: "حطّ تصويرتك ولا فيديو قصير ليك مرّة وحدة، ومبعد كل صوت تبعثو تحكي بيه إنت." },
   "3d":  { ic: "cube", e: "🧊", name: "3D", sub: "تصويرة ← موديل تدوّرو بصبعك", needs: ["img"], remote: true, kind: "model", wide: true,
            tip: "يعمل موديل 3D (.glb) من تصويرة. يخدم خير مع حاجة وحدها وخلفية بسيطة. يلزمو إنترنت." },
 };
-// 4.0: the tools in three short lists instead of one long one
+// 6.0: the tools on the home page, in two short lists; each opens a screen of its own
 const GROUPS = {
-  photo: { name: "تصويرة", ic: "image", modes: ["hands", "move", "body", "talk", "avatar", "enh", "lite"] },
-  video: { name: "فيديو", ic: "film", modes: ["sync", "cap", "enh"] },
-  sound: { name: "صوت", ic: "mic", modes: ["voice"], owner: true },
+  photo: { name: "تصويرة تحكي وتتحرّك", modes: ["talk", "hands", "move", "body", "avatar", "lite"] },
+  video: { name: "فيديو وصوت", modes: ["sync", "cap", "enh", "voice"] },
 };
 const kindOf = m => MODES[m] || (m === "studio" ? { ic: "film", e: "🎬", name: "المونتاج" } : MODES.talk);      // of a finished one
-const groupOf = m => Object.keys(GROUPS).find(g => GROUPS[g].modes.includes(m)) || "photo";
-let group = "photo";
 let AG = null;                                          // 💬 4.3 the agent's popup (js/helper.js), once it is loaded
 const NEED_NAME = { img: "تصويرة", audio: "صوت", video: "فيديو", avatar: "الـ avatar" };
 // 3.0: one set of line icons (the sprite in index.html) instead of emoji in the app's own chrome
@@ -104,7 +100,7 @@ setCStyle(cstyle); setCZoom(czoom);
 let myv = localStorage.getItem("my_voice") === "1" ? "1" : "0";
 function setMyV(v) { myv = v; localStorage.setItem("my_voice", v); document.querySelectorAll("#vcSeg button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); }
 document.querySelectorAll("#vcSeg button").forEach(b => b.onclick = () => {
-  haptic(); if (b.dataset.v === "1" && !meNow().voice) { toast("🎙️ سجّل مرجع صوتك قبل: من «صوتي»"); setMode("voice"); return; } setMyV(b.dataset.v); });
+  haptic(); if (b.dataset.v === "1" && !meNow().voice) { toast("🎙️ سجّل مرجع صوتك قبل: من «صوتي»"); openTool("voice"); return; } setMyV(b.dataset.v); });
 setMyV(myv);
 function vrefUI() { $("vrefState").textContent = meNow().voice ? "✓ محفوظ (تنجم تبدّلو)" : "مرّة وحدة"; }
 async function sendRef(blob) {
@@ -152,18 +148,20 @@ $("avFile").onchange = async () => {
 setLook(look); setSize(esize);
 
 function buildModes() {
-  $("groups").innerHTML = Object.entries(GROUPS).map(([k, g]) => `<button data-g="${k}" role="tab">${ico(g.ic)} ${g.name}</button>`).join("");
-  $("groups").querySelectorAll("button").forEach(b => b.onclick = () => {
-    haptic(); const g = b.dataset.g; if (g === group) return;
-    group = g;
-    setMode(GROUPS[g].modes.includes(lastIn[g]) ? lastIn[g] : GROUPS[g].modes[0]);
-  });
-  $("modes").innerHTML = [...new Set(Object.values(GROUPS).flatMap(g => g.modes))].map(k => [k, MODES[k]]).map(([k, m]) =>
-    `<button class="mode" data-m="${k}">${m.tag ? `<span class="tag">${m.tag}</span>` : ""}
-      <span class="e">${ico(m.ic)}</span><b>${m.name}</b><small>${m.sub}</small></button>`).join("");
-  $("modes").querySelectorAll(".mode").forEach(b => b.onclick = () => { haptic(); setMode(b.dataset.m); $("needTitle").scrollIntoView({ behavior: "smooth", block: "center" }); });
+  $("modes").innerHTML = Object.values(GROUPS).map(g => `<h2>${g.name}</h2><div class="modes">` + g.modes.map(k => [k, MODES[k]]).map(([k, m]) =>
+    `<button class="mode" data-m="${k}"><span class="e">${ico(m.ic)}</span><b>${m.name}</b></button>`).join("") + "</div>").join("");
+  $("modes").querySelectorAll(".mode").forEach(b => b.onclick = () => { haptic(); openTool(b.dataset.m); });
 }
-const lastIn = {};
+// a tool on its own screen: its name on top, what it needs, and «ابدا». The phone's back button returns to the home page
+function openTool(m) { setMode(m); if (!stack.includes("form")) openSheet("form"); scrollTo(0, 0); }
+const inTool = () => stack.includes("form");
+function view() {
+  const t = inTool(), f = document.getElementById("agFab"); document.body.classList.toggle("tool", t); document.body.classList.toggle("home", !t); $("hTitle").textContent = t ? MODES[mode].name : "تصويرة تحيا"; if (f) (t ? $("hEnd") : $("tabAg")).append(f);
+  document.querySelectorAll(".mode").forEach(x => x.classList.toggle("hidden", !!MODES[x.dataset.m].owner && !meNow().owner));
+}
+// back on the home page: what still works goes on by itself, what is finished is in «خدماتي»
+function leaveTool() { if (!$("prog").classList.contains("hidden")) $("pBg").classList.contains("hidden") ? busy.abort?.abort() : $("pBg").click(); $("result").classList.add("hidden"); $("rMedia").replaceChildren(); $("form").classList.remove("hidden"); $("goWrap").classList.remove("hidden"); renderProjects(); renderOutbox(); }
+$("toolBack").onclick = () => { haptic(); history.back(); };
 const tokHintText = $("tokHintTxt").textContent;
 // 🎬 the movement of the photo, and its length
 let mvKey = localStorage.getItem("move_key") in MOVES ? localStorage.getItem("move_key") : "wave", mvSec = localStorage.getItem("move_sec") === "6" ? 6 : 3;
@@ -178,11 +176,6 @@ function setMode(m) {
   if (OLD.includes(m)) m = "hands";
   mode = m; localStorage.setItem("mode", m);
   const M = MODES[m];
-  if (!GROUPS[group].modes.includes(m)) group = groupOf(m);   // «حسّن» is in two lists: stay in the one on screen
-  lastIn[group] = m;
-  document.querySelectorAll("#groups button").forEach(b => { const on = b.dataset.g === group; b.classList.toggle("on", on); b.setAttribute("aria-selected", on);
-    b.classList.toggle("hidden", !!GROUPS[b.dataset.g].owner && !meNow().owner); });
-  document.querySelectorAll(".mode").forEach(x => { x.classList.toggle("on", x.dataset.m === m); x.classList.toggle("hidden", !GROUPS[group].modes.includes(x.dataset.m)); });
   $("moveCard").classList.toggle("hidden", m !== "move");
   $("imgCard").classList.toggle("hidden", !M.needs.includes("img"));
   $("vidCard").classList.toggle("hidden", !M.needs.includes("video"));
@@ -208,7 +201,7 @@ function setMode(m) {
     : m === "hands" || m === "body" ? `${ico("image")} تصويرة شخص <span class="muted">البدن واليدين يبانو</span>`
     : `${ico("image")} تصويرة شخص <span class="muted">الوجه يبان مليح وقدّام</span>`;   // 3.8.1: 3D takes a thing, not a face
   $("modeTip").textContent = M.tip;
-  refresh();
+  view(); refresh();
 }
 
 // 3.8.1: the length shown is the one this server really takes from this person (a guest has shorter limits)
@@ -300,7 +293,8 @@ const REMOTE_STEPS = ["نتصل بالموديل", "نبعث الملفات", "�
 const LITE_STEPS = ["نحضّر موديل الوجه", "نلوّج على الوجه", "نقرا الصوت", "نسجّل الفيديو"];
 let pTimer = null;
 function progStart(steps, who, { lite = false, keepBg = false } = {}) {
-  $("form").classList.add("hidden"); $("result").classList.add("hidden"); $("dock").classList.add("hidden");
+  if (!inTool()) openSheet("form");
+  $("form").classList.add("hidden"); $("result").classList.add("hidden"); $("goWrap").classList.add("hidden");
   $("prog").classList.remove("hidden");
   stepList = [];
   $("pSteps").innerHTML = steps.map(s => `<li><i></i>${s}</li>`).join("");
@@ -337,7 +331,7 @@ function progStep(i) {
 function progBar(v) { $("pBar").classList.toggle("indet", v == null); $("pBar").firstElementChild.style.width = v == null ? "" : Math.round(v * 100) + "%"; }
 function progEnd() {
   clearInterval(pTimer); $("prog").classList.add("hidden");
-  $("form").classList.remove("hidden"); $("dock").classList.remove("hidden");
+  $("form").classList.remove("hidden"); $("goWrap").classList.remove("hidden");
 }
 
 // ---------------- jobs (outbox) ----------------
@@ -805,7 +799,7 @@ function renderCands(rec, box, media, onPick) {
 
 let current = null;
 async function showResult(rec) {
-  current = rec;
+  current = rec; if (!inTool()) { if (MODES[rec.mode] && !OLD.includes(rec.mode)) setMode(rec.mode); openSheet("form"); }
   const M = MODES[rec.mode];
   $("rTitle").textContent = `${M.name} كمل!`;
   $("rWho").textContent = `${rec.score != null ? "⭐ " + rec.score + "/100 · " : ""}${rec.provider} · ${fmtSec(rec.secs || 0)}`;
@@ -814,13 +808,13 @@ async function showResult(rec) {
   renderLog(rec, $("rLog"));
   $("rWarn").textContent = (rec.warn || []).join(" "); $("rWarn").classList.toggle("hidden", !rec.warn?.length);
   if (el.play) el.play()?.catch(() => {});
-  $("result").classList.remove("hidden"); $("form").classList.add("hidden"); $("dock").classList.add("hidden");
+  $("result").classList.remove("hidden"); $("form").classList.add("hidden"); $("goWrap").classList.add("hidden");
   tgNote(rec, $("rTgNote"));
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 $("rSave").onclick = () => saveRec(current);
 $("rShare").onclick = () => shareRec(current);
-$("rNew").onclick = () => { $("result").classList.add("hidden"); $("form").classList.remove("hidden"); $("dock").classList.remove("hidden"); $("rMedia").replaceChildren(); };
+$("rNew").onclick = () => { $("result").classList.add("hidden"); $("form").classList.remove("hidden"); $("goWrap").classList.remove("hidden"); $("rMedia").replaceChildren(); };
 
 const give = () => import("./js/give.js");
 function tgNote(rec, el) {
@@ -1058,7 +1052,6 @@ const PROG_RE = /^(شنو+ة?|شنية|اش|آش|وريني|قلي)?\s*(طور|�
 // 💬 4.3 the agent in a popup, for everyone: what the page lends it. It is loaded once the page is up, so opening stays light
 async function agentUI() {
   const H = await import("./js/helper.js");
-  const dock = $("dock"), lift = () => document.documentElement.style.setProperty("--fab", (dock.classList.contains("hidden") ? 0 : dock.offsetHeight) + 14 + "px"); new ResizeObserver(lift).observe(dock); new MutationObserver(lift).observe(dock, { attributes: true }); lift();
   const lacks = () => MODES[mode].needs.filter(k => !files[k]).concat(mode === "avatar" && !AV.blob ? ["avatar"] : []), ago = t => Math.round((Date.now() - t) / 60000);
   AG = H.start({
     server: async () => { const S = await import("./js/server.js"); if (!(await S.ensureId())) throw new Error("السرفار ما جاوبش توّا"); return S; }, err: e => logErr("agent", e.message || e),
@@ -1066,7 +1059,7 @@ async function agentUI() {
     state: async () => { const me = meNow(), jobs = await db.all("jobs").catch(() => []), res = await db.all("results").catch(() => []), v = files.video;
       return { owner: !!me.owner, service_on_screen: mode, files: { photo: !!files.img, video: v ? /^image\//.test(v.type || "") ? "a photo" : true : false, audio: !!files.audio, avatar: !!AV.blob, own_voice_saved: !!me.voice }, connection: navigator.onLine, server: srvSync() ? "ready" : "not answering yet", left_today: me.left_today,
         jobs: jobs.slice(0, 6).map(j => ({ what: MODES[j.mode]?.name, state: j.status, now: String(srvLive[j.id] || j.error || "").slice(0, 140), min_ago: ago(j.created) })), finished: res.slice(0, 6).map(r => ({ what: r.mode === "studio" ? "المونتاج" : MODES[r.mode]?.name, min_ago: ago(r.created) })) }; },
-    make: (m, o) => { if (!MODES[m] || OLD.includes(m) || (m === "voice" && !meNow().owner)) throw new Error("هذي ما عنديش"); if (o.move) setMove(o.move); if (o.secs) setMoveSec(o.secs > 4 ? 6 : 3); if (o.size) setSize(o.size); if (m === "enh" && o.look) setLook(o.look); if (o.style) setCStyle(o.style); if (m === "cap") { setCZoom(o.zoom ? "1" : "0"); if (o.title) $("capTitle").value = o.title; } setMode(m); return lacks(); },
+    make: (m, o) => { if (!MODES[m] || OLD.includes(m) || (m === "voice" && !meNow().owner)) throw new Error("هذي ما عنديش"); if (o.move) setMove(o.move); if (o.secs) setMoveSec(o.secs > 4 ? 6 : 3); if (o.size) setSize(o.size); if (m === "enh" && o.look) setLook(o.look); if (o.style) setCStyle(o.style); if (m === "cap") { setCZoom(o.zoom ? "1" : "0"); if (o.title) $("capTitle").value = o.title; } openTool(m); return lacks(); },
     need: k => { const b = (n, id, soft) => [n, () => $(id).click(), soft]; if (k !== "audio") return [k === "img" ? b("اختار التصويرة", "img") : k === "avatar" ? b("اختار الـ avatar", "avFile") : b(mode === "enh" ? "اختار التصويرة ولا الفيديو" : "اختار الفيديو", "vid")];
       return [["سجّل صوتك", x => { $("recBtn").click(); clearInterval(x.t); x.t = setInterval(() => { const on = rec?.state === "recording"; x.textContent = on ? "وقّف التسجيل" : "سجّل صوتك"; if (!x.isConnected) clearInterval(x.t); }, 300); }], b("ملف صوت", "aud", true)]; },
     go: () => $("go").click(),
@@ -1076,7 +1069,7 @@ async function agentUI() {
     team: async text => { const fd = new FormData(); fd.append("init_data", idData()); fd.append("text", text); const r = await fetch(botUrl() + "/team/chat", { method: "POST", body: fd }).catch(() => null); if (r?.ok) teamSent = Date.now(); else AG.log("", r?.status === 409 ? "الفريق يتناقش على حاجة أخرى توّا، عاود بعد دقيقة." : "ما وصلتش للفريق، عاود."); return !!r?.ok; },
     studio: async (use, ask, shelf) => { let b = use === "file" ? files.video || files.img : null; if (use === "last" || (use === "file" && !b)) b = (await db.all("results").catch(() => [])).find(r => r.blob && (r.kind === "video" || r.kind === "image"))?.blob; if (b) await (await caches.open("taswira-pass")).put("/in", new Response(b, { headers: { "content-type": b.type || "video/mp4" } })); sessionStorage.setItem("studio_in", JSON.stringify({ file: !!b, ask, shelf })); location.href = "studio.html"; },
   });
-  renderOutbox();
+  $("agFab").insertAdjacentHTML("beforeend", "<span>المساعد</span>"); view(); renderOutbox();
 }
 function closeAll() {
   return new Promise(res => {
@@ -1137,7 +1130,7 @@ $("tChips").querySelectorAll("[data-q]").forEach(b => b.onclick = () => {
   haptic(); const q = b.dataset.q;
   if (q === "prog") { teamProg = true; teamSig = ""; loadTeam(); return; }
   closeAll().then(() => {
-    if (q === "mine") openHist(); else { setMode(q); toast(q === "avatar" ? "🧑 ابعث صوت برك والـ avatar يحكي بيه" : q === "cap" ? "✍️ حطّ الفيديو، اختار الشكل، واضغط «ابدا»" : "حطّ الملفات واضغط «ابدا»"); }
+    if (q === "mine") openHist(); else { openTool(q); toast(q === "avatar" ? "🧑 ابعث صوت برك والـ avatar يحكي بيه" : q === "cap" ? "✍️ حطّ الفيديو، اختار الشكل، واضغط «ابدا»" : "حطّ الملفات واضغط «ابدا»"); }
   });
 });
 $("tSend").onclick = async () => {
@@ -1257,7 +1250,7 @@ $("sClear").onclick = async () => {
 const stack = [];
 function openSheet(id) {
   if (stack.at(-1) === id) return;
-  $(id).classList.add("open"); stack.push(id);
+  $(id).classList.add("open"); stack.push(id); if (id === "form") view();
   history.pushState({ sheet: id }, "");
   tg()?.BackButton?.show();
 }
@@ -1265,6 +1258,7 @@ function closeSheet() { if (stack.length) history.back(); }
 addEventListener("popstate", () => {
   const id = stack.pop(); if (!id) return;
   $(id).classList.remove("open");
+  if (id === "form") { view(); leaveTool(); }
   if (id === "viewSheet") $("vMedia").replaceChildren();
   if (id === "srvSheet") $("kMedia").replaceChildren();
   if (id === "histSheet") clearTimeout(mineT);
@@ -1296,8 +1290,7 @@ function hideToast() {
 // ---------------- connection ----------------
 function netUI() {
   const on = navigator.onLine;
-  $("net").classList.toggle("off", !on);
-  $("net").lastElementChild.textContent = on ? "متصل" : "بلا كونكسيون · «يحكي خفيف» يخدم";
+  $("net").classList.toggle("hidden", on); $("net").classList.add("off");
   refresh();
 }
 addEventListener("online", () => { netUI(); toast("📶 رجعت الكونكسيون"); processQueue(); });
@@ -1405,4 +1398,21 @@ start();
 
 // ---------------- the tab bar ----------------
 $("tabHome").onclick = () => { haptic(); window.scrollTo({ top: 0, behavior: "smooth" }); };
+
+// ---------------- 6.0 the projects, and a video to copy: chosen here, opened there ----------------
+const PJ = () => import("./js/projects.js"), dur = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+const when = t => { const d = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5); return d <= 0 ? "اليوم" : d === 1 ? "البارح" : d < 7 ? `عندو ${d} أيام` : new Date(t).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }); };
+async function renderProjects() {
+  const l = await PJ().then(P => P.list()).catch(() => []); $("myProj").classList.toggle("hidden", !l.length);
+  $("projs").replaceChildren(...l.slice(0, 40).map(x => { const d = document.createElement("div"), a = document.createElement("a"), p = document.createElement(x.pic ? "img" : "span"), b = document.createElement("b"), s = document.createElement("small"), m = document.createElement("button"); d.className = "pj"; a.href = "studio.html#p=" + x.id; if (x.pic) { p.src = x.pic; p.alt = ""; } else p.innerHTML = ico("film"); b.textContent = x.n || (x.k === "copy" ? "نسخة من فيديو" : "مونتاج"); s.textContent = `${dur(x.d || 0)} · ${when(x.at)}`; a.append(p, b, s); m.innerHTML = ico("dots"); m.setAttribute("aria-label", `أكثر على ${b.textContent}`); m.onclick = () => { haptic(); openProj(x, b.textContent); }; d.append(a, m); return d; }));
+}
+let pj = null;
+function openProj(x, n) { pj = x; $("pjTitle").textContent = n; $("pjName").value = x.n || ""; $("pjName").placeholder = n; openSheet("projSheet"); }
+$("pjName").onchange = async () => { const n = $("pjName").value.trim(); if (pj && n) { await (await PJ()).rename(pj.id, n); $("pjTitle").textContent = n; renderProjects(); } };
+$("pjOpen").onclick = () => { location.href = "studio.html#p=" + pj.id; };
+$("pjTwin").onclick = async () => { const id = await (await PJ()).twin(pj.id); if (id) location.href = "studio.html#p=" + id; };
+$("pjDel").onclick = async () => { if (!(await ask(`نمسحو «${$("pjTitle").textContent}»؟ ما يرجعش.`))) return; await (await PJ()).remove(pj.id); closeSheet(); renderProjects(); toast("تمسح"); };
+$("toCopy").onclick = () => { haptic(); $("copyFile").click(); };
+$("copyFile").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; toast("نحلّو الفيديو..."); try { await (await PJ()).pass({ what: "copy", file: f }); location.href = "studio.html#in"; } catch (x) { logErr("copy", x?.message || x); toast("التلفون ما عندوش بلاصة كافية للفيديو هذا"); } };
+renderProjects(); addEventListener("pageshow", e => { if (e.persisted) renderProjects(); });
 window.appReady?.();

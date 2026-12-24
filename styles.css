@@ -32,9 +32,6 @@ button{cursor:pointer;border:0;background:none;padding:0}
 .mark svg{width:100%;height:100%}
 .mark rect{fill:var(--acc)}
 .mark path{fill:none;stroke:var(--ink);stroke-width:2.1;stroke-linejoin:round;stroke-linecap:round}
-.brand{flex:1;min-width:0;line-height:1.2}
-.top h1{font-size:19px;font-weight:900;margin:0}
-.brand small{font-size:12px;color:var(--hint);font-weight:600}
 .iconbtn{position:relative;width:40px;height:40px;border-radius:50%;background:var(--card);border:1px solid var(--line);display:grid;place-items:center;color:var(--fg)}
 .iconbtn:active{transform:scale(.94)}
 .iconbtn .ico{width:18px;height:18px}
@@ -44,41 +41,12 @@ button{cursor:pointer;border:0;background:none;padding:0}
 .net i{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(61,214,140,.15)}
 .net.off i{background:var(--warn);box-shadow:0 0 0 3px rgba(242,179,61,.15)}
 
-/* hero: the entry points and shortcuts */
-.hero{margin-bottom:18px}
-.eyebrow{margin:0;font-size:12px;font-weight:800;color:var(--acc);letter-spacing:0}
-.hero h2{margin:0 0 12px;font-size:25px;font-weight:900;line-height:1.3}
-.shorts{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.sc{display:flex;flex-direction:column;align-items:center;gap:7px;padding:12px 4px 10px;border-radius:var(--r2);background:var(--card);border:1px solid var(--line);text-align:center;transition:transform .1s,border-color .15s}
-.sc:active{transform:scale(.96)}
-.sc .ico{width:22px;height:22px;color:var(--acc)}
-.sc b{font-size:12.5px;font-weight:800;line-height:1.3}
-.sc small{display:none}
-.sc.main{grid-column:1/-1;flex-direction:row;align-items:center;gap:14px;padding:16px;text-align:right;
-  background:linear-gradient(135deg,#2a2112,#16140f 60%);border-color:rgba(242,179,61,.35)}
-.sc.main .ico{width:30px;height:30px;padding:10px;box-sizing:content-box;border-radius:14px;background:var(--acc);color:var(--ink);stroke-width:2}
-.sc.main b{font-size:16.5px;display:block}
-.sc.main small{display:block;font-size:12.5px;color:var(--hint);font-weight:600;margin-top:1px}
-.sc.main{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:14px}
-.sc.main .ico{grid-row:1/3}
 .sec{font-size:13px;font-weight:800;color:var(--hint);margin:0 2px 8px}
 
 .banner{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:var(--r2);padding:11px 12px;margin-bottom:12px}
 .banner p{margin:0;flex:1;font-size:13.5px;color:var(--fg)}
 .banner .pill{flex:none}
 
-/* modes */
-.modes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px}
-.mode{position:relative;text-align:right;background:var(--card);border:1px solid var(--line);border-radius:var(--r2);padding:11px 11px 10px;min-height:96px;transition:border-color .15s,background .15s,transform .1s;display:flex;flex-direction:column;gap:2px}
-.mode:active{transform:scale(.97)}
-.mode .e{width:34px;height:34px;border-radius:11px;background:var(--card3);display:grid;place-items:center;margin-bottom:6px;color:var(--fg)}
-.mode .e .ico{width:19px;height:19px}
-.mode b{display:block;font-size:14px;font-weight:800;line-height:1.3}
-.mode small{display:block;color:var(--hint);font-size:11.5px;line-height:1.4}
-.mode.on{border-color:var(--acc);background:linear-gradient(180deg,var(--accs),var(--card) 80%)}
-.mode.on .e{background:var(--acc);color:var(--ink)}
-.mode .tag{position:absolute;top:9px;left:9px;font-size:10px;font-weight:800;padding:0 7px;border-radius:8px;background:rgba(61,214,140,.14);color:var(--ok)}
-.mode.wide{grid-column:auto}
 .tip{font-size:13px;color:var(--hint);margin:4px 2px 14px;line-height:1.7}
 
 /* cards & pickers */
@@ -283,44 +251,12 @@ body.ag-open .toast{bottom:auto;top:calc(14px + var(--safe-t))}   /* the agent's
 /* ---------------- 3.0 · Google-style order ---------------- */
 .top{margin:0 0 6px;padding:4px 0}
 .mark{width:36px;height:36px}
-.brand small{display:none}
-.top h1{font-size:20px;font-weight:700}
 .net{background:transparent;border:1px solid var(--line2)}
-.hero{margin:6px 0 22px}
-.hero h2{font-size:26px;font-weight:600;margin:10px 2px 16px;color:var(--fg)}
 /* the main entry: a wide rounded bar, like a search bar */
-.sc.main{display:flex;flex-direction:row;align-items:center;gap:14px;width:100%;padding:12px 14px 12px 12px;border-radius:32px;
-  background:var(--card2);border:0;text-align:right;grid-column:auto}
-.sc.main > .ico:first-child{width:24px;height:24px;padding:10px;box-sizing:content-box;border-radius:50%;background:var(--acc);color:var(--ink);stroke-width:2}
-.sc.main span{flex:1;min-width:0}
-.sc.main b{display:block;font-size:16px;font-weight:700}
-.sc.main small{display:block;font-size:12.5px;color:var(--hint);font-weight:500}
-.sc.main > .ico:last-child{width:20px;height:20px;padding:0;background:none;border-radius:0;color:var(--hint);grid-row:auto}
 /* shortcuts: chips */
-.chips{display:flex;gap:8px;overflow-x:auto;margin-top:12px;padding-bottom:2px;scrollbar-width:none}
-.chips::-webkit-scrollbar{display:none}
-.chips .sc{flex:none;flex-direction:row;gap:7px;padding:8px 14px 8px 16px;border-radius:10px;background:transparent;border:1px solid var(--line2)}
-.chips .sc .ico{width:18px;height:18px;color:var(--acc)}
-.chips .sc b{font-size:13.5px;font-weight:600;white-space:nowrap}
 /* section titles */
 .sec{font-size:14px;font-weight:600;color:var(--acc2);margin:20px 4px 8px}
 /* modes: one list, each row icon · title and line · selection mark */
-.modes{display:flex;flex-direction:column;gap:2px;background:transparent;margin-bottom:6px}
-.mode{display:grid;grid-template-columns:auto 1fr auto;grid-template-rows:auto auto;column-gap:14px;align-items:center;
-  min-height:0;padding:12px 14px;border:0;border-radius:4px;background:var(--card);text-align:right}
-.mode:first-child{border-radius:var(--r2) var(--r2) 4px 4px}
-.mode:last-child{border-radius:4px 4px var(--r2) var(--r2)}
-.mode .e{grid-row:1/3;margin:0;width:40px;height:40px;border-radius:50%;background:var(--card3)}
-.mode b{grid-column:2;font-size:15px;font-weight:600}
-.mode small{grid-column:2;font-size:12.5px}
-.mode::after{content:"";grid-column:3;grid-row:1/3;width:18px;height:18px;border-radius:50%;border:2px solid var(--line2)}
-.mode.on{background:var(--card2);border:0}
-.mode.on .e{background:var(--accs);color:var(--acc2)}
-.mode.on::after{border-color:var(--acc);background:var(--acc);box-shadow:inset 0 0 0 3px var(--card2)}
-.mode .tag{position:static;grid-column:3;grid-row:1/3;align-self:center;margin-inline-end:8px;white-space:nowrap}
-.mode:has(.tag){grid-template-columns:auto 1fr auto auto}
-.mode:has(.tag)::after{grid-column:4}
-.mode.wide{grid-column:auto}
 .tip{margin:8px 6px 4px}
 .card{border:0;border-radius:var(--r2);background:var(--card)}
 .banner{border:0;background:var(--card);border-radius:var(--r2)}
@@ -404,20 +340,6 @@ label.consent input{width:22px;height:22px;flex:none;accent-color:var(--acc);mar
 #capCard input{width:100%;border:1px solid var(--line2);border-radius:12px;background:var(--bg2);padding:10px 12px;direction:rtl}
 
 /* 4.0: the tools in three short lists, two per row; the files right under them; the options last */
-.hero{margin:4px 0 12px}
-.hero h2{font-size:23px;margin:8px 2px 0}
-.groups{display:flex;gap:4px;background:var(--card);border-radius:24px;padding:4px;margin-bottom:12px}
-.groups button{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;border-radius:20px;font-weight:600;color:var(--hint)}
-.groups button.on{background:var(--accs);color:var(--acc2)}
-.modes{display:grid;grid-template-columns:1fr 1fr;gap:12px 8px;padding-top:6px}
-.mode,.mode:has(.tag){grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:10px;padding:11px;min-height:72px;align-content:center;border:1px solid transparent}
-.mode,.mode:first-child,.mode:last-child{border-radius:var(--r2)}
-.mode::after{display:none}
-.mode.on{border:1px solid var(--acc)}
-.mode .e{width:36px;height:36px;align-self:center}
-.mode b{font-size:14.5px;align-self:end}
-.mode small{font-size:12px;align-self:start}
-.mode .tag{position:absolute;grid-area:auto;top:-9px;left:10px;margin:0;background:var(--acc);color:var(--ink);line-height:1.7}
 .mchips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .mchips .chip{display:flex;align-items:center;gap:6px;min-height:42px;padding:0 14px;border-radius:21px;border:1px solid var(--line2);font-size:14px;font-weight:600}
 .mchips .chip .ico{width:17px;height:17px;color:var(--hint)}
@@ -425,10 +347,28 @@ label.consent input{width:22px;height:22px;flex:none;accent-color:var(--acc);mar
 .mchips .chip.on .ico{color:var(--acc)}
 #moveText{width:100%;padding:11px 14px;border-radius:12px;border:1px solid var(--line2);background:transparent;margin-bottom:12px}
 #moveCard .seg{margin:0;background:var(--bg2);grid-template-columns:1fr 1fr}
-.groups button:focus-visible,.mode:focus-visible,.chip:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
 /* 4.1 the way into the editor */
-.studio-in{display:flex;align-items:center;gap:14px;margin:12px 0 4px;padding:15px 16px;border-radius:var(--r2);background:var(--acc);color:var(--ink);text-decoration:none}
-.studio-two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0 4px}.studio-two a{padding:14px;border-radius:var(--r2);background:var(--card);color:inherit;text-decoration:none;border:1px solid var(--acc)}.studio-two b{display:block;font-size:16px;color:var(--acc)}.studio-two small{font-size:12.500px;line-height:1.5;display:block}
-.studio-in span{flex:1}.studio-in b{display:block;font-size:18px;line-height:1.3}.studio-in small{font-size:13px;font-weight:600}
-.brand h1 i{font:600 12px/1 inherit;font-size:12px;font-style:normal;font-weight:600;color:var(--hint);margin-inline-start:4px}
+
+/* 6.0 the home page: what is made here, the projects, the tools; every tool has a screen of its own */
+body{padding-bottom:calc(92px + var(--safe-b))}body.tool{padding-bottom:calc(112px + var(--safe-b))}
+body.tool #home,body.home #form,body.home #prog,body.home #result,body.home .go-wrap,body.tool .tabbar,body.home #toolBack,body.tool .mark{display:none!important}
+.top{min-height:44px;margin:0 0 14px}.top h1{flex:1;min-width:0;margin:0;font-size:20px;font-weight:800;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#toolBack{border:0;background:none;margin-inline-start:-10px;width:44px;height:44px}#toolBack .ico{width:24px;height:24px;transform:scaleX(-1)}
+#home h2{margin:22px 2px 10px;font-size:16px;font-weight:750;line-height:1.4}
+.big{display:flex;align-items:center;gap:16px;width:100%;min-height:104px;padding:18px 20px;border-radius:22px;background:var(--acc);color:var(--ink);text-align:start}.big .ico{width:40px;height:40px;stroke-width:1.6}.big b{display:block;font-size:22px;font-weight:850;line-height:1.35}.big small{display:block;font-size:14px;font-weight:600;line-height:1.5}
+.big:active,.two a:active,.mode:active,.pj a:active{transform:scale(.98)}.big,.two a,.mode,.pj a{transition:transform .12s}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.two a{display:flex;align-items:center;gap:11px;min-height:60px;padding:0 16px;border-radius:18px;background:var(--card2);color:var(--fg);text-decoration:none}.two .ico{width:23px;height:23px;color:var(--acc)}.two b{font-size:15.500px;font-weight:700}
+#outbox{margin:14px 0 0;border:0;border-radius:18px}
+.projs{display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:0 16px;scroll-snap-type:x proximity;scroll-padding:16px}.projs::-webkit-scrollbar{display:none}
+.pj{position:relative;flex:none;width:112px;scroll-snap-align:start}.pj a{display:block;color:var(--fg);text-decoration:none}.pj img,.pj a>span{display:grid;place-items:center;width:112px;height:150px;border-radius:14px;object-fit:cover;background:var(--card2);color:var(--dim)}.pj b{display:block;margin-top:6px;font-size:13.500px;font-weight:650;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pj small{display:block;color:var(--hint);font-size:12px;line-height:1.4}
+.pj>button{position:absolute;top:0;left:0;width:44px;height:44px;display:grid;place-items:center}.pj>button .ico{width:28px;height:28px;padding:5px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;stroke-width:3}
+.modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.mode{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:92px;padding:12px 4px;border-radius:18px;background:var(--card);text-align:center}.mode .ico{width:25px;height:25px;color:var(--acc)}.mode .e{display:grid}.mode b{font-size:13.500px;font-weight:650;line-height:1.4}
+.tip{font-size:14.500px;margin:0 2px 16px}
+/* the assistant is one of the places in the bar, and a small button on a tool's screen: it covers nothing */
+.tabbar{justify-content:stretch}.tab:empty{display:none}#tabAg{padding:0;display:block}.kv span[dir]{unicode-bidi:isolate}
+.tabbar #agFab,#hEnd #agFab{position:relative;inset:auto;width:auto;height:auto;border-radius:0;background:none;color:inherit;box-shadow:none;font:inherit}.tabbar #agFab{display:flex;flex-direction:column;align-items:center;gap:4px;width:100%;padding:6px 0 2px;visibility:visible}.tabbar #agFab svg{width:24px;height:24px;padding:4px 20px;box-sizing:content-box}#hEnd #agFab{width:44px;height:44px;margin-inline-end:-8px;color:var(--acc)}#hEnd #agFab span{display:none}.tabbar #agFab.on{color:var(--acc)}
+.tabbar #agFab i{top:2px;right:calc(50% - 17px)}.tabbar #agFab.busy::after{inset:2px calc(50% - 15px) auto;height:30px}#hEnd #agFab.busy::after{inset:4px}
+.list{display:flex;flex-direction:column}.list button{display:flex;align-items:center;gap:13px;min-height:54px;text-align:start;font-size:16px;font-weight:600;border-top:1px solid var(--line)}.list button .ico{color:var(--hint)}.list .bad,.list .bad .ico{color:var(--bad)}#projSheet .field{margin-bottom:8px}#projSheet h2 span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(min-width:760px){body{max-width:760px;margin-inline:auto}.dock{max-width:760px;margin-inline:auto}.modes{grid-template-columns:repeat(4,minmax(0,1fr))}}
+/* three choices stand beside each other */
+#sizeSeg,#capSeg,#wmSeg,#lookSeg{grid-template-columns:repeat(3,minmax(0,1fr))}.seg button{min-height:52px}

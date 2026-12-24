@@ -35,7 +35,7 @@
 <link rel="stylesheet" href="chat.css">
 <script src="https://telegram.org/js/telegram-web-app.js" async></script>
 </head>
-<body>
+<body class="home">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
     <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></symbol>
@@ -69,37 +69,36 @@
     <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5 10-11"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="3.500" y="3.500" width="12" height="15" rx="2.500"/><path d="M8.500 21.500h9.500a2.500 2.500 0 0 0 2.500-2.500V8"/><path d="m8 8.200 4.500 2.800L8 13.800z"/></symbol>
+    <symbol id="i-dots" viewBox="0 0 24 24"><path d="M12 5.500v.1M12 12v.1M12 18.500v.1"/></symbol>
     <symbol id="i-chev" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
   </defs>
 </svg>
   <header class="top">
+    <button class="iconbtn" id="toolBack" aria-label="ارجع"><svg class="ico" aria-hidden="true"><use href="#i-chev"/></svg></button>
     <span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9"/><path d="M6.5 16c3-4.2 5.6-6.1 7.7-6.1 1 0 1.3.6 1.8.6s.8-.6 1.8-.6c2.1 0 4.7 1.9 7.7 6.1-3 4.1-6.2 6.1-9.5 6.1S9.5 20.1 6.5 16z"/><path d="M6.5 16h19"/></svg></span>
-    <div class="brand"><h1>تصويرة تحيا <i id="ver"></i></h1><small>استوديو الفم والصوت</small></div>
-    <div class="net" id="net"><i></i><span>متصل</span></div>
+    <h1 id="hTitle">تصويرة تحيا</h1>
+    <div class="net hidden" id="net"><i></i><span>بلا كونكسيون</span></div>
+    <span id="hEnd"></span>
   </header>
 
-  <section class="hero" id="hero">
-    <h2>شنوّة نعملو اليوم؟</h2>
-    <a class="studio-in" href="studio.html"><svg class="ico" aria-hidden="true"><use href="#i-film"/></svg><span><b>المونتاج</b><small>قصّ، زيد صوت وتصاور، والـ agents يمنتجو قدّامك</small></span><svg class="ico" aria-hidden="true"><use href="#i-chev"/></svg></a>
-    <div class="studio-two"><a href="studio.html#copy" id="toCopy"><b>قلّد فيديو</b><small>عطيني فيديو عجبك، نصنعلك كيفو</small></a><a href="studio.html#films" id="toFilms"><b>أفلام جاهزة</b><small>إشهار حاضر، بدّل كلامو برك</small></a></div>
-  </section>
-
-
-  <div class="banner hidden" id="installBar">
-    <svg class="ico lead" aria-hidden="true"><use href="#i-phone"/></svg><p>ثبّت التطبيق على تلفونك باش يتحل كيف أي تطبيق ويخدم حتى بلا كونكسيون.</p>
-    <button class="pill" id="installBtn">ثبّت</button>
-  </div>
-
-  <div class="card hidden" id="outbox">
-    <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg> الخدمات اللي تستنى <span class="muted" id="outboxHint"></span></p>
-    <div id="jobs"></div>
-  </div>
+  <!-- 6.0 the home page: what is made here, the projects, the tools. Every tool has a screen of its own (#form) -->
+  <main id="home">
+    <section class="hero" id="hero">
+      <button class="big" id="toCopy"><svg class="ico" aria-hidden="true"><use href="#i-copy"/></svg><span><b>قلّد فيديو</b><small>حطّ فيديو عجبك، وبدّل كلامو وتصاورو وصوتو</small></span></button>
+      <input type="file" id="copyFile" accept="video/*" hidden>
+      <div class="two"><a class="studio-in" href="studio.html#new"><svg class="ico" aria-hidden="true"><use href="#i-film"/></svg><b>مونتاج جديد</b></a><a href="studio.html#films" id="toFilms"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg><b>أفلام جاهزة</b></a></div>
+    </section>
+    <div class="card hidden" id="outbox">
+      <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg> يخدمو توّا <span class="muted" id="outboxHint"></span></p>
+      <div id="jobs"></div>
+    </div>
+    <section class="hidden" id="myProj"><h2>مشاريعي</h2><div class="projs" id="projs"></div></section>
+    <section id="modes"></section>
+  </main>
 
   <section id="form">
-    <div class="groups" id="groups" role="tablist" aria-label="بشنوّة تبدا"></div>
-    <div class="modes" id="modes"></div>
     <p class="tip" id="modeTip"></p>
-    <p class="sec" id="needTitle">اللي يلزم</p>
     <div class="card" id="imgCard">
       <p class="lbl" id="imgLbl"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg> تصويرة شخص <span class="muted">الوجه يبان مليح وقدّام</span></p>
       <button class="pick" id="pickImg"><span class="ic"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></span><span>اضغط واختار تصويرة ولا صوّر</span></button>
@@ -223,10 +222,11 @@
   </section>
 
   <div class="dock" id="dock">
-    <div class="go-wrap"><button class="btn" id="go" disabled>ابدا</button><small id="goHint"></small></div>
+    <div class="go-wrap" id="goWrap"><button class="btn" id="go" disabled>ابدا</button><small id="goHint"></small></div>
     <nav class="tabbar" aria-label="القائمة">
       <button class="tab on" id="tabHome"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg><span>الرئيسية</span></button>
       <button class="tab" id="openHist"><svg class="ico" aria-hidden="true"><use href="#i-folder"/></svg><span>خدماتي</span><span class="badge hidden" id="histCount"></span></button>
+      <span class="tab" id="tabAg"></span>
       <button class="tab hidden" id="openTeam"><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg><span>الفريق</span><span class="badge hidden" id="cbNew"></span></button>
       <button class="tab" id="openSet"><svg class="ico" aria-hidden="true"><use href="#i-gear"/></svg><span>الإعدادات</span></button>
     </nav>
@@ -310,6 +310,18 @@
     </div>
   </div></div>
 
+  <!-- one of the projects: open, once more with other words, another name, away -->
+  <div class="sheet" id="projSheet"><div class="panel">
+    <div class="grab"></div>
+    <h2><span id="pjTitle"></span> <button class="iconbtn x" data-close aria-label="سكّر"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></h2>
+    <label class="field"><p class="lbl">الاسم</p><input type="text" id="pjName" maxlength="40" dir="auto" style="direction:rtl"></label>
+    <div class="list">
+      <button id="pjOpen"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg> حلّو</button>
+      <button id="pjTwin"><svg class="ico" aria-hidden="true"><use href="#i-copy"/></svg> اعمل منّو نسخة أخرى</button>
+      <button id="pjDel" class="bad"><svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg> امسحو</button>
+    </div>
+  </div></div>
+
   <!-- settings -->
   <div class="sheet" id="guideSheet"><div class="panel">
     <div class="grab"></div>
@@ -328,8 +340,12 @@
   <div class="sheet" id="setSheet"><div class="panel">
     <div class="grab"></div>
     <h2><svg class="ico" aria-hidden="true"><use href="#i-gear"/></svg> الإعدادات <button class="iconbtn x" data-close aria-label="سكّر"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></h2>
+    <div class="banner hidden" id="installBar">
+      <svg class="ico lead" aria-hidden="true"><use href="#i-phone"/></svg><p>ثبّت التطبيق على تلفونك باش يتحل كيف أي تطبيق ويخدم حتى بلا كونكسيون.</p>
+      <button class="pill" id="installBtn">ثبّت</button>
+    </div>
     <p class="small muted" id="sLimits"></p>
-    <div class="kv"><span>البلاصة المستعملة</span><span id="sUse">—</span></div>
+    <div class="kv"><span>البلاصة المستعملة</span><span id="sUse" dir="ltr">—</span></div>
     <div class="kv"><span>عدد اللي عملتهم</span><span id="sCount">—</span></div>
     <label class="kv"><span>نزّل الفيديو وحدو كي يكمل</span><input type="checkbox" id="autoSave"></label>
     <div class="note privacy">
