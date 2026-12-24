@@ -54,7 +54,7 @@ const MODES = {
            tip: "يسمع الكلام ويكتبو على الفيديو بالتونسي. كي يكمل تنجم تصلّح أي كلمة." },
   voice: { ic: "mic", e: "🎙️", name: "صوتي", sub: "أي صوت ← بصوتك انت", needs: ["audio"], remote: true, kind: "video", owner: true,
            tip: "أي صوت يرجع بصوتك إنت: نفس الكلام ونفس الإيقاع. يلزمك مرجع صوتك مرّة وحدة." },
-  avatar: { ic: "users", e: "🧑", name: "الـ avatar متاعي", sub: "صوت برك ← تحكي انت", needs: ["audio"], remote: true, kind: "video",
+  avatar: { ic: "users", e: "🧑", name: "شخصيتي", sub: "صوت برك ← تحكي انت", needs: ["audio"], remote: true, kind: "video",
            tip: "حطّ تصويرتك ولا فيديو قصير ليك مرّة وحدة، ومبعد كل صوت تبعثو تحكي بيه إنت." },
   "3d":  { ic: "cube", e: "🧊", name: "3D", sub: "تصويرة ← موديل تدوّرو بصبعك", needs: ["img"], remote: true, kind: "model", wide: true,
            tip: "يعمل موديل 3D (.glb) من تصويرة. يخدم خير مع حاجة وحدها وخلفية بسيطة. يلزمو إنترنت." },
@@ -66,7 +66,7 @@ const GROUPS = {
 };
 const kindOf = m => MODES[m] || (m === "studio" ? { ic: "film", e: "🎬", name: "المونتاج" } : MODES.talk);      // of a finished one
 let AG = null;                                          // 💬 4.3 the agent's popup (js/helper.js), once it is loaded
-const NEED_NAME = { img: "تصويرة", audio: "صوت", video: "فيديو", avatar: "الـ avatar" };
+const NEED_NAME = { img: "تصويرة", audio: "صوت", video: "فيديو", avatar: "شخصيتك" };
 // 3.0: one set of line icons (the sprite in index.html) instead of emoji in the app's own chrome
 const ico = (n, c = "") => `<svg class="ico${c ? " " + c : ""}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 
@@ -143,7 +143,7 @@ $("avFile").onchange = async () => {
   if (f.size > 40e6) { toast("⚠️ الملف كبير برشا (أكثر من 40 MB)"); return; }
   try { await (await caches.open("taswira-avatar")).put("/avatar", new Response(f, { headers: { "Content-Type": f.type || "image/jpeg" } })); } catch {}
   AV.blob = f; AV.kind = /^video\//.test(f.type) ? "video" : "img"; avShow(); refresh();
-  toast("✅ الـ avatar تحفظ. توّا ابعث أي صوت.");
+  toast("✅ شخصيتك تحفظت. توّا ابعث أي صوت.");
 };
 setLook(look); setSize(esize);
 
@@ -370,7 +370,7 @@ $("go").onclick = async () => {
   if (FACE.includes(mode) && !agreed()) return askFace(() => $("go").click());
   if (mode !== "avatar" || AV.blob) { $("go").disabled = true; $("go").textContent = "نبداو..."; }          // seen at once, also when the phone is slow
   if (mode !== "avatar") { try { await goMode(); } finally { refresh(); } return; }
-  if (!AV.blob) { toast("🧑 اختار الـ avatar متاعك قبل"); return $("avFile").click(); }
+  if (!AV.blob) { toast("🧑 اختار شخصيتك قبل"); return $("avFile").click(); }
   const keep = { img: files.img, video: files.video };
   files[AV.kind] = AV.blob;
   mode = AV.kind === "video" ? "sync" : "talk";
@@ -992,7 +992,7 @@ $("kDel").onclick = async () => {
 // ---------------- 🏗️ the team: the dialogue box of the production and editing engine (2.24) ----------------
 // Four agents on the server (🎬 the director, 🧠 the open agent, 🤖 Gemini, 📏 the measurer). He writes what he wants
 // made or added; they talk it over here, live; what they decide they do themselves; only new code waits for his «✅ موافق».
-const TWHO = { owner: "👤 انت", director: "🎬 المخرج", open: "🧠 الـ agent المفتوح", gemini: "🤖 Gemini", measurer: "📏 القيّاس", team: "🤝 الفريق" };
+const TWHO = { owner: "👤 انت", director: "🎬 المخرج", open: "🧠 المساعد المفتوح", gemini: "🤖 Gemini", measurer: "📏 القيّاس", team: "🤝 الفريق" };
 const TST = { auto: "⚡ طبّقوه وحدهم", skip: "⏭️ موش توّا", waiting: "⏳ يستنّى كلمتك", yes: "✅ وافقت", no: "❌ رفضت" };
 const tesc = x => String(x ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 let teamT = null, teamSig = "", teamSent = 0;
@@ -1038,7 +1038,7 @@ async function agentUI() {
       return { owner: !!me.owner, service_on_screen: mode, files: { photo: !!files.img, video: v ? /^image\//.test(v.type || "") ? "a photo" : true : false, audio: !!files.audio, avatar: !!AV.blob, own_voice_saved: !!me.voice }, connection: navigator.onLine, server: srvSync() ? "ready" : "not answering yet", left_today: me.left_today,
         jobs: jobs.slice(0, 6).map(j => ({ what: MODES[j.mode]?.name, state: j.status, now: String(srvLive[j.id] || j.error || "").slice(0, 140), min_ago: ago(j.created) })), finished: res.slice(0, 6).map(r => ({ what: r.mode === "studio" ? "المونتاج" : MODES[r.mode]?.name, min_ago: ago(r.created) })) }; },
     make: (m, o) => { if (!MODES[m] || OLD.includes(m) || (m === "voice" && !meNow().owner)) throw new Error("هذي ما عنديش"); if (o.move) setMove(o.move); if (o.secs) setMoveSec(o.secs > 4 ? 6 : 3); if (o.size) setSize(o.size); if (m === "enh" && o.look) setLook(o.look); if (o.style) setCStyle(o.style); if (m === "cap") { setCZoom(o.zoom ? "1" : "0"); if (o.title) $("capTitle").value = o.title; } openTool(m); return lacks(); },
-    need: k => { const b = (n, id, soft) => [n, () => $(id).click(), soft]; if (k !== "audio") return [k === "img" ? b("اختار التصويرة", "img") : k === "avatar" ? b("اختار الـ avatar", "avFile") : b(mode === "enh" ? "اختار التصويرة ولا الفيديو" : "اختار الفيديو", "vid")];
+    need: k => { const b = (n, id, soft) => [n, () => $(id).click(), soft]; if (k !== "audio") return [k === "img" ? b("اختار التصويرة", "img") : k === "avatar" ? b("اختار شخصيتك", "avFile") : b(mode === "enh" ? "اختار التصويرة ولا الفيديو" : "اختار الفيديو", "vid")];
       return [["سجّل صوتك", x => { $("recBtn").click(); clearInterval(x.t); x.t = setInterval(() => { const on = rec?.state === "recording"; x.textContent = on ? "وقّف التسجيل" : "سجّل صوتك"; if (!x.isConnected) clearInterval(x.t); }, 300); }], b("ملف صوت", "aud", true)]; },
     go: () => $("go").click(),
     open: w => { if (w === "studio") { location.href = "studio.html"; return; } AG.close(); if (w === "mine") openHist(); if (w === "settings") openSet(); if (w === "team") $("openTeam").click(); },
@@ -1108,7 +1108,7 @@ $("tChips").querySelectorAll("[data-q]").forEach(b => b.onclick = () => {
   haptic(); const q = b.dataset.q;
   if (q === "prog") { teamProg = true; teamSig = ""; loadTeam(); return; }
   closeAll().then(() => {
-    if (q === "mine") openHist(); else { openTool(q); toast(q === "avatar" ? "🧑 ابعث صوت برك والـ avatar يحكي بيه" : q === "cap" ? "✍️ حطّ الفيديو، اختار الشكل، واضغط «ابدا»" : "حطّ الملفات واضغط «ابدا»"); }
+    if (q === "mine") openHist(); else { openTool(q); toast(q === "avatar" ? "🧑 ابعث صوت برك وشخصيتك تحكي بيه" : q === "cap" ? "✍️ حطّ الفيديو، اختار الشكل، واضغط «ابدا»" : "حطّ الملفات واضغط «ابدا»"); }
   });
 });
 $("tSend").onclick = async () => {

@@ -18,7 +18,7 @@ export function order(text, loose = false) {
   if (/^(حل |افتح )?(ال)?مكتبه$/.test(t)) return yes("نحلّك المكتبة.", { do: "library" });
   if (/^(حل |افتح )?(ال)?(مونتاج|studio)$/.test(t)) return yes("نحلّك المونتاج.", { do: "open", what: "studio" });
   if (/^(بطل|بطلها|وقف|وقفها|stop|cancel)$/.test(t)) return yes("نوقّفها.", { do: "cancel" }); if (/^(عاود|عاودها|retry)$/.test(t)) return yes("نعاودوها.", { do: "retry" });
-  if (/(avatar|افاتار)/.test(t)) return yes("الـ avatar متاعك يحكي بالصوت.", make("avatar"));
+  if (/(avatar|افاتار|شخصيتي)/.test(t)) return yes("شخصيتك تحكي بالصوت.", make("avatar"));
   const mv = MOVE_W.find(([, r]) => r.test(t)); if (mv && /خلي|حرك|رقص|شطح|صفق|سلم|اعمل|التصويره/.test(t) && !/فيديو/.test(t)) return yes("نحرّكوها بالكود، والوجه يبقى هو هو.", make("move", { move: mv[0], secs: 6 }));
   if (/^(حسن|نظف|صفي|كبر الجوده|4k|2k|upscale)|(4k|2k)$/.test(t) || (loose && /جوده|صافي/.test(t))) return yes("نصفّيوها ونكبّرو الجودة.", make("enh", { size: /4k/.test(t) ? "4k" : "2k", look: /سينما/.test(t) ? "cinema" : /دافي/.test(t) ? "warm" : "natural" }));
   if (/^(اكتب|كتابه|ترجمه|سوتيتر|caption)/.test(t) && (short || loose)) return yes("نسمعو الكلام ونكتبوه على الفيديو.", make("cap", { style: /صندوق/.test(t) ? "box" : "tiktok" }));

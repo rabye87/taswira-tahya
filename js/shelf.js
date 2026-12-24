@@ -77,6 +77,6 @@ async function cards(L, mineNow) {
   const all = await skills(); if (mineNow !== shown) return;
   for (const s of all) { const r = el("div", "sk"), t = el("div"), b = el("b"), p = el("p"), go = el("button", "cta", "طبّق"); b.textContent = s.n; p.textContent = s.d; t.append(b, p); go.onclick = () => { if (!o.ready()) return tell("حطّ فيديو ولا تصويرة في المونتاج قبل"); closeShelf(); o.skill(s); }; r.append(t); if (s.own) { const x = el("button", "ib", svg("del")); x.setAttribute("aria-label", "فسّخ " + s.n); x.onclick = () => { forget(s.id); fill(); }; r.append(x); } r.append(go); L.append(r); }
   if (!all.length) L.append(el("p", "no", "المهارات ما تحلّوش. ثبّت الكونكسيون."));
-  const f = el("form", "", `<b>علّم الـ agent مهارة جديدة</b><input name="n" maxlength="40" placeholder="اسمها، مثلاً: ستيلي أنا"><textarea name="a" rows="3" maxlength="400" placeholder="شنوّة يعمل؟ مثلاً: نحّي السكوت، لون دافي، موسيقى هادية، واكتب اسمي في اللخر"></textarea><button class="cta" style="align-self:flex-start">احفظها</button>`);
+  const f = el("form", "", `<b>علّم المساعد مهارة جديدة</b><input name="n" maxlength="40" placeholder="اسمها، مثلاً: ستيلي أنا"><textarea name="a" rows="3" maxlength="400" placeholder="شنوّة يعمل؟ مثلاً: نحّي السكوت، لون دافي، موسيقى هادية، واكتب اسمي في اللخر"></textarea><button class="cta" style="align-self:flex-start">احفظها</button>`);
   f.onsubmit = e => { e.preventDefault(); if (!learn(f.n.value, f.a.value)) return tell("اكتب الاسم وشنوّة يعمل"); tell("تحفظت. قول اسمها للـ agent وهو يطبّقها."); fill(); }; L.append(f);
 }

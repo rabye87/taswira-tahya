@@ -11,6 +11,22 @@
 | ⚡ يحكي خفيف | تصويرة + صوت ← الفم والعينين والراس يتحرّكو مع الصوت | **التلفون، بلا إنترنت** |
 | 👄 يحكي فيديو | فيديو + صوت ← lip-sync | سرفارك |
 
+## 🔬 «قلّد فيديو» بكلامك إنت (6.0)
+- **نفس الفيديو، بتصاورو هو:** ما عادش يخترع أشكال ولا يجيب تصاور من مخّو. التلفون يقرا كل كلمة مكتوبة في الفيديو (عربي، فرنساوي، إنجليزي) ويتبّعها وين تمشي. تبدّلها بكلامك، وتقعد بنفس البلاصة، نفس اللون ونفس الحركة. الكتابة القديمة تتفسخ، والتصويرة اللي وراها ترجع.
+- **«اكتبهم»:** تكتب إسم مشروعك وشنوّة يعمل، والكلام الكل يتكتب عليه مرّة وحدة. مبعد تبدّل السطر اللي تحب.
+- **سطر ما عجبكش؟** اضغط عليه: «أكبر»، «أصغر»، «الخط» (خمسة خطوط)، «اللون»، «القديمة مازالت تبان»، وتهزّو بصبعك في الفيديو. «طبّقها على الكل» تعمل الباقي.
+- **«التصاور»:** كل لقطة وحدها. تبدّلها بتصويرة ولا فيديو من تلفونك، ولا «لوّجلي» على وحدة مجانية كان إنت طلبت. **«الصوت»:** الصوت الأصلي، موسيقى، ولا تسجّل صوتك وإنت تتفرّج.
+- القراية تصير الكل في التلفون: الفيديو ما يخرجش منّو. أوّل مرّة ينزّل القارئ (قرابة 20 ميغا)، ومبعد يخدم حتى بلا كونكسيون.
+
+### 🧠 يتعلّم منّك (6.0)
+- **الكلام اللي تكتبو بيدّك يتحفظ:** نفس السطر في فيديو آخر يتكتب وحدو كيف ما علّمتو، ويقولهالك، و«رجّع الأصل» يفسخها.
+- **الغلطة ما تتعاودش:** كي تصلّح سطر كتبو هو، يتفكّر التصليحة. والكلام الجديد اللي يكتبو السرفار ياخو من كلامك إنت.
+- **«شنوّة تعلّمنا عليك»** في الصفحة الأولى: القائمة الكل، وكل حاجة عندها ✕. تتحفظ في تلفونك برك.
+
+### 🗂️ كل حاجة في بلاصتها (6.0)
+- **الصفحة الأولى:** «قلّد فيديو»، «مونتاج جديد»، «أفلام جاهزة»، ومشاريعك الكل: ترجع لأي واحد، تبدّل إسمو، تعمل نسخة ولا تفسخو. كل خدمة أخرى عندها شاشتها وحدها.
+- **المونتاج:** الأدوات مجموعين في خمسة بلايص: زيد، كتابة، صوت، ستيل، AI. وكل مقطع عندو أدواتو هو.
+
 ## 📥 الفيديو يوصلك ديما (5.9)
 - **شاشة «الفيديو حاضر»:** كي يخرج المونتاج، تشوفو، تقرا وين وصل، وتنزّلو بزرّ واحد. المراجع يجاوب في نفس الشاشة، موش فوق الفيديو.
 - **وسط Telegram:** Telegram ما ينزّلش حاجة صنعها التطبيق في التلفون. دونك الفيديو يطلع للسرفار مرّة وحدة، يوصلك في الشات مع Rabyebot، و«نزّلو في التلفون» ينزّلو بالتنزيل متاع Telegram بيدو (من عنوان مسكّر يعيش ست سوايع). كي يكون السرفار راقد، يصحّيه ويقلّك.
@@ -161,8 +177,9 @@ Telegram Mini App + installable PWA, no server, no build step (plain static file
 - `library/`: `sounds.json` (index built by `build.py` from [Robj1925/free-sfx-library](https://github.com/Robj1925/free-sfx-library), CC0 / public domain; the sounds themselves are fetched one by one when played) and `skills.json` (ready recipes: steps run on the phone, or a request for the AI).
 - `server/helper.py`, `server/crew.py`, `server/finder.py`: the popup's brain, the race between the quick models, and the media search used when the phone's own search gets no answer.
 - `sw.js`, `manifest.webmanifest`, `icons/`: offline shell and install.
-- `lib/`, `fonts/`: bundled libraries and the Cairo font (see `lib/licenses/`).
+- `lib/`, `fonts/`: bundled libraries and fonts (see `lib/licenses/`).
 
+- 6.0, a video copied with its own pictures: `js/remix.js` (its cuts, its lines of writing and how they move), `js/read.js` / `js/readwork.js` (PaddleOCR PP-OCRv5 on onnxruntime-web, in a worker, on the phone only), `js/retouch.js` (rubs the old letters out and writes the new ones in the same place, size, colour and movement), `js/lines.js` (keeps the readings, draws while playing and exporting), `js/remixdesk.js` (its page), `js/letters.js` (the other fonts, fetched when wanted), `js/taste.js` (what was learned from this person), `js/projects.js` (several projects in IndexedDB).
 - `js/eye.js` (5.8: the phone looks at a video and takes it apart), `js/say.js` (first words), `js/fit.js` (compares with the original), `js/copy.js` (the whole way, and Gemini afterwards), `js/filmdesk.js` (its window), `js/film.js` / `js/films.js` (film engine and ready films), `js/sights.js` (Tunisian → English words for picture search), `js/renew.js` (one-tap server update), `server/remake.py` (Gemini's part).
 
 **A new version.** Phones keep one version whole, so every change of an app file needs a new number, the same in `sw.js`, `app.js`, `js/orders.js`, `index.html` and `studio.html`. When the server changes too, also `EDITION` in `server/bot_sender.py`; when the app needs the newer server, `NEED` in `js/server.js`. Then commit, run `python3 server/pin.py` (it stops when a number is missing or was already published) and commit `server/files.json`.

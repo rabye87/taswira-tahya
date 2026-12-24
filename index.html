@@ -110,10 +110,10 @@
     </div>
 
     <div class="card hidden" id="avCard">
-      <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg> الـ avatar متاعك <span class="muted">تصويرتك ولا فيديو قصير، مرّة وحدة</span></p>
+      <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg> شخصيتك <span class="muted">تصويرتك ولا فيديو قصير، مرّة وحدة</span></p>
       <button class="pick" id="pickAv" type="button"><span class="ic"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></span><span>اختار تصويرتك ولا فيديو قصير ليك</span></button>
       <input type="file" id="avFile" accept="image/*,video/*" hidden>
-      <p class="small muted" id="avNote">يتحفظ في تلفونك. مبعد ابعث أي صوت، والـ avatar يحكي بيه.</p>
+      <p class="small muted" id="avNote">تتحفظ في تلفونك. مبعد ابعث أي صوت، وشخصيتك تحكي بيه.</p>
     </div>
     <div class="card hidden" id="vrefCard">
       <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg> مرجع صوتك <span class="muted" id="vrefState">مرّة وحدة</span></p>
@@ -174,7 +174,7 @@
     </div>
     <div class="seg hidden" id="wmSeg">
       <button data-w=""><b>بلا</b><small>الفيديو كيف هو</small></button>
-      <button data-w="auto"><b>فسخ الـ watermark</b><small>يلقى العلامة الثابتة وحدو</small></button>
+      <button data-w="auto"><b>فسخ العلامة</b><small>يلقى العلامة الثابتة وحدو</small></button>
       <button data-w="br"><b>تحت يمين</b><small>كي تكون في الركن</small></button>
     </div>
     <div class="seg hidden" id="capSeg">
@@ -184,13 +184,13 @@
     </div>
     <div class="seg hidden" id="motSeg">
       <button data-z="0"><b>كتابة برك</b><small>الفيديو كيف هو</small></button>
-      <button data-z="1"><b>كتابة + موشن</b><small>zoom في كل جملة</small></button>
+      <button data-z="1"><b>كتابة + موشن</b><small>تقريب في كل جملة</small></button>
     </div>
     <div class="card hidden" id="capCard">
       <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-type"/></svg> عنوان في الأول <span class="muted">اختياري، يدخل ويخرج في 3 ثواني</span></p>
       <input id="capTitle" maxlength="60" placeholder="مثلاً: أحلى نهار في غنّوش">
     </div>
-    <p class="small muted hidden" id="wmNote">فسخ الـ watermark ليك انت برك: لفيديواتك وللعلامات متاع أدوات الـ AI اللي خدمت بيهم.</p>
+    <p class="small muted hidden" id="wmNote">فسخ العلامة (watermark) ليك انت برك: لفيديواتك وللعلامات متاع أدوات الـ AI اللي خدمت بيهم.</p>
   </section>
 
   <section class="card prog hidden" id="prog">
@@ -253,14 +253,14 @@
   <div class="sheet" id="teamSheet"><div class="panel">
     <div class="grab"></div>
     <h2><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg> الفريق <button class="iconbtn x" data-close aria-label="سكّر"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></h2>
-    <p class="small muted">أربعة agents يخدمو على محرّك الإنتاج والمونتاج. قلّهم شنوّة يعملو ولا يزيدو: يتناقشو قدّامك ويعملوه وحدهم. يستنّاوك كان في حاجة يلزمها كود جديد.</p>
+    <p class="small muted">أربعة مساعدين يخدمو على محرّك الفيديو والمونتاج. قلّهم شنوّة يعملو ولا يزيدو: يتناقشو قدّامك ويعملوه وحدهم. يستنّاوك كان في حاجة يلزمها كود جديد.</p>
     <div class="roster" id="tRoster"></div>
     <div class="tprog hidden" id="tProg"></div>
     <div class="tchips" id="tChips">
       <button class="chip" data-q="prog"><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg> شنوّة طوّرتو؟</button>
       <button class="chip" data-q="enh"><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg> حسّن فيديو</button>
       <button class="chip" data-q="sync"><svg class="ico" aria-hidden="true"><use href="#i-lips"/></svg> فيديو بصوت جديد</button>
-      <button class="chip" data-q="avatar"><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg> الـ avatar متاعي</button>
+      <button class="chip" data-q="avatar"><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg> شخصيتي</button>
       <button class="chip" data-q="cap"><svg class="ico" aria-hidden="true"><use href="#i-type"/></svg> كتابة وموشن</button>
       <button class="chip" data-q="mine"><svg class="ico" aria-hidden="true"><use href="#i-folder"/></svg> خدماتي</button>
     </div>
