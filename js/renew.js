@@ -2,8 +2,9 @@
 // for the bot is then written ready in its chat, and only has to be sent. Nobody else ever sees this.
 import * as S from "./server.js";
 let box = null, busy = false; const wait = ms => new Promise(r => setTimeout(r, ms)), el = (n, t = "", c = "") => { const e = document.createElement(n); e.textContent = t; if (c) e.className = c; return e; };
+// at the top of the home page; over any other screen
 function show(title, small, buttons = []) {
-  if (!box) { box = el("div", "", "renew"); box.setAttribute("role", "status"); const at = document.getElementById("installBar"); if (at) { box.classList.add("in"); at.before(box); } else document.body.append(box); } const t = el("div"), row = el("p"); t.append(el("b", title), el("small", small)); for (const [n, f, soft] of buttons) { const b = el("button", n, soft ? "soft" : ""); b.type = "button"; b.onclick = f; row.append(b); } box.replaceChildren(t, ...(buttons.length ? [row] : [])); return box;
+  if (!box) { box = el("div", "", "renew"); box.setAttribute("role", "status"); const at = document.getElementById("home"); if (at?.offsetParent) { box.classList.add("in"); at.prepend(box); } else document.body.append(box); } const t = el("div"), row = el("p"); t.append(el("b", title), el("small", small)); for (const [n, f, soft] of buttons) { const b = el("button", n, soft ? "soft" : ""); b.type = "button"; b.onclick = f; row.append(b); } box.replaceChildren(t, ...(buttons.length ? [row] : [])); return box;
 }
 const away = () => { box?.remove(); box = null; };
 // asked: the person wanted something that needs it; else it is offered at most every six hours. now: it was tapped where it was told
