@@ -21,7 +21,7 @@
   function wait(r) { look().then(function (ok) { var s = Date.now() - t0; if (ok) return go(true); if (s > 30000 || s > 5000 && !r.installing && !r.waiting) return go(false); if (s > 9000) say("الكونكسيون ثقيلة شويّة، مازلنا نهبّطو في النسخة الجديدة..."); setTimeout(wait, 350, r); }).catch(function () { go(false); }); }
   setTimeout(function () { if (!over && !p.textContent) say("نحدّثو التطبيق، ثواني برك..."); }, 300);
   look().then(function (ok) { return ok ? go(true) : W.getRegistration().then(function (r) { return r.update().then(function () { wait(r); }); }); }).catch(function () { go(false); });
-})("5.9");
+})("6.0");
 </script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>المونتاج · تصويرة تحيا</title>
