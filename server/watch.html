@@ -244,6 +244,7 @@ function render(s) {
 // 🎨 2.28: the video as it is drawn: every frame comes as it is made, and the part drawn so far plays in a loop
 const LV = {on: false, frames: [], next: 0, top: -1, busy: false, i: 0, st: null, last: 0};
 function liveFeed(st) {
+  if (st.k < LV.top) { LV.next = 0; LV.frames = []; LV.i = 0; }        // 4.1: the hands are drawn, now the lips
   LV.st = st; LV.top = st.k;
   if (!LV.on) {
     LV.on = true;
@@ -257,7 +258,7 @@ async function loadFrames() {
   LV.busy = true;
   while (LV.next <= LV.top) {
     const k = LV.next, im = new Image();
-    im.src = `${base}/live/${k}.jpg`;
+    im.src = `${base}/live/${k}.jpg` + (LV.st.kind === "hands" ? "?h" : "");
     try { await im.decode(); LV.frames.push(im); } catch (e) {}
     LV.next++;
   }

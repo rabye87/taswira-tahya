@@ -436,8 +436,22 @@ def motion_file() -> str:
 def draw_hands(job: dict):
     d = Path(job["dir"])
     step(job, "👐 نرسمو حركة اليدين على صوتك")
-    motion().perform(str(d / "photo.in"), str(d / "voice.in"), motion_file(), str(d / "hands.mp4"), key=GEMINI_KEY,
-                     secs=limits(job["user"])["lipsync_sec"], say=lambda t: step(job, t))
+    live = d / "stages" / "live"
+    live.mkdir(parents=True, exist_ok=True)
+
+    def show(i, n, frame):                    # what is being drawn, for the studio and the stages page
+        import cv2
+        if job.get("cancel"):
+            raise RuntimeError("cancelled")
+        job["progress"] = max(job.get("progress", 0.0), 0.3 * i / n)
+        h = 480 / frame.shape[0]
+        cv2.imwrite(str(live / "now.part.jpg"), cv2.resize(frame, None, fx=h, fy=h), [cv2.IMWRITE_JPEG_QUALITY, 75])
+        os.replace(live / "now.part.jpg", live / f"{i:05d}.jpg")
+        (live / "state.part").write_text(json.dumps({"kind": "hands", "k": i, "n": n}))
+        os.replace(live / "state.part", live / "state.json")
+    motion().perform(str(d / "photo.in"), str(d / "voice.in"), motion_file(), str(d / "hands.mp4"),
+                     key=GEMINI_KEY if is_owner(job["user"]) else "",       # only the owner's photo goes to Gemini
+                     secs=limits(job["user"])["lipsync_sec"], say=lambda t: step(job, t), watch=show)
     os.replace(d / "hands.mp4", d / "video.in")
 
 
@@ -1434,7 +1448,7 @@ def worker():
                 keep_video(job)                                  # only the owner's are kept in his private dataset
             if job.get("kind") == "lipsync" and is_owner(job["user"]):
                 threading.Thread(target=agents_review, args=(job,), daemon=True).start()
-            if job.get("hands"):
+            if job.get("hands") and is_owner(job["user"]):
                 hands_lesson(job)
             if job.get("team_talk"):
                 stages_note(job, "team", "🧠🤖 الفريق تناقش على كلامك", job["team_talk"])
@@ -2369,6 +2383,52 @@ async def lipsync_start(request: Request, init_data: str = Form(...), video: Upl
     return {"id": jid}
 
 
+@app.post("/hands")
+async def hands_start(request: Request, init_data: str = Form(...), photo: UploadFile = File(...), voice: UploadFile = File(...),
+                      tg: int = Form(0), caption: str = Form(""), consent: int = Form(0)):
+    """👐 the photo itself moves (its own pixels, no model that makes people up): hands and body on the voice, then the lips."""
+    uid = check_request(request, init_data)
+    need_consent(uid, consent)
+    if not lipsync_ok():
+        raise HTTPException(503, "«يحكي بيديه» is off on this server")
+    sweep()
+    why = limit_reason(uid)
+    if why:
+        raise HTTPException(429, "two videos are already waiting" if why == "busy" else "too many videos today")
+    img, aud = await photo.read(MAX_IN + 1), await voice.read(MAX_IN + 1)
+    if len(img) > MAX_IN or len(aud) > MAX_IN:
+        raise HTTPException(413, "photo or voice over 15 MB")
+    if not is_image(img):
+        raise HTTPException(415, "the photo must be jpg or png")
+    return {"id": create_job(uid, img, aud, tg=bool(tg) and uid > 0, caption=caption, kind="lipsync", hands=True)}
+
+
+@app.post("/studio/plan")
+async def studio_plan(request: Request, init_data: str = Form(...), ask: str = Form(...), project: str = Form(...),
+                      times: str = Form("[]"), pics: Optional[list[UploadFile]] = File(None), sound: Optional[UploadFile] = File(None)):
+    """🎬 the studio's agents (studio.py): what is on the timeline -> the edits to make."""
+    import studio
+    from starlette.concurrency import run_in_threadpool
+    uid = check_request(request, init_data)
+    if not GEMINI_KEY:
+        raise HTTPException(503, "the agents need Gemini")
+    try:
+        p = studio.read_project(project)
+        ts = [studio._n(t, 0, 3600) for t in json.loads(times)][:studio.MAX_PICS]
+    except Exception:  # noqa: BLE001
+        raise HTTPException(422, "bad project")
+    shots = [await f.read(studio.MAX_PIC + 1) for f in (pics or [])[:studio.MAX_PICS]]
+    snd = await sound.read(studio.MAX_SOUND + 1) if sound else b""
+    if any(len(s) > studio.MAX_PIC or not is_image(s) for s in shots) or len(snd) > studio.MAX_SOUND or (snd and snd[:4] != b"RIFF"):
+        raise HTTPException(413, "too big")
+    if not studio.allowed(uid, is_owner(uid)):
+        raise HTTPException(429, "too many today")
+    try:
+        return await run_in_threadpool(studio.plan, GEMINI_API, GEMINI_KEY, gemini_models, p, ask[:500], shots, ts, snd)
+    except RuntimeError as e:
+        raise HTTPException(502, "Gemini: " + str(e)[:80])
+
+
 @app.post("/enhance")
 async def enhance_start(request: Request, init_data: str = Form(...), media: UploadFile = File(...), tg: int = Form(0),
                         size: str = Form("4k"), look: str = Form("natural"), caption: str = Form(""), wm: str = Form("")):
@@ -2568,7 +2628,8 @@ def render_status(jid: str, request: Request, x_init_data: str = Header("")):
             "tries": j.get("tries", 1), "dl": f"/dl/{jid}/{dl_sig(jid)}" if j["state"] == "done" else None,
             "watch": f"/watch/{jid}/{watch_sig(jid)}" if str(j.get("kind", "")).startswith("lipsync")
             or (j.get("kind") == "enhance" and not j.get("photo")) or j.get("kind") == "captions" else None,
-            "caps": j.get("caps") if j.get("kind") == "captions" else None}
+            "caps": j.get("caps") if j.get("kind") == "captions" else None,
+            "now": j.get("now"), "steps": list(j.get("log") or [])[-8:]}
 
 
 def dl_sig(jid: str) -> str:

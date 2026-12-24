@@ -333,13 +333,18 @@ class Puppet:
         return np.clip(out * (1 - al) + prem, 0, 255).astype(np.uint8)
 
 
-def render(pup, c, sound, out, height=None):
+def render(pup, c, sound, out, height=None, watch=None):
     c = pup.fit(c); n = len(c["head"]); W, H = pup.W, pup.H
     vf = ["-vf", f"scale=-2:{height}"] if height and height < H else []
     p = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-i", str(sound),
                           "-map", "0:v", "-map", "1:a", *vf, "-t", f"{n / FPS:.3f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p",
                           "-c:a", "aac", "-movflags", "+faststart", str(out)], stdin=subprocess.PIPE)
-    for i in range(n): p.stdin.write(pup.frame(c, i).tobytes())
-    p.stdin.close()
+    try:
+        for i in range(n):
+            f = pup.frame(c, i); p.stdin.write(f.tobytes())
+            if watch and i % 8 == 0: watch(i, n, f)
+        p.stdin.close()
+    except BaseException:
+        p.kill(); p.wait(); raise
     if p.wait(): raise RuntimeError("ffmpeg")
     return out

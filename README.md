@@ -85,3 +85,9 @@ When you change a file, bump `VERSION` in `sw.js` so phones pick up the new vers
 
 - `motion/engine.py`: the puppet and the drawing. Movements are data (`KNOBS`, `GESTURES`), never code.
 - `motion/learn.py`: lessons (kept against new, judged with the sound), learning gestures from a real video, the memory (`motion.json`, in the user's Drive).
+
+## 🎬 المونتاج (4.1)
+
+- `studio.html`, `studio.css`, `js/studio.js`: a phone video editor. The project is data, `draw()` paints any moment for the preview and the export alike, the mp4 is made on the phone (WebCodecs, `lib/mediabunny.js`, MPL-2.0).
+- `server/studio.py` (`/studio/plan`): Gemini sees small pictures and hears the sound of the timeline, and answers with edits from a fixed list; the page does them one by one in view. Without it, the phone's own measures (silences) are used.
+- `/hands`: «يحكي بيديه» moves the photo itself. The GPU models that made the person up again are no longer used for it.

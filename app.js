@@ -1,9 +1,9 @@
 // تصويرة تحيا — main app
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
-import { MOVES, movePrompt, HANDS_PROMPT } from "./js/moves.js";
+import { MOVES, movePrompt } from "./js/moves.js";
 
-const VERSION = "4.0";
+const VERSION = "4.1";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
@@ -31,7 +31,7 @@ addEventListener("unhandledrejection", e => logErr("promise", e.reason?.message 
 // ---------------- modes ----------------
 const MODES = {
   hands: { ic: "hand", e: "👐", name: "يحكي بيديه", sub: "بصوتك، ويديه يتحرّكو", needs: ["img", "audio"], remote: true, kind: "video", tag: "جديد",
-           tip: "الشخص يحكي بصوتك ويديه وبدنو يتحرّكو مع الكلام. خير تصويرة: من الوسط لفوق واليدين يبانو. ياخذ أول 5 ثواني من الصوت." },
+           tip: "الشخص يحكي بصوتك ويديه وبدنو يتحرّكو مع الكلام. نحرّكو تصويرتك هي بيدها، ما نصنعوش واحد آخر. خير تصويرة: من الوسط لفوق، اليدين هابطين وباينين." },
   move:  { ic: "play", e: "🎬", name: "حرّك تصويرة", sub: "اختار الحركة، بلا صوت", needs: ["img"], remote: true, kind: "video", tag: "جديد",
            tip: "التصويرة تولّي فيديو: يسلّم، يصفّق، يمشي، ولا المنظر يتحرّك. لحركة اليدين، خير تصويرة اليدين يبانو فيها." },
   body:  { ic: "body", e: "🕺", name: "يقلّد البدن", sub: "البدن واليدين كيف الفيديو", needs: ["img", "video"], remote: true, kind: "video", tag: "جديد",
@@ -195,8 +195,8 @@ function setMode(m) {
   $("vid").accept = m === "enh" ? "video/*,image/*" : "video/*";
   if (!files.video) { const t = $("pickVid").querySelector("span:last-child"); if (t) t.textContent = m === "enh" ? "اضغط واختار تصويرة ولا فيديو" : "اضغط واختار فيديو"; }
   if (m !== "enh" && files.video && /^image\//.test(files.video.type || "")) { files.video = null; $("pickVid").classList.remove("has"); $("pickVid").innerHTML = `<span class="ic">${ico("plus")}</span><span>اضغط واختار فيديو</span>`; }
-  $("tokHintTxt").textContent = m === "hands" ? "«يحكي بيديه» يحجز قريب 3 دقايق GPU، وبلا مفتاح عندك دقيقتين برك في النهار. حطّ مفتاح Hugging Face (بلاش) باش يخدم." : tokHintText;
-  $("tokHint").classList.toggle("hidden", !M.remote || m === "enh" || m === "cap" || m === "voice" || m === "avatar" || !!localStorage.getItem("hf_token"));
+  $("tokHintTxt").textContent = tokHintText;
+  $("tokHint").classList.toggle("hidden", !M.remote || m === "hands" || m === "enh" || m === "cap" || m === "voice" || m === "avatar" || !!localStorage.getItem("hf_token"));
   $("vidLbl").innerHTML = M.vid ? `${ico("film")} ${M.vid} <span class="muted">${vidHint(m)}</span>` : "";
   $("imgLbl").innerHTML = m === "3d" ? `${ico("image")} تصويرة حاجة <span class="muted">حاجة وحدها، خلفية بسيطة</span>`
     : m === "move" ? `${ico("image")} التصويرة <span class="muted">شخص ولا منظر</span>`
@@ -255,7 +255,6 @@ async function setAudio(blob) {
   files.audio = new File([wav], "voice.wav", { type: "audio/wav" });
   $("audPrev").src = URL.createObjectURL(files.audio); $("audPrev").classList.remove("hidden");
   $("audInfo").textContent = fmtSec(duration) + (cut ? " (قصّيتو لـ 30 ث)" : "");
-  if (mode === "hands" && duration > 5) toast("ℹ️ «يحكي بيديه» ياخذ أول 5 ثواني.");
   if (mode === "talk" && duration > 5) toast("ℹ️ «يحكي» ياخذ أول 5 ثواني. «يحكي خفيف» ياخذ حتى 30.");
   haptic(); refresh();
 }
@@ -347,11 +346,6 @@ async function enqueue() {
   if ((mode === "sync" || mode === "talk") && myv === "1" && meNow().owner && meNow().voice) job.myvoice = true;
   if (mode === "move") job.set = { prompt: movePrompt(mvKey, $("moveText").value.slice(0, 200)), duration_seconds: mvSec };
   if (mode === "body") job.set = { max_duration_s: Math.max(2, Math.min(localStorage.getItem("hf_token") ? 5 : 2, Math.floor((await videoInfo(files.video)).duration || 2))) };
-  if (mode === "hands") {   // the model makes 5 seconds at most: send it that much voice, so the sound and the picture end together
-    const cut = await toWav(files.audio, 5);
-    job.files.audio = new File([cut.wav], "voice.wav", { type: "audio/wav" });
-    job.set = { prompt: HANDS_PROMPT, video_duration: Math.max(1, Math.min(5, Math.ceil(cut.duration * 2) / 2)) };
-  }
   if (mode === "cap") { job.style = cstyle; job.zoom = czoom === "1"; job.title = $("capTitle").value.trim().slice(0, 60); }
   if (mode === "enh") { job.look = look; job.size = esize; if (ewm && meNow().owner && !/^image\//.test(files.video?.type || "")) job.wm = ewm; }
   await db.put("jobs", job);
@@ -422,7 +416,7 @@ async function goMode() {
     if (offline || busy.running) { renderOutbox(); return; }
     busy.fg = false; processQueue(); return;
   }
-  if (mode === "talk" && !offline && lightOn()) {
+  if ((mode === "talk" && !offline && lightOn()) || (mode === "hands" && !offline)) {
     const job = await enqueue(); job.srv = true; await db.put("jobs", job);
     toast(srvTg() ? "🖥️ سرفارك يعمل الفيديو. تنجم تسكّر التطبيق، Rabyebot يبعثهولك في Telegram كي يكمل."
       : "🖥️ سرفارك يعمل الفيديو. تنجم تسكّر التطبيق، وكي تحلّو يتنزّل الفيديو لتلفونك وحدو.");
@@ -499,6 +493,10 @@ function stageText(s, etaRef) {
 async function runJob(job) {
   if (job.mode === "talk" && (job.srv || lightOn()) && srvOn()) return handToServer(job);
   if (job.mode === "sync" && srvSync()) return handToServer(job);
+  if (job.mode === "hands") {   // 4.1: the photo itself moves on the server. The free GPU models made the person up again
+    if (srvSync()) return handToServer(job);
+    job.status = "failed"; job.error = "👐 «يحكي بيديه» يخدم كان على سرفارك، وتوّا ما جاوبش."; await db.put("jobs", job); renderOutbox(); return;
+  }
   if (job.mode === "voice") {
     if (srvVoice()) return handToServer(job);
     job.status = "failed"; job.error = "🎙️ «صوتي» يخدم كان على سرفارك."; await db.put("jobs", job); renderOutbox(); return;
@@ -648,6 +646,7 @@ async function handToServer(job) {
         : await S.startCap(job.files.video, { tg: job.tg, caption: cap, style: job.style || "tiktok", zoom: !!job.zoom, title: job.title || "" }))
       : job.mode === "enh" ? await S.startEnh(job.files.video, { tg: job.tg, caption: cap, size: job.size || "4k", look: job.look || "natural", wm: job.wm || "" })
       : job.mode === "sync" ? await S.startSync(job.files.video, job.files.audio, { tg: job.tg, caption: cap, myvoice: !!job.myvoice })
+      : job.mode === "hands" ? await S.startHands(job.files.img, job.files.audio, { tg: job.tg, caption: cap })
       : await S.start(await smallPhoto(job.files.img), job.files.audio, { tg: job.tg, caption: cap, myvoice: !!job.myvoice });
     job.status = "server"; job.srvAt = Date.now(); job.error = null; await db.put("jobs", job);
     srvLive[job.id] = "🖥️ وصلت لسرفارك" + (job.tg ? " · تنجم تسكّر، الفيديو يجيك في Telegram" : "");

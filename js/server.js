@@ -88,6 +88,29 @@ export async function startSync(video, voice, { tg = false, caption = "", myvoic
   if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(r.status === 413 ? "الفيديو فوق 40 MB ولا الصوت فوق 15 MB" : WHY[r.status] || d.detail || "HTTP " + r.status), { status: r.status }); }
   return (await r.json()).id;
 }
+// 👐 4.1: a photo + a voice: the photo itself moves (hands, body, lips). Nobody is made up again, so the face stays his
+export async function startHands(photo, voice, { tg = false, caption = "", signal } = {}) {
+  const fd = new FormData();
+  fd.append("init_data", initData()); fd.append("tg", tg ? "1" : "0"); fd.append("caption", caption); fd.append("consent", consent());
+  fd.append("photo", photo, "photo." + ((photo.type || "").split("/")[1] || "jpg")); fd.append("voice", voice, voiceName(voice));
+  const r = await fetch(base() + "/hands", { method: "POST", body: fd, signal });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(r.status === 404 ? "سرفارك قديم: ابعث /update لـ Rabyebot" : WHY[r.status] || d.detail || "HTTP " + r.status), { status: r.status }); }
+  return (await r.json()).id;
+}
+// 🎬 4.1 the studio's agents: the timeline (JSON), small pictures and the sound -> the edits to make
+export async function plan(ask, project, pics, times, sound, { signal } = {}) {
+  const fd = new FormData();
+  fd.append("init_data", initData()); fd.append("ask", ask); fd.append("project", JSON.stringify(project)); fd.append("times", JSON.stringify(times));
+  pics.forEach((p, i) => fd.append("pics", p, i + ".jpg")); if (sound) fd.append("sound", sound, "sound.wav");
+  const r = await fetch(base() + "/studio/plan", { method: "POST", body: fd, signal });
+  if (!r.ok) throw Object.assign(new Error({ 404: "سرفارك قديم: ابعث /update لـ Rabyebot", 429: "كمّلت طلبات الـ agents متاع اليوم", 502: "Gemini ما جاوبش توّا، عاود بعد شوية", 503: "الـ agents يلزمهم Gemini في سرفارك" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status });
+  return r.json();
+}
+export async function sendTg(video, caption) {
+  const fd = new FormData(); fd.append("init_data", initData()); fd.append("video", video, "video.mp4"); fd.append("caption", caption);
+  const r = await fetch(base() + "/send", { method: "POST", body: fd });
+  if (!r.ok) throw new Error(r.status === 413 ? "الفيديو فوق 50 MB" : WHY[r.status] || "HTTP " + r.status);
+}
 // ✨ 3.1 «حسّن»: one photo or one video, made up to 4K on the server (graded, the face and the compression fixed)
 export async function startEnh(media, { tg = false, caption = "", size = "4k", look = "natural", wm = "", signal } = {}) {
   const fd = new FormData();

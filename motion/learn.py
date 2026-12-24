@@ -274,7 +274,7 @@ def lessons(photo, sound, path, key, rounds=4, secs=10, say=print, gem=None):
     mem["last_score"] = now["score"]; mem["last_video"] = vid; mem["last_gestures"] = now["gestures"]; return mem
 
 
-def perform(photo, sound, path, out, key="", secs=30, height=832, say=print, gem=None, seed=None):
+def perform(photo, sound, path, out, key="", secs=30, height=832, say=print, gem=None, seed=None, watch=None):
     """The finished video, with everything learned so far."""
     mem = load(path); wav = out + ".wav"; E.run("ffmpeg", "-v", "error", "-y", "-i", sound, "-t", secs, "-ac", 1, "-ar", 48000, wav)
     snd = E.hear(E.load_sound(wav)); pup = E.Puppet(photo, height=height); g, score = mem["gestures"], []
@@ -285,6 +285,6 @@ def perform(photo, sound, path, out, key="", secs=30, height=832, say=print, gem
         except RuntimeError as e: say("⚠️ " + str(e)[:120] + " (نكمّلو باللي تعلّمناه)")
         finally: os.remove(jpg); os.remove(small)
     score = score or E.compose(snd, mem["knobs"], g, mem["taste"], seed=seed or 0); say(f"✍️ {len(score)} حركات على {snd['dur']:.0f} ثانية، نرسمو...")
-    try: E.render(pup, E.curves(score, snd, mem["knobs"], g), wav, out)
+    try: E.render(pup, E.curves(score, snd, mem["knobs"], g), wav, out, watch=watch)
     finally: os.remove(wav)
     return out
