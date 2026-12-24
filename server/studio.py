@@ -12,7 +12,11 @@ import httpx
 
 LOOKS = ("none", "warm", "cinema", "cool", "bw", "vivid")
 ZOOMS = ("none", "in", "out")
-TRANS = ("none", "fade", "white", "zoom")
+TRANS = ("none", "fade", "white", "zoom", "blur", "shake")
+MUSIC = ("calm", "hype", "trap", "cinema", "darb")
+SFX = ("whoosh", "pop", "ding", "boom", "click", "rise")
+ANIM = ("pop", "words", "type", "none")
+MOVE = ("bounce", "shake", "pulse", "none")
 STYLES = ("bold", "gold", "box", "neon")
 POS = ("top", "mid", "low")
 RATIOS = ("9:16", "1:1", "16:9", "4:5")
@@ -29,9 +33,11 @@ dead time, light punch-ins, one consistent look, few transitions, captions only 
 Arabic script for Tunisian), a short title only if it helps. Never invent facts or words.
 All times are seconds on the timeline AS IT IS NOW, before any of your edits. Clip ids and audio ids come from the project.
 Answer JSON: {{"say": "one or two short sentences in Tunisian Arabic (Arabic letters): what you did", "ops": [at most 60 of:
-{{"op":"cut","a":s,"b":s}} removes that stretch | {{"op":"text","t":s,"d":s,"text":"...","pos":"top|mid|low","style":"bold|gold|box|neon"}}
+{{"op":"cut","a":s,"b":s}} removes that stretch | {{"op":"text","t":s,"d":s,"text":"...","pos":"top|mid|low","style":"bold|gold|box|neon","anim":"pop|words|type|none"}} (words: each word lights up as it is said, best for captions of 2 to 6 words)
+| {{"op":"music","kind":"calm|hype|trap|cinema|darb"}} (one piece under everything, it goes down under speech by itself; darb = darbouka) | {{"op":"beat"}} (clips end on its beat)
+| {{"op":"sfx","t":s,"kind":"whoosh|pop|ding|boom|click|rise"}} | {{"op":"sticker","t":s,"d":s,"e":"one emoji","x":0-1,"y":0-1,"anim":"bounce|shake|pulse|none"}} (never over a face; few)
 | {{"op":"zoom","clip":id,"kind":"in|out|none"}} | {{"op":"look","clip":id or "all","look":"none|warm|cinema|cool|bw|vivid"}}
-| {{"op":"speed","clip":id,"x":0.5-2}} | {{"op":"volume","id":clip or audio id,"v":0-2}} | {{"op":"trans","clip":id,"kind":"none|fade|white|zoom"}} (how that clip begins)
+| {{"op":"speed","clip":id,"x":0.5-2}} | {{"op":"volume","id":clip or audio id,"v":0-2}} | {{"op":"trans","clip":id,"kind":"none|fade|white|zoom|blur|shake"}} (how that clip begins)
 | {{"op":"length","clip":id,"d":seconds}} (pictures only) | {{"op":"move","clip":id,"to":index}} | {{"op":"ratio","r":"9:16|1:1|16:9|4:5"}}
 | {{"op":"tool","clip":id,"tool":"upscale|hands|talk|lips"}} (upscale; a picture talks with its hands; a picture talks; a video's lips follow the added
 voice: slow, the person confirms them; only when asked)], each with "why": 3 to 8 words in Tunisian Arabic}}"""
@@ -57,13 +63,30 @@ def clean(ops, project) -> list:
             elif k == "text":
                 t = _n(o["t"], 0, max(0, dur - 0.2))
                 r = {"t": t, "d": _n(o["d"], 0.3, max(0.3, dur - t)), "text": re.sub(r"\s+", " ", str(o["text"])).strip()[:120],
-                     "pos": o.get("pos") if o.get("pos") in POS else "low", "style": o.get("style") if o.get("style") in STYLES else "bold"}
+                     "pos": o.get("pos") if o.get("pos") in POS else "low", "style": o.get("style") if o.get("style") in STYLES else "bold", "anim": o.get("anim") if o.get("anim") in ANIM else "pop"}
                 if not r["text"]:
                     continue
             elif k == "volume":
                 if o["id"] not in clips and o["id"] not in sounds:
                     continue
                 r = {"id": o["id"], "v": _n(o["v"], 0, 2)}
+            elif k == "music":
+                if o["kind"] not in MUSIC:
+                    continue
+                r = {"kind": o["kind"]}
+            elif k == "beat":
+                r = {}
+            elif k == "sfx":
+                if o["kind"] not in SFX:
+                    continue
+                r = {"t": _n(o["t"], 0, dur), "kind": o["kind"]}
+            elif k == "sticker":
+                e = str(o["e"]).strip()
+                if not e or len(e) > 8 or any(ch.isalnum() or ch in "<>&\"'" for ch in e):
+                    continue
+                t = _n(o["t"], 0, max(0, dur - 0.3))
+                r = {"t": t, "d": _n(o["d"], 0.3, max(0.3, dur - t)), "e": e, "x": _n(o.get("x", 0.5), 0.08, 0.92), "y": _n(o.get("y", 0.25), 0.08, 0.92),
+                     "anim": o.get("anim") if o.get("anim") in MOVE else "bounce"}
             elif k == "ratio":
                 if o["r"] not in RATIOS:
                     continue

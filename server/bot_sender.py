@@ -435,7 +435,8 @@ def motion_file() -> str:
 
 def draw_hands(job: dict):
     d = Path(job["dir"])
-    step(job, "👐 نرسمو حركة اليدين على صوتك")
+    mv = job.get("kind") == "move"             # 4.2: a chosen movement, or a video's body, with no voice
+    step(job, "🎬 نحرّكو تصويرتك بالكود" if mv else "👐 نرسمو حركة اليدين على صوتك")
     live = d / "stages" / "live"
     live.mkdir(parents=True, exist_ok=True)
 
@@ -443,12 +444,19 @@ def draw_hands(job: dict):
         import cv2
         if job.get("cancel"):
             raise RuntimeError("cancelled")
-        job["progress"] = max(job.get("progress", 0.0), 0.3 * i / n)
+        job["progress"] = max(job.get("progress", 0.0), (0.95 if mv else 0.3) * i / n)
         h = 480 / frame.shape[0]
         cv2.imwrite(str(live / "now.part.jpg"), cv2.resize(frame, None, fx=h, fy=h), [cv2.IMWRITE_JPEG_QUALITY, 75])
         os.replace(live / "now.part.jpg", live / f"{i:05d}.jpg")
         (live / "state.part").write_text(json.dumps({"kind": "hands", "k": i, "n": n}))
         os.replace(live / "state.part", live / "state.json")
+    if mv:
+        motion()
+        import moves
+        vid = d / "motion.in"
+        moves.act(str(d / "photo.in"), str(d / "move.mp4"), kind=job.get("move"), video=str(vid) if vid.exists() else None,
+                  secs=min(job.get("secs", 5), limits(job["user"])["lipsync_sec"]), say=lambda t: step(job, t), watch=show)
+        return d / "move.mp4"
     motion().perform(str(d / "photo.in"), str(d / "voice.in"), motion_file(), str(d / "hands.mp4"),
                      key=GEMINI_KEY if is_owner(job["user"]) else "",       # only the owner's photo goes to Gemini
                      secs=limits(job["user"])["lipsync_sec"], say=lambda t: step(job, t), watch=show)
@@ -462,6 +470,10 @@ def hands_lesson(job: dict):
     d = Path(tempfile.mkdtemp(prefix="hands_"))
     for n in ("photo.in", "voice.in"):
         shutil.copy(Path(job["dir"]) / n, d / n)
+    try:
+        school_keep(d / "photo.in", d / "voice.in")
+    except Exception as e:  # noqa: BLE001
+        print("[school] not kept:", str(e)[:120], flush=True)
 
     def go():
         try:
@@ -486,6 +498,99 @@ def hands_lesson(job: dict):
         finally:
             shutil.rmtree(d, ignore_errors=True)
     threading.Thread(target=go, daemon=True).start()
+
+
+# 🎓 4.2: the hands go to school by themselves. When the server rests they take lessons on the owner's last photos and
+# voices (at most 3 kept, small, in his private database), invent gestures, and keep only what Gemini finds better.
+# Nobody is asked: it is data (angles, sizes, times), never code. HANDS_SCHOOL=off stops it.
+SCHOOL_DAY = int(os.environ.get("SCHOOL_LESSONS", "12"))        # lessons a day, 3 to 4 Gemini requests each
+
+
+def school_dir() -> Path:
+    d = Path(motion_file()).parent / "school"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def school_state(new=None) -> dict:
+    p = school_dir() / "state.json"
+    if new is not None:
+        p.with_suffix(".part").write_text(json.dumps(new))
+        os.replace(p.with_suffix(".part"), p)
+        return new
+    try:
+        s = json.loads(p.read_text())
+        assert isinstance(s, dict)
+    except Exception:  # noqa: BLE001
+        s = {}
+    return {"day": "", "n": 0, "wins": 0, "next": 0, "gap": 1200, "at": 0, **s}
+
+
+def school_keep(photo: Path, voice: Path):
+    import cv2
+    im = cv2.imread(str(photo))
+    if im is None:
+        return
+    s, d = school_state(), school_dir()
+    i, k = int(s["at"]) % 3, min(1.0, 900 / max(im.shape[:2]))
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(voice), "-t", "9", "-ac", "1", "-ar", "16000", str(d / "new.wav")],
+                   check=True, stdin=subprocess.DEVNULL, timeout=60)
+    cv2.imwrite(str(d / "new.jpg"), cv2.resize(im, None, fx=k, fy=k, interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 90])
+    os.replace(d / "new.wav", d / f"{i}.wav")
+    os.replace(d / "new.jpg", d / f"{i}.jpg")
+    school_state({**s, "at": i + 1, "next": min(s["next"], time.time() + 1200), "gap": 1200})
+
+
+def school_step(now=None):
+    """One lesson if it is time and nobody needs the server. Returns the number of improvements, or None."""
+    now = now or time.time()
+    s, today = school_state(), time.strftime("%Y-%m-%d", time.gmtime(now))
+    if s["day"] != today:
+        if s["day"] and s["wins"]:
+            for c in report_chats()[:1]:
+                tell(c, f"🎓 اليدين تعلّمت وحدها: {s['n']} دروس، {s['wins']} تحسينات تحفظو. تعرف توّا {len(motion().load(motion_file())['gestures'])} حركات.")
+        s.update(day=today, n=0, wins=0)
+        school_state(s)
+    have = [i for i in range(3) if (school_dir() / f"{i}.jpg").exists() and (school_dir() / f"{i}.wav").exists()]
+    if not have or not GEMINI_KEY or now < s["next"] or s["n"] >= SCHOOL_DAY or not server_idle():
+        return None
+    i, wins = have[s["n"] % len(have)], 0
+    if not _hands_school.acquire(blocking=False):
+        return None
+    try:
+        f = motion_file()
+        before = len(motion().load(f)["log"])
+        m = motion().lessons(str(school_dir() / f"{i}.jpg"), str(school_dir() / f"{i}.wav"), f, GEMINI_KEY, rounds=2, secs=8,
+                             say=lambda t: print("[school]", t, flush=True))
+        shutil.rmtree(Path(m["last_video"]).parent, ignore_errors=True)
+        wins = sum(bool(x["kept"]) for x in m["log"][before:])
+        gap = 1200 if wins else min(4 * 3600, s["gap"] * 1.6)      # quick while it helps, slower when nothing gets better
+    except Exception as e:  # noqa: BLE001
+        print("[school] lesson failed:", str(e)[:200], flush=True)
+        gap = 3 * 3600                                             # Gemini's free minutes are out, or the photo has no arms
+    finally:
+        _hands_school.release()
+    s = school_state()                                             # a new photo may have come meanwhile
+    school_state({**s, "n": s["n"] + 1, "wins": s["wins"] + wins, "gap": gap, "next": time.time() + gap})
+    if wins:
+        import lipsync_agent as agent
+        agent.db_push([], "hands school")
+    return wins
+
+
+def school_loop():
+    time.sleep(420)
+    try:
+        import light
+        light.low()
+    except Exception:  # noqa: BLE001
+        pass
+    while True:
+        try:
+            school_step()
+        except Exception as e:  # noqa: BLE001
+            print("[school]", str(e)[:160], flush=True)
+        time.sleep(300)
 
 
 def run_lipsync(job: dict) -> Path:
@@ -1425,17 +1530,18 @@ def worker():
         step(job, "📼 نقراو الفيديو والصوت" if job.get("kind") == "lipsync" else "🤖 الـ agent يحضّر التصليح"
                    if job.get("kind") == "lipsync_fix" else "✨ نحضّرو التحسين" if job.get("kind") == "enhance"
                    else "✍️ نحضّرو الكتابة" if job.get("kind") == "captions"
+                   else "🎬 نقراو التصويرة" if job.get("kind") == "move"
                    else "🎙️ نحضّرو صوتك" if job.get("kind") == "voice" else "🎧 نحضّر الصوت")
         try:
             if job.get("myvoice"):
                 to_my_voice(job)
             if job.get("hands"):
                 draw_hands(job)
-            job["out"] = str(run_lipsync(job) if job.get("kind") in ("lipsync", "lipsync_fix") else
+            job["out"] = str(draw_hands(job) if job.get("kind") == "move" else run_lipsync(job) if job.get("kind") in ("lipsync", "lipsync_fix") else
                              run_voice(job) if job.get("kind") == "voice" else
                              run_enhance(job) if job.get("kind") == "enhance" else
                              run_captions(job) if job.get("kind") == "captions" else make_best(job))
-            if not is_owner(job["user"]) and job.get("kind") in ("lipsync", "lipsync_fix", "talk", None):
+            if not is_owner(job["user"]) and job.get("kind") in ("lipsync", "lipsync_fix", "talk", "move", None):
                 step(job, "🏷️ نزيدو العلامة الصغيرة «AI»")
                 mark_ai(job)                                     # 3.2: other people's talking videos say they are AI
             if is_owner(job["user"]) and not job.get("tg"):     # 3.3: the owner's videos always reach his chat
@@ -1628,6 +1734,8 @@ def preview_answer(uid: int, cid: int, text: str, acts: list) -> bool:
 
 
 threading.Thread(target=worker, daemon=True).start()
+if LIPSYNC and os.environ.get("HANDS_SCHOOL", "on").lower() != "off":
+    threading.Thread(target=school_loop, daemon=True).start()
 threading.Thread(target=prefetch, daemon=True).start()
 
 
@@ -1918,6 +2026,10 @@ def team_meeting(chat: int, asked: bool = False):
             while not server_idle():
                 time.sleep(15)
         talk, props = contractors.meeting(agent.memory(), step=(lambda t: tell(chat, t)) if asked else None)
+        done = contractors.auto(agent.memory(), props, team_video_fix(chat))
+        props = props if asked else [p for p in props if p["state"] in ("auto", "waiting")]
+        for t in done:
+            print("[team] did:", t[:160], flush=True)
         if asked or props:              # 3.3: a meeting of their own says nothing in the chat unless it has a proposal
             outbox.append({"method": "sendMessage", "params": {"chat_id": chat, "text": contractors.message(talk, props)[:3900],
                                                                "reply_markup": contractors.keyboard(props)}})
@@ -2214,7 +2326,7 @@ def watch_video(jid: str, sig: str):
 # ---------------------------------------------------------------------------------------------------------------
 # 💬 2.24: the dialogue box. He writes to the four agents (🎬 the director, 🧠 the open agent, 🤖 Gemini, 📏 the
 # measurer) from the app (🏗️ الفريق) or from a video's stages page; they talk it over, each turn shows as it comes,
-# and what they propose waits for his «✅ موافق». Nothing changes without it.
+# and what they decide they do themselves (4.2); only new code waits for his «✅ موافق».
 # ---------------------------------------------------------------------------------------------------------------
 def video_facts(j: dict) -> dict:
     m = (j.get("qc") or {}).get("measure") or {}
@@ -2238,7 +2350,7 @@ def team_video_fix(uid: int):
         if why:
             return "⚠️ فما زوز فيديوات يستنّاو، ولا كمّلت فيديوات اليوم. عاود «✅ موافق» بعد شويّة."
         jid = create_fix_job(uid, j.get("chat") or uid, j, p["actions"], "الفريق: " + agent.describe(p["actions"]))
-        jobs[jid]["team_talk"] = [("team", "اقتراح " + str(p["n"]) + " وافقت عليه")]
+        jobs[jid]["team_talk"] = [("team", "نطبّقو الاقتراح " + str(p["n"]))]
         return "✅ بدينا نعاودو الفيديو: " + agent.describe(p["actions"]) + ". يوصلك في Telegram."
     return go
 
@@ -2252,6 +2364,7 @@ def team_talk_run(uid: int, text: str, video: Optional[dict], chat: Optional[int
         if chat:
             step = lambda who, t: tell(chat, contractors.WHO.get(who, "•") + " " + t)  # noqa: E731
         talk, props = contractors.discuss(agent.memory(), text, video, step=step, idle=server_idle)
+        contractors.auto(agent.memory(), props, team_video_fix(uid))
         if chat and props:
             outbox.append({"method": "sendMessage", "params": {
                 "chat_id": chat, "text": contractors.message([], props, head="📋 اقتراحات الفريق:")[:3900],
@@ -2401,6 +2514,33 @@ async def hands_start(request: Request, init_data: str = Form(...), photo: Uploa
     if not is_image(img):
         raise HTTPException(415, "the photo must be jpg or png")
     return {"id": create_job(uid, img, aud, tg=bool(tg) and uid > 0, caption=caption, kind="lipsync", hands=True)}
+
+
+@app.post("/move")
+async def move_start(request: Request, init_data: str = Form(...), photo: UploadFile = File(...), video: Optional[UploadFile] = File(None),
+                     move: str = Form(""), secs: float = Form(5), tg: int = Form(0), caption: str = Form(""), consent: int = Form(0)):
+    """🎬 4.2: the photo makes a chosen movement, or the movements of the body in a video. By code, on the CPU (motion/moves.py)."""
+    uid = check_request(request, init_data)
+    need_consent(uid, consent)
+    if not lipsync_ok():
+        raise HTTPException(503, "off on this server")
+    motion()
+    import moves
+    if not video and move not in moves.MOVES:
+        raise HTTPException(400, "unknown movement")
+    sweep()
+    why = limit_reason(uid)
+    if why:
+        raise HTTPException(429, "two videos are already waiting" if why == "busy" else "too many videos today")
+    img, vid = await photo.read(MAX_IN + 1), (await video.read(MAX_VIDEO + 1)) if video else None
+    if len(img) > MAX_IN or len(vid or b"") > MAX_VIDEO:
+        raise HTTPException(413, "the photo or the video is too big")
+    if not is_image(img):
+        raise HTTPException(415, "the photo must be jpg or png")
+    if vid and not is_video(vid):
+        raise HTTPException(415, "the video must be mp4, mov or webm")
+    return {"id": create_job(uid, img, b"", tg=bool(tg) and uid > 0, caption=caption, kind="move", move=move, driver=vid,
+                             secs=secs if 2 <= secs <= 30 else 5)}
 
 
 @app.post("/studio/plan")
@@ -2581,17 +2721,20 @@ def limit_reason(uid: int) -> str:
 
 
 def create_job(uid: int, img: bytes, aud: bytes, seed=1, head=None, tg=False, caption="", chat=None, status_msg=None,
-               kind="talk", hands=False) -> str:
+               kind="talk", hands=False, move=None, driver=None, secs=5) -> str:
     jid = secrets.token_urlsafe(12)
     d = WORK / jid
     d.mkdir()
     (d / ("video.in" if kind == "lipsync" and not hands else "photo.in")).write_bytes(img)
-    (d / "voice.in").write_bytes(aud)
+    if aud:
+        (d / "voice.in").write_bytes(aud)
+    if driver:
+        (d / "motion.in").write_bytes(driver)
     now = time.time()
-    jobs[jid] = {"user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now,
+    jobs[jid] = {"move": move, "secs": secs, "user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now,
                  "seed": max(0, min(10**6, int(seed))), "head": None if head is None else max(0.0, min(1.5, float(head))),
                  "tg": bool(tg), "caption": caption[:1000], "chat": chat, "status_msg": status_msg, "id": jid,
-                 "kind": kind, "hands": hands, "log": ["📥 وصل الفيديو والصوت" if kind == "lipsync" and not hands else "📥 وصلت التصويرة والصوت"]}
+                 "kind": kind, "hands": hands, "log": ["📥 وصل الفيديو والصوت" if kind == "lipsync" and not hands else "📥 وصلت التصويرة" if kind == "move" else "📥 وصلت التصويرة والصوت"]}
     made[uid].append(now)
     todo.put(jid)
     return jid
@@ -2626,7 +2769,7 @@ def render_status(jid: str, request: Request, x_init_data: str = Header("")):
             "seconds": round(took), "error": j.get("error"), "where": j.get("where"),
             "sent": bool(j.get("sent")), "send_error": j.get("send_error"), "review": j.get("review"), "try": j.get("try", 1), "sending": bool(j.get("sending")),
             "tries": j.get("tries", 1), "dl": f"/dl/{jid}/{dl_sig(jid)}" if j["state"] == "done" else None,
-            "watch": f"/watch/{jid}/{watch_sig(jid)}" if str(j.get("kind", "")).startswith("lipsync")
+            "watch": f"/watch/{jid}/{watch_sig(jid)}" if str(j.get("kind", "")).startswith("lipsync") or j.get("kind") == "move"
             or (j.get("kind") == "enhance" and not j.get("photo")) or j.get("kind") == "captions" else None,
             "caps": j.get("caps") if j.get("kind") == "captions" else None,
             "now": j.get("now"), "steps": list(j.get("log") or [])[-8:]}
@@ -2750,7 +2893,7 @@ def vault_links(uid: int, jid: str, meta: dict) -> dict:
 
 
 JOB_TITLE = {"lipsync": "👄 يحكي فيديو", "lipsync_fix": "🔧 نسخة مصلّحة", "talk": "🗣️ تصويرة تحكي", "upload": "📤 من التطبيق",
-             "captions": "✍️ كتابة وموشن", "voice": "🎙️ صوتي", "enhance": "✨ حسّن 4K"}
+             "move": "🎬 تصويرة تتحرّك", "captions": "✍️ كتابة وموشن", "voice": "🎙️ صوتي", "enhance": "✨ حسّن 4K"}
 
 
 @app.get("/mine")
@@ -2917,7 +3060,7 @@ TXT_HELP = ("🧭 كيفاش:\n"
             "💾 باش ترجّع الداتا: ابعث النسخة (agent-db) هوني بـ forward، كل الأجزاء\n"
             "🎬🧠🤖📏 أربعة agents (المخرج، الـ agent المفتوح، Gemini والقيّاس) يتناقشو على كلامك وعلى كل فيديو\n"
             "💬 احكي معاهم: «/team كلامك» هوني، ولا 🏗️ الفريق في التطبيق، ولا تحت المراحل متاع كل فيديو\n"
-            "🏗️ كل نهار يتلاقاو كيف المقاولين ويبعثولك اقتراحات: ما يتطبّق شي بلا «✅ موافق»\n\n"
+            "🏗️ كل نهار يتلاقاو كيف المقاولين ويحسّنو وحدهم. يستنّاوك كان في الكود الجديد\n\n"
             "/new فيديو جديد · /enhance حسّن 4K · /captions كتابة وموشن · /voice صوتي · /videos خدماتي · /brain شنوّة تعلّم · /report التقرير توّا · /team المقاولين · /work الورشة · /help المعاونة")
 
 

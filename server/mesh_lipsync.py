@@ -278,7 +278,8 @@ class DB:
                     p = os.path.join(d, name)
                     if os.path.exists(p):
                         ops.append(CommitOperationAdd(f"faces/{fid}/{name}", p))
-            for rel in ("index.json", "global/watch.npz", "global/watched.json", "global/changelog.json", "report.json",
+            school = [f"global/school/{i}.{e}" for i in range(3) for e in ("jpg", "wav")] + ["global/school/state.json"]
+            for rel in (*school, "index.json", "global/watch.npz", "global/watched.json", "global/changelog.json", "report.json",
                         "global/prefs.json", "global/coach.json", "global/motion.json", "global/avatar/avatar.bin", "global/avatar/kind.txt"):   # 3.3 the owner's avatar
                 p = os.path.join(self.folder, rel)
                 if os.path.exists(p):

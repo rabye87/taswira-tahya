@@ -141,7 +141,7 @@ background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding
 
   <div class="team" id="team">
     <h2>💬 احكي مع الفريق</h2>
-    <p class="sub">قلّهم شنوّة يعملو ولا يزيدو في الفيديو هذا ولا في المحرّك. يتناقشو قدّامك، وما يتبدّل شي بلا «✅ موافق» متاعك.</p>
+    <p class="sub">قلّهم شنوّة يعملو ولا يزيدو في الفيديو هذا ولا في المحرّك. يتناقشو قدّامك، واللي ينجّم يتعمل يعملوه وحدهم. يستنّاوك كان في الكود الجديد.</p>
     <div class="roster" id="roster"></div>
     <div class="talk" id="talk"></div>
     <div class="typing" id="typing"></div>
@@ -376,7 +376,7 @@ tick();
 
 // 💬 the dialogue box: the four agents talk it over here, live
 const WHO = {owner: "👤 انت", director: "🎬 المخرج", open: "🧠 الـ agent المفتوح", gemini: "🤖 Gemini", measurer: "📏 القيّاس", team: "🤝 الفريق"};
-const ST = {waiting: "⏳ يستنّى كلمتك", yes: "✅ وافقت", no: "❌ رفضت"};
+const ST = {auto: "⚡ طبّقوه وحدهم", skip: "⏭️ موش توّا", waiting: "⏳ يستنّى كلمتك", yes: "✅ وافقت", no: "❌ رفضت"};
 let teamLast = "", teamT = null, sentAt = 0;
 function renderTeam(d) {
   document.getElementById("roster").innerHTML = (d.team || []).map(a =>

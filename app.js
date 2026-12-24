@@ -1,9 +1,9 @@
 // تصويرة تحيا — main app
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
-import { MOVES, movePrompt } from "./js/moves.js";
+import { MOVES } from "./js/moves.js";
 
-const VERSION = "4.1";
+const VERSION = "4.2";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
@@ -33,12 +33,12 @@ const MODES = {
   hands: { ic: "hand", e: "👐", name: "يحكي بيديه", sub: "بصوتك، ويديه يتحرّكو", needs: ["img", "audio"], remote: true, kind: "video", tag: "جديد",
            tip: "الشخص يحكي بصوتك ويديه وبدنو يتحرّكو مع الكلام. نحرّكو تصويرتك هي بيدها، ما نصنعوش واحد آخر. خير تصويرة: من الوسط لفوق، اليدين هابطين وباينين." },
   move:  { ic: "play", e: "🎬", name: "حرّك تصويرة", sub: "اختار الحركة، بلا صوت", needs: ["img"], remote: true, kind: "video", tag: "جديد",
-           tip: "التصويرة تولّي فيديو: يسلّم، يصفّق، يمشي، ولا المنظر يتحرّك. لحركة اليدين، خير تصويرة اليدين يبانو فيها." },
+           tip: "نحرّكو تصويرتك هي بيدها بالكود، بلا GPU: يسلّم، يصفّق، يشطح، ولا الكاميرا تقرّب. لحركة اليدين، لازم اليدين يبانو في التصويرة." },
   body:  { ic: "body", e: "🕺", name: "يقلّد البدن", sub: "البدن واليدين كيف الفيديو", needs: ["img", "video"], remote: true, kind: "video", tag: "جديد",
            vid: "فيديو الحركة", vidHint: "شخص واحد، بدنو ويديه يبانو",
-           tip: "التصويرة تعاود حركة البدن واليدين متاع الفيديو. ياخذ أول 5 ثواني (بلا مفتاح Hugging Face: ثانيتين). خلّي التصويرة والفيديو مصوّرين من نفس البعد." },
+           tip: "التصويرة تعاود حركة البدن واليدين متاع الفيديو. ياخذ حتى 30 ثانية من الفيديو، والوجه يقعد هو بيدو. خلّي التصويرة والفيديو مصوّرين من نفس البعد." },
   talk:  { ic: "talk", e: "🗣️", name: "يحكي", sub: "تصويرة + صوت ← فيديو طبيعي", needs: ["img", "audio"], remote: true, kind: "video",
-           tip: "الشخص يحكي بصوتك بحركة طبيعية (راس، عينين، يدين). ياخذ أول 5 ثواني من الصوت. يلزمو إنترنت." },
+           tip: "سرفارك يخلّي الوجه يحكي بصوتك، بلا GPU. باش يحرّك حتى اليدين، خوذ «يحكي بيديه»." },
   lite:  { ic: "bolt", e: "⚡", name: "يحكي خفيف", sub: "على التلفون، في ثواني", needs: ["img", "audio"], remote: false, kind: "video", tag: "بلا إنترنت",
            tip: "يخدم كامل على تلفونك: يلقى الوجه ويحرّك الفم والعينين والراس مع صوتك. أسرع وبلا إنترنت، أما الحركة أبسط من «يحكي»." },
   sync:  { ic: "lips", e: "👄", name: "يحكي فيديو", sub: "الفم يمشي مع صوت جديد", needs: ["video", "audio"], remote: true, kind: "video",
@@ -61,7 +61,7 @@ const MODES = {
 };
 // 4.0: the tools in three short lists instead of one long one
 const GROUPS = {
-  photo: { name: "تصويرة", ic: "image", modes: ["hands", "move", "body", "talk", "mimic", "avatar", "enh", "lite", "3d"] },
+  photo: { name: "تصويرة", ic: "image", modes: ["hands", "move", "body", "talk", "avatar", "enh", "lite"] },
   video: { name: "فيديو", ic: "film", modes: ["sync", "cap", "enh"] },
   sound: { name: "صوت", ic: "mic", modes: ["voice"], owner: true },
 };
@@ -71,9 +71,10 @@ const NEED_NAME = { img: "تصويرة", audio: "صوت", video: "فيديو", a
 // 3.0: one set of line icons (the sprite in index.html) instead of emoji in the app's own chrome
 const ico = (n, c = "") => `<svg class="ico${c ? " " + c : ""}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 
-let mode = localStorage.getItem("mode") in MODES ? localStorage.getItem("mode") : "talk";
+const OLD = ["mimic", "3d"];          // 4.2: these two need a GPU, so they can't be chosen; their old results still open
+let mode = localStorage.getItem("mode") in MODES && !OLD.includes(localStorage.getItem("mode")) ? localStorage.getItem("mode") : "talk";
 let quality = localStorage.getItem("quality") === "fast" ? "fast" : "best";
-const CAN_BEST = ["talk", "sync", "mimic"];
+const CAN_BEST = [];          // 4.2: no GPU models to choose between any more
 function setQuality(q) {
   quality = q; localStorage.setItem("quality", q);
   document.querySelectorAll("#qualSeg button").forEach(b => b.classList.toggle("on", b.dataset.q === q));
@@ -162,7 +163,7 @@ function buildModes() {
 const lastIn = {};
 const tokHintText = $("tokHintTxt").textContent;
 // 🎬 the movement of the photo, and its length
-let mvKey = localStorage.getItem("move_key") in MOVES ? localStorage.getItem("move_key") : "wave", mvSec = localStorage.getItem("move_sec") === "5" ? 5 : 3;
+let mvKey = localStorage.getItem("move_key") in MOVES ? localStorage.getItem("move_key") : "wave", mvSec = localStorage.getItem("move_sec") === "6" ? 6 : 3;
 $("moveChips").innerHTML = Object.entries(MOVES).map(([k, m]) => `<button class="chip" data-k="${k}">${ico(m.ic)} ${m.name}</button>`).join("");
 function setMove(k) { mvKey = k; localStorage.setItem("move_key", k); document.querySelectorAll("#moveChips .chip").forEach(b => { b.classList.toggle("on", b.dataset.k === k); b.setAttribute("aria-pressed", b.dataset.k === k); }); }
 function setMoveSec(n) { mvSec = n; localStorage.setItem("move_sec", n); document.querySelectorAll("#moveSec button").forEach(b => b.classList.toggle("on", +b.dataset.n === n)); }
@@ -171,6 +172,7 @@ document.querySelectorAll("#moveSec button").forEach(b => b.onclick = () => { ha
 setMove(mvKey); setMoveSec(mvSec);
 
 function setMode(m) {
+  if (OLD.includes(m)) m = "hands";
   mode = m; localStorage.setItem("mode", m);
   const M = MODES[m];
   if (!GROUPS[group].modes.includes(m)) group = groupOf(m);   // «حسّن» is in two lists: stay in the one on screen
@@ -196,7 +198,7 @@ function setMode(m) {
   if (!files.video) { const t = $("pickVid").querySelector("span:last-child"); if (t) t.textContent = m === "enh" ? "اضغط واختار تصويرة ولا فيديو" : "اضغط واختار فيديو"; }
   if (m !== "enh" && files.video && /^image\//.test(files.video.type || "")) { files.video = null; $("pickVid").classList.remove("has"); $("pickVid").innerHTML = `<span class="ic">${ico("plus")}</span><span>اضغط واختار فيديو</span>`; }
   $("tokHintTxt").textContent = tokHintText;
-  $("tokHint").classList.toggle("hidden", !M.remote || m === "hands" || m === "enh" || m === "cap" || m === "voice" || m === "avatar" || !!localStorage.getItem("hf_token"));
+  $("tokHint").classList.toggle("hidden", true || m === "enh" || m === "cap" || m === "voice" || m === "avatar" || !!localStorage.getItem("hf_token"));
   $("vidLbl").innerHTML = M.vid ? `${ico("film")} ${M.vid} <span class="muted">${vidHint(m)}</span>` : "";
   $("imgLbl").innerHTML = m === "3d" ? `${ico("image")} تصويرة حاجة <span class="muted">حاجة وحدها، خلفية بسيطة</span>`
     : m === "move" ? `${ico("image")} التصويرة <span class="muted">شخص ولا منظر</span>`
@@ -242,7 +244,7 @@ $("vid").onchange = async e => {
   }
   const info = await videoInfo(f);
   if (f.size > 60e6) toast("⚠️ الفيديو كبير برشا (" + Math.round(f.size / 1e6) + " MB). قصّو لـ 10 ثواني باش يتبعث أسرع.");
-  else if (info.duration > 15 && (mode === "sync" || mode === "mimic" || mode === "body")) toast("⚠️ الفيديو " + Math.round(info.duration) + " ثانية. الموديلات تخدم خير بـ 3 لـ 10 ثواني.");
+  else if (info.duration > 15 && (mode === "sync")) toast("⚠️ الفيديو " + Math.round(info.duration) + " ثانية. الموديلات تخدم خير بـ 3 لـ 10 ثواني.");
   files.video = f; showPick($("pickVid"), URL.createObjectURL(f), "video"); haptic(); refresh();
 };
 $("audBtn").onclick = () => $("aud").click();
@@ -255,7 +257,7 @@ async function setAudio(blob) {
   files.audio = new File([wav], "voice.wav", { type: "audio/wav" });
   $("audPrev").src = URL.createObjectURL(files.audio); $("audPrev").classList.remove("hidden");
   $("audInfo").textContent = fmtSec(duration) + (cut ? " (قصّيتو لـ 30 ث)" : "");
-  if (mode === "talk" && duration > 5) toast("ℹ️ «يحكي» ياخذ أول 5 ثواني. «يحكي خفيف» ياخذ حتى 30.");
+  if (mode === "talk" && duration > 12) toast("ℹ️ «يحكي» ياخذ أول 12 ثانية. «يحكي بيديه» و«يحكي خفيف» ياخذو أكثر.");
   haptic(); refresh();
 }
 
@@ -344,26 +346,14 @@ async function enqueue() {
   for (const k of M.needs) job.files[k] = files[k];
   job.thumb = files.img ? await thumbOf(files.img, "img") : files.video ? await thumbOf(files.video, /^image\//.test(files.video.type || "") ? "img" : "video") : null;
   if ((mode === "sync" || mode === "talk") && myv === "1" && meNow().owner && meNow().voice) job.myvoice = true;
-  if (mode === "move") job.set = { prompt: movePrompt(mvKey, $("moveText").value.slice(0, 200)), duration_seconds: mvSec };
-  if (mode === "body") job.set = { max_duration_s: Math.max(2, Math.min(localStorage.getItem("hf_token") ? 5 : 2, Math.floor((await videoInfo(files.video)).duration || 2))) };
+  if (mode === "move") job.set = { move: mvKey, secs: mvSec };
+  if (mode === "body") job.set = { secs: 30 };
   if (mode === "cap") { job.style = cstyle; job.zoom = czoom === "1"; job.title = $("capTitle").value.trim().slice(0, 60); }
   if (mode === "enh") { job.look = look; job.size = esize; if (ewm && meNow().owner && !/^image\//.test(files.video?.type || "")) job.wm = ewm; }
   await db.put("jobs", job);
   return job;
 }
 
-// the free GPU of the person's Hugging Face account is used up: when it comes back (0 = it's there or unknown)
-function gpuBack() {
-  try {
-    const g = JSON.parse(localStorage.getItem("gpu_back") || "null"), tok = !!localStorage.getItem("hf_token");
-    return !g || g.t < Date.now() + 120e3 || (tok && !g.tok) ? 0 : g.t;
-  } catch { return 0; }
-}
-function fmtAt(t) {
-  const d = new Date(t), now = new Date(), hm = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
-  if (d.toDateString() === now.toDateString()) return "اليوم على " + hm;
-  return (d.getHours() < 6 ? "الليلة على " : "غدوة على ") + hm;
-}
 // 🖥️ the person's own server can make the video when the free GPU is used up (checked in ⚙️ or a while after opening)
 const srvOn = () => okUrl(botUrl()) && localStorage.getItem("server_engine") === "1" && hasId();
 // 🪶 light: with the server set, a talking video is made only there. The phone sends two files and rests;
@@ -376,7 +366,6 @@ const srvCap = () => okUrl(botUrl()) && localStorage.getItem("server_cap") === "
 const srvVoice = () => okUrl(botUrl()) && localStorage.getItem("server_voice") === "1" && hasId();
 // can the server reach Telegram to send the video? (Hugging Face blocks it unless the Cloudflare relay is set)
 const srvTg = () => !!tg()?.initData && botOn() && localStorage.getItem("server_tg") !== "0";
-const quotaMsg = t => `⏳ الـ GPU البلاش يرجع ${fmtAt(t)}. اضغط 🔁 عاود وقتها.`;
 
 // 3.3 🧑 the avatar: the saved photo (a talking photo) or video (lip sync) with the voice just given
 $("go").onclick = async () => {
@@ -416,7 +405,8 @@ async function goMode() {
     if (offline || busy.running) { renderOutbox(); return; }
     busy.fg = false; processQueue(); return;
   }
-  if ((mode === "talk" && !offline && lightOn()) || (mode === "hands" && !offline)) {
+  if (mode === "talk" && !srvOn()) { toast("⚡ سرفارك ما جاوبش، نعملوه خفيف على التلفون."); return runLite(); }
+  if (!offline) {
     const job = await enqueue(); job.srv = true; await db.put("jobs", job);
     toast(srvTg() ? "🖥️ سرفارك يعمل الفيديو. تنجم تسكّر التطبيق، Rabyebot يبعثهولك في Telegram كي يكمل."
       : "🖥️ سرفارك يعمل الفيديو. تنجم تسكّر التطبيق، وكي تحلّو يتنزّل الفيديو لتلفونك وحدو.");
@@ -424,39 +414,12 @@ async function goMode() {
     if (busy.running) { renderOutbox(); return; }
     busy.fg = false; processQueue(); return;
   }
-  // the free GPU is used up for hours: don't send it for nothing. Keep the job for later, and for «يحكي» make the phone draft now
-  const back = offline ? 0 : gpuBack();
-  // the server can do it: send the job as usual, it goes straight to the server (with a phone draft first)
-  if (back && mode === "talk" && srvOn()) {
-    busy.draftCtx = newAudioCtx();
-    const job = await enqueue(); job.quality = "best"; await db.put("jobs", job);
-    toast("🖥️ الـ GPU البلاش وفى، فالفيديو يتعمل على سرفارك (ياخذ دقايق). تنجم تسكّر، يوصلك في Telegram.");
-    if (busy.running) { renderOutbox(); return; }
-    busy.fg = job.id; processQueue(); return;
-  }
-  if (back) {
-    const ctx = mode === "talk" ? newAudioCtx() : null;
-    const job = await enqueue(); job.status = "paused"; job.error = quotaMsg(back); await db.put("jobs", job); await renderOutbox();
-    if (ctx) {
-      await runLite({ audioCtx: ctx, label: "مسودّة · الـ GPU البلاش يرجع " + fmtAt(back) });
-      toast("⚡ عملتلك مسودّة على التلفون. الـ GPU البلاش يرجع " + fmtAt(back) + "، والخدمة الكبيرة تستنّاك في «الخدمات اللي تستنى».", null);
-    } else toast(job.error);
-    haptic("warning"); window.scrollTo({ top: 0, behavior: "smooth" }); return;
-  }
-  if (offline && mode === "talk") busy.draftCtx = newAudioCtx();
-  else if (!offline && !busy.running && mode === "talk" && quality === "best") busy.draftCtx = newAudioCtx();
-  const job = await enqueue();
-  if (offline) {
-    await renderOutbox();
-    if (mode === "talk") { // a draft on the phone now, the big version later
-      await runLite({ audioCtx: busy.draftCtx, label: "مسودّة · النسخة الكبيرة تتبعث كي ترجع الكونكسيون" });
-      busy.draftCtx = null;
-      toast("📥 خذيت مسودّة على التلفون. النسخة الكبيرة تتبعث وحدها كي ترجع الكونكسيون.");
-    } else toast("📥 تسجّلت. تتبعث وحدها كي ترجع الكونكسيون (خلّي التطبيق محلول).");
-    haptic("warning"); window.scrollTo({ top: 0, behavior: "smooth" }); return;
-  }
-  if (busy.running) { toast("📥 تسجّلت. تبدا وحدها كي تكمل اللي قبلها."); renderOutbox(); return; }
-  busy.fg = job.id; processQueue();
+  // offline: keep the job, it goes to the server when the connection is back; a talking photo gets a phone draft now
+  const ctx = mode === "talk" ? newAudioCtx() : null;
+  await enqueue(); await renderOutbox();
+  if (ctx) await runLite({ audioCtx: ctx, label: "مسودّة · النسخة الكبيرة تتبعث كي ترجع الكونكسيون" });
+  toast("📥 تسجّلت. تتبعث لسرفارك وحدها كي ترجع الكونكسيون (خلّي التطبيق محلول).");
+  haptic("warning"); window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 
@@ -491,11 +454,11 @@ function stageText(s, etaRef) {
 }
 
 async function runJob(job) {
-  if (job.mode === "talk" && (job.srv || lightOn()) && srvOn()) return handToServer(job);
+  if (job.mode === "talk" && srvOn()) return handToServer(job);
   if (job.mode === "sync" && srvSync()) return handToServer(job);
-  if (job.mode === "hands") {   // 4.1: the photo itself moves on the server. The free GPU models made the person up again
+  if (["hands", "move", "body"].includes(job.mode)) {   // the photo itself moves on the server: the person is never made up again
     if (srvSync()) return handToServer(job);
-    job.status = "failed"; job.error = "👐 «يحكي بيديه» يخدم كان على سرفارك، وتوّا ما جاوبش."; await db.put("jobs", job); renderOutbox(); return;
+    job.status = "failed"; job.error = "👐 هذا يخدم كان على سرفارك، وتوّا ما جاوبش. عاود بعد دقيقة."; await db.put("jobs", job); renderOutbox(); return;
   }
   if (job.mode === "voice") {
     if (srvVoice()) return handToServer(job);
@@ -509,116 +472,8 @@ async function runJob(job) {
     if (srvEnh()) return handToServer(job);
     job.status = "failed"; job.error = "✨ «حسّن» يخدم كان على سرفارك (الإعدادات)."; await db.put("jobs", job); renderOutbox(); return;
   }
-  const remote = await import("./js/remote.js");
-  const { isQuota, isAsleep, isNetwork, errText } = remote;
-  busy.running = job.id; job.status = "running"; await db.put("jobs", job); renderOutbox();
-  const fg = () => busy.fg === job.id;
-  const M = MODES[job.mode];
-  const best = job.quality === "best" && CAN_BEST.includes(job.mode);
-  const ac = new AbortController(); busy.abort = ac;
-  const t0 = Date.now();
-  const token = localStorage.getItem("hf_token") || "";
-  const draftCtx = busy.draftCtx; busy.draftCtx = null;
-  // a long «أحلى نتيجة» job keeps the screen on, so the phone doesn't stop it halfway
-  let wake = null;
-  const holdScreen = async () => { if (best && document.visibilityState === "visible" && !wake) try { wake = await navigator.wakeLock?.request("screen"); wake?.addEventListener("release", () => { wake = null; }); } catch {} };
-  document.addEventListener("visibilitychange", holdScreen); holdScreen();
-  if (fg()) progStart(best ? [] : REMOTE_STEPS, M.name + (best ? " · أحلى نتيجة" : ""), { lite: best && job.mode === "talk" && !!draftCtx, keepBg: true });
-  try {
-    let rec;
-    if (best) {
-      const { runBest } = await import("./js/pipeline.js");
-      const lite = draftCtx && fg() ? await import("./js/lite.js") : null;
-      const eta = {}; let cur = null; const labels = {}; const jobSteps = [];
-      busy.live = { now: "", best: null, wins: [], t0 };
-      const res = await runBest(job, {
-        token, signal: ac.signal, lite, onError: (w, m) => logErr(job.mode + ":" + w, m),
-        draftOpts: lite ? { preview: $("pCanvas"), strength: +$("strength").value || 1, audioCtx: draftCtx } : null,
-        step: (id, label, state, note, score) => {
-          if (state === "now") { cur = id; eta.end = null; }
-          if (label) labels[id] = label;
-          const name = labels[id] || "";
-          if (state === "now") busy.live.now = `${name}${note ? " · " + String(note).slice(0, 70) : ""}`;
-          if (state === "done" && score != null && !/نختارو/.test(name)) {
-            if (busy.live.best == null || score > busy.live.best) { busy.live.wins.push(`${name}: ⭐ ${score}${busy.live.best != null ? ` (كانت ${busy.live.best})` : ""}`); busy.live.best = score; }
-          }
-          if (state === "done" && /🧠|👨‍🏫|🔁/.test(name + (note || ""))) busy.live.wins.push(`${name}${note ? ": " + String(note).replace(/ · ⏱️.*$/, "").slice(0, 60) : ""}`);
-          if (id === "draft" && (state === "done" || state === "fail")) {
-            $("pCanvas").classList.add("hidden");
-            // the draft needed the screen; the rest works quietly while the person uses the app
-            if (fg() && job.mode === "talk") { busy.fg = false; progEnd(); refresh(); toast("🤫 يكمّل وحدو في الخفاء. تشوف شنوّة يعمل وشنوّة حقّق فوق في «الخدمات اللي تستنى»."); }
-          }
-          stepRecord(id, label, state, note, score, jobSteps); // the job's own record, whatever the screen shows
-          if (fg()) stepUI(id, label, state, note, score);
-          else liveTick();
-        },
-        onStage: (s, id) => {
-          if (!fg()) { if (typeof s !== "string") { const t = stageText(s, eta); if (t) { busy.live.now = `${labels[id || cur] || ""} · ${t}${s.progress != null ? " " + Math.round(s.progress * 100) + "%" : ""}`; liveTick(); } } else { busy.live.now = `${labels[cur] || ""} · ${s}`; liveTick(); } return; }
-          if (typeof s === "string") { if (cur) stepUI(cur, null, null, s); return; }
-          const txt = stageText(s, eta); if (txt) stepUI(id || cur, null, null, txt);
-          if (txt && !fg()) { busy.live.now = `${labels[id || cur] || ""} · ${txt}`; liveTick(); }
-          progBar(s.kind === "work" && s.progress != null ? s.progress : null);
-        },
-      });
-      const w = res.winner;
-      rec = { id: db.uid(), mode: job.mode, provider: w.label, created: Date.now(), blob: w.blob, mime: w.mime || "video/mp4", kind: "video",
-        remoteUrl: w.url || null, secs: Math.round((Date.now() - t0) / 1000), score: w.score, notes: w.notes || [], quality: "best", warn: res.warn || [],
-        thumb: (await thumbOf(w.blob, "video")) || job.thumb,
-        log: jobSteps.map(x => ({ label: x.label, note: x.note || "", score: x.score ?? null, state: x.state || "" })),
-        alts: res.candidates.slice(1).map(c => ({ label: c.label, score: c.score, notes: c.notes || [], blob: c.blob, mime: c.mime || "video/mp4", url: c.url || null })) };
-    } else {
-      if (fg()) progStep(0);
-      const eta = {};
-      const out = await remote.run(job.mode, job.files, { token, set: job.set, signal: ac.signal, onStage: s => {
-        if (s.label && fg()) $("pWho").textContent = s.label;
-        const idx = { connect: 0, waking: 0, down: 0, fallback: 0, upload: 1, queue: 2, work: 3, fetch: 4 }[s.kind];
-        if (fg()) { if (idx != null) progStep(idx); $("pMsg").textContent = stageText(s, eta);
-          progBar(s.kind === "work" ? (s.progress ?? (eta.end && s.eta ? Math.min(0.95, 1 - (eta.end - Date.now()) / (s.eta * 1000)) : null)) : null); }
-      } });
-      // keep a copy on the phone; if the Space blocks that, keep its link instead
-      let blob = null;
-      try { const r = await fetch(out.url); if (r.ok) blob = await r.blob(); } catch (e) { console.warn("result fetch", e); }
-      rec = { id: db.uid(), mode: job.mode, provider: out.provider, created: Date.now(), blob,
-        mime: blob?.type || (M.kind === "model" ? "model/gltf-binary" : "video/mp4"), kind: M.kind, remoteUrl: out.url,
-        secs: Math.round((Date.now() - t0) / 1000),
-        thumb: M.kind === "video" && blob ? (await thumbOf(blob, "video")) || job.thumb : job.thumb };
-    }
-    await db.put("results", rec); await db.del("jobs", job.id);
-    haptic("success"); updateCount();
-    autoSave(rec);
-    if (botOn() && botReady(rec)) sendToBot(rec, { quiet: true });
-    if (fg()) { progEnd(); showResult(rec); }
-    else toast(`✅ كمل «${M.name}»${rec.score != null ? " · ⭐ " + rec.score : ""}. تلقاه في 🗂️`, () => openViewer(rec.id));
-  } catch (e) {
-    const m = errText(e);
-    if (!e?.cancelled) logErr(job.mode, m);
-    // a draft made before the connection dropped is still worth keeping
-    const draft = e?.partial?.find(c => c.draft);
-    if (draft) await db.put("results", { id: db.uid(), mode: "lite", provider: "مسودّة على التلفون", created: Date.now(), blob: draft.blob, mime: draft.mime, kind: "video", score: draft.score, thumb: job.thumb });
-    if (e?.cancelled) { await db.del("jobs", job.id); if (fg()) { progEnd(); toast("✖️ بطّلناها"); } }
-    else if (isNetwork(m) || !navigator.onLine) {
-      job.status = "queued"; await db.put("jobs", job);
-      if (fg()) progEnd();
-      toast("📶 ما وصلتش للموديلات (الكونكسيون ضعيفة ولا مقطوعة). الخدمة محفوظة ونعاودو وحدنا." + (draft ? " المسودّة في 🗂️" : "")); haptic("warning");
-      busy.running = null; busy.fg = false; refresh(); renderOutbox(); updateCount(); return "stop";
-    } else {
-      const back = isQuota(m) ? (e?.quotaUntil || gpuBack()) : 0;
-      job.status = back ? "paused" : "failed";
-      job.error = back ? quotaMsg(back)
-        : isQuota(m) ? (token ? "⏳ الـ GPU البلاش متاع حسابك وفى. عاود بعد شوية." : "⏳ الكوطة البلاش وفات. حطّ مفتاح Hugging Face في ⚙️ ولا عاود بعد شوية.")
-        : isAsleep(m) ? "😴 الموديلات راقدة ولا طافية توّا. عاود بعد دقيقة."
-        : e?.noFace ? "🙈 ما لقيتش وجه واضح في التصويرة."
-        : "❌ صار مشكل: " + m.slice(0, 160);
-      await db.put("jobs", job); haptic("error");
-      if (fg()) { progEnd(); toast(job.error); if (isQuota(m) && !token) openSet(); }
-    }
-  } finally {
-    document.removeEventListener("visibilitychange", holdScreen); wake?.release().catch(() => {}); wake = null;
-    if (draftCtx && draftCtx.state !== "closed") draftCtx.close().catch(() => {});
-    if (busy.running === job.id) { busy.running = null; busy.live = null; }
-    if (busy.fg === job.id) busy.fg = false;
-    busy.abort = null; refresh(); renderOutbox();
-  }
+  // 4.2: no GPU models any more: the phone or his own server, nothing else
+  job.status = "failed"; job.error = MODES[job.mode] && ["talk", "sync"].includes(job.mode) ? "🖥️ سرفارك ما جاوبش توّا. عاود بعد دقيقة." : "هذي كانت تخدم بالـ GPU، ونحّيناها."; await db.put("jobs", job); renderOutbox();
 }
 
 // ---------------- 🪶 light: the server makes the whole video ----------------
@@ -646,6 +501,7 @@ async function handToServer(job) {
         : await S.startCap(job.files.video, { tg: job.tg, caption: cap, style: job.style || "tiktok", zoom: !!job.zoom, title: job.title || "" }))
       : job.mode === "enh" ? await S.startEnh(job.files.video, { tg: job.tg, caption: cap, size: job.size || "4k", look: job.look || "natural", wm: job.wm || "" })
       : job.mode === "sync" ? await S.startSync(job.files.video, job.files.audio, { tg: job.tg, caption: cap, myvoice: !!job.myvoice })
+      : job.mode === "move" || job.mode === "body" ? await S.startMove(await smallPhoto(job.files.img), { ...job.set, video: job.files.video, tg: job.tg, caption: cap })
       : job.mode === "hands" ? await S.startHands(job.files.img, job.files.audio, { tg: job.tg, caption: cap })
       : await S.start(await smallPhoto(job.files.img), job.files.audio, { tg: job.tg, caption: cap, myvoice: !!job.myvoice });
     job.status = "server"; job.srvAt = Date.now(); job.error = null; await db.put("jobs", job);
@@ -842,9 +698,6 @@ async function renderOutbox() {
       const go = async () => { j.status = "queued"; j.error = null; await db.put("jobs", j); busy.fg = j.id; processQueue(); };
       retry.onclick = async () => {
         if (!navigator.onLine) return toast("📴 ما ثماش كونكسيون توّا");
-        const back = MODES[j.mode].remote ? gpuBack() : 0;
-        if (back && j.mode === "talk" && srvOn()) { j.quality = "best"; return go(); }
-        if (back) return toast(`⏳ الـ GPU البلاش يرجع ${fmtAt(back)}. اضغط هوني كان تحب تجرّب على كل حال.`, () => { localStorage.removeItem("gpu_back"); go(); });
         go();
       };
       const rm = document.createElement("button"); rm.className = "pill ghost"; rm.textContent = "🗑️";
@@ -1180,9 +1033,9 @@ $("kDel").onclick = async () => {
 
 // ---------------- 🏗️ the team: the dialogue box of the production and editing engine (2.24) ----------------
 // Four agents on the server (🎬 the director, 🧠 the open agent, 🤖 Gemini, 📏 the measurer). He writes what he wants
-// made or added; they talk it over here, live; what they propose waits for his «✅ موافق».
+// made or added; they talk it over here, live; what they decide they do themselves; only new code waits for his «✅ موافق».
 const TWHO = { owner: "👤 انت", director: "🎬 المخرج", open: "🧠 الـ agent المفتوح", gemini: "🤖 Gemini", measurer: "📏 القيّاس", team: "🤝 الفريق" };
-const TST = { waiting: "⏳ يستنّى كلمتك", yes: "✅ وافقت", no: "❌ رفضت" };
+const TST = { auto: "⚡ طبّقوه وحدهم", skip: "⏭️ موش توّا", waiting: "⏳ يستنّى كلمتك", yes: "✅ وافقت", no: "❌ رفضت" };
 const tesc = x => String(x ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 let teamT = null, teamSig = "", teamSent = 0;
 function teamUI() {                                    // the team is the owner's
@@ -1261,7 +1114,7 @@ function renderTeam(d) {
   $("tProps").innerHTML = (d.proposals || []).map(p => `<div class="prop ${p.state}"><b>${ico(p.kind === "setting" ? "gear" : p.kind === "video" ? "film" : "cube")} اقتراح ${p.n}: ${tesc(p.label)}</b>` +
     (p.why ? `<div class="why">${tesc(p.why)}</div>` : "") + (p.how ? `<div class="why">${tesc(p.how)}</div>` : "") +
     (p.state === "waiting" ? `<div class="row"><button class="btn sm" data-n="${p.n}" data-y="1">${ico("check")} موافق</button><button class="btn sm ghost" data-n="${p.n}" data-y="0">${ico("x")} لا</button></div>`
-      : `<div class="why">${TST[p.state] || ""}</div>`) + `</div>`).join("");
+      : `<div class="why">${TST[p.state] || ""}</div>` + (p.state === "auto" && p.kind === "setting" ? `<div class="row"><button class="btn sm ghost" data-n="${p.n}" data-y="0">رجّع كيف ما كان</button></div>` : "")) + `</div>`).join("");
   $("tProps").querySelectorAll("button").forEach(b => b.onclick = () => teamAnswer(b.dataset.n, b.dataset.y, b));
   renderProg(d, teamProg); markSeen(d);
 }

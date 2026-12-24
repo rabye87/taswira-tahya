@@ -21,8 +21,8 @@ OUT = os.path.join(tempfile.gettempdir(), "taswira_gpu_out")
 
 
 def wanted() -> bool:
-    """On when the server has the owner's token and the GPU did not fail in the last 30 minutes (quota out, asleep)."""
-    if os.environ.get("GPU_DRAW", "on") == "off" or not (SPACE and TOKEN):
+    """4.2: off (no GPU, his choice) unless GPU_DRAW=on. Then: on when the server has the owner's token and the GPU did not fail in the last 30 minutes (quota out, asleep)."""
+    if os.environ.get("GPU_DRAW", "off") != "on" or not (SPACE and TOKEN):
         return False
     try:
         return time.time() - os.path.getmtime(OUT) > 1800

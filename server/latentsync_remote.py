@@ -31,7 +31,8 @@ class GpuOut(Exception):
 
 
 def available() -> bool:
-    return bool(TOKEN and SPACE)
+    # 4.2: no GPU anywhere (his choice). LIPSYNC_GPU=1 brings it back
+    return bool(TOKEN and SPACE) and os.environ.get("LIPSYNC_GPU", "0") == "1"
 
 
 def cut_points(x, dur):

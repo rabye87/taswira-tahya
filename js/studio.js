@@ -4,14 +4,20 @@
 import * as S from "./server.js";
 import * as appDb from "./db.js";
 import { encodeWav } from "./media.js";
+import { MUSIC, SFX, music, sfx } from "./sounds.js";
+import { MOVES } from "./moves.js";
 
 const $ = id => document.getElementById(id), uid = () => "x" + Math.random().toString(36).slice(2, 9), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const tg = () => window.Telegram?.WebApp, haptic = () => { try { tg()?.HapticFeedback?.selectionChanged(); } catch {} };
 const PX = 56, FPS = 30;                       // timeline pixels per second, pictures per second in the export
 const RATIOS = { "9:16": [1080, 1920], "1:1": [1080, 1080], "4:5": [1080, 1350], "16:9": [1920, 1080] };
 const LOOKS = { none: ["بلا", ""], warm: ["دافي", "sepia(.22) saturate(1.25) contrast(1.04)"], cinema: ["سينما", "contrast(1.14) saturate(.86) brightness(.96)"], cool: ["بارد", "hue-rotate(-10deg) saturate(1.05) brightness(1.03)"], vivid: ["حيّ", "saturate(1.45) contrast(1.08)"], bw: ["أبيض وأكحل", "grayscale(1) contrast(1.1)"] };
-const ZOOMS = { none: "ثابت", in: "يقرّب", out: "يبعد" }, TRANS = { none: "قصّة", fade: "أسود", white: "ضوّ", zoom: "دخلة" };
+const ZOOMS = { none: "ثابت", in: "يقرّب", out: "يبعد" }, TRANS = { none: "قصّة", fade: "أسود", white: "ضوّ", zoom: "دخلة", blur: "ضباب", shake: "رجّة" };
 const STYLES = { bold: "عريض", gold: "ذهبي", box: "خانة", neon: "نيون" }, POS = { top: "لفوق", mid: "الوسط", low: "لوطى" };
+const ANIM = { pop: "تنطّ", words: "كلمة بكلمة", type: "تتكتب", none: "ثابتة" }, MOVE = { bounce: "ينطّ", shake: "يرعش", pulse: "ينبض", none: "ثابت" };
+const EMO = ["🔥", "😂", "❤️", "😍", "👏", "👍", "💯", "✨", "⭐", "🎉", "😱", "🤔", "👀", "💪", "🙏", "😎", "💸", "📌", "👇", "👉", "✅", "❌", "⚡", "🇹🇳"];
+// one tap, no AI: the same edits the agents make, already chosen
+const TEMPLATES = { tiktok: { n: "سريع ومشوّق", look: "vivid", trans: ["zoom", "shake"], zoom: ["in", "out"], music: "hype", beat: 1, quiet: 1 }, film: { n: "سينما", look: "cinema", trans: ["fade", "blur"], zoom: ["in"], music: "cinema" }, memo: { n: "ذكريات", look: "warm", trans: ["white", "blur"], zoom: ["in", "out"], music: "calm" }, party: { n: "فرح تونسي", look: "vivid", trans: ["zoom", "white"], zoom: ["in", "out"], music: "darb", beat: 1 }, ad: { n: "إعلان", look: "cool", trans: ["zoom", "blur"], zoom: ["in", "out"], music: "trap", beat: 1, quiet: 1 } };
 
 // ------------------------------------------------------------------ storage
 let dbp;
@@ -115,21 +121,32 @@ function draw(g, W, H, t, src, p = P) {
   if (f && m) {
     const w0 = m.w, h0 = m.h, cover = Math.max(W / w0, H / h0), fit = Math.min(W / w0, H / h0), full = cover / fit < 1.45 && !c.fit;
     const q = x / l, tr = c.trans !== "none" ? clamp(x / 0.4, 0, 1) : 1, e = 1 - (1 - tr) ** 3;
-    let z = c.zoom === "in" ? 1 + 0.12 * q : c.zoom === "out" ? 1.12 - 0.12 * q : 1; if (c.trans === "zoom") z *= 1.35 - 0.35 * e;
+    let z = c.zoom === "in" ? 1 + 0.12 * q : c.zoom === "out" ? 1.12 - 0.12 * q : 1; if (c.trans === "zoom") z *= 1.35 - 0.35 * e; const jx = c.trans === "shake" ? Math.sin(x * 90) * (1 - tr) * W * .03 : 0, a = c.adj;
     if (!full) { const s = cover * 1.1; g.filter = "blur(24px) brightness(.45)"; g.drawImage(f, (W - w0 * s) / 2, (H - h0 * s) / 2, w0 * s, h0 * s); }
-    const s = (full ? cover : fit) * z; g.filter = LOOKS[c.look]?.[1] || "none"; g.drawImage(f, (W - w0 * s) / 2, (H - h0 * s) / 2, w0 * s, h0 * s); g.filter = "none";
+    const s = (full ? cover : fit) * z; g.filter = [LOOKS[c.look]?.[1], a && `brightness(${a.b}) contrast(${a.c}) saturate(${a.s})`, c.trans === "blur" && e < 1 && `blur(${((1 - e) * W * .03).toFixed(1)}px)`].filter(Boolean).join(" ") || "none"; g.drawImage(f, (W - w0 * s) / 2 + jx, (H - h0 * s) / 2, w0 * s, h0 * s); g.filter = "none";
     if (e < 1 && (c.trans === "fade" || c.trans === "white")) { g.globalAlpha = 1 - e; g.fillStyle = c.trans === "fade" ? "#000" : "#fff"; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
   }
-  for (const o of p.over) if (t >= o.at && t < o.at + o.d) { const m = media.get(o.m); if (!m?.img) continue; const w = W * o.s, hh = w * m.h / m.w; g.globalAlpha = held(o, p) ? 1 : clamp(Math.min(t - o.at, o.at + o.d - t) / 0.2, 0, 1); g.drawImage(m.img, o.x * W - w / 2, o.y * H - hh / 2, w, hh); g.globalAlpha = 1; }
+  for (const o of p.over) if (t >= o.at && t < o.at + o.d) { if (o.e) { sticker(g, W, H, o, held(o, p) ? 9 : t - o.at, o.at + o.d - t); continue; } const m = media.get(o.m); if (!m?.img) continue; const w = W * o.s, hh = w * m.h / m.w; g.globalAlpha = held(o, p) ? 1 : clamp(Math.min(t - o.at, o.at + o.d - t) / 0.2, 0, 1); g.drawImage(m.img, o.x * W - w / 2, o.y * H - hh / 2, w, hh); g.globalAlpha = 1; }
   for (const x of p.texts) if (t >= x.at && t < x.at + x.d) words(g, W, H, x, held(x, p) ? x.at + 1 : t);
 }
 const held = (x, p) => p === P && !playing && sel === x.id;                 // the one being changed is shown whole, without its entrance
+function sticker(g, W, H, o, x, left) {
+  const k = clamp(x / .25, 0, 1), pop = 1 + 2.700 * (k - 1) ** 3 + 1.700 * (k - 1) ** 2, size = W * o.s, still = x === 9, w = still ? 0 : x * 6;
+  g.save(); g.translate(o.x * W, o.y * H - (o.anim === "bounce" ? Math.abs(Math.sin(w)) * size * .18 : 0)); if (o.anim === "shake") g.rotate(Math.sin(w * 2.500) * .16); const s = pop * (o.anim === "pulse" ? 1 + .1 * Math.sin(w) : 1); g.scale(s, s); g.globalAlpha = still ? 1 : clamp(left / .15, 0, 1);
+  g.font = `${size}px "Noto Color Emoji", "Apple Color Emoji", sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(o.e, 0, 0); g.restore();
+}
 function words(g, W, H, x, t) {
-  const k = clamp((t - x.at) / 0.18, 0, 1), pop = 0.8 + 0.2 * (1 - (1 - k) ** 3), size = Math.min(W, H) * 0.075 * (x.size || 1);
+  const an = x.anim || "pop", k = an === "none" ? 1 : clamp((t - x.at) / 0.18, 0, 1), pop = an !== "pop" ? 1 : 0.8 + 0.2 * (1 - (1 - k) ** 3), size = Math.min(W, H) * 0.075 * (x.size || 1);
   g.save(); g.direction = "rtl"; g.textAlign = "center"; g.textBaseline = "middle"; g.font = `800 ${size}px Cairo, sans-serif`; g.lineJoin = "round";
-  const lines = []; let line = ""; for (const w of x.text.split(" ")) { const n = line ? line + " " + w : w; if (line && g.measureText(n).width > W * 0.84) { lines.push(line); line = w; } else line = n; } lines.push(line);
-  const lh = size * 1.4, y = H * ({ top: .15, mid: .5, low: .8 }[x.pos] ?? .8); g.translate(W / 2, y); g.scale(pop, pop); g.globalAlpha = Math.min(1, k * 2);
+  const all = x.text.split(" "), gone = clamp((t - x.at) / (x.d * .85), 0, 1), lines = []; let line = ""; for (const w of all) { const n = line ? line + " " + w : w; if (line && g.measureText(n).width > W * 0.84) { lines.push(line); line = w; } else line = n; } lines.push(line);
+  const lh = size * 1.4, y = H * ({ top: .15, mid: .5, low: .8 }[x.pos] ?? .8); g.translate(W * (x.px ?? .5), x.py != null ? x.py * H : y); g.scale(pop, pop); g.globalAlpha = Math.min(1, k * 2);
+  if (an === "type") { let left = Math.ceil(x.text.length * gone); for (let i = 0; i < lines.length; i++) { const n = lines[i].length; lines[i] = lines[i].slice(0, Math.max(0, left)); left -= n + 1; } }
+  let n = 0; const cur = an === "words" ? Math.min(all.length - 1, Math.floor(gone * all.length)) : -1;
   lines.forEach((l, i) => {
+    if (cur >= 0) {                              // each word lights up when its turn comes
+      const yy = (i - (lines.length - 1) / 2) * lh, sp = g.measureText(" ").width, ws = l.split(" "), wd = ws.map(w => g.measureText(w).width); let rx = (wd.reduce((a, b) => a + b, 0) + sp * (ws.length - 1)) / 2;
+      ws.forEach((w, q) => { const on = n++ === cur, cxx = rx - wd[q] / 2; rx -= wd[q] + sp; if (on) { g.fillStyle = "#f2b33d"; g.beginPath(); g.roundRect(cxx - wd[q] / 2 - size * .16, yy - lh * .45, wd[q] + size * .32, lh * .9, size * .2); g.fill(); g.fillStyle = "#1c1200"; g.fillText(w, cxx, yy); } else { g.lineWidth = size * .2; g.strokeStyle = "rgba(0,0,0,.85)"; g.strokeText(w, cxx, yy); g.fillStyle = x.style === "gold" ? "#ffcf5c" : "#fff"; g.fillText(w, cxx, yy); } }); return;
+    }
     const yy = (i - (lines.length - 1) / 2) * lh;
     if (x.style === "box") { const w = g.measureText(l).width + size * .8; g.fillStyle = "#f2b33d"; g.beginPath(); g.roundRect(-w / 2, yy - lh * .47, w, lh * .94, size * .25); g.fill(); g.fillStyle = "#1c1200"; g.fillText(l, 0, yy); return; }
     if (x.style === "neon") { g.shadowColor = "#38e8ff"; g.shadowBlur = size * .5; g.fillStyle = "#e9fdff"; g.fillText(l, 0, yy); g.fillText(l, 0, yy); g.shadowBlur = 0; return; }
@@ -140,6 +157,13 @@ function words(g, W, H, x, t) {
 const now = c => { const m = media.get(c.m); return m?.img || (m?.el?.readyState >= 2 ? m.el : null); };
 const paint = () => draw(cx, cv.width, cv.height, T, now);
 
+// ------------------------------------------------------------------ music goes down while someone talks
+function talk(t, p = P) {
+  const loud = (m, s) => m?.wave && m.loud > 0.01 && m.wave[Math.floor(s * 50)] > 0.16, h = t >= 0 && t < total(p) && at(t, p);
+  return !!(h && h.c.vol > 0.05 && loud(media.get(h.c.m), h.c.in + h.x * h.c.speed)) || p.audio.some(a => !a.music && !a.fx && a.vol > 0.05 && t >= a.at && t < a.at + a.out - a.in && loud(media.get(a.m), a.in + t - a.at));
+}
+const duck = (t, p = P) => { for (let d = -0.4; d <= 0.31; d += 0.1) if (talk(t + d, p)) return 0.25; return 1; };
+let dk = 1;
 // ------------------------------------------------------------------ playing
 let ac; const gains = new Map();
 function gain(m, v) {
@@ -162,7 +186,7 @@ function tick(n) {
       if (Math.abs(el.currentTime - w) > 0.25 && !el.seeking) el.currentTime = w; if (el.paused) el.play().catch(() => {});
       if ((el.seeking || el.readyState < 3) && waited < 1.5) { hold = true; waited += dt; } else waited = 0; }
   }
-  for (const a of P.audio) { const m = media.get(a.m), x = T - a.at; if (!m?.el || x < 0 || x >= a.out - a.in || used.has(m.id)) continue; used.add(m.id); gain(m, a.vol);
+  for (const a of P.audio) { const m = media.get(a.m), x = T - a.at; if (!m?.el || x < 0 || x >= a.out - a.in || used.has(m.id)) continue; used.add(m.id); if (a.music) dk += (duck(T) - dk) * Math.min(1, dt * 7); gain(m, a.vol * (a.music ? dk : 1));
     if (hold) { m.el.pause(); continue; } if (Math.abs(m.el.currentTime - a.in - x) > 0.25 && !m.el.seeking) m.el.currentTime = a.in + x; m.el.playbackRate = 1; if (m.el.paused) m.el.play().catch(() => {}); }
   for (const m of media.values()) if (m.el && !used.has(m.id) && !m.el.paused) m.el.pause();
   if (!hold) T += dt;
@@ -188,8 +212,8 @@ function lanes() {
     const m = media.get(c.m), n = m?.thumbs.length; if (!n) return; const tw = h * m.w / m.h; for (let x = 0; x < w; x += tw) { const sec = c.in + (x + tw / 2) / PX * c.speed, k = n === 1 ? 0 : clamp(Math.floor(sec / m.dur * n), 0, n - 1); g.drawImage(m.thumbs[k], x, 0, tw, h); }
     if (m.wave && c.vol) { g.fillStyle = "rgba(255,255,255,.55)"; for (let x = 0; x < w; x += 3) { const v = m.wave[Math.floor((c.in + x / PX * c.speed) * 50)] || 0; g.fillRect(x, h - v * 14, 2, v * 14); } } } })));
   put($("trText"), P.texts.map(x => ({ x, s: x.at, l: x.d, label: x.text })));
-  put($("trOver"), P.over.map(x => ({ x, s: x.at, l: x.d, label: "تصويرة" })));
-  put($("trAud"), P.audio.map(x => ({ x, s: x.at, l: x.out - x.in, label: media.get(x.m)?.name || "صوت", paint: (g, w, h) => { const m = media.get(x.m); if (!m?.wave) return; g.fillStyle = "rgba(255,255,255,.5)"; for (let i = 0; i < w; i += 3) { const v = (m.wave[Math.floor((x.in + i / PX) * 50)] || 0) * h * Math.min(1, x.vol); g.fillRect(i, (h - v) / 2, 2, Math.max(1, v)); } } })));
+  put($("trOver"), P.over.map(x => ({ x, s: x.at, l: x.d, label: x.e || "تصويرة" })));
+  put($("trAud"), P.audio.map(x => ({ x, s: x.at, l: x.out - x.in, label: (x.music ? "♪ " : "") + (media.get(x.m)?.name || "صوت"), paint: (g, w, h) => { const m = media.get(x.m); if (!m?.wave) return; g.fillStyle = "rgba(255,255,255,.5)"; for (let i = 0; i < w; i += 3) { const v = (m.wave[Math.floor((x.in + i / PX) * 50)] || 0) * h * Math.min(1, x.vol); g.fillRect(i, (h - v) / 2, 2, Math.max(1, v)); } } })));
   ruler();
 }
 function ruler() {
@@ -221,12 +245,12 @@ $("lane").addEventListener("click", e => { if (busy) return; const ck = e.target
   lanes(); tools(); $("tools").scrollLeft = 0; });
 // words and pictures are moved with the finger on the picture itself
 let grab = null;
-cv.addEventListener("pointerdown", e => { const f = sel && find(sel); if (f?.k === "over" && !busy) { grab = { x: e.clientX, y: e.clientY, o: { ...f.x }, f }; mark(); cv.setPointerCapture(e.pointerId); } });
-cv.addEventListener("pointermove", e => { if (!grab) return; const r = cv.getBoundingClientRect(); grab.f.x.x = clamp(grab.o.x + (e.clientX - grab.x) / r.width, 0, 1); grab.f.x.y = clamp(grab.o.y + (e.clientY - grab.y) / r.height, 0, 1); paint(); });
-cv.addEventListener("pointerup", () => { if (grab) { grab = null; save(); } });
+cv.addEventListener("pointerdown", e => { const f = sel && find(sel); if ((f?.k === "over" || f?.k === "texts") && !busy) { grab = { x: e.clientX, y: e.clientY, f }; cv.setPointerCapture(e.pointerId); } });
+cv.addEventListener("pointermove", e => { if (!grab) return; if (!grab.o) { if (Math.hypot(e.clientX - grab.x, e.clientY - grab.y) < 5) return; const q = grab.f.x; mark(); if (grab.f.k === "texts" && q.px == null) { q.px = .5; q.py = { top: .15, mid: .5, low: .8 }[q.pos] ?? .8; } grab.o = { ...q }; } const r = cv.getBoundingClientRect(); const [a, b] = grab.f.k === "texts" ? ["px", "py"] : ["x", "y"]; grab.f.x[a] = clamp(grab.o[a] + (e.clientX - grab.x) / r.width, 0, 1); grab.f.x[b] = clamp(grab.o[b] + (e.clientY - grab.y) / r.height, 0, 1); paint(); });
+cv.addEventListener("pointerup", () => { if (!grab) return; const tap = !grab.o; grab = null; if (tap) { sel = null; panel = null; changed(); } else save(); });
 
 // ------------------------------------------------------------------ tools
-const I = { add: "M12 5v14M5 12h14", music: "M9 18V6l10-2v12M9 18a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0M19 16a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0", mic: "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3M5 11a7 7 0 0 0 14 0M12 18v3", text: "M4.500 6.500v-2h15v2M12 4.500v15M9 19.500h6", pic: "M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 4", agent: "M12 3c.6 4.300 2.700 6.400 7 7-4.300.6-6.400 2.700-7 7-.6-4.300-2.700-6.400-7-7 4.300-.6 6.400-2.700 7-7z", split: "M12 3v18M4 7h4v10H4M20 7h-4v10h4", del: "M4 6.500h16M9.500 6.500V4h5v2.500M6.500 6.500l1 13.500h9l1-13.500", speed: "M4 17a8 8 0 1 1 16 0M12 17l4-6", vol: "M4 9.500v5h3.500L12 19V5L7.500 9.500zM16 9a4 4 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11", look: "M12 3a9 9 0 1 0 0 18V3z", zoom: "M10.500 4a6.500 6.500 0 1 1 0 13 6.500 6.500 0 0 1 0-13M15.500 15.500 21 21M8 10.500h5M10.500 8v5", trans: "M3 6h8v12H3zM13 6h8v12h-8M8 12h8", left: "M14.500 6l-6 6 6 6", right: "M9.500 6l6 6-6 6", up: "M12 20V5M6 11l6-6 6 6M4 20h16", hand: "M8 12.500V6a1.500 1.500 0 0 1 3 0v5M11 10.500V4.500a1.500 1.500 0 0 1 3 0v6M14 11V6a1.500 1.500 0 0 1 3 0v8.500c0 3.600-2.200 6-5.500 6-2.600 0-4-1.100-5.300-3.200L4 13.700a1.500 1.500 0 0 1 2.500-1.600L8 14", lips: "M2.500 12c2.500-3.600 5-5.300 7-5.300 1 0 1.700.6 2.500.6s1.500-.6 2.500-.6c2 0 4.500 1.700 7 5.300-2.600 3.600-5.800 5.300-9.500 5.300S5.100 15.600 2.500 12zM2.500 12h19", quiet: "M4 12h2M9 8v8M13 5v14M17 12h3", copy: "M8 8h12v12H8zM16 8V4H4v12h4", size: "M4 20l16-16M13 4h7v7M11 20H4v-7", edit: "M4 20l1-4L16 5l3 3L8 19z", fresh: "M20 11a8 8 0 1 0-2.300 5.600M20 5v6h-6" };
+const I = { add: "M12 5v14M5 12h14", music: "M9 18V6l10-2v12M9 18a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0M19 16a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0", mic: "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3M5 11a7 7 0 0 0 14 0M12 18v3", text: "M4.500 6.500v-2h15v2M12 4.500v15M9 19.500h6", pic: "M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 4", agent: "M12 3c.6 4.300 2.700 6.400 7 7-4.300.6-6.400 2.700-7 7-.6-4.300-2.700-6.400-7-7 4.300-.6 6.400-2.700 7-7z", split: "M12 3v18M4 7h4v10H4M20 7h-4v10h4", del: "M4 6.500h16M9.500 6.500V4h5v2.500M6.500 6.500l1 13.500h9l1-13.500", speed: "M4 17a8 8 0 1 1 16 0M12 17l4-6", vol: "M4 9.500v5h3.500L12 19V5L7.500 9.500zM16 9a4 4 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11", look: "M12 3a9 9 0 1 0 0 18V3z", zoom: "M10.500 4a6.500 6.500 0 1 1 0 13 6.500 6.500 0 0 1 0-13M15.500 15.500 21 21M8 10.500h5M10.500 8v5", trans: "M3 6h8v12H3zM13 6h8v12h-8M8 12h8", left: "M14.500 6l-6 6 6 6", right: "M9.500 6l6 6-6 6", up: "M12 20V5M6 11l6-6 6 6M4 20h16", hand: "M8 12.500V6a1.500 1.500 0 0 1 3 0v5M11 10.500V4.500a1.500 1.500 0 0 1 3 0v6M14 11V6a1.500 1.500 0 0 1 3 0v8.500c0 3.600-2.200 6-5.500 6-2.600 0-4-1.100-5.300-3.200L4 13.700a1.500 1.500 0 0 1 2.500-1.600L8 14", lips: "M2.500 12c2.500-3.600 5-5.300 7-5.300 1 0 1.700.6 2.500.6s1.500-.6 2.500-.6c2 0 4.500 1.700 7 5.300-2.600 3.600-5.800 5.300-9.500 5.300S5.100 15.600 2.500 12zM2.500 12h19", quiet: "M4 12h2M9 8v8M13 5v14M17 12h3", copy: "M8 8h12v12H8zM16 8V4H4v12h4", size: "M4 20l16-16M13 4h7v7M11 20H4v-7", edit: "M4 20l1-4L16 5l3 3L8 19z", smile: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8.500 10v.5M15.500 10v.5M8 14.500a5 5 0 0 0 8 0", fresh: "M20 11a8 8 0 1 0-2.300 5.600M20 5v6h-6" };
 let panel = null, rec = null;
 const btn = (ic, name, f, cls = "") => { const b = document.createElement("button"); b.className = cls; b.innerHTML = `<svg viewBox="0 0 24 24"><path d="${I[ic]}"/></svg>`; b.append(name); b.onclick = () => { if (busy) return; haptic(); f(); }; return b; };
 const show = k => { panel = panel === k ? null : k; tools(); };
@@ -235,15 +259,15 @@ function tools() {
   const del = () => btn("del", "فسّخ", () => edit(() => { P[f.k].splice(f.i, 1); sel = null; }));
   if (!f) {
     b.push(btn("agent", "الـ agents", openAi, "ag"), btn("add", "فيديو وتصاور", () => $("fMain").click()), btn("music", "صوت", () => $("fAud").click()), btn("mic", rec ? "وقّف" : "سجّل صوتك", record, rec ? "rec" : ""),
-      btn("text", "كتابة", addText), btn("pic", "تصويرة فوق", () => $("fOver").click()), btn("split", "قصّ هوني", () => edit(() => splitAt(T) || toast("وقّف الخط الأبيض في وسط المقطع"))), btn("quiet", "نحّي السكوت", dropSilence), btn("fresh", "مشروع جديد", fresh));
+      btn("text", "كتابة", addText), btn("look", "قوالب", () => show("tpl")), btn("music", "موسيقى", () => show("music")), btn("vol", "مؤثرات", () => show("sfx")), btn("smile", "ملصقات", () => show("emo")), btn("pic", "تصويرة فوق", () => $("fOver").click()), btn("split", "قصّ هوني", () => edit(() => splitAt(T) || toast("وقّف الخط الأبيض في وسط المقطع"))), btn("quiet", "نحّي السكوت", dropSilence), btn("speed", "على الإيقاع", () => { let n; edit(() => { n = onBeat(); }); toast(n ? `قصّينا ${n} مقاطع على الإيقاع` : "زيد موسيقى من «موسيقى» قبل"); }), btn("fresh", "مشروع جديد", fresh));
   } else if (f.k === "clips") {
     const m = media.get(x.m), im = m.kind === "image";
     b.push(btn("split", "قصّ هوني", () => edit(() => splitAt(T) || toast("وقّف الخط الأبيض في وسط المقطع"))), del(), im ? btn("size", "الطول", () => show("len")) : btn("speed", "السرعة", () => show("speed")), im ? "" : btn("vol", "الصوت", () => show("vol")),
-      btn("look", "الألوان", () => show("look")), btn("zoom", "الكاميرا", () => show("zoom")), btn("trans", "الدخلة", () => show("trans")), btn("size", x.fit ? "عبّي" : "كامل", () => edit(() => { x.fit = !x.fit; })),
-      btn("up", "جودة 2K", () => tool("upscale", x), "ag"), im ? btn("hand", "يحكي بيديه", () => tool("hands", x), "ag") : btn("lips", "فم مع الصوت", () => tool("lips", x), "ag"), im ? btn("lips", "وجه يحكي", () => tool("talk", x), "ag") : "",
+      btn("look", "الألوان", () => show("look")), btn("size", "ضبط", () => show("adj")), btn("zoom", "الكاميرا", () => show("zoom")), btn("trans", "الدخلة", () => show("trans")), btn("size", x.fit ? "عبّي" : "كامل", () => edit(() => { x.fit = !x.fit; })),
+      btn("up", "جودة 2K", () => tool("upscale", x), "ag"), im ? btn("agent", "حرّكها", () => show("act"), "ag") : "", im ? btn("hand", "يحكي بيديه", () => tool("hands", x), "ag") : btn("lips", "فم مع الصوت", () => tool("lips", x), "ag"), im ? btn("lips", "وجه يحكي", () => tool("talk", x), "ag") : "",
       btn("left", "قدّام", () => edit(() => { if (f.i) { P.clips.splice(f.i, 1); P.clips.splice(f.i - 1, 0, x); } })), btn("right", "لتالي", () => edit(() => { P.clips.splice(f.i, 1); P.clips.splice(f.i + 1, 0, x); })), btn("copy", "نسخة", () => edit(() => P.clips.splice(f.i + 1, 0, { ...x, id: uid() }))));
-  } else if (f.k === "texts") b.push(btn("edit", "بدّل الكلام", () => show("words")), btn("look", "الستيل", () => show("style")), btn("size", "البلاصة", () => show("pos")), btn("zoom", "الحجم", () => show("tsize")), btn("copy", "نسخة", () => edit(() => P.texts.push({ ...x, id: uid(), at: x.at + x.d }))), del());
-  else if (f.k === "over") b.push(btn("size", "الحجم", () => show("osize")), del());
+  } else if (f.k === "texts") b.push(btn("edit", "بدّل الكلام", () => show("words")), btn("look", "الستيل", () => show("style")), btn("agent", "الحركة", () => show("anim")), btn("size", "البلاصة", () => show("pos")), btn("zoom", "الحجم", () => show("tsize")), btn("copy", "نسخة", () => edit(() => P.texts.push({ ...x, id: uid(), at: x.at + x.d }))), del());
+  else if (f.k === "over") b.push(btn("size", "الحجم", () => show("osize")), x.e ? btn("agent", "الحركة", () => show("move")) : "", del());
   else b.push(btn("vol", "الصوت", () => show("vol")), btn("split", "قصّ هوني", () => edit(() => { const d = T - x.at; if (d > 0.1 && d < x.out - x.in - 0.1) { P.audio.splice(f.i + 1, 0, { ...x, id: uid(), at: T, in: x.in + d }); x.out = x.in + d; } else toast("وقّف الخط الأبيض في وسط الصوت"); })), del());
   $("tools").replaceChildren(...b.filter(Boolean)); options(f);
 }
@@ -252,7 +276,15 @@ function options(f) {
   const pick = (map, key) => o.append(...Object.entries(map).map(([k, n]) => { const b = document.createElement("button"); b.textContent = Array.isArray(n) ? n[0] : n; b.className = x[key] === k ? "on" : ""; b.onclick = () => { edit(() => { x[key] = k; }); }; return b; }));
   const range = (a, z, s, v, show, set) => { const r = document.createElement("input"), out = document.createElement("output"); Object.assign(r, { type: "range", min: a, max: z, step: s, value: v }); out.textContent = show(v); r.onpointerdown = () => mark(); r.oninput = () => { set(+r.value); out.textContent = show(+r.value); lanes(); paint(); }; r.onchange = save; o.append(r, out); };
   if (panel === "ratio") o.append(...Object.keys(RATIOS).map(k => { const b = document.createElement("button"); b.textContent = k; b.dir = "ltr"; b.className = P.ratio === k ? "on" : ""; b.onclick = () => edit(() => { P.ratio = k; }); return b; }));
+  const list = (m, f) => o.append(...Object.entries(m).map(([k, n]) => { const b = document.createElement("button"); b.textContent = n; b.onclick = () => { if (!busy && need()) f(k); }; return b; }));
+  if (!x && panel === "music") list(Object.fromEntries(Object.entries(MUSIC).map(([k, v]) => [k, v[0]])), async k => { toast("نعملو الموسيقى..."); await putMusic(k, true); toast("الموسيقى تنقص وحدها كي يحكي واحد"); });
+  if (!x && panel === "sfx") list(SFX, async k => { mark(); await putSfx(k, T); changed(); });
+  if (!x && panel === "emo") list(Object.fromEntries(EMO.map(e => [e, e])), e => edit(() => { const q = { id: uid(), e, at: Math.min(T, Math.max(0, total() - 1)), d: 2, x: .5, y: .3, s: .22, anim: "bounce" }; P.over.push(q); sel = q.id; panel = null; }));
+  if (!x && panel === "tpl") list(Object.fromEntries(Object.entries(TEMPLATES).map(([k, v]) => [k, v.n])), template);
   if (!x) return;
+  if (panel === "act") list(Object.fromEntries(Object.entries(MOVES).map(([k, v]) => [k, v.name])), k => { panel = null; tool("move", x, false, k); });
+  if (panel === "anim") { const v = x.anim; x.anim ??= "pop"; pick(ANIM, "anim"); if (!v) delete x.anim; } if (panel === "move") pick(MOVE, "anim");
+  if (panel === "adj") { const a = x.adj || { b: 1, c: 1, s: 1 }; for (const [k, n] of [["b", "ضوّ"], ["c", "تباين"], ["s", "لون"]]) { const l = document.createElement("span"); l.textContent = n; o.append(l); range(.5, 1.500, .02, a[k], v => Math.round(v * 100) + "%", v => { x.adj = { ...(x.adj || { b: 1, c: 1, s: 1 }), [k]: v }; }); } }
   if (panel === "look") pick(LOOKS, "look"); if (panel === "zoom") pick(ZOOMS, "zoom"); if (panel === "trans") pick(TRANS, "trans"); if (panel === "style") pick(STYLES, "style"); if (panel === "pos") pick(POS, "pos");
   if (panel === "speed") range(0.5, 2, 0.05, x.speed, v => v.toFixed(2) + "x", v => { x.speed = v; }); if (panel === "vol") range(0, 2, 0.05, x.vol, v => Math.round(v * 100) + "%", v => { x.vol = v; });
   if (panel === "len") range(0.5, 30, 0.1, x.out, v => v.toFixed(1) + "s", v => { x.out = v; }); if (panel === "osize") range(0.1, 1, 0.01, x.s, v => Math.round(v * 100) + "%", v => { x.s = v; }); if (panel === "tsize") range(0.5, 2, 0.05, x.size || 1, v => Math.round(v * 100) + "%", v => { x.size = v; });
@@ -272,16 +304,32 @@ async function record() {
     r.onstop = () => { st.getTracks().forEach(t => t.stop()); rec = null; tools(); addSound(new Blob(parts, { type: r.mimeType || "audio/webm" }), "صوتك"); }; r.start(); rec = r; tools(); toast("احكي توّا، واضغط «وقّف» كي تكمل"); }
   catch { toast("التلفون ما عطاش الإذن للميكرو. حطّ ملف صوت."); }
 }
+async function putMusic(kind, step) {
+  const secs = clamp(total(), 3, 180), m = await addMedia(new Blob([await music(kind, secs)], { type: "audio/wav" }), MUSIC[kind][0]); if (step) mark();
+  P.audio = P.audio.filter(a => !a.music); P.audio.push({ id: uid(), m: m.id, at: 0, in: 0, out: Math.min(m.dur, secs), vol: .55, music: true, bpm: MUSIC[kind][1] }); if (step) changed();
+}
+async function putSfx(kind, t) { const old = [...media.values()].find(m => m.fx === kind), m = old || await addMedia(new Blob([await sfx(kind)], { type: "audio/wav" }), SFX[kind]); m.fx = kind; P.audio.push({ id: uid(), m: m.id, at: Math.min(t, total()), in: 0, out: m.dur, vol: .7, fx: true }); }
+// clips end on the music's beat; only a quiet tail is ever cut, never a word
+function onBeat() {
+  const a = P.audio.find(x => x.music && x.bpm); if (!a) return 0; const b = 60 / a.bpm; let n = 0;
+  for (let i = 0; i < P.clips.length - 1; i++) { const c = P.clips[i], s = starts()[i], e = s + len(c), q = a.at + Math.floor((e - a.at) / b + 1e-3) * b; if (e - q < .03 || q - s < .4) continue; let quiet = true; for (let t = q - .05; t < e; t += .04) if (talk(t)) quiet = false; if (quiet) { cutRange(q, e); n++; } } return n;
+}
+async function template(k) {
+  if (busy) return; const t = TEMPLATES[k]; stop(); busy = true;
+  try { const ops = [{ op: "look", clip: "all", look: t.look, why: "لون واحد" }]; if (t.quiet) for (const [a, b] of await silences(await mix(16000, 1, { bg: false }))) if (P.clips.some((c, i) => media.get(c.m).kind === "video" && starts()[i] < b && starts()[i] + len(c) > a) && total() - (b - a) > 1) ops.push({ op: "cut", a, b, why: "سكوت" });
+    P.clips.forEach((c, i) => { ops.push({ op: "zoom", clip: c.id, kind: t.zoom[i % t.zoom.length], why: "حركة كاميرا" }); if (i) ops.push({ op: "trans", clip: c.id, kind: t.trans[i % t.trans.length], why: "دخلة" }); }); ops.push({ op: "music", kind: t.music, why: MUSIC[t.music][0] }); if (t.beat) ops.push({ op: "beat", why: "على الإيقاع" });
+    await apply(ops); toast(`قالب «${t.n}» تركّب`); } catch (e) { toast("ما كمّلش: " + (e.message || e)); } finally { busy = false; $("cursor").classList.add("hide"); changed(); }
+}
 let sure = 0;
 async function fresh() { if (Date.now() - sure > 4000) { sure = Date.now(); return toast("هذا يفسّخ المشروع هذا. عاود اضغط باش تأكّد."); } sure = 0; stop(); const jobs = P.jobs; jobs.forEach(j => S.cancel(j.id)); P = blank(); undoS.length = redoS.length = 0; for (const m of media.values()) URL.revokeObjectURL(m.url); media.clear(); gains.clear(); bufs.clear(); await tx("media", "readwrite", s => s.clear()); sel = null; T = 0; changed(); }
 
 // ------------------------------------------------------------------ the sound of the whole timeline
-async function mix(rate, ch, { music = true, own = true, from = 0, p = P, to = total(p) } = {}) {
+async function mix(rate, ch, { music = true, bg = true, own = true, from = 0, p = P, to = total(p) } = {}) {
   const n = Math.max(1, Math.ceil((to - from) * rate)), o = new OfflineAudioContext(ch, n, rate);
-  const put = async (m, t, a, b, v, speed = 1) => { if (!m || m.mute || !v || t >= to || t + (b - a) / speed <= from) return; const buf = await decode(m).catch(() => null); if (!buf) return;
-    const skip = Math.max(0, from - t), s = o.createBufferSource(), g = o.createGain(), d = (b - a) / speed - skip, w = Math.max(0, t - from); s.buffer = buf; s.playbackRate.value = speed; g.gain.setValueAtTime(0, w); g.gain.linearRampToValueAtTime(v, w + 0.008); g.gain.setValueAtTime(v, Math.max(w + 0.009, w + d - 0.01)); g.gain.linearRampToValueAtTime(0, w + d); s.connect(g).connect(o.destination); s.start(w, a + skip * speed, d * speed); };
+  const put = async (m, t, a, b, v, speed = 1, low = false) => { if (!m || m.mute || !v || t >= to || t + (b - a) / speed <= from) return; const buf = await decode(m).catch(() => null); if (!buf) return;
+    const skip = Math.max(0, from - t), s = o.createBufferSource(), g = o.createGain(), d = (b - a) / speed - skip, w = Math.max(0, t - from); s.buffer = buf; s.playbackRate.value = speed; g.gain.setValueAtTime(0, w); g.gain.linearRampToValueAtTime(v, w + 0.008); g.gain.setValueAtTime(v, Math.max(w + 0.009, w + d - 0.01)); g.gain.linearRampToValueAtTime(0, w + d); let end = g; if (low) { end = o.createGain(); g.connect(end); let v0 = duck(from + w, p); end.gain.setValueAtTime(v0, w); for (let x = .1; x < d; x += .1) { const v1 = duck(from + w + x, p); v0 += (v1 - v0) * .5; end.gain.linearRampToValueAtTime(v0, w + x); } } s.connect(g); end.connect(o.destination); s.start(w, a + skip * speed, d * speed); };
   if (own) { const st = starts(p); for (const [i, c] of p.clips.entries()) { const m = media.get(c.m); if (m?.kind === "video") await put(m, st[i], c.in, c.out, c.vol, c.speed); } }
-  if (music) for (const a of p.audio) await put(media.get(a.m), a.at, a.in, a.out, a.vol);
+  if (music) for (const a of p.audio) if (bg || !(a.music || a.fx)) await put(media.get(a.m), a.at, a.in, a.out, a.vol, 1, a.music);
   return o.startRendering();
 }
 async function silences(b) {                    // stretches with nobody talking, from the measured sound
@@ -290,7 +338,7 @@ async function silences(b) {                    // stretches with nobody talking
   for (let i = 0; i <= e.length; i++) { const q = i < e.length && e[i] < th; if (q && a < 0) a = i; if (!q && a >= 0) { if (i - a > 27) out.push([a / 50 + (a ? .12 : 0), i / 50 - (i < e.length ? .12 : 0)]); a = -1; } } return out;
 }
 async function dropSilence() {
-  if (!need()) return; toast("نسمعو الصوت..."); const s = await silences(await mix(16000, 1)); if (!s.length) return toast("ما لقيناش سكوت طويل");
+  if (!need()) return; toast("نسمعو الصوت..."); const s = await silences(await mix(16000, 1, { bg: false })); if (!s.length) return toast("ما لقيناش سكوت طويل");
   const k = s.reduce((t, [a, b]) => t + b - a, 0); if (total() - k < 0.5) return toast("ما لقيناش كلام"); edit(() => s.reverse().forEach(([a, b]) => cutRange(a, b))); toast(`نحّينا ${s.length} سكتات، ${k.toFixed(1)} ثانية`);
 }
 
@@ -343,24 +391,26 @@ async function shot(t, w = 320) {               // one small picture of the time
 let liveOff = null;
 function live(o) { const L = $("live"); if (!o) { L.classList.add("hide"); L.querySelector("img").removeAttribute("src"); return; } L.classList.remove("hide"); if (o.t) $("liveT").textContent = o.t; if (o.p != null) $("liveB").style.width = Math.round(o.p * 100) + "%"; if (o.s != null) $("liveS").textContent = o.s; else if (o.t) $("liveS").textContent = ""; if (o.img) L.querySelector("img").src = o.img; if (o.cancel) liveOff = o.cancel; }
 $("liveX").onclick = () => liveOff?.();
-const TOOL = { upscale: "نزيدو الجودة", hands: "نحرّكو اليدين والفم", talk: "نخلّيو الوجه يحكي", lips: "نركّبو الفم على الصوت" };
-async function tool(kind, c, ok = false) {
+const TOOL = { move: "نحرّكو التصويرة بالكود", upscale: "نزيدو الجودة", hands: "نحرّكو اليدين والفم", talk: "نخلّيو الوجه يحكي", lips: "نركّبو الفم على الصوت" };
+async function tool(kind, c, ok = false, mv = "") {
   if (busy) return; if (P.jobs.some(j => j.clip === c.id)) return toast("المقطع هذا يخدم توّا");
   const m = media.get(c.m), s = starts()[P.clips.indexOf(c)]; let snd = null, to = s;
   if (kind !== "upscale") {
-    for (const a of P.audio) { const e = a.at + a.out - a.in; if (a.at < s + len(c) && e > s) to = Math.max(to, e); }
+    if (kind !== "move") {
+    for (const a of P.audio) { if (a.music || a.fx) continue; const e = a.at + a.out - a.in; if (a.at < s + len(c) && e > s) to = Math.max(to, e); }
     if (to - s < 0.5) return toast("زيد صوت تحت المقطع هذا قبل: «صوت» ولا «سجّل صوتك»");
-    if (localStorage.getItem("consent") !== "1") { openAi(); log("قبل ما نبداو", "الوجه هذا متاعك، ولا عندك إذن مولاه؟ التصويرة والصوت يمشيو لسرفارك."); const b = document.createElement("button"); b.className = "cta"; b.textContent = "إي، موافق"; b.onclick = () => { localStorage.setItem("consent", "1"); b.remove(); closeAi(); tool(kind, c); }; $("aiLog").append(b); return; }
+    }
+    if (localStorage.getItem("consent") !== "1") { openAi(); log("قبل ما نبداو", "الوجه هذا متاعك، ولا عندك إذن مولاه؟ التصويرة والصوت يمشيو لسرفارك."); const b = document.createElement("button"); b.className = "cta"; b.textContent = "إي، موافق"; b.onclick = () => { localStorage.setItem("consent", "1"); b.remove(); closeAi(); tool(kind, c, false, mv); }; $("aiLog").append(b); return; }
   }
   stop(); busy = true; live({ t: "نحضّرو المقطع", p: 0, cancel: () => { if (stopOut) stopOut.no = true; } });
   try {
     if (!(await S.ensureId())) throw new Error("سرفارك ما جاوبش. استنّى دقيقة وعاود.");
-    if (kind !== "upscale") { const b = await mix(16000, 1, { own: false, from: s, to: Math.min(to, s + 30) }); snd = encodeWav(b.getChannelData(0), 16000); }
+    if (kind !== "upscale" && kind !== "move") { const b = await mix(16000, 1, { own: false, bg: false, from: s, to: Math.min(to, s + 30) }); snd = encodeWav(b.getChannelData(0), 16000); }
     let src = m.blob; const whole = m.kind === "image" || (c.in < 0.05 && c.out > m.dur - 0.05 && m.dur <= 30 && m.blob.size < 38e6);
     if (!whole) { const k = Math.min(1, 1280 / Math.max(m.w, m.h)), W = even(m.w * k), H = even(m.h * k); src = await render(W, H, p => live({ p: p * .5 }), { ...blank(), clips: [{ ...c, out: Math.min(c.out, c.in + 30), speed: 1, look: "none", zoom: "none", trans: "none" }] }); }
     else if (m.kind === "image" && (!/jpe?g|png/.test(m.blob.type) || m.blob.size > 3e6)) { const k = Math.min(1, 2000 / Math.max(m.w, m.h)), x = document.createElement("canvas"); x.width = m.w * k; x.height = m.h * k; x.getContext("2d").drawImage(m.img, 0, 0, x.width, x.height); src = await new Promise(q => x.toBlob(q, "image/jpeg", .93)); }
     live({ t: "نبعثو لسرفارك" });
-    const id = await (kind === "upscale" ? S.startEnh(src, { size: "2k" }) : kind === "hands" ? S.startHands(src, snd) : kind === "talk" ? S.start(src, snd) : S.startSync(src, snd));
+    const id = await (kind === "upscale" ? S.startEnh(src, { size: "2k" }) : kind === "move" ? S.startMove(src, { move: mv, secs: clamp(len(c), 3, 15) }) : kind === "hands" ? S.startHands(src, snd) : kind === "talk" ? S.start(src, snd) : S.startSync(src, snd));
     P.jobs.push({ id, clip: c.id, kind, whole, at: Date.now() }); await tx("kv", "readwrite", q => q.put(JSON.parse(JSON.stringify(P)), "project")); lanes(); watch();
   } catch (e) { live(null); if (e.status === 428) localStorage.removeItem("consent"); toast(e.cancelled ? "بطّلنا" : e.message || String(e)); }
   finally { busy = false; }
@@ -389,8 +439,8 @@ async function swap(j, blob) {
 }
 
 // ------------------------------------------------------------------ the agents: they move, and each edit is done in view
-const WHO = { cut: "المخرج", move: "المخرج", length: "المخرج", ratio: "المخرج", zoom: "المصوّر", trans: "المصوّر", look: "الألوان", speed: "المخرج", volume: "الصوت", text: "الكاتب", tool: "المخرج" };
-const CHIPS = ["منتجو فيديو محترف", "نحّي السكوت", "اكتب الكلام على الفيديو", "خلّيه سريع ومشوّق", "ألوان سينما"];
+const WHO = { cut: "المخرج", move: "المخرج", length: "المخرج", ratio: "المخرج", zoom: "المصوّر", trans: "المصوّر", look: "الألوان", speed: "المخرج", volume: "الصوت", text: "الكاتب", tool: "المخرج", music: "الصوت", sfx: "الصوت", beat: "الصوت", sticker: "الكاتب" };
+const CHIPS = ["منتجو فيديو محترف", "نحّي السكوت", "اكتب الكلام على الفيديو", "خلّيه سريع ومشوّق", "ألوان سينما", "زيد موسيقى ومؤثرات", "زيد ملصقات تضحّك"];
 function openAi() { $("ai").classList.remove("hide"); if (!$("aiChips").children.length) $("aiChips").append(...CHIPS.map(t => { const b = document.createElement("button"); b.textContent = t; b.onclick = () => ask(t); return b; })); if (!$("aiLog").children.length) log("", "قلّهم شنوّة تحب، وهوما يخدمو قدّامك. تنجم ترجّع أي حاجة. تصاور صغار من الفيديو والصوت يمشيو لـ Gemini."); }
 const closeAi = () => $("ai").classList.add("hide");
 function log(who, t, me) { const p = document.createElement("p"); if (me) p.className = "me"; if (who) { const b = document.createElement("b"); b.textContent = who + ": "; p.append(b); } p.append(t); $("aiLog").append(p); while ($("aiLog").children.length > 60) $("aiLog").firstChild.remove(); p.scrollIntoView(); }
@@ -401,7 +451,7 @@ async function ask(text) {
   try {
     let r, d = total(), sil = [];
     try {
-      log("المخرج", "نتفرّجو ونسمعو..."); const b = await mix(16000, 1, { to: Math.min(d, 90) }); sil = await silences(b); let top = 0; for (const v of b.getChannelData(0)) top = Math.max(top, Math.abs(v));
+      log("المخرج", "نتفرّجو ونسمعو..."); const b = await mix(16000, 1, { bg: false, to: Math.min(d, 90) }); sil = await silences(b); let top = 0; for (const v of b.getChannelData(0)) top = Math.max(top, Math.abs(v));
       const n = clamp(Math.ceil(d / 1.5), 2, 16), ts = [...Array(n)].map((_, i) => +((i + .5) * d / n).toFixed(2)), pics = []; for (const t of ts) pics.push(await shot(t));
       if (!(await S.ensureId())) throw new Error("السرفار ما جاوبش"); r = await S.plan(text, describe(sil), pics, ts, top > 0.005 ? encodeWav(b.getChannelData(0), 16000) : null);
     } catch (e) { log("المخرج", `${e.message || e}. نخدمو بالقيّاس متاع التلفون برك.`); r = byHand(text, sil); }
@@ -409,23 +459,23 @@ async function ask(text) {
   } catch (e) { log("المخرج", "ما كمّلش: " + (e.message || e)); } finally { busy = false; $("cursor").classList.add("hide"); changed(); openAi(); }
 }
 const r2 = v => Math.round(v * 100) / 100;
-function describe(sil) { const st = starts(); return { dur: r2(total()), ratio: P.ratio, clips: P.clips.map((c, i) => ({ id: c.id, type: media.get(c.m).kind, start: r2(st[i]), len: r2(len(c)), look: c.look, zoom: c.zoom, trans: c.trans, speed: c.speed, vol: c.vol })), audio: P.audio.map(a => ({ id: a.id, name: media.get(a.m)?.name || "", start: r2(a.at), len: r2(a.out - a.in), vol: a.vol })), texts: P.texts.map(x => ({ t: r2(x.at), d: r2(x.d), text: x.text })), silences: sil.map(s => s.map(r2)) }; }
+function describe(sil) { const st = starts(); return { dur: r2(total()), ratio: P.ratio, clips: P.clips.map((c, i) => ({ id: c.id, type: media.get(c.m).kind, start: r2(st[i]), len: r2(len(c)), look: c.look, zoom: c.zoom, trans: c.trans, speed: c.speed, vol: c.vol })), audio: P.audio.map(a => ({ id: a.id, name: media.get(a.m)?.name || "", start: r2(a.at), len: r2(a.out - a.in), vol: a.vol, music: !!a.music })), stickers: P.over.filter(x => x.e).map(x => ({ t: r2(x.at), e: x.e })), texts: P.texts.map(x => ({ t: r2(x.at), d: r2(x.d), text: x.text })), silences: sil.map(s => s.map(r2)) }; }
 function byHand(text, sil) {                    // no Gemini: what the phone can decide from measures alone
   const pro = /محترف|سريع|مشوق|مشوّق|منتج/.test(text), ops = []; if (pro || /سكوت|سكات/.test(text)) sil.forEach(([a, b]) => total() - (b - a) > 0.5 && ops.push({ op: "cut", a, b, why: "سكوت" }));
-  if (pro) P.clips.forEach((c, i) => ops.push({ op: "zoom", clip: c.id, kind: i % 2 ? "out" : "in", why: "حركة خفيفة" })); if (pro || /ألوان|سينما|لون/.test(text)) ops.push({ op: "look", clip: "all", look: "cinema", why: "لون واحد" }); return { say: ops.length ? "عملنا اللي نجّمنا بلا Gemini." : "", ops };
+  if (pro) P.clips.forEach((c, i) => ops.push({ op: "zoom", clip: c.id, kind: i % 2 ? "out" : "in", why: "حركة خفيفة" })); if (pro || /ألوان|سينما|لون/.test(text)) ops.push({ op: "look", clip: "all", look: "cinema", why: "لون واحد" }); if (/موسيقى|موزيك|مزيك/.test(text)) ops.push({ op: "music", kind: "calm", why: "موسيقى هادية" }); return { say: ops.length ? "عملنا اللي نجّمنا بلا Gemini." : "", ops };
 }
 async function apply(ops) {
-  mark(); sel = null; panel = null; const rank = { ratio: 0, look: 1, zoom: 1, trans: 1, volume: 1, text: 2, cut: 3, length: 4, speed: 4, move: 5, tool: 6 };   // times are those of before the edits: cuts go last, from the end
+  mark(); sel = null; panel = null; const rank = { ratio: 0, look: 1, zoom: 1, trans: 1, volume: 1, text: 2, cut: 3, length: 4, speed: 4, move: 5, music: 6, beat: 7, tool: 8, sticker: 2, sfx: 2 };   // times are those of before the edits: cuts go last, from the end
   ops = [...ops].sort((a, b) => rank[a.op] - rank[b.op] || (a.op === "cut" ? b.a - a.a : (a.t || 0) - (b.t || 0))); const pace = clamp(9000 / ops.length, 160, 650), ask = [];
   let low = Infinity; closeAi();
   for (const o of ops) {
     const c = o.clip && P.clips.find(x => x.id === o.clip), who = WHO[o.op]; if (o.clip && o.clip !== "all" && !c) continue; let t = null, el = cv;
     if (o.op === "tool") { ask.push(o); continue; }
-    if (o.op === "cut") t = o.a; if (o.op === "text") t = o.t; if (c) t = starts()[P.clips.indexOf(c)] + 0.05; if (t != null) { seek(t); follow(); await wait(60); }
-    if (c) el = $("trMain").querySelector(`[data-id="${c.id}"]`) || cv; if (o.op === "volume") el = document.querySelector(`.ck[data-id="${o.id}"]`) || $("trAud"); if (o.op === "text") el = $("trText"); if (o.op === "cut") el = $("head"); if (o.op === "ratio") el = $("ratio");
+    if (o.op === "cut") t = o.a; if ("t" in o) t = o.t; if (c) t = starts()[P.clips.indexOf(c)] + 0.05; if (t != null) { seek(t); follow(); await wait(60); }
+    if (c) el = $("trMain").querySelector(`[data-id="${c.id}"]`) || cv; if (o.op === "volume") el = document.querySelector(`.ck[data-id="${o.id}"]`) || $("trAud"); if (o.op === "text") el = $("trText"); if (o.op === "sticker") el = $("trOver"); if (/music|sfx|beat/.test(o.op)) el = $("trAud"); if (o.op === "cut") el = $("head"); if (o.op === "ratio") el = $("ratio");
     if (el.classList?.contains("ck")) { const r = el.getBoundingClientRect(), k = { getBoundingClientRect: () => ({ left: Math.max(r.left, innerWidth / 2 - 10), width: 20, top: r.top, height: r.height }) }; await point(k, `${who}: ${o.why || ""}`); el.classList.add("flash"); } else await point(el, `${who}: ${o.why || ""}`);
     if (o.op === "cut") { const b = Math.min(o.b, low); if (b - o.a > 0.05 && total() - (b - o.a) > 0.3) { cutRange(o.a, b); low = o.a; } }
-    if (o.op === "text") P.texts.push({ id: uid(), text: o.text, at: o.t, d: o.d, pos: o.pos, style: o.style }); if (o.op === "zoom") c.zoom = o.kind; if (o.op === "trans") c.trans = o.kind; if (o.op === "ratio") P.ratio = o.r;
+    if (o.op === "text") P.texts.push({ id: uid(), text: o.text, at: o.t, d: o.d, pos: o.pos, style: o.style, anim: o.anim || "pop" }); if (o.op === "music") await putMusic(o.kind); if (o.op === "sfx") await putSfx(o.kind, o.t); if (o.op === "beat") onBeat(); if (o.op === "sticker") P.over.push({ id: uid(), e: o.e, at: o.t, d: o.d, x: o.x, y: o.y, s: .2, anim: o.anim }); if (o.op === "zoom") c.zoom = o.kind; if (o.op === "trans") c.trans = o.kind; if (o.op === "ratio") P.ratio = o.r;
     if (o.op === "look") (c ? [c] : P.clips).forEach(x => { x.look = o.look; }); if (o.op === "speed") c.speed = o.x; if (o.op === "length") c.out = c.in + o.d; if (o.op === "volume") { const f = find(o.id); if (f) f.x.vol = o.v; } if (o.op === "move") { P.clips.splice(P.clips.indexOf(c), 1); P.clips.splice(o.to, 0, c); }
     log(who, o.why || o.op); const [w, h] = RATIOS[P.ratio]; if (cv.width !== w / 2 || cv.height !== h / 2) { cv.width = w / 2; cv.height = h / 2; } lanes(); seek(T); await wait(pace);
   }
@@ -448,9 +498,9 @@ addEventListener("keydown", e => { if (/INPUT|TEXTAREA/.test(e.target.tagName)) 
 (async () => {
   try { const p = await tx("kv", "readonly", s => s.get("project")), recs = await tx("media", "readonly", s => s.getAll()) || [], used = new Set(p ? [...p.clips, ...p.over, ...p.audio].map(x => x.m) : []);
     for (const r of recs) if (used.has(r.id)) await load(r).catch(() => {}); else tx("media", "readwrite", s => s.delete(r.id));    // what no project uses is let go
-    if (p) { P = { ...blank(), ...p }; for (const k of ["clips", "over", "audio"]) P[k] = P[k].filter(x => media.has(x.m)); } } catch {}
+    if (p) { P = { ...blank(), ...p }; for (const k of ["clips", "over", "audio"]) P[k] = P[k].filter(x => x.e || media.has(x.m)); } } catch {}
   changed(); appDb.persist(); if (P.jobs.length) watch(); document.fonts?.ready.then(paint);
   const w = tg(); try { w?.ready(); w?.expand(); w?.disableVerticalSwipes?.(); w?.BackButton?.show(); w?.BackButton?.onClick(() => { location.href = "index.html"; }); } catch {}
   S.ensureId().then(ok => ok && S.check(20000)).catch(() => {});
 })();
-if (location.hostname === "localhost") window.__st = { get P() { return P; }, get T() { return T; }, seek, total, media, apply, cutRange, render, silences, mix };   // tests only
+if (location.hostname === "localhost") window.__st = { get P() { return P; }, get T() { return T; }, seek, total, media, apply, cutRange, render, silences, mix, duck, onBeat, template, putMusic, putSfx };   // tests only

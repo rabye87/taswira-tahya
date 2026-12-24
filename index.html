@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>تصويرة تحيا</title>
-<meta name="description" content="حوّل تصويرة لفيديو يحكي، يقلّد، ولا موديل 3D. يخدم على التلفون.">
+<meta name="description" content="حوّل تصويرة لفيديو يحكي ويتحرّك، ومنتجو. يخدم على التلفون.">
 <meta name="theme-color" content="#0b0b0d">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/favicon-64.png">
@@ -127,10 +127,9 @@
     <div class="card hidden" id="moveCard">
       <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-hand"/></svg> الحركة</p>
       <div class="mchips" id="moveChips"></div>
-      <input id="moveText" maxlength="200" aria-label="زيد تفاصيل على الحركة" placeholder="زيد تفاصيل (اختياري، بالإنجليزي خير)">
       <div class="seg" id="moveSec">
-        <button data-n="3"><b>3 ثواني</b><small>ياكل كوطة أقل</small></button>
-        <button data-n="5"><b>5 ثواني</b><small>حركة أطول</small></button>
+        <button data-n="3"><b>3 ثواني</b><small>تكمل أسرع</small></button>
+        <button data-n="6"><b>6 ثواني</b><small>حركة أطول</small></button>
       </div>
     </div>
 
@@ -240,7 +239,7 @@
   <div class="sheet" id="teamSheet"><div class="panel">
     <div class="grab"></div>
     <h2><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg> الفريق <button class="iconbtn x" data-close aria-label="سكّر"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></h2>
-    <p class="small muted">أربعة agents يخدمو على محرّك الإنتاج والمونتاج. قلّهم شنوّة يعملو ولا يزيدو: يتناقشو قدّامك، وما يتبدّل شي بلا «موافق» متاعك.</p>
+    <p class="small muted">أربعة agents يخدمو على محرّك الإنتاج والمونتاج. قلّهم شنوّة يعملو ولا يزيدو: يتناقشو قدّامك ويعملوه وحدهم. يستنّاوك كان في حاجة يلزمها كود جديد.</p>
     <div class="roster" id="tRoster"></div>
     <div class="tprog hidden" id="tProg"></div>
     <div class="tchips" id="tChips">
@@ -333,7 +332,7 @@
     </div>
     <details class="adv">
       <summary>إعدادات متقدّمة <span class="muted">ما يلزمكش تمسّها</span></summary>
-    <label class="field">
+    <label class="field hidden">
       <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-key"/></svg> مفتاح Hugging Face <span class="muted">يزيد الكوطة البلاش</span></p>
       <input id="tok" type="password" placeholder="hf_..." autocomplete="off" spellcheck="false">
       <p class="small muted">الموديلات الكبار ياكلو الكوطة البلاش بالفيسع. اعمل حساب بلاش في huggingface.co، ادخل Settings ← Access Tokens ← Create new token، اختار Fine-grained وعلّم Make calls to Inference Providers، وحطّو هوني. يتخزّن في تلفونك برك وما يتبعث كان لـ Hugging Face.</p>
@@ -352,7 +351,7 @@
       </ul>
     </div>
     <div class="pgpu" id="bot">
-      <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-cloud"/></svg> سرفارك: Rabyebot ومحرّك الفيديو <span class="muted">يبعثلك الفيديو في Telegram، ويعمل الفيديو كي يوفى الـ GPU البلاش</span></p>
+      <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-cloud"/></svg> سرفارك: Rabyebot ومحرّك الفيديو <span class="muted">يبعثلك الفيديو في Telegram، ويعمل الفيديو</span></p>
       <input id="botUrl" type="url" placeholder="https://...hf.space" autocomplete="off" spellcheck="false" dir="ltr">
       <label class="kv"><span>ابعثلي كل فيديو كي يكمل</span><input type="checkbox" id="botOn"></label>
       <label class="kv"><span>خفيف: الفيديو يتعمل الكل في سرفارك، والتلفون يرتاح</span><input type="checkbox" id="srvLight" checked></label>
@@ -360,7 +359,7 @@
       <p class="small" id="botState"></p>
       <p class="small muted">السيرفر الصغير اللي فيه مفتاح البوت، في حساب Hugging Face متاعك. المفتاح يقعد غادي برك، موش في التطبيق. الفيديو يمشي كان ليك انت، حتى 50 MB.</p>
     </div>
-    <div class="pgpu" id="pg">
+    <div class="pgpu hidden" id="pg">
       <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-phone"/></svg> GPU التلفون <span class="muted">الفيديو يتعمل على تلفونك، بلا كوطة</span></p>
       <p class="small" id="pgState">نثبّتو في تلفونك...</p>
       <div class="pgbar hidden" id="pgBar"><i></i></div>

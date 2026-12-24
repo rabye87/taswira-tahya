@@ -97,6 +97,15 @@ export async function startHands(photo, voice, { tg = false, caption = "", signa
   if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(r.status === 404 ? "سرفارك قديم: ابعث /update لـ Rabyebot" : WHY[r.status] || d.detail || "HTTP " + r.status), { status: r.status }); }
   return (await r.json()).id;
 }
+// 🎬 4.2: the photo makes a movement (move), or the movements of a body in a video. By code, no GPU
+export async function startMove(photo, { move = "", video = null, secs = 5, tg = false, caption = "", signal } = {}) {
+  const fd = new FormData();
+  fd.append("init_data", initData()); fd.append("tg", tg ? "1" : "0"); fd.append("caption", caption); fd.append("consent", consent()); fd.append("move", move); fd.append("secs", String(secs));
+  fd.append("photo", photo, "photo." + ((photo.type || "").split("/")[1] || "jpg")); if (video) fd.append("video", video, "video.mp4");
+  const r = await fetch(base() + "/move", { method: "POST", body: fd, signal });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(r.status === 404 ? "سرفارك قديم: ابعث /update لـ Rabyebot" : WHY[r.status] || d.detail || "HTTP " + r.status), { status: r.status }); }
+  return (await r.json()).id;
+}
 // 🎬 4.1 the studio's agents: the timeline (JSON), small pictures and the sound -> the edits to make
 export async function plan(ask, project, pics, times, sound, { signal } = {}) {
   const fd = new FormData();

@@ -1,4 +1,4 @@
-"""🏗️ The contractors: four agents that talk to each other and work on the bot, never without the owner's word.
+"""🏗️ The contractors: four agents that talk to each other and work on the bot by themselves; new code needs the owner's word.
 
   🧠 the open agent (open_agent.py: Qwen, an open model on this server)      reads words and numbers, proposes
   🤖 Gemini (with the GEMINI_API_KEY secret)                                 hears, looks at frames, reviews
@@ -12,7 +12,7 @@ They meet once a day (read what is new in lip sync on the web: arXiv papers and 
 summaries only; look at how the last videos went) and, 2.24, whenever he writes to them in the dialogue box (the app's
 🏗️ الفريق, the stages page of a video, or «/team ...» in the chat). Each turn of their talk is kept and shown live.
 
-Nothing changes without his word:
+4.2 (his word, 24 Dec): settings and video fixes are applied by the team itself (auto()); only new code waits for him:
   ⚙️ a setting proposal (mouth size, sharpness, timing: the engine's own knobs, one step, inside their limits) is
      applied to every face he has only when he answers «✅ موافق N».
   🎬 a video proposal (make that video again with a fix) starts only on «✅ موافق N».
@@ -331,7 +331,7 @@ better. Answer ONLY JSON: {{"agree":true|false,"proposals":[...],"say":"one shor
 Arabic script"}}"""
 CLOSE = """You are the director of the team. Below: the owner's words, what each agent said, and the proposals left after
 the measurer checked them. Write the owner ONE or TWO short sentences in Tunisian Arabic (Arabic script): what the team
-decided and that nothing changes until he says «✅ موافق». Answer ONLY JSON: {"say":"..."}"""
+decided. Settings and video fixes are applied by the team itself; only new code waits for his «✅ موافق». Answer ONLY JSON: {"say":"..."}"""
 
 
 HELLO = re.compile(r"^(مرحبا|مرحبتين|اهلا|أهلا|سلام|السلام|عسلامة|عالسلامة|صباح|مساء|بونجور|سلامات|ahla|hi|hello|salut|bonjour|"
@@ -351,7 +351,7 @@ def hello(text):
         return None
     return [("director", "أهلا بيك! هاني هنا مع الفريق، الأربعة حاضرين."),
             ("open", "قلّنا شنوّة نعملو: «حسّن فيديو»، «فيديو بصوت جديد»، «avatar»، ولا اسألنا «شنوّة طوّرتو؟»."),
-            ("measurer", "وأي فكرة نقترحوها ما تتطبّقش كان بـ «✅ موافق» متاعك.")]
+            ("measurer", "وأي فكرة تخدم نطبّقوها وحدنا ونقولولك. نستنّاوك كان في حاجة يلزمها كود جديد.")]
 
 
 def discuss(db, text, video=None, step=None, idle=None):
@@ -449,7 +449,7 @@ def discuss(db, text, video=None, step=None, idle=None):
                    + json.dumps(talk[-6:], ensure_ascii=False)[:900] + "\nProposals: "
                    + json.dumps(props, ensure_ascii=False)[:600], max_tokens=110))
         say("director" if DA.ready() or OA.ready() else "team",
-            (str(c.get("say", ""))[:300] if c else "") or ("هاذم اقتراحاتنا، ما يتطبّق شي بلا «✅ موافق»." if props
+            (str(c.get("say", ""))[:300] if c else "") or ("هاذم أفكارنا: اللي ما يلزمهاش كود نطبّقوها وحدنا." if props
                                                          else "ما لقيناش حاجة نبدّلوها توّا."))
         saved = _save_props(db, props, "talk", tid)
         _log_safe(db, "💬", f"حكيت مع الفريق: اقترحو {len(saved)}"
@@ -615,12 +615,15 @@ def message(talk, props, head="🏗️ المقاولين تلاقاو:"):
             lines.append(f"\n🎬 اقتراح {p['n']}: {label(p)}.\n{p['why']}")
         else:
             lines.append(f"\n🧱 اقتراح {p['n']}: {p['title']}\n{p['why']}\n{p['how']}")
-    if props:
-        lines.append("\nما يتطبّق حتى شي بلا كلمتك: «✅ موافق» ولا «❌ لا» مع النمرة.")
+    if any(p.get("state") == "auto" and p["kind"] == "setting" for p in props):
+        lines.append("\n⚡ طبّقناها وحدنا. ما عجبتكش؟ ابعث «❌ لا» مع النمرة.")
+    if any(p["kind"] == "build" and p.get("state") == "waiting" for p in props):
+        lines.append("\n🧱 هذي يلزمها كود جديد، تستنّى كلمتك: «✅ موافق» ولا «❌ لا» مع النمرة.")
     return "\n".join(lines)
 
 
 def keyboard(props):
+    props = [p for p in props if p.get("state") == "waiting"]
     if not props:
         return {"remove_keyboard": True}
     return {"keyboard": [[{"text": f"✅ موافق {p['n']}"}, {"text": f"❌ لا {p['n']}"}] for p in props],
@@ -636,12 +639,42 @@ def answer(db, text, on_video=None):
     return decide(db, int(m.group(2)), "موافق" in m.group(1), on_video)
 
 
-def decide(db, n, yes, on_video=None):
+def auto(db, props, on_video=None):
+    """4.2, his word (24 Dec): the team adds and changes by itself, without asking. Only new code waits for him. One
+    setting a day, so its effect can be measured (self_tune takes it back alone when the scores drop), and three videos
+    a day. «❌ لا N» takes a setting back. Returns the lines that say what was done."""
+    out = []
+    for p in props:
+        if p["kind"] not in ("setting", "video"):
+            continue
+        with _L:
+            day = [q for q in load(db)["proposals"].values() if q["state"] == "auto" and q["kind"] == p["kind"] and time.time() - q.get("answered", 0) < 86400]
+        r = "" if len(day) >= (1 if p["kind"] == "setting" else 3) else decide(db, p["n"], True, on_video, alone=True)
+        ok = r.startswith("✅")
+        with _L:
+            d = load(db)
+            q = d["proposals"][str(p["n"])]
+            q["state"] = "auto" if ok else "skip"
+            save(db, d)
+        p["state"] = q["state"]
+        if ok:
+            out.append(r.replace("✅ ", "⚡ ", 1))
+    return out
+
+
+def decide(db, n, yes, on_video=None, alone=False):
     with _L:
         d = load(db)
         p = d["proposals"].get(str(n))
         if not p:
             return f"ما لقيتش اقتراح نمرة {n}."
+        if p["state"] == "auto" and not yes and p["kind"] == "setting":      # he takes it back
+            p["state"] = "no"
+            save(db, d)
+            import self_tune
+            for fid in db.index():
+                self_tune.change(db, db.face(fid), p["key"], -p["direction"], f"رجّعت الاقتراح {n}", "team")
+            return f"↩️ رجّعنا {KNOBS[p['key']]} كيف ما كان قبل الاقتراح {n}."
         if p["state"] != "waiting":
             return f"الاقتراح {p['n']} تجاوب عليه قبل."
         p["state"], p["answered"] = ("yes" if yes else "no"), time.time()
@@ -652,7 +685,7 @@ def decide(db, n, yes, on_video=None):
         moved = 0
         for fid in db.index():
             face = db.face(fid)
-            if self_tune.change(db, face, p["key"], p["direction"], "اقتراح المقاولين " + str(p["n"]) + " وافقت عليه", "team"):
+            if self_tune.change(db, face, p["key"], p["direction"], "اقتراح المقاولين " + str(p["n"]) + (" طبّقوه وحدهم" if alone else " وافقت عليه"), "team"):
                 moved += 1
         reply = f"✅ طبّقت الاقتراح {p['n']}: {KNOBS[p['key']]} {'أكثر' if p['direction'] > 0 else 'أقل'} على {moved} وجه. يتكتب في سجل التبديلات."
     elif yes and p["kind"] == "video":
@@ -678,7 +711,7 @@ def _ago(t):
     return "توّا" if m < 2 else f"قبل {m} دقيقة" if m < 60 else f"قبل {m // 60} ساعة" if m < 48 * 60 else f"قبل {m // 1440} يوم"
 
 
-STATES = {"waiting": "⏳ يستنّى كلمتك", "yes": "✅ وافقت", "no": "❌ رفضت"}
+STATES = {"waiting": "⏳ يستنّى كلمتك", "yes": "✅ وافقت", "no": "❌ رفضت", "skip": "⏭️ موش توّا", "auto": "⚡ طبّقوه وحدهم"}
 
 
 def workshop(db):

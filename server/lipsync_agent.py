@@ -1214,6 +1214,8 @@ def refine(jid, parent_tmp, acts, out, tmp, progress=None, note=None, cpu_qualit
     st.set("said", "💬 قلتلي", said or "—", state="done")
     st.set("plan", "🤖 الـ agent فهم وقرّر", describe(acts), state="done")
     show_changes(st, tell, learned)
+    if not gpu.available():                    # 4.2: no GPU: what asked for it is drawn by the CPU engine
+        acts = [{"do": "cpu"} if a["do"] == "gpu" or (a["do"] == "redo" and engine == "gpu") else a for a in acts]
     for a in acts:
         if a["do"] == "gpu" or (a["do"] in ("redo", "shift") and engine == "cpu" and gpu.available()) \
                 or (a["do"] == "redo" and engine == "code" and gpu.available()):
