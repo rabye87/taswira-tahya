@@ -438,7 +438,8 @@ def _write(name: str, rows: list) -> Path:
     p, about = OUT / name, []
     with zipfile.ZipFile(p, "w", zipfile.ZIP_STORED) as z:
         for i, (x, ext, b) in enumerate(rows, 1):
-            n = f"{i:03d} {re.sub(r'[^\w؀-ۿ -]+', ' ', x['name']).strip()[:40]}.{ext}"
+            clean = re.sub(r"[^\w؀-ۿ -]+", " ", x["name"]).strip()[:40]      # outside the f-string: Python 3.10 and 3.11 refuse it inside
+            n = f"{i:03d} {clean}.{ext}"
             z.writestr(n, b)
             about.append({**x, "file": n})
         z.writestr("library.json", json.dumps({"taswira": 1, "items": about}, ensure_ascii=False))
