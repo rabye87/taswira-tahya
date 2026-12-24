@@ -1,12 +1,12 @@
 {
- "commit": "1f898bfd98463ffde005c34bf2993f36274b5bab",
+ "commit": "683b311565d30a716ee35027165d616ec079937f",
  "files": {
-  "motion/engine.py": "90c16189d531c5371ed4d04a60d3b9a638bb2ed4304997efd5341db1c948dea6",
-  "motion/learn.py": "a7c3de19d373820ba12fd7af0b2642a725a43a2434ee60e2f7c9d044e1ba0c7b",
+  "motion/engine.py": "b88009dc11406cb6ca53035c508e6277be0b960efe0d83825f0490c4f98b886f",
+  "motion/learn.py": "8b530b2f3aef9d1172eaedfa50bf725526560df02ca21f464433aff123310d54",
   "server/Cairo-Bold.ttf": "cad8564334938a5867e2b8200e9b882067811bc09e26314f2d3aa95ccfe54015",
   "server/OPENVOICE_LICENSE.txt": "bb3541f421e6273d3a3e3dd5bdba2bd3b79a3c2eadca65cde9c62c2467903ac0",
   "server/agents_team.py": "dce5ffb05e5a6d17378d9a132d3f45745d7de94591cbd1503fed83cc8d7ba03d",
-  "server/bot_sender.py": "ede3f3472176b7d27e95f4e9584d42261270238d7b7a1252e125f414af23c7de",
+  "server/bot_sender.py": "5fce7bb19f0540c44365ff1cc62280d56cb156c8f65d78ffd0478bf091089a45",
   "server/brain_report.py": "c4e5e523e2c8a354f70b40eca0c6f45e1c576fd485ccc682e57516b94dc17744",
   "server/captions.py": "db2c5a2a2b96fe6178ee8c00e32729a2a0c98f25d0c24139aee1ab4b5f26be95",
   "server/coach.py": "d45f8f5ff9eb5528a658d4fcab47ea2fbbfac6e146c53d3e9588e593421783a9",
@@ -37,9 +37,10 @@
   "server/ov_modules.py": "a74d78bf5fa69470d43e069e4a85f7fa7a7c52b6e9ab3905a57b4427e352054b",
   "server/ov_transforms.py": "5b34769dfb6e3a3f49a1163ce8d9aad93a29f8fed68b88b2905b10ccc4157c20",
   "server/self_tune.py": "95410fb174c5aa6e6a76004d67010ef8b778654797e08ea3bbae1dea058025cd",
+  "server/studio.py": "266d9bdb895284ae1a211dfc1f7bec618a6bb5234a9842b9e021c5004551df03",
   "server/vault.py": "1ed81e5630e913bc5d49895974598f2790d303ea72617875dc7b5b1e118492d8",
   "server/voice.py": "d30dcefc62fdc3536a81ba07d5697290e0b015f0c6e90d9eeda7a8df46c9377f",
-  "server/watch.html": "08361f2e0a49fcb4b20d5f52fdfb738f965ce3f9a1a7c1c03f3af5ea44ce3ba1",
+  "server/watch.html": "257aed461dd7855be8291947d827772644c9e9c4cecc4a2a6b4eb0d50bc9bb63",
   "server/watch_learn.py": "f009d594a05c137d93946a65e34bcfa78157195ec63b3b219eed1c8ea129af74"
  }
 }
