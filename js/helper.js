@@ -36,7 +36,8 @@ export function start(app) {
   async function ask(text, voice) {
     text = (text || "").trim(); if (busy || (!text && !voice)) return; ag.open(); const mine = ag.log("", text || "🎙️ ...", true); if (text.length > 170 || text.split("\n").filter(l => l.trim().length > 3).length > 3) { ag.log("", "هذا برومت كامل: نحلّو الاستوديو ونخدموه غادي."); return app.studio("none", text); }
     { const q = text && Mem.about(text); if (q && q.what !== "done") { if (q.what === "card") return Mem.card(ag); if (q.what === "clear") return Mem.wipe(ag); const l = Mem.forget(q.of); return ag.log("", l.length ? `نسيت: ${l.map(f => `«${f.t}»`).join("، ")}.` : "هذي ما كنتش حافظها."); }
-      const w = text && Mem.wish(text), f = w && Mem.add(w.fact); if (f) { ag.keep(text); Mem.saved(ag, f); ag.keep(`حفظتها: ${f.t}`, true); return; } }
+      if (text && /قل[ّ]?د.{0,8}(?:ال)?(?:فيديو|فيدو|إشهار)|هندسة عكسية|أ?فلام جاهزة/.test(text) && !/حرك/.test(text)) { location.href = "studio.html#" + (/جاهزة/.test(text) ? "films" : "copy"); return; }
+    const w = text && Mem.wish(text), f = w && Mem.add(w.fact); if (f) { ag.keep(text); Mem.saved(ag, f); ag.keep(`حفظتها: ${f.t}`, true); return; } }
     let r = text && order(text);
     if (!r) {
       busy = true; ag.wait(true);
