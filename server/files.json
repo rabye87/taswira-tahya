@@ -1,5 +1,5 @@
 {
- "commit": "c03eec99a4cae1cc839ada8ff6ef56b863f60dcb",
+ "commit": "c5f7bf09a4da41b219dc9e330e4e9e7a27bf51c8",
  "files": {
   "motion/engine.py": "f5c73a3a7aa41450a5baceede746eac7d50377b4df3a028837f1c6b113bab2b9",
   "motion/learn.py": "7aeab8b729304daa6aa0cc0a3387bda475d6a283c2718ab5957d5dc18e9b3fdf",
@@ -7,7 +7,7 @@
   "server/Cairo-Bold.ttf": "cad8564334938a5867e2b8200e9b882067811bc09e26314f2d3aa95ccfe54015",
   "server/OPENVOICE_LICENSE.txt": "bb3541f421e6273d3a3e3dd5bdba2bd3b79a3c2eadca65cde9c62c2467903ac0",
   "server/agents_team.py": "7dc9d8372efa96f5e186df6f907caaf04a215c313770fd5c79587521b7fe49e5",
-  "server/bot_sender.py": "eb8c2eb7d615a6064e6deca6ae361a7bc1c7ab7370d85d4b2461880d948eadb1",
+  "server/bot_sender.py": "deb2e0c2202ecdd94683835fd27fd35511e858d9bc759280b051da6c70d94fe4",
   "server/brain_report.py": "c4e5e523e2c8a354f70b40eca0c6f45e1c576fd485ccc682e57516b94dc17744",
   "server/captions.py": "2396a10087b72f99b0500dc93058df78a5a750e0490ed2d5ae9a36b4e197b984",
   "server/coach.py": "d45f8f5ff9eb5528a658d4fcab47ea2fbbfac6e146c53d3e9588e593421783a9",
@@ -17,7 +17,7 @@
   "server/enhance.py": "25991f9b163701bcfd40cd4e34b8036b59e34d4a1dfaa46609807f9538610903",
   "server/finder.py": "7d5a3f57980925029f8eaa62f11eb6119294878782cba145dc0414b2697ea0d9",
   "server/gpu_draw.py": "aba0b7e01b653569d832eab6377418f3c13a85d0a6b2614841d57546f0bafa22",
-  "server/helper.py": "26bfcda8cdd8d951ae822fb5876500a72c7435746805f04f87a8030ecaa61765",
+  "server/helper.py": "857da26edf152a974c50f7ebbafe82e710deec0c03a972d4fcedcdfa1d49359b",
   "server/latentsync_remote.py": "465e9a515208278db8f50d29d23633aaf91c916d5789d44a68b366651383dcc7",
   "server/light.py": "cc587bb5e2f1cca6491679c0963dccb50692799fa6b4dd310a49d5cd607d9843",
   "server/lipsync.py": "0bae022db77734555a545fb58825a8c39840f08e37a3d3fbed02aceb8227a35e",
@@ -44,7 +44,7 @@
   "server/reader.py": "8dcc65c9ec9b119225d802a9b234ccf8f8420f09361ffc5feb3cb45cbabc68f6",
   "server/self_tune.py": "95410fb174c5aa6e6a76004d67010ef8b778654797e08ea3bbae1dea058025cd",
   "server/shelf.py": "ba82b2b48708ae2e4940a218f096ddf969c152e0acfb1e8a10a3a0321473043d",
-  "server/studio.py": "d0ccd07eb2e069656e8dd1152d6f90ccca1c4ce0963da41582994cdfc3cea39b",
+  "server/studio.py": "a0d455eb0da17a5c9d6f4d98e82e6f4d84acb000eeabb1208db4ab355aa9de49",
   "server/vault.py": "1ed81e5630e913bc5d49895974598f2790d303ea72617875dc7b5b1e118492d8",
   "server/voice.py": "d30dcefc62fdc3536a81ba07d5697290e0b015f0c6e90d9eeda7a8df46c9377f",
   "server/watch.html": "29ca38625343b44820d189f60b8c1e051cf8b34d2a0e54962916647d31d6a9df",
