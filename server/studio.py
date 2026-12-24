@@ -68,6 +68,8 @@ Do what is asked, no more than needed; for an open request ("make it professiona
 dead time, light punch-ins, one consistent look, few transitions, captions only of words really said (exact words, same language,
 Arabic script for Tunisian), a short title only if it helps. Never invent facts or words.
 All times are seconds on the timeline AS IT IS NOW, before any of your edits. Clip ids and audio ids come from the project.
+If the project has "memory", it is what this person told you to remember: follow it unless they ask otherwise now; "focus" = what was touched last («ها», «هاذي» mean it), "done" = the last orders.
+Things on the picture at the same moment get different places, the texts of one video share one style and colour, and a sound never covers the speech.
 Answer JSON: {{"say": "one or two short sentences in Tunisian Arabic (Arabic letters): what you did", "ops": [at most 60 of:
 {ops}], each with "why": 3 to 8 words in Tunisian Arabic}}"""
 

@@ -2,7 +2,7 @@
 // or spoken; the page gives what to do with it. The same one on the home page and in the studio.
 const I = { face: "M12 4c5 0 9 3.100 9 7.200s-4 7.200-9 7.200c-.9 0-1.800-.1-2.600-.3L5 20.500l.7-3.600C4 15.600 3 13.500 3 11.200 3 7.100 7 4 12 4ZM9.200 10.300v1.700M14.800 10.300v1.700", x: "M6 6l12 12M18 6 6 18", mic: "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3M5 11a7 7 0 0 0 14 0M12 18v3", send: "M20 4 4 11l6 2.500M20 4l-7 16-3-6.500M20 4 10 13.500", stop: "M8 8h8v8H8z", add: "M12 5v14M5 12h14" };
 const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`, $ = id => document.getElementById(id);
-const past = (() => { try { return JSON.parse(sessionStorage.getItem("ag_talk") || "[]"); } catch { return []; } })();
+import { keep, talk, wake } from "./memory.js";
 
 export function popup({ title, hello, hint, chips = [], onSay, onOpen, onClose, onFiles, host = document.body }) {
   host.insertAdjacentHTML("beforeend", `<button id="agFab" aria-label="كلّم الـ agent" aria-expanded="false">${svg(I.face)}<i></i></button>`);
@@ -11,15 +11,15 @@ export function popup({ title, hello, hint, chips = [], onSay, onOpen, onClose, 
   const box = $("ai"), L = $("aiLog"), fab = $("agFab"), say = $("aiSay"), on = () => !box.classList.contains("hide");
   let ticks = 0; const end = () => { L.scrollTop = L.scrollHeight; };
   const me = {
-    get isOpen() { return on(); }, get talk() { return past.slice(-8); },
-    open() { if (on()) return; box.classList.remove("hide", "mini"); fab.classList.add("on"); fab.setAttribute("aria-expanded", "true"); me.dot(false); if (!L.children.length) { me.log("", hello); for (const m of past.slice(-4)) me.log("", m.t, !m.a); } end(); onOpen?.(); },
+    get isOpen() { return on(); }, get talk() { return talk(16).map(({ a, t }) => ({ a, t })); },
+    open() { if (on()) return; box.classList.remove("hide", "mini"); fab.classList.add("on"); fab.setAttribute("aria-expanded", "true"); me.dot(false); if (!L.children.length) { me.log("", hello); const l = talk(4); if (l.length) { if (Date.now() - (l.at(-1).at || Date.now()) > 18e5) me.log("", "نتفكّر وين وقفنا:").className = "by"; for (const m of l) me.log("", m.t, !m.a); } } end(); onOpen?.(); },
     close() { if (!on()) return; box.classList.add("hide"); box.classList.remove("mini"); fab.classList.remove("on"); fab.setAttribute("aria-expanded", "false"); say.blur(); onClose?.(); },
     mini(v) { box.classList.toggle("mini", v); end(); },           // one line only, so the work behind it is seen
     dot(v) { fab.classList.toggle("new", v); },
     sub(t) { $("aiSub").textContent = t; },
     log(who, t, mine) { const p = document.createElement("p"); if (mine) p.className = "me"; else if (who) p.className = "did"; if (who) { const b = document.createElement("b"); b.textContent = who + ": "; p.append(b); } p.append(t); L.append(p); while (L.children.length > 60) L.firstChild.remove(); end(); return p; },
     put(el) { L.append(el); end(); },
-    keep(t, a) { if (t) { past.push({ a: a ? 1 : 0, t: String(t).slice(0, 300) }); past.splice(0, past.length - 12); try { sessionStorage.setItem("ag_talk", JSON.stringify(past)); } catch {} } },
+    keep,
     // 5.4 the seconds are counted, and a long wait can be stopped (stop); step(text) says what is being done
     wait(v, stop) { clearInterval(ticks); box.querySelector(".dots")?.remove(); if (v) { const d = document.createElement("p"), t0 = Date.now(), s = document.createElement("span"); d.className = "dots"; d.setAttribute("aria-label", "يخمّم"); d.innerHTML = "<i></i><i></i><i></i>"; d.append(s); L.append(d); end();
       ticks = setInterval(() => { const n = Math.round((Date.now() - t0) / 1000); if (n < 2) return; s.textContent = `${d.dataset.t || ""} ${n} ث`; if (stop && !d.querySelector("button")) { const b = document.createElement("button"); b.type = "button"; b.textContent = "بطّل"; b.onclick = () => { b.remove(); stop(); }; d.append(b); end(); } }, 500); } fab.classList.toggle("busy", !!v); },
@@ -28,7 +28,7 @@ export function popup({ title, hello, hint, chips = [], onSay, onOpen, onClose, 
     chips(list) { $("aiChips").replaceChildren(...list.map(c => { const [n, f] = Array.isArray(c) ? c : [c, null], b = document.createElement("button"); b.type = "button"; b.textContent = n; b.onclick = () => f ? f() : onSay(n); return b; })); },
     fab,
   };
-  fab.onclick = () => on() ? me.close() : me.open(); $("aiX").onclick = () => me.close(); me.chips(chips);
+  setTimeout(wake, 1500); fab.onclick = () => on() ? me.close() : me.open(); $("aiX").onclick = () => me.close(); me.chips(chips);
   $("aiForm").onsubmit = e => { e.preventDefault(); if (rec) return rec.stop(); const t = say.value.trim(); if (!t) return; say.value = ""; tall(); box.classList.remove("typed"); say.blur(); onSay(t); };
   // a long brief has room: the field grows with it. One line: the keyboard's button sends; several lines: it goes to the next line
   const tall = () => { say.style.height = ""; if (say.value) say.style.height = Math.min(say.scrollHeight + 2, innerHeight * .3) + "px"; };

@@ -2845,7 +2845,7 @@ async def agent_now(request: Request, init_data: str = Form(...), place: str = F
     try:
         return await run_in_threadpool(helper.answer, lambda parts, n: crew.ask(parts, n, good=helper.good), "studio" if place == "studio" else "home",
                                        text, st, hs if isinstance(hs, list) else [], snd, is_owner(uid),
-                                       lambda parts, n, same, odd, heavy: crew.sure(parts, n, good=helper.good, same=same, odd=odd, heavy=heavy))
+                                       lambda parts, n, same, odd, heavy, soon: crew.sure(parts, n, good=helper.good, same=same, odd=odd, heavy=heavy, soon=soon))
     except RuntimeError:
         raise HTTPException(502, "Gemini did not answer")
 

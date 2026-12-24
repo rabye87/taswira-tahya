@@ -11,6 +11,13 @@
 | ⚡ يحكي خفيف | تصويرة + صوت ← الفم والعينين والراس يتحرّكو مع الصوت | **التلفون، بلا إنترنت** |
 | 👄 يحكي فيديو | فيديو + صوت ← lip-sync | سرفارك |
 
+## 🧠 ذاكرة، فهم وتنسيق (5.5)
+- **يتفكّر الكلام:** المحادثة تقعد كي تسكّر التطبيق وتعاود تحلّو. «شنوّة عملت؟» يوريك آخر اللي طلبتو.
+- **يحفظ شنوّة تحب:** «ديما الكتابة صفرا»، «ما تزيدش موسيقى أبدا»، «اسمي ...». يطبّقهم وحدو في كل فيديو، إلا كان قلت حاجة أخرى في الطلب. «شنوّة تتفكّر؟» يوريهملك، و ✕ ينحّي وحدة. «انسى كل شي» ينحّيهم الكل. محفوظين في التلفون وفي Telegram متاعك، ويمشيو مع الطلب لـ Gemini كي يلزمو AI.
+- **يفهم على شنوّة تحكي:** بعد «اكتب مرحبا» قول «كبّرها»، «حطها لفوق»، «لا، حمرا»، «أكثر»، «نحّيها»، «كيف قبل». وكي يسألك، جاوبو بالكتابة: «إي»، «لا»، «الثانية».
+- **برشا حاجات في طلب واحد:** كل وحدة وحدها، وقايمة تقول شنوّة تعمل وشنوّة لا. الطلب الطويل ولا المربوط بكلام قبل يستنّى الموديل الأقوى شويّة.
+- **تنسيق:** اللي يتزاد ما يجيش فوق حاجة أخرى، والكتابات بنفس الشكل. «نظّم المونتاج» يرتّب كل شي.
+
 ## 🎨 يولّد تصاور، يتعلّم الموشن، ويراجع بالرسمي (5.4)
 - **تصاور جديدة:** «ولّد تصويرة قطوس لابس شاشية». السرفار يرسمها بالـ CPU متاعو، بلاش وبلا GPU. تجي مقطع، ولا فوق الفيديو، ولا ورا الشخص، و«وحدة أخرى» يعاود. («زيد تصويرة» تلوّج على تصويرة حقيقية مجانية.) أول مرّة السرفار ينزّل الرسّام (1 جيغا). ما يرسمش عرا، ولا ناس معروفين، ولا وثائق مزوّرة.
 - **يتعلّم الموشن من النات:** «تعلّم موشن» يقرا مكتبات مفتوحة بالرخصة متاعها، ياخو منها أرقام الحركة برك، يقلّك شنوّة تعلّم ومنين، ويوريك كل حركة تتحرّك. «طبّق» على اللي تعجبك. مرّة في النهار يتعلّم وحدو. تلقاهم في «دخلة وخرجة».
@@ -105,6 +112,8 @@ Telegram ما يخلّيش الصفحات تحفظ فيديو مصنوع على 
 ## English
 
 Sound library: free CC0 recordings that stay where they were published, read from fixed revisions: `Robj1925/free-sfx-library` (GitHub) and the CC0-licensed clips of FSD50K (E. Fonseca et al., Freesound; `Fhrozen/FSD50k` on Hugging Face). `library/build.py` and `library/build_more.py` write the indexes; `server/shelf.py` grows it (FSD50K's other CC0 clips, public-domain audio of Wikimedia Commons) and packs it for Telegram.
+
+Memory and coordination: `js/memory.js` (the talk and the lasting wishes, in localStorage and Telegram CloudStorage), `js/follow.js` (orders about what was just touched), `js/arrange.js` (free places on the picture, one style).
 
 Pictures from words (`server/draw.py`): LCM Dreamshaper v7 (MIT; `SimianLuo/LCM_Dreamshaper_v7`, Intel's int8 OpenVINO copy at a pinned commit) on OpenVINO (Apache-2.0), checked by `Falconsai/nsfw_image_detection` (Apache-2.0, ONNX copy at a pinned commit). It runs in its own process on the CPU and gives its memory back when it rests.
 

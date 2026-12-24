@@ -2,6 +2,7 @@
 // Plain orders are understood here on the phone; the rest goes to the quick agents of the server (server/helper.py).
 import { popup } from "./chat.js";
 import { plain } from "./library.js";
+import * as Mem from "./memory.js";
 
 const MOVE_W = [["dance", /رقص|شطح/], ["clap", /صفق|تصفيق/], ["wave", /سلم|يوشر|باي/], ["gest", /يشرح/], ["near", /قرب|زوم/], ["far", /بعد الكاميرا|تبعد/], ["side", /جنب/], ["turn", /يدور|راسو/]];
 // words -> { say, do }. loose: nobody to ask, so any sign will do; else only short and plain orders
@@ -34,10 +35,12 @@ export function start(app) {
   let busy = false, want = null, row = null;
   async function ask(text, voice) {
     text = (text || "").trim(); if (busy || (!text && !voice)) return; ag.open(); const mine = ag.log("", text || "🎙️ ...", true); if (text.length > 170 || text.split("\n").filter(l => l.trim().length > 3).length > 3) { ag.log("", "هذا برومت كامل: نحلّو الاستوديو ونخدموه غادي."); return app.studio("none", text); }
+    { const q = text && Mem.about(text); if (q && q.what !== "done") { if (q.what === "card") return Mem.card(ag); if (q.what === "clear") return Mem.wipe(ag); const l = Mem.forget(q.of); return ag.log("", l.length ? `نسيت: ${l.map(f => `«${f.t}»`).join("، ")}.` : "هذي ما كنتش حافظها."); }
+      const w = text && Mem.wish(text), f = w && Mem.add(w.fact); if (f) { ag.keep(text); Mem.saved(ag, f); ag.keep(`حفظتها: ${f.t}`, true); return; } }
     let r = text && order(text);
     if (!r) {
       busy = true; ag.wait(true);
-      try { const S = await app.server(); r = await S.agent("home", text, await app.state(), ag.talk, voice); }
+      try { const S = await app.server(); r = await S.agent("home", text, { ...await app.state(), v: 55, memory: Mem.told() }, ag.talk, voice); if (r.remember) { const f = Mem.add(r.remember); if (f) setTimeout(() => Mem.saved(ag, f), 50); } }
       catch (e) { app.err(e); r = text && order(text, true); r = r ? { ...r } : { say: `${navigator.onLine ? e.message && !/fetch|abort|timed/i.test(e.message) ? e.message : "السرفار ما جاوبش توّا" : "ما ثماش كونكسيون"}. قلّي بكلام قصير، مثلاً: «خلّيها ترقص»، «صفّي 2K»، «منتجلي آخر فيديو».`, do: [] }; }
       busy = false; ag.wait(false); if (r.heard) mine.textContent = text = r.heard;
     }
