@@ -15,9 +15,10 @@ ZOOMS = ("none", "in", "out")
 TRANS = ("none", "fade", "white", "zoom", "blur", "shake")
 MUSIC = ("calm", "hype", "trap", "cinema", "darb")
 SFX = ("whoosh", "pop", "ding", "boom", "click", "rise")
-ANIM = ("pop", "words", "type", "none")
+ANIM = ("pop", "words", "type", "none", "one")
 MOVE = ("bounce", "shake", "pulse", "none")
-STYLES = ("bold", "gold", "box", "neon")
+STYLES = ("bold", "gold", "box", "neon", "clean")
+LANGS = ("", "tn", "ar", "fr", "en", "it", "de", "es", "tr")
 POS = ("top", "mid", "low")
 RATIOS = ("9:16", "1:1", "16:9", "4:5")
 TOOLS = ("upscale", "hands", "talk", "lips", "move")
@@ -48,6 +49,10 @@ OPS_44 = """
 | {"op":"drop","id":"id of a clip, text, sticker, photo, effect or sound"} takes away just that one | {"op":"set","id":"id of a text, sticker, photo, effect or sound","t":s,"d":s,"text":"...",
 "pos":"top|mid|low","style":"bold|gold|box|neon","size":0.5-2 for a text or 0.1-1 of the width for a sticker or photo,"s":0.1-1 strength of an effect} changes what is already there: only
 the fields to change | {"op":"adjust","clip":id or "all","b":0.5-1.5,"c":0.5-1.5,"s":0.5-1.5} light, contrast, colour strength (1 = as now)"""
+OPS_46 = """
+| {"op":"captions","to":"" or "tn|ar|fr|en|it|de|es|tr"} writes everything that is said, word by word at its exact time (another agent hears it; to = translated into that
+language, "" = as it is said). Always use this one for captions, subtitles or a translation of the speech, never "text", and nobody has to listen first. "text" is only for a title or
+words the person gave. Also style "clean" and anim "one" (one big word at a time). The captions already there are the texts with cap: a style, pos, size or anim set on one is set on all"""
 PROMPT = """You are a team of professional video editors (director, sound, writer, colour) working inside a phone editor like CapCut.
 You see pictures of the timeline in order (their times: {times}) and hear its sound. The project as JSON:
 {project}
@@ -61,7 +66,7 @@ Answer JSON: {{"say": "one or two short sentences in Tunisian Arabic (Arabic let
 
 
 def ops_for(project) -> str:
-    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "")        # an older page doesn't know them
+    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "")        # an older page doesn't know them
 
 
 def _n(v, lo, hi):
@@ -75,6 +80,10 @@ def clean(ops, project) -> list:
     sounds = {a["id"] for a in project.get("audio", [])}
     things = sounds | {x["id"] for k in ("texts", "stickers", "effects", "photos") for x in project.get(k) or [] if isinstance(x, dict) and isinstance(x.get("id"), str)}
     dur, out = project["dur"], []
+    if project.get("v", 0) >= 46 and isinstance(ops, list):       # captions written by ear have the wrong words and times: they are heard properly instead
+        mine = [o for o in ops if isinstance(o, dict) and o.get("op") == "text" and o.get("anim") == "words"]
+        if len(mine) > 1:
+            ops = [o for o in ops if not any(o is q for q in mine)] + [{"op": "captions", "to": "", "why": "الكلام في وقتو"}]
     for o in ops if isinstance(ops, list) else []:
         try:
             k = o["op"]
@@ -85,7 +94,7 @@ def clean(ops, project) -> list:
             elif k == "text":
                 t = _n(o["t"], 0, max(0, dur - 0.2))
                 r = {"t": t, "d": _n(o["d"], 0.3, max(0.3, dur - t)), "text": re.sub(r"\s+", " ", str(o["text"])).strip()[:120],
-                     "pos": o.get("pos") if o.get("pos") in POS else "low", "style": o.get("style") if o.get("style") in STYLES else "bold", "anim": o.get("anim") if o.get("anim") in ANIM else "pop"}
+                     "pos": "low" if o.get("anim") == "words" and o.get("pos") == "mid" else o.get("pos") if o.get("pos") in POS else "low", "style": o.get("style") if o.get("style") in STYLES else "bold", "anim": o.get("anim") if o.get("anim") in ANIM else "pop"}
                 if not r["text"]:
                     continue
             elif k == "volume":
@@ -98,6 +107,10 @@ def clean(ops, project) -> list:
                 r = {"kind": o["kind"]}
             elif k == "beat":
                 r = {}
+            elif k == "captions":
+                if project.get("v", 0) < 46 or any(x["op"] == "captions" for x in out):
+                    continue
+                r = {"to": o.get("to") if o.get("to") in LANGS else ""}
             elif k == "fx":
                 if o["kind"] not in FX:
                     continue
@@ -208,7 +221,7 @@ def allowed(uid, owner: bool, most: int = 200, guests: int = 8) -> bool:
     return True
 
 
-EARS, EYES = ("cut", "text", "sfx", "volume", "music", "beat", "find", "remove", "drop", "set"), ("adjust", "zoom", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio")
+EARS, EYES = ("cut", "text", "captions", "sfx", "volume", "music", "beat", "find", "remove", "drop", "set"), ("adjust", "zoom", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio")
 
 
 def half(gem, who: str, project: dict, ask: str, pics: list, times: list, sound: bytes) -> dict:

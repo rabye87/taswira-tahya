@@ -115,6 +115,14 @@ export async function plan(ask, project, pics, times, sound, { signal, who = "" 
   if (!r.ok) throw Object.assign(new Error({ 404: "سرفارك قديم: ابعث /update لـ Rabyebot", 429: "كمّلت طلبات الـ agents متاع اليوم", 502: "Gemini ما جاوبش توّا، عاود بعد شوية", 503: "الـ agents يلزمهم Gemini في سرفارك" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status });
   return r.json();
 }
+// ✍️ 4.6 what is said in a sound, each word with its time -> { lang, how, lines: [{ s, e, w: [[s, e, word]] }] }
+export async function words(sound, to = "", { signal } = {}) {
+  if (!(await ensureId())) throw new Error(navigator.onLine ? "السرفار ما جاوبش" : "ما ثماش كونكسيون");
+  const fd = new FormData(); fd.append("init_data", initData()); fd.append("to", to); fd.append("sound", sound, "sound.wav");
+  const r = await fetch(base() + "/studio/words", { method: "POST", body: fd, signal: signal || AbortSignal.timeout(170000) }).catch(e => { throw new Error(e.name === "TimeoutError" ? "السرفار طوّل برشا، عاود بعد شوية" : "ما ثماش كونكسيون"); });
+  if (!r.ok) throw Object.assign(new Error({ 404: "باش نسمعو الكلام بالصحيح ابعث /update لـ Rabyebot، استنّى دقيقتين وعاود", 429: "كمّلت الكتابات متاع اليوم، عاود غدوة", 502: "ما نجّمش يسمع توّا، عاود بعد شوية", 503: "السرفار مازال يفيق، عاود بعد دقيقة" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status });
+  return r.json();
+}
 // 💬 4.3 the popup agent: one line or a few spoken words -> { say, heard, do / ops, by, sec }
 export async function agent(place, text, state, hist, voice) {
   const fd = new FormData(); for (const [k, v] of Object.entries({ init_data: initData(), place, text, state: JSON.stringify(state), hist: JSON.stringify(hist) })) fd.append(k, v); if (voice) fd.append("voice", voice, "voice.wav");

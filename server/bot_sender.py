@@ -2717,6 +2717,32 @@ async def studio_plan(request: Request, init_data: str = Form(...), ask: str = F
         raise HTTPException(502, "Gemini: " + str(e)[:80])
 
 
+@app.post("/studio/words")
+async def studio_words(request: Request, init_data: str = Form(...), to: str = Form(""), sound: UploadFile = File(...)):
+    """✍️ 4.6 what is said in the timeline's sound, word by word with its time (captions.py); to = a language to translate it into"""
+    import captions
+    import studio
+    from starlette.concurrency import run_in_threadpool
+    uid = check_request(request, init_data)
+    if not GEMINI_KEY:
+        raise HTTPException(503, "captions need Gemini")
+    snd = await sound.read(studio.MAX_SOUND + 1)
+    if len(snd) > studio.MAX_SOUND or snd[:4] != b"RIFF":
+        raise HTTPException(413, "too big")
+    if not studio.allowed(("words", uid), is_owner(uid), 200, 12):
+        raise HTTPException(429, "too many today")
+
+    def go():
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t) / "s.wav"
+            p.write_bytes(snd)
+            return captions.studio_words(p, (len(snd) - 44) / 32000, to if to in captions.NAMES else "")
+    try:
+        return await run_in_threadpool(go)
+    except RuntimeError as e:
+        raise HTTPException(502, "captions: " + str(e)[:60])
+
+
 @app.post("/agent")
 async def agent_now(request: Request, init_data: str = Form(...), place: str = Form("home"), text: str = Form(""), state: str = Form("{}"),
                     hist: str = Form("[]"), voice: Optional[UploadFile] = File(None)):

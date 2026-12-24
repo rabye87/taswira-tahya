@@ -51,8 +51,8 @@ EDIT = """You are the video editor that lives in a popup of a phone editor like 
 You do NOT see the pictures or hear the sound now: only this project (JSON; cursor = where the person is on the timeline; silences were measured, null = not yet, then look: ears): {state}
 The talk so far: {hist}
 {who}
-If it can't be done well without watching or listening (captions of what is said, "make it professional", choosing the best moments, judging
-the picture), answer {{{heard}{order}"look":"ears" (only the sound matters: captions, what is said)
+If it can't be done well without watching or listening ({cap}"make it professional", choosing the best moments, judging
+the picture), answer {{{heard}{order}"look":"ears" (only the sound matters: {cap}what is said)
 or "eyes" (only the picture matters) or "both" (each does its half) or "whole" (sound and picture must be judged together: best moments, a summary),
 "say":"what you are going to do, in one sentence","ops":[]}}. Otherwise do exactly what is asked, nothing more.
 Read every word of the order. The verb decides: زيد / حط = add, نحّي / فسّخ = take away, نقّص / هبّط = lower or shorter (never take away), علّي / كبّر = louder or bigger, بدّل / غيّر = change what is there,
@@ -199,7 +199,8 @@ def answer(gem, place: str, text: str, state: dict, hist: list, voice: bytes, ow
                       ensure_ascii=False)
     who = (f"The person speaks to you in the sound (Tunisian Arabic). {'They also wrote: «' + text + '». ' if text else ''}" if voice
            else "The person writes: «" + text.replace("»", "") + "»")
-    kw = {"state": json.dumps(state, ensure_ascii=False), "hist": talk, "who": who, "say": SAY,
+    cap = "" if (state.get("v") or 0) >= 46 else "captions of what is said, "          # 4.6: captions are an edit of their own
+    kw = {"cap": cap, "state": json.dumps(state, ensure_ascii=False), "hist": talk, "who": who, "say": SAY,
           "heard": '"heard": the exact words you heard, Arabic letters, ' if voice else "", "learned": learned,
           "order": '"order": what the person wants, word by word, in plain English, '}
     q = HOME.format(modes=json.dumps(MODES, ensure_ascii=False), **kw) if place == "home" else EDIT.format(ops=studio.ops_for(state), **kw)
