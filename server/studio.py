@@ -53,6 +53,13 @@ OPS_46 = """
 | {"op":"captions","to":"" or "tn|ar|fr|en|it|de|es|tr"} writes everything that is said, word by word at its exact time (another agent hears it; to = translated into that
 language, "" = as it is said). Always use this one for captions, subtitles or a translation of the speech, never "text", and nobody has to listen first. "text" is only for a title or
 words the person gave. Also style "clean" and anim "one" (one big word at a time). The captions already there are the texts with cap: a style, pos, size or anim set on one is set on all"""
+BACK = ("none", "blur", "dark", "bw", "white", "black", "sunset", "ocean", "violet", "green")
+VOICE = ("none", "clean", "deep", "high", "kid", "robot", "phone", "echo", "hall", "giant")
+OPS_47 = """
+| {"op":"bg","clip":id or "all","kind":"none|blur|dark|bw|white|black|sunset|ocean|violet|green"} what is behind the person (cut out by the phone) | {"op":"track","clip":id or "all","on":true}
+the camera follows the face and fills the picture (also turns a wide video into a tall one) | {"op":"clean"} takes the noise out of the voices and evens them | {"op":"voice","kind":"none|deep|high|kid|
+robot|phone|echo|hall|giant"} changes how the voices sound (none = as recorded; add "id" of a clip or sound for just that one) | {"op":"auto"} the whole edit at once (silence, clean voice, camera, colours,
+music, captions): only when asked to do everything alone. In set, "behind":true puts a text, sticker or photo behind the person"""
 PROMPT = """You are a team of professional video editors (director, sound, writer, colour) working inside a phone editor like CapCut.
 You see pictures of the timeline in order (their times: {times}) and hear its sound. The project as JSON:
 {project}
@@ -66,7 +73,7 @@ Answer JSON: {{"say": "one or two short sentences in Tunisian Arabic (Arabic let
 
 
 def ops_for(project) -> str:
-    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "")        # an older page doesn't know them
+    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "") + (OPS_47 if project.get("v", 0) >= 47 else "")        # an older page doesn't know them
 
 
 def _n(v, lo, hi):
@@ -107,6 +114,20 @@ def clean(ops, project) -> list:
                 r = {"kind": o["kind"]}
             elif k == "beat":
                 r = {}
+            elif k in ("bg", "track", "clean", "voice", "auto"):
+                if project.get("v", 0) < 47:
+                    continue
+                r = {}
+                if k in ("bg", "track") and o.get("clip") in clips:
+                    r["clip"] = o["clip"]
+                if k in ("clean", "voice") and (o.get("id") in clips or o.get("id") in sounds):
+                    r["id"] = o["id"]
+                if k in ("track", "clean") and o.get("on") is False:
+                    r["on"] = False
+                if k in ("bg", "voice"):
+                    if o["kind"] not in (BACK if k == "bg" else VOICE):
+                        continue
+                    r["kind"] = o["kind"]
             elif k == "captions":
                 if project.get("v", 0) < 46 or any(x["op"] == "captions" for x in out):
                     continue
@@ -147,6 +168,8 @@ def clean(ops, project) -> list:
                         r[key] = o[key]
                 if str(o.get("text") or "").strip() and o["id"] in {x.get("id") for x in project.get("texts", [])}:
                     r["text"] = re.sub(r"\s+", " ", str(o["text"])).strip()[:120]
+                if isinstance(o.get("behind"), bool):
+                    r["behind"] = o["behind"]
                 if len(r) < 2:
                     continue
             elif k == "adjust":
@@ -221,7 +244,7 @@ def allowed(uid, owner: bool, most: int = 200, guests: int = 8) -> bool:
     return True
 
 
-EARS, EYES = ("cut", "text", "captions", "sfx", "volume", "music", "beat", "find", "remove", "drop", "set"), ("adjust", "zoom", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio")
+EARS, EYES = ("clean", "voice", "cut", "text", "captions", "sfx", "volume", "music", "beat", "find", "remove", "drop", "set"), ("bg", "track", "adjust", "zoom", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio")
 
 
 def half(gem, who: str, project: dict, ask: str, pics: list, times: list, sound: bytes) -> dict:

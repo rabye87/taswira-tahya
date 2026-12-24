@@ -59,7 +59,7 @@ export function drawText(g, W, H, x, t) {
 // ------------------------------------------------------------------ tied to the sound
 // what is heard at t: a voice added on top, else the video itself -> { m, s: the second inside that file }
 const pieces = (P, media) => { let t = 0; const v = P.clips.map(c => { const l = (c.out - c.in) / (c.speed || 1), r = { m: c.m, a: t, b: t + l, in: c.in, k: c.speed || 1, v: c.vol !== 0 && media.get(c.m)?.kind === "video" }; t += l; return r; });
-  return [...P.audio.filter(a => !a.fx).map(a => ({ m: a.m, a: a.at, b: a.at + a.out - a.in, in: a.in, k: 1, v: a.vol !== 0, bg: a.music })), ...v]; };
+  return [...P.audio.filter(a => !a.fx).map(a => ({ m: a.m0 || a.m, a: a.at, b: a.at + a.out - a.in, in: a.in, k: 1, v: a.vol !== 0, bg: a.music })), ...v]; };
 export function tie(x, P, media) {
   const l = pieces(P, media), w = x.w?.length ? x.w : [[0, x.d]], t = x.at + w[0][0] + .01, on = l.filter(p => p.v && t >= p.a && t < p.b), p = on.find(p => !p.bg) || on[0]; if (!p) { delete x.src; return; }
   x.src = { m: p.m, bg: !!p.bg, w: w.map(([s, e]) => [p.in + (x.at + s - p.a) * p.k, p.in + (x.at + e - p.a) * p.k]), tail: Math.max(0, x.d - w.at(-1)[1]), text: x.text };

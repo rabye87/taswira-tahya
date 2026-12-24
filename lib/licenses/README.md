@@ -12,6 +12,7 @@ They are stored here so the app works without internet.
 | `lib/talkinghead/vendor/ort/*` | onnxruntime-web 1.31.1 (WebGPU build) | MIT |
 | `lib/talkinghead/vendor/pyodide/*` | Pyodide 0.29.0 core | MPL-2.0 (unmodified) |
 | `lib/talkinghead/vendor/mediapipe/*` | @mediapipe/tasks-vision 1.2.3 | Apache-2.0 |
+| `models/selfie_segmenter.tflite`, `models/blaze_face_short_range.tflite` | MediaPipe models (Google), unmodified: who is in the picture, where the face is | Apache-2.0 |
 | `lib/talkinghead/vendor/mp4-muxer.mjs` | mp4-muxer 5.2.2 | MIT |
 
 The talkinghead model weights (8 ONNX files, 167.9 MB, Apache-2.0) are not stored here: the phone downloads them once from huggingface.co/ampixa/talkinghead at commit 4e02c98, checks each file's SHA-256 against the list in `engine.js`, and keeps them in its own storage. numpy and opencv-python for Pyodide come from the Pyodide CDN, version-pinned, and Pyodide checks their SHA-256 against `pyodide-lock.json`.
