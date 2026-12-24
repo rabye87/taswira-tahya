@@ -68,7 +68,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "5.8"                     # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "5.9"                     # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -257,6 +257,19 @@ def check_request(request: Request, init_data: str) -> int:
 _sent_same = {}     # (person, video hash) -> (id, when), so one video is sent to the chat once
 
 
+FILES_OUT = {".mp4": "video/mp4", ".webm": "video/webm", ".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg"}
+
+
+def file_kind(b: bytes) -> str:
+    """what a file is, by its first bytes ("" when it is none of FILES_OUT)"""
+    if b[4:8] == b"ftyp":
+        return ".m4a" if b[8:12] in (b"M4A ", b"M4B ") else ".mp4"
+    for k, v in ((b"\x1aE\xdf\xa3", ".webm"), (b"\xff\xd8\xff", ".jpg"), (b"\x89PNG\r\n\x1a\n", ".png"), (b"OggS", ".ogg"), (b"ID3", ".mp3"), (b"\xff\xfb", ".mp3"), (b"\xff\xf3", ".mp3")):
+        if b.startswith(k):
+            return v
+    return {b"WEBP": ".webp", b"WAVE": ".wav"}.get(b[8:12], "") if b[:4] == b"RIFF" else ""
+
+
 @app.post("/send")
 async def send(request: Request, init_data: str = Form(...), video: UploadFile = File(...), caption: str = Form("")):
     uid = check_request(request, init_data)
@@ -271,9 +284,9 @@ async def send(request: Request, init_data: str = Form(...), video: UploadFile =
     data = await video.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise HTTPException(413, "video over 50 MB")
-    if not data[4:8] == b"ftyp" and not data[:4] == b"\x1aE\xdf\xa3":
-        raise HTTPException(415, "not an mp4 / webm video")
-    webm = data[:4] == b"\x1aE\xdf\xa3"
+    kind = file_kind(data)                      # 5.9: pictures and sounds too: Telegram's window can't save what the app made
+    if not kind:
+        raise HTTPException(415, "not a video, a picture or a sound")
     # 3.3.1: the app could ask twice for the same video (two checks at once); the chat gets it once
     digest = hashlib.sha256(data).hexdigest()
     for k, o in list(_sent_same.items()):
@@ -286,16 +299,16 @@ async def send(request: Request, init_data: str = Form(...), video: UploadFile =
     jid = secrets.token_urlsafe(12)
     d = WORK / jid
     d.mkdir()
-    out = d / ("out.webm" if webm else "out.mp4")
+    out = d / ("out" + kind)
     out.write_bytes(data)
     jobs[jid] = {"id": jid, "user": uid, "chat": uid, "state": "done", "progress": 1.0, "dir": str(d), "out": str(out),
                  "created": now, "finished": now, "tg": True, "caption": caption[:1000], "upload": True}
-    keep_video(jobs[jid])
-    if not queue_video(jobs[jid]):
-        raise HTTPException(503, "the bot bridge is not set up")
+    if kind in (".mp4", ".webm"):
+        keep_video(jobs[jid])
+    sent = queue_video(jobs[jid])            # 5.9: without the bridge the phone can still download it from here
     q.append(now)
     _sent_same[(uid, digest)] = (jid, now)
-    return {"ok": True, "queued": True, "id": jid}
+    return {"ok": True, "queued": sent, "id": jid}
 
 
 
@@ -1648,7 +1661,7 @@ def queue_video(job: dict) -> bool:
         job["send_error"] = "unreachable: the bot bridge is not set up"
         return False
     jid = job["id"]
-    webm = str(job["out"]).endswith((".webm", ".jpg", ".m4a"))  # a 4K photo (and 3.6 a voice) go as a file
+    webm = not str(job["out"]).endswith(".mp4")          # a 4K photo (and 3.6 a voice) go as a file
     job["sending"], job["queued_at"] = True, time.time()
     outbox.append({"method": "sendDocument" if webm else "sendVideo", "ack": f"sent:{jid}",
                    "params": {"chat_id": job.get("chat") or job["user"], "caption": caption_for(job)[:1000],
@@ -3169,17 +3182,13 @@ def dl_sig(jid: str) -> str:
     return hmac.new(key, jid.encode(), hashlib.sha256).hexdigest()[:32]
 
 
-@app.get("/dl/{jid}/{sig}")
+@app.api_route("/dl/{jid}/{sig}", methods=["GET", "HEAD"])      # 5.9: Telegram may ask first what it is
 def download(jid: str, sig: str):
     j = jobs.get(jid)
     if not BOT_TOKEN or not j or j["state"] != "done" or not hmac.compare_digest(sig, dl_sig(jid)):
         raise HTTPException(404, "no such video")
-    if str(j["out"]).endswith(".jpg"):
-        return FileResponse(j["out"], media_type="image/jpeg", filename="taswira-4k.jpg")
-    if str(j["out"]).endswith(".m4a"):
-        return FileResponse(j["out"], media_type="audio/mp4", filename="taswira-sawti.m4a")
-    webm = str(j["out"]).endswith(".webm")
-    return FileResponse(j["out"], media_type="video/webm" if webm else "video/mp4", filename="taswira.webm" if webm else "taswira.mp4")
+    ext = Path(j["out"]).suffix
+    return FileResponse(j["out"], media_type=FILES_OUT.get(ext, "video/mp4"), headers={"Access-Control-Allow-Origin": "https://web.telegram.org"}, filename={".jpg": "taswira-4k.jpg", ".m4a": "taswira-sawti.m4a"}.get(ext, "taswira" + (ext or ".mp4")))
 
 
 @app.get("/render/{jid}/video")

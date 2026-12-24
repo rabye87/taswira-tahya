@@ -3,7 +3,7 @@ import { CATS, sounds, look4, grab, skills, learn, forget, news, refresh, drop, 
 import { base_, isOwner, libraryAdd, configured } from "./server.js";
 import { MUSIC, SFX, music, sfx } from "./sounds.js";
 import { FX, effect } from "./effects.js";
-import { saveFile } from "./media.js";
+import * as Give from "./give.js";
 
 const S = { play: '<path d="M8 5v14l11-7z" fill="currentColor"/>', stop: '<path d="M8 7v10M16 7v10" stroke-width="4"/>', down: '<path d="M12 4v11M7 10.500l5 5 5-5M5 20h14"/>', add: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', del: '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>' };
 const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${S[k]}</svg>`, el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
@@ -43,7 +43,7 @@ function row(x) {
   p.setAttribute("aria-label", "اسمع " + x.name); d.setAttribute("aria-label", "نزّل " + x.name); a.setAttribute("aria-label", "زيد " + x.name + " للفيديو");
   const get = async (btn, f) => { btn.classList.add("wt"); try { const v = await x.make(); await f(v instanceof Blob ? v : new Blob([v], { type: "audio/wav" })); } catch (e) { tell(e.message || String(e)); } finally { btn.classList.remove("wt"); } };
   p.onclick = () => { if (now === p) return quiet(); quiet(); au ??= new Audio(); au.onended = quiet; get(p, async v => { quiet(); au.src = URL.createObjectURL(v); now = p; p.classList.add("on"); p.innerHTML = svg("stop"); await au.play(); }); };
-  d.onclick = () => get(d, v => saveFile(v, x.file || x.name + ".wav")); a.onclick = () => { quiet(); if (!o.ready()) return tell("حطّ فيديو ولا تصويرة في المونتاج قبل"); if (x.add) { closeShelf(); return x.add(); } get(a, async v => { await (x.put ? x.put(v) : o.sound(v, x.name, x.s?.cat === "music")); closeShelf(); }); };
+  d.onclick = () => get(d, async v => { const t = await Give.save({ blob: v, name: x.file || x.name + ".wav", caption: "🎵 " + x.name, say: tell }); if (t) tell(t); }); a.onclick = () => { quiet(); if (!o.ready()) return tell("حطّ فيديو ولا تصويرة في المونتاج قبل"); if (x.add) { closeShelf(); return x.add(); } get(a, async v => { await (x.put ? x.put(v) : o.sound(v, x.name, x.s?.cat === "music")); closeShelf(); }); };
   r.append(p, t, d, a); return r;
 }
 // 🌱 what came in lately: by itself every day, and what the person put there

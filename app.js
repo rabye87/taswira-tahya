@@ -3,7 +3,7 @@ import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 import { MOVES } from "./js/moves.js";
 
-const VERSION = "5.8";
+const VERSION = "5.9";
 try { document.getElementById("ver").textContent = VERSION; } catch {}
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
@@ -66,6 +66,7 @@ const GROUPS = {
   video: { name: "فيديو", ic: "film", modes: ["sync", "cap", "enh"] },
   sound: { name: "صوت", ic: "mic", modes: ["voice"], owner: true },
 };
+const kindOf = m => MODES[m] || (m === "studio" ? { ic: "film", e: "🎬", name: "المونتاج" } : MODES.talk);      // of a finished one
 const groupOf = m => Object.keys(GROUPS).find(g => GROUPS[g].modes.includes(m)) || "photo";
 let group = "photo";
 let AG = null;                                          // 💬 4.3 the agent's popup (js/helper.js), once it is loaded
@@ -564,11 +565,8 @@ async function srvPollOnce() {
         try { await db.put("results", rec); }
         catch (e) {                    // 3.8.1: no room left in the app's storage (a big 4K video): straight to the phone instead
           logErr("save-result", e?.name + " " + (e?.message || ""));
-          const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
-          a.download = `taswira-${j.mode}-${Date.now()}.${/^image\//.test(blob.type || "") ? "jpg" : "mp4"}`;
-          document.body.append(a); a.click(); a.remove();
-          await db.del("jobs", j.id); delete srvLive[j.id]; haptic("success");
-          toast(`✅ كمل «${M.name}». ما بقاتش بلاصة في التطبيق، فتنزّل لتلفونك مباشرة (شوف التنزيلات).`);
+          const file = `taswira-${j.mode}-${Date.now()}.${/^image\//.test(blob.type || "") ? "jpg" : "mp4"}`; await db.del("jobs", j.id); delete srvLive[j.id]; haptic("success");
+          toast(`✅ كمل «${M.name}». ما بقاتش بلاصة في التطبيق، نخرّجوه لتلفونك طول.`); give().then(G => G.save({ blob, name: file, say: toast })).then(t => t && toast("⬇️ " + t)).catch(x => toast("⬇️ ما نزلش: " + (x.message || x)));
           continue;
         }
         await db.del("jobs", j.id); delete srvLive[j.id]; updateCount(); haptic("success");
@@ -604,7 +602,7 @@ async function sendToBot(rec, { quiet = false } = {}) {
   if (!botUrl()) { if (!quiet) toast("📨 حطّ رابط سيرفر البوت في ⚙️ قبل"); return false; }
   if (!rec?.blob) return false;
   if (rec.blob.size > BOT_MAX) { toast("📨 الفيديو فوق 50 MB، البوت ما ينجمش يبعثو. نزّلو من ⬇️"); return false; }
-  const M = MODES[rec.mode] || MODES.talk;
+  const M = kindOf(rec.mode);
   const fd = new FormData();
   fd.append("init_data", T.initData);
   fd.append("caption", `✅ ${M.e} ${M.name}${rec.score != null ? " · ⭐ " + rec.score + "/100" : ""} · تصويرة تحيا`);
@@ -648,19 +646,17 @@ $("botTest").onclick = async () => {
       + (tg()?.initData ? "" : " (التجربة الكاملة تصير من داخل Rabyebot)");
   } catch { $("botState").textContent = "❌ السيرفر ما جاوبش. ثبّت في الرابط، ولا استنى دقيقة كان راقد."; }
 };
-$("rBot").onclick = () => sendToBot(current);
 // ⬇️ the finished video goes straight to the phone (on unless turned off in ⚙️)
 const autoOn = () => localStorage.getItem("auto_save") !== "0";
 function autoSave(rec) {
   if (!autoOn() || !rec || (rec.kind !== "video" && rec.kind !== "model" && rec.kind !== "image")) return;
   const t = tg();
-  // inside Telegram only a video with a web address can be saved; one made on the phone needs Chrome or the bot
-  if (t && !rec.remoteUrl) { if (!botOn()) toast("ℹ️ الفيديو هذا تعمل على التلفون، وTelegram ما يخلّيش يتنزّل وحدو. اضغط ⬇️ نزّل في Chrome، ولا شعّل 📨 Rabyebot في ⚙️."); return; }
+  // inside Telegram a video that was made on the phone goes to the chat by itself; the button then downloads it
+  if (t && !rec.remoteUrl) { if (rec.blob) give().then(G => G.lend(rec.blob, "✅ الفيديو متاعك · تصويرة تحيا")).then(() => toast("📨 وصلك في الشات مع Rabyebot. تحبّو في التلفون؟ اضغط «نزّل».")).catch(e => { logErr("give", e?.message || String(e)); }); return; }
   setTimeout(() => saveRec(rec), 600);
 }
 $("autoSave").checked = autoOn();
 $("autoSave").onchange = () => { localStorage.setItem("auto_save", $("autoSave").checked ? "1" : "0"); haptic(); };
-$("vBot").onclick = () => sendToBot(viewing);
 
 $("pCancel").onclick = () => { haptic(); busy.abort?.abort(); };
 $("pBg").onclick = () => {
@@ -820,39 +816,25 @@ async function showResult(rec) {
   if (el.play) el.play()?.catch(() => {});
   $("result").classList.remove("hidden"); $("form").classList.add("hidden"); $("dock").classList.add("hidden");
   tgNote(rec, $("rTgNote"));
-  $("rBot").classList.toggle("hidden", !botReady(rec));
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 $("rSave").onclick = () => saveRec(current);
 $("rShare").onclick = () => shareRec(current);
 $("rNew").onclick = () => { $("result").classList.add("hidden"); $("form").classList.remove("hidden"); $("dock").classList.remove("hidden"); $("rMedia").replaceChildren(); };
 
+const give = () => import("./js/give.js");
 function tgNote(rec, el) {
-  const inTg = !!tg();
-  el.classList.toggle("hidden", !(inTg && !rec.remoteUrl));
-  el.textContent = "ℹ️ Telegram ما يخلّيش الصفحات تحفظ فيديو مصنوع على التلفون. باش تنزّلو، حل التطبيق في Chrome ولا ثبّتو (⚙️).";
+  el.classList.toggle("hidden", !tg()); el.textContent = "كي تضغط «نزّل»، Telegram ينزّلو في التلفون، ونسخة منّو توصلك في الشات مع Rabyebot.";
 }
-
+// 5.9 one way out for everything (js/give.js): in Telegram through the server and the chat, in a browser straight to the downloads
+let saving = false;
 async function saveRec(rec) {
-  if (!rec) return; haptic();
-  const t = tg();
-  if (t && rec.remoteUrl && t.isVersionAtLeast?.("8.0") && t.downloadFile) {
-    try { t.downloadFile({ url: rec.remoteUrl, file_name: fname(rec) }, ok => ok && toast("⬇️ قاعد يتنزّل")); return; } catch {}
-  }
-  const a = document.createElement("a"); a.href = rec.blob ? URL.createObjectURL(rec.blob) : rec.remoteUrl; a.download = fname(rec);
-  document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-  if (t && !rec.remoteUrl) toast("ℹ️ كان ما تنزّلش، حل التطبيق في Chrome");
+  if (!rec || saving) return; haptic(); saving = true;
+  try { const t = await (await give()).save({ blob: rec.blob || null, url: rec.remoteUrl || "", name: fname(rec), caption: `✅ ${kindOf(rec.mode).name} · تصويرة تحيا`, say: toast }); if (t) toast("⬇️ " + t); }
+  catch (e) { logErr("save", e?.message || String(e)); toast("⬇️ ما نزلش: " + (e.message || e)); } finally { saving = false; }
 }
 async function shareRec(rec) {
-  if (!rec) return; haptic();
-  const file = rec.blob && new File([rec.blob], fname(rec), { type: rec.mime });
-  try {
-    if (file && navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: "تصويرة تحيا" }); return; }
-  } catch (e) { if (e?.name === "AbortError") return; }
-  const t = tg();
-  if (t && rec.remoteUrl) { t.openTelegramLink("https://t.me/share/url?url=" + encodeURIComponent(rec.remoteUrl) + "&text=" + encodeURIComponent("✨ عملتها بـ تصويرة تحيا")); return; }
-  toast("ℹ️ البارتاج موش متوفّر هوني. نزّل الفيديو وبارتاجيه من الغاليري.");
+  if (!rec) return; haptic(); try { const t = await (await give()).share({ blob: rec.blob || null, url: rec.remoteUrl || "", name: fname(rec) }); if (t) toast("ℹ️ " + t); } catch (e) { toast("ℹ️ " + (e.message || e)); }
 }
 
 // ---------------- history & viewer ----------------
@@ -868,7 +850,7 @@ async function renderHistory() {
   const g = $("histGrid"); g.innerHTML = "";
   if (!list.length) { g.innerHTML = `<p class="empty" style="grid-column:1/-1">ما عملت حتى شي مازال.<br>اختار وضع واضغط «ابدا».</p>`; return; }
   for (const r of list) {
-    const M = MODES[r.mode] || MODES.talk, b = document.createElement("button"); b.className = "tile";
+    const M = kindOf(r.mode), b = document.createElement("button"); b.className = "tile";
     b.innerHTML = `<img alt=""><em>${ico(M.ic)}</em><span></span>`;
     if (r.thumb) b.querySelector("img").src = URL.createObjectURL(r.thumb);
     b.querySelector("span").textContent = `${M.name} · ${ago(r.created)}`;
@@ -879,13 +861,12 @@ async function renderHistory() {
 let viewing = null;
 async function openViewer(id) {
   const r = await db.get("results", id); if (!r) return;
-  viewing = r; const M = MODES[r.mode] || MODES.talk;
+  viewing = r; const M = kindOf(r.mode);
   $("vTitle").textContent = M.name;
   $("vMeta").textContent = `${r.score != null ? "⭐ " + r.score + "/100 · " : ""}${r.provider || ""} · ${new Date(r.created).toLocaleString("ar-TN")} · ${r.blob ? (r.blob.size / 1e6).toFixed(1) + " MB" : "رابط"}`;
   const el = await mediaEl(r); $("vMedia").replaceChildren(el);
   renderCands(r, $("vCands"), $("vMedia"), v => { viewing = { ...v, id: r.id }; });
   renderLog(r, $("vLog"));
-  $("vBot").classList.toggle("hidden", !botReady(r));
   $("vCap").classList.toggle("hidden", !(r.caps && r.srvId)); $("vCapEdit").classList.add("hidden");
   openSheet("viewSheet"); if (el.play) el.play()?.catch(() => {});
 }

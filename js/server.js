@@ -189,10 +189,12 @@ export async function find(what, q, skip = []) {
   let about = {}; try { about = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(r.headers.get("X-Found")), c => c.charCodeAt(0)))); } catch {}
   return { blob: await r.blob(), about };
 }
-export async function sendTg(video, caption) {
-  const fd = new FormData(); fd.append("init_data", initData()); fd.append("video", video, "video.mp4"); fd.append("caption", caption);
-  const r = await fetch(base() + "/send", { method: "POST", body: fd });
-  if (!r.ok) throw new Error(r.status === 413 ? "الفيديو فوق 50 MB" : WHY[r.status] || "HTTP " + r.status);
+// 5.9 on: how much of it has gone up (0 to 1). -> { id }: the server keeps it six hours, and Telegram can download it from there (js/give.js)
+export async function sendTg(video, caption, on = null) {
+  const fd = new FormData(); fd.append("init_data", initData()); fd.append("video", video, "file." + ((video.type || "video/mp4").split("/")[1] || "mp4").replace("jpeg", "jpg")); fd.append("caption", caption);
+  const [st, body] = await new Promise((ok, no) => { const x = new XMLHttpRequest(); let quiet = 0; const alive = ms => { clearTimeout(quiet); quiet = setTimeout(() => { x.abort(); no(new Error("الكونكسيون وقفت في الوسط")); }, ms); }; x.open("POST", base() + "/send"); alive(60000); x.upload.onprogress = e => { alive(e.loaded < e.total ? 60000 : 150000); if (e.lengthComputable) on?.(e.loaded / e.total); }; x.onloadend = () => clearTimeout(quiet); x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} ok([x.status, j]); }; x.onerror = () => no(new Error("ما ثماش كونكسيون")); x.send(fd); });
+  if (st < 200 || st > 299) throw Object.assign(new Error({ 413: "الفيديو فوق 50 MB", 403: "هذي تخدم كان كي تحلّ التطبيق من Rabyebot", 415: "السرفار يلزمو آخر نسخة باش يبعث الملف هذا: ابعث /update لـ Rabyebot", 429: "برشا فيديوات في ساعة، استنّى شويّة", 503: "الجسر بين السرفار وTelegram ما يخدمش توّا" }[st] || WHY[st] || "HTTP " + st), { status: st });
+  return body;
 }
 // ✨ 3.1 «حسّن»: one photo or one video, made up to 4K on the server (graded, the face and the compression fixed)
 export async function startEnh(media, { tg = false, caption = "", size = "4k", look = "natural", wm = "", signal } = {}) {

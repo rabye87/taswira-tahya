@@ -3,7 +3,9 @@
 // alike, so what is seen is what comes out. Media stay on the phone (IndexedDB), except what a server tool is asked to do.
 import * as S from "./server.js";
 import * as appDb from "./db.js";
-import { encodeWav, saveFile } from "./media.js";
+import { encodeWav } from "./media.js";
+import * as Give from "./give.js";
+import * as Ready from "./ready.js";
 import { MUSIC, SFX, music, sfx } from "./sounds.js";
 import { MOVES } from "./moves.js";
 import { FX, effect } from "./effects.js";
@@ -409,7 +411,7 @@ let stopOut = null;
 async function render(W, H, onP, p = JSON.parse(JSON.stringify(P))) {   // a copy: what changes meanwhile waits for the next one
   const M = await import("../lib/mediabunny.js"); await document.fonts.load("800 40px Cairo", "تصويرة"); stopOut = { no: false }; if (p.clips.some(c => c.bg && c.bg.k !== "none") || [...p.texts, ...p.over].some(x => x.behind)) await Who.load(); if (p.clips.some(c => c.wear)) await Who.loadWear();
   try {
-    const dur = total(p), n = Math.max(1, Math.round(dur * FPS)), c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d", { alpha: false }), rate = Math.round(W * H * FPS * 0.11);
+    const dur = total(p), n = Math.max(1, Math.round(dur * FPS)), c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d", { alpha: false }), rate = Math.round(Math.min(W * H * FPS * 0.11, Give.inTg() ? Math.max(9e5, Give.BIG * 7.4 / dur - 16e4) : Infinity));
     const vc = await M.getFirstEncodableVideoCodec(["avc", "hevc", "vp9", "vp8"], { width: W, height: H, bitrate: rate }); if (!vc) throw new Error("التلفون هذا ما يعرفش يصنع فيديو في التطبيق. جدّد Chrome.");
     const out = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: "in-memory" }), target: new M.BufferTarget() }), vs = new M.CanvasSource(c, { codec: vc, bitrate: rate }); out.addVideoTrack(vs, { frameRate: FPS });
     const snd = await mix(48000, 2, { p }), ak = await M.getFirstEncodableAudioCodec(["aac", "opus"], { numberOfChannels: 2, sampleRate: 48000, bitrate: 160000 }), as = ak && new M.AudioBufferSource({ codec: ak, bitrate: 160000 }); if (as) out.addAudioTrack(as);
@@ -446,31 +448,31 @@ async function exportAll(e, sureOut) {
 let look2 = null;
 const asked = () => [...(P.brief?.items || []).map(x => ({ t: x.do, step: x.step })), ...(P.asks || [])].slice(-20);
 async function inspect(v) {
-  if (busy) return toast("نكمّل اللي في يدّي ومبعد"); if (!P.clips.length) return need(); look2?.abort(); const me = look2 = new AbortController(), was = JSON.stringify([P.clips, P.over, P.texts, P.audio]), l = asked(), gone = () => me.signal.aborted; stop(); openAi(); row1?.remove(); row1 = null;
-  ag.log("المراجع", v ? "نحلّ الفيديو اللي خرج ونثبّت فيه: الصورة، الصوت، والطلبات متاعك..." : "نثبّت في الفيديو: الصورة، الصوت، والطلبات متاعك..."); if (!localStorage.getItem("review_told")) { localStorage.setItem("review_told", "1"); ag.log("", "باش نقارنو، تصاور صغار من الفيديو والصوت متاعو يمشيو للسرفار متاعك و Gemini."); } ag.wait(true, () => me.abort()); ag.step("نقيسو"); let m, r = null, why = "";
+  if (busy) return toast("نكمّل اللي في يدّي ومبعد"); if (!P.clips.length) return need(); look2?.abort(); const me = look2 = new AbortController(), was = JSON.stringify([P.clips, P.over, P.texts, P.audio]), l = asked(), gone = () => me.signal.aborted; stop(); const A = v && fin ? fin : ag; if (A === ag) { openAi(); ag.log("المراجع", "نثبّت في الفيديو: الصورة، الصوت، والطلبات متاعك..."); } else { A.clear(); by4(A); } row1?.remove(); row1 = null;
+  if (!localStorage.getItem("review_told")) { localStorage.setItem("review_told", "1"); A.log("", "باش نثبّتو فيه، تصاور صغار من الفيديو والصوت متاعو يمشيو للسرفار متاعك و Gemini."); } A.wait(true, () => me.abort()); A.step("نثبّتو في الصورة والصوت"); let m, r = null, why = "";
   try {
-    const { measure } = await import("./review.js"); m = await measure(v, { total: total(), ratio: RATIOS[P.ratio], shot, mix: () => mix(16000, 1, { to: Math.min(total(), 90) }) }); if (gone()) throw 0; ag.step("نقارنو بالطلبات");
+    const { measure } = await import("./review.js"); m = await measure(v, { total: total(), ratio: RATIOS[P.ratio], shot, mix: () => mix(16000, 1, { to: Math.min(total(), 90) }) }); if (gone()) throw 0; A.step("نقارنو بالطلبات متاعك");
     const q = checks(P, total, P.brief?.facts, media), facts = [...m.out, ...q]; const text = l.length ? "This is everything the client asked, in order. A later order can change or cancel an earlier one: then the earlier one is ok.\n" + l.map((x, i) => `${i + 1}. ${x.t}${x.did ? ` (the app answered: ${x.did})` : ""}`).join("\n") : "راجع الفيديو";
     try { if (!(await S.ensureId())) throw new Error("السرفار ما جاوبش"); r = await S.plan(text.slice(0, 5900), { ...slim(describe(null)), brief: { items: l.map(x => ({ do: x.t, step: x.step || "picture" })), checks: facts.map(x => x.en) } }, m.pics, m.ts, m.snd, { who: "review", signal: AbortSignal.any ? AbortSignal.any([me.signal, AbortSignal.timeout(150000)]) : me.signal }); } catch (e) { if (gone()) throw 0; why = e.name === "TimeoutError" ? "السرفار طوّل برشا" : e.message || String(e); }
-    ag.wait(false); if (busy || was !== JSON.stringify([P.clips, P.over, P.texts, P.audio])) return ag.log("", "بدّلت الفيديو في وسط المراجعة. كي تكمّل قلّي «راجع الفيديو».");
+    A.wait(false); if (busy || was !== JSON.stringify([P.clips, P.over, P.texts, P.audio])) return A.log("", "بدّلت الفيديو في وسط المراجعة. كي تكمّل قلّي «راجع الفيديو».");
     const box = document.createElement("div"), line = (c, t, w) => { const p = document.createElement("p"), i = document.createElement("i"), d = document.createElement("span"); p.className = c; d.textContent = t; if (w) { const s = document.createElement("small"); s.textContent = w; d.append(s); } p.append(i, d); box.append(p); }, h = document.createElement("b"); box.className = "brief"; h.textContent = "المراجعة"; box.append(h);
-    const got = l.map((x, i) => r?.items?.find(z => z.n === i + 1)), no = got.filter(z => z?.ok === false).length, yes = got.filter(z => z?.ok).length, found = r?.found || []; if (r) l.forEach((x, i) => got[i] ? line(got[i].ok ? "ok" : "no", x.t, got[i].why) : line("", x.t, "ما نجّمش نتأكّد منها")); for (const x of facts) line("no", x.ar); for (const x of found) line("no", `${fmt(x.t)} · ${x.what}`); if (box.children.length > 1) ag.put(box);
-    const bad = no + facts.length + found.length, say = [r && l.length ? `عملت ${yes} من ${l.length} اللي طلبتهم.` : "", bad ? `لقيت ${bad === 1 ? "حاجة" : bad + " حاجات"} لازمها تصليح.` : r ? "ما لقيت حتى غلطة، الفيديو حاضر." : "الصورة والصوت مريقلين.", why && `أما ما نجّمتش نقارن بالطلبات متاعك: ${why}.`].filter(Boolean).join(" "); log("", say); ag.keep(say, true);
-    const ops = r?.ops || [], mine = facts.filter(x => /^(short|gap|over)$/.test(x.k)); if (bad && (ops.length || mine.length)) row1 = ag.buttons([["صلّحهم", () => mend(ops, mine, !!v)], ["خلّيه هكا", (b, q) => q.remove(), true]]); else if (why) row1 = ag.buttons([["عاود راجع", () => inspect(v), true]]); if (!ag.isOpen) ag.dot(true);
-  } catch (e) { ag.wait(false); if (gone()) { if (look2 === me && !busy) ag.log("", "بطّلت المراجعة."); } else log("", "ما كمّلتش المراجعة: " + (e.message || e)); } finally { if (look2 === me) look2 = null; }
+    const got = l.map((x, i) => r?.items?.find(z => z.n === i + 1)), no = got.filter(z => z?.ok === false).length, yes = got.filter(z => z?.ok).length, found = r?.found || []; if (r) l.forEach((x, i) => got[i] ? line(got[i].ok ? "ok" : "no", x.t, got[i].why) : line("", x.t, "ما نجّمش نتأكّد منها")); for (const x of facts) line("no", x.ar); for (const x of found) line("no", `${fmt(x.t)} · ${x.what}`); if (box.children.length > 1) A.put(box);
+    const bad = no + facts.length + found.length, say = [r && l.length ? `عملت ${yes} من ${l.length} اللي طلبتهم.` : "", bad ? `لقيت ${bad === 1 ? "حاجة" : bad + " حاجات"} لازمها تصليح.` : r ? "ما لقيت حتى غلطة، الفيديو حاضر." : "الصورة والصوت مريقلين.", why && `أما ما نجّمتش نقارن بالطلبات متاعك: ${why}.`].filter(Boolean).join(" "); if (A === ag) log("", say); else if (gone()) return; else A.log("", say); ag.keep(say, true);
+    const ops = r?.ops || [], mine = facts.filter(x => /^(short|gap|over)$/.test(x.k)); if (bad && (ops.length || mine.length)) row1 = A.buttons([["صلّحهم", () => mend(ops, mine, !!v)], ["خلّيه هكا", (b, q) => q.remove(), true]]); else if (why) row1 = A.buttons([["عاود راجع", () => inspect(v), true]]); if (!A.isOpen) ag.dot(true);
+  } catch (e) { A.wait(false); if (gone()) { if (look2 === me && !busy && A === ag) ag.log("", "بطّلت المراجعة."); } else if (A === ag) log("", "ما كمّلتش المراجعة: " + (e.message || e)); } finally { if (look2 === me) look2 = null; }
 }
 async function mend(ops, mine, out) {
-  if (busy) return toast("نكمّل اللي في يدّي ومبعد"); row1?.remove(); row1 = null; stop(); busy = true; const depth = undoS.length; let ok = true;
+  if (busy) return toast("نكمّل اللي في يدّي ومبعد"); if (fin) { const f = fin; fin = null; f.close(true); } row1?.remove(); row1 = null; stop(); busy = true; const depth = undoS.length; let ok = true;
   try { if (ops.length) await apply(ops); else mark(); for (const x of mine) { const f = x.id && find(x.id)?.x; if (x.k === "gap") fitMusic(P, total, media, uid); else if (f && x.k === "short" && f.d < x.need) f.d = Math.min(x.need, Math.max(f.d, total() - f.at)); else if (f && x.k === "over" && checks(P, total, null, media).some(q => q.k === "over" && q.id === x.id) && f.text != null && !f.mg) for (const p of ["top", "mid", "low"]) { const old = f.pos; f.pos = p; delete f.px; delete f.py; if (!checks(P, total, null, media).some(q => q.k === "over" && q.id === x.id)) break; f.pos = old; } } lastDid = { text: "صلّحهم", did: "صلّحت", depth, jobs: P.jobs.map(j => j.id), designs: [] }; }
   catch (e) { ok = false; log("", "ما كمّلش: " + (e.message || e)); } finally { busy = false; ag.wait(false); ag.mini(false); $("cursor").classList.add("hide"); changed(); }
   if (!ok) return; openAi(); log("", out ? "صلّحت. نخرّجو من جديد ونثبّت مرّة أخرى." : "صلّحت. نثبّت مرّة أخرى."); if (out) { closeAi(); await exportAll(); } else await inspect(null);
 }
+// 5.9 the finished video has its own screen (js/ready.js): in the phone at once, in the chat when the app is open inside Telegram; the reviewer answers there
+let fin = null;
 function done(v) {
-  openAi(); const url = URL.createObjectURL(v); log("المونتاج", `الفيديو حاضر، ${(v.size / 1e6).toFixed(1)} MB. محفوظ زادة في «خدماتي».`);
-  const b = (n, f) => { const x = document.createElement("button"); x.className = "cta"; x.textContent = n; x.onclick = () => f(x); $("aiLog").append(x); x.scrollIntoView(); };
-  if (S.hasId() && v.size < 50e6) b("ابعثو لتلغرام", async x => { x.disabled = true; try { await S.sendTg(v, "✅ المونتاج متاعك · تصويرة تحيا"); toast("يوصلك في الشات بعد شوية"); } catch (e) { x.disabled = false; toast(e.message); } });
-  b("نزّلو في التلفون", () => saveFile(v, "montage.mp4")); const by = new Set((P.credits || []).filter(c => [...P.clips, ...P.over].some(x => x.m === c.m)).map(c => c.t)); if (by.size) log("", "فيه حاجات من مكتبات مجانية تطلب ذكر صاحبها. حطّ هذا في الوصف: " + [...by].join(" · "));
+  closeAi(); fin = Ready.show({ blob: v, ratio: RATIOS[P.ratio], name: `taswira-${new Date().toISOString().slice(0, 16).replace(/\D/g, "")}.mp4`, caption: "✅ الفيديو متاعك · تصويرة تحيا", sub: `${fmt(total()).replace(/\.\d$/, "")} · ${(v.size / 1e6).toFixed(1)} MB`, more: [["ارجع للمونتاج", f => f.close()]], onClose: () => { fin = null; look2?.abort(); } });
 }
+const by4 = A => { const by = new Set((P.credits || []).filter(c => [...P.clips, ...P.over].some(x => x.m === c.m)).map(c => c.t)); if (by.size) A.log("", "فيه حاجات من مكتبات مجانية تطلب ذكر صاحبها. حطّ هذا في الوصف: " + [...by].join(" · ")); };
 const little = (cl, s) => { const m = media.get(cl.m), n = m?.thumbs.length; return n ? m.thumbs[clamp(Math.floor(s / (m.dur || 1) * n), 0, n - 1)] : m?.img || null; };
 async function shot(t, w = 320) {               // one small picture of the timeline, from the film strips (fast)
   const c = document.createElement("canvas"), r = RATIOS[P.ratio]; c.width = w; c.height = Math.round(w * r[1] / r[0]); draw(c.getContext("2d"), c.width, c.height, t, little); return new Promise(k => c.toBlob(k, "image/jpeg", 0.72));
