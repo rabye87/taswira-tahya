@@ -34,8 +34,8 @@ def curves(kind, secs, pup, seed=1):
     """The movement as joint angles for every frame. Arms are aimed at real poses, whatever pose the photo has."""
     snd, k = _still(secs), dict(QUIET); T = np.arange(snd["n"]) / E.FPS; ramp = lambda s: (lambda f: f * f * (3 - 2 * f))(np.clip(np.minimum(T, T[-1] - T) / s, 0, 1))
     arms = pup.arms; score = []; clear = [s for s in sorted(arms) if min(pup.vis(v) for v in ((13, 15) if (pup.pt(11)[0] > pup.neck[0]) == (s == "R") else (14, 16))) > 0.55]
-    if kind == "wave" and not clear: raise ValueError("باش يسلّم، يلزم يد وحدة على الأقل تبان في التصويرة")
-    if kind == "clap" and len(clear) < 2: raise ValueError("باش يصفّق، يلزم الزوز يدين يبانو في التصويرة")
+    if kind == "wave" and not clear: raise ValueError("باش يسلّم، يلزم يد وحدة على الأقل هابطة وباعدة على البدن. جرّب تصويرة أخرى ولا حركة أخرى")
+    if kind == "clap" and len(clear) < 2: raise ValueError("باش يصفّق، يلزم الزوز يدين يبانو هابطين وباعدين على البدن. جرّب تصويرة أخرى ولا حركة أخرى")
     if kind == "gest":
         snd["beats"] = [(float(t), 0.6 + 0.3 * (i % 2)) for i, t in enumerate(np.arange(0.7, secs - 0.6, 1.1))]; score = E.compose(snd, {**k, "gap": 1.0}, E.GESTURES, seed=seed)
     c = E.curves(score, snd, k, E.GESTURES, seed=seed)
@@ -136,17 +136,20 @@ def copy(pup, B):
     return c
 
 
-def act(photo, out, kind=None, video=None, secs=5, height=832, say=print, watch=None):
+def act(photo, out, kind=None, video=None, secs=5, height=832, say=print, watch=None, gem=None):
     """photo + a movement (kind) or a video to copy -> a video."""
     secs = float(max(2, min(30, secs)))
     if kind in CAMERA: return camera(photo, kind, secs, out, watch=watch)
     if not video and kind not in MOVES: raise ValueError("حركة ما نعرفهاش")
     pup = E.Puppet(photo, height=height)
-    if not pup.arms: say("⚠️ اليدين ما يبانوش في التصويرة، نحرّكو الراس والبدن برك")
-    if video: say("👀 نقراو حركة البدن من الفيديو"); c = copy(pup, body_of(video, secs, say))
-    else: c = curves(kind, secs, pup)
+    if not pup.arms: say(E.why_still(pup))
+    if video: say("👀 نقراو حركة البدن من الفيديو"); B = body_of(video, secs, say)
+    def plan():
+        c = copy(pup, B) if video else curves(kind, secs, pup)
+        return pup.fit(c) if kind == "gest" and not video else c
+    c = plan()
+    if pup.arms and not E.whole(pup, c, gem, say): pup.glue(); c = plan()
     n = len(c["head"]); snd = None
-    if kind == "gest" and not video: c = pup.fit(c)
     if video:
         w = out + ".m4a"
         if subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(video), "-vn", "-t", str(secs), "-c:a", "aac", w], stdin=subprocess.DEVNULL, capture_output=True).returncode == 0: snd = w

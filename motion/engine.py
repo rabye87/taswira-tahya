@@ -35,6 +35,7 @@ KNOBS = {"amp": (1.0, 0.4, 1.6, "size of the arm gestures"),
          "loud": (0.6, 0.0, 1.0, "how much louder words make bigger gestures"),
          "both": (0.5, 0.0, 1.0, "share of gestures made with both hands")}
 START = {k: v[0] for k, v in KNOBS.items()}
+SKIN_CUT = 0.22           # the most of an arm's outline that may run through bare skin
 
 # A gesture is written for ONE arm (sh, el, wr) with optional head/nod/body. Keys: [when 0..1, {channel: degrees}].
 # "stroke" is the moment that lands on the stressed syllable; "secs" is how long it takes without the hold.
@@ -179,6 +180,13 @@ def _seg(P, a, b):
     return np.linalg.norm(P - (a + t[..., None] * d), axis=-1), t
 
 
+def _apart(a, b, c, d):
+    """The smallest distance between two bones in the picture (0 = they cross)."""
+    side = lambda p, q, r: (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    if side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0: return 0.0
+    return min(float(_seg(p[None], u, v)[0][0]) for p, u, v in ((a, c, d), (b, c, d), (c, a, b), (d, a, b)))
+
+
 class Puppet:
     def __init__(self, photo, height=832):
         im = cv2.imread(str(photo)) if not isinstance(photo, np.ndarray) else photo
@@ -194,7 +202,11 @@ class Puppet:
         self.mask = np.clip((cv2.GaussianBlur(mask, (0, 0), 1.0) - 0.35) / 0.4, 0, 1)
         self._build()
 
-    def _build(self):
+    def glue(self):
+        """The arms go back on the body, uncut: this photo tears when they move."""
+        self._build(glued=True); return self
+
+    def _build(self, glued=False):
         W, H = self.W, self.H; pt = self.pt
         a, b = pt(11), pt(12); self.sw = max(20.0, float(np.linalg.norm(a - b)))
         self.neck = (a + b) / 2; self.hip = (pt(23) + pt(24)) / 2; self.nose = pt(0)
@@ -205,6 +217,12 @@ class Puppet:
             name = "R" if S[0] > self.neck[0] else "L"
             seen = min(self.vis(el), self.vis(wr)) > 0.55 and -0.02 * W < Wr[0] < 1.02 * W and Wr[1] < 1.0 * H
             if seen: sides[name] = (S, E, Wr, tip)
+        # crossed arms, a hand on the other arm, two hands together: cutting them apart tears them, so they stay on the body
+        bones = [((pt(a_), pt(b_)), (pt(b_), pt(c_) + ((pt(d_) + pt(e_)) / 2 - pt(c_)) * 1.7)) for a_, b_, c_, d_, e_ in ((11, 13, 15, 17, 19), (12, 14, 16, 18, 20))]
+        (u1, f1), (u2, f2) = bones
+        self.tangled = min(_apart(*f1, *f2), _apart(*f1, *u2), _apart(*f2, *u1)) < 0.2 * self.sw
+        self.stuck = []
+        if self.tangled or glued: self.stuck = sorted(sides); sides = {}
         self.arms = {}; sw = self.sw; armsum = np.zeros((H, W), np.float32); holes = np.zeros((H, W), np.float32)
         body = [(self.neck, self.hip, 0.40 * sw), (self.neck, self.nose, 0.25 * sw), (pt(23), pt(25), 0.2 * sw), (pt(24), pt(26), 0.2 * sw)]
         dbody = np.min([_seg(P, p, q)[0] / r for p, q, r in body], axis=0)
@@ -237,6 +255,8 @@ class Puppet:
             n, lab, st, _ = cv2.connectedComponentsWithStats((am > 0.15).astype(np.uint8))
             for j in range(1, n):
                 if st[j, 4] < 0.03 * sw * sw: am[lab == j] = 0                          # crumbs
+            in_ = (am > 0.5).astype(np.uint8); r_ = max(2, int(0.03 * sw)); ring = (cv2.dilate(in_, np.ones((2 * r_ + 1,) * 2)) > 0) & (in_ == 0) & (np.linalg.norm(P - S, axis=-1) > 0.35 * sw)
+            if ring.sum() and float((skin[ring] > 0.6).mean()) > SKIN_CUT: self.skipped.append(name); self.stuck.append(name); continue
             am = cv2.GaussianBlur(am, (0, 0), 0.8)
             # how much each joint moves each pixel: 0 before the joint, 1 after it, smooth across it
             def past(J, A, B, r):
@@ -276,6 +296,11 @@ class Puppet:
         near = cv2.GaussianBlur(cv2.dilate(rest, np.ones((25, 25))), (0, 0), 0.16 * sw)
         up = np.clip((self.neck[1] - 0.05 * sw - Y) / (0.45 * sw), 0, 1); self.whead = (near * up * up * (3 - 2 * up)).astype(np.float32)
         up = np.clip((self.hip[1] - Y) / max(1.0, self.hip[1] - self.neck[1]), 0, 1.6); self.wbody = (near * up).astype(np.float32)
+        # a side whose arm stays on the body: its gestures become a soft lift of the shoulder, with no cut anywhere
+        self.wsh = {}
+        for j in (11, 12):
+            S = pt(j); n_ = "R" if S[0] > self.neck[0] else "L"
+            if n_ not in self.arms: self.wsh[n_] = (near * np.exp(-((X - S[0]) ** 2 + (Y - S[1]) ** 2) / (2 * (0.45 * sw) ** 2)) * np.clip((Y - self.nose[1]) / (0.5 * sw), 0, 1)).astype(np.float32)
         self.X, self.Y = X, Y
 
     @staticmethod
@@ -307,6 +332,7 @@ class Puppet:
         body, br = c["body"][i], c["breath"][i]; k = math.radians(body) * (self.hip[1] - self.neck[1])
         head = math.radians(c["head"][i]); nod = c["nod"][i] / 6 * 0.055 * sw
         dx = k * self.wbody - self.whead * head * (self.Y - self.neck[1]); dy = -0.006 * sw * br * np.minimum(self.wbody, 1) + self.whead * (nod + head * (self.X - self.neck[0]))
+        for n_, w_ in self.wsh.items(): dy = dy - 0.05 * sw * float(np.clip((c["sh" + n_][i] + 0.35 * c["el" + n_][i]) / 26, -0.25, 1)) * w_
         out = cv2.remap(self.base, (self.X - dx).astype(np.float32), (self.Y - dy).astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         out = out.astype(np.float32); acc = np.zeros((H, W, 4), np.float32)
         for n, a in self.arms.items():
@@ -331,6 +357,28 @@ class Puppet:
             out *= 1 - 0.16 * cv2.resize(np.roll(s, max(1, int(0.01 * sw)), 0), (W, H))[..., None] * np.clip(self.wbody * 2, 0, 1)[..., None]
         al = acc[..., 3:]; prem = acc[..., :3]
         return np.clip(out * (1 - al) + prem, 0, 255).astype(np.uint8)
+
+
+def why_still(pup):
+    return ("⚠️ اليدين لاصقين في البدن ولا في بعضهم: نخلّيوهم في بلاصتهم باش ما يتشوّهوش، ونحرّكو الأكتاف والراس والبدن. باش يتحرّكو، اختار تصويرة اليدين فيها هابطين وباعدين على البدن"
+            if pup.stuck or pup.tangled else "⚠️ اليدين ما يبانوش، نحرّكو الأكتاف والراس والبدن برك")
+
+
+def whole(pup, c, gem, say=print):
+    """Before a whole video is drawn, Gemini looks at the photo and at the frames where the arms go furthest.
+    False = the body is torn there. With no Gemini, or no answer, the engine's own checks are enough."""
+    if not gem or not pup.arms: return True
+    import base64
+    go = sum(np.abs(c[j + n] - c[j + n][0]) for n in pup.arms for j in ("sh", "el")); far = int(np.argmax(go)); ks = sorted({far, int(np.argmax(np.where(np.abs(np.arange(len(go)) - far) > FPS, go, -1)))})
+    pic = lambda im: {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(cv2.imencode(".jpg", cv2.resize(im, None, fx=min(1, 640 / pup.H), fy=min(1, 640 / pup.H), interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 88])[1].tobytes()).decode()}}
+    try:
+        d = gem.ask([pic(pup.im), *[pic(pup.frame(c, k)) for k in ks], {"text": "torn check: the first picture is a photo; the others are the same photo with the arms moved by a program. "
+                     "Is the body broken in any of them: an arm cut from the shoulder or elbow, a piece missing, a hole in the clothes or the body, a hand or arm twice, a stretched limb? Small soft edges are fine. "
+                     'Answer JSON {"torn": true or false, "where": "a few words"}'}], 0.1)
+    except Exception as e:  # noqa: BLE001
+        say("⚠️ Gemini ما شافش اللقطات: " + str(e)[:80]); return True
+    if not isinstance(d, dict) or d.get("torn") is not True: return True
+    say("🛡️ اليدين يتشوّهو في التصويرة هذي، نخلّيوهم في بلاصتهم ونحرّكو الأكتاف والراس والبدن"); return False
 
 
 def render(pup, c, sound, out, height=None, watch=None):

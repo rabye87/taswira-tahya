@@ -88,6 +88,10 @@ def clean_score(ev, gestures, dur):
     return keep
 
 
+class NoArms(ValueError):
+    """This photo can't teach the hands: its arms are crossed, hidden or stuck to the body."""
+
+
 # ------------------------------------------------------------------ Gemini
 class Gemini:
     def __init__(self, key):
@@ -246,7 +250,7 @@ def lessons(photo, sound, path, key, rounds=4, secs=10, say=print, gem=None):
     wav = os.path.join(tmp, "v.wav"); E.run("ffmpeg", "-v", "error", "-y", "-i", sound, "-t", secs, "-ac", 1, "-ar", E.RATE, wav)
     snd = E.hear(E.load_sound(wav)); pup = E.Puppet(photo, height=576)
     if not snd["beats"]: raise ValueError("ما سمعتش كلام في الصوت")
-    if not pup.arms: raise ValueError("اليدين ما يبانوش مليح في التصويرة. اختار تصويرة اليدين فيها هابطين وباينين.")
+    if not pup.arms: raise NoArms("اليدين ما يبانوش مليح في التصويرة. اختار تصويرة اليدين فيها هابطين وباينين.")
     jpg = os.path.join(tmp, "p.jpg"); cv2.imwrite(jpg, pup.im)
     say("👂 Gemini يسمع ويكتب الحركات على الكلام..."); score, new = plan(gem, jpg, wav, mem, snd)
     if not score: score, new = E.compose(snd, mem["knobs"], mem["gestures"], mem["taste"]), {}
@@ -278,13 +282,15 @@ def perform(photo, sound, path, out, key="", secs=30, height=832, say=print, gem
     """The finished video, with everything learned so far."""
     mem = load(path); wav = out + ".wav"; E.run("ffmpeg", "-v", "error", "-y", "-i", sound, "-t", secs, "-ac", 1, "-ar", 48000, wav)
     snd = E.hear(E.load_sound(wav)); pup = E.Puppet(photo, height=height); g, score = mem["gestures"], []
-    if not pup.arms: say("⚠️ اليدين ما يبانوش، نحرّكو الراس والبدن برك")
+    if not pup.arms: say(E.why_still(pup))
     if (key or gem) and snd["beats"]:
         jpg = out + ".jpg"; cv2.imwrite(jpg, pup.im); small = out + ".s.wav"; E.run("ffmpeg", "-v", "error", "-y", "-i", wav, "-ar", E.RATE, small)
         try: score, new = plan(gem or Gemini(key), jpg, small, mem, snd); g = {**g, **new}
         except RuntimeError as e: say("⚠️ " + str(e)[:120] + " (نكمّلو باللي تعلّمناه)")
         finally: os.remove(jpg); os.remove(small)
     score = score or E.compose(snd, mem["knobs"], g, mem["taste"], seed=seed or 0); say(f"✍️ {len(score)} حركات على {snd['dur']:.0f} ثانية، نرسمو...")
-    try: E.render(pup, E.curves(score, snd, mem["knobs"], g), wav, out, watch=watch)
+    c = E.curves(score, snd, mem["knobs"], g)
+    if pup.arms and not E.whole(pup, pup.fit(c), gem or (Gemini(key) if key else None), say): pup.glue()
+    try: E.render(pup, c, wav, out, watch=watch)
     finally: os.remove(wav)
     return out

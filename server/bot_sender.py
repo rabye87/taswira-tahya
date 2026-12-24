@@ -455,7 +455,8 @@ def draw_hands(job: dict):
         import moves
         vid = d / "motion.in"
         moves.act(str(d / "photo.in"), str(d / "move.mp4"), kind=job.get("move"), video=str(vid) if vid.exists() else None,
-                  secs=min(job.get("secs", 5), limits(job["user"])["lipsync_sec"]), say=lambda t: step(job, t), watch=show)
+                  secs=min(job.get("secs", 5), limits(job["user"])["lipsync_sec"]), say=lambda t: step(job, t), watch=show,
+                  gem=motion().Gemini(GEMINI_KEY) if GEMINI_KEY and is_owner(job["user"]) else None)     # only the owner's photo goes to Gemini
         return d / "move.mp4"
     motion().perform(str(d / "photo.in"), str(d / "voice.in"), motion_file(), str(d / "hands.mp4"),
                      key=GEMINI_KEY if is_owner(job["user"]) else "",       # only the owner's photo goes to Gemini
@@ -565,6 +566,11 @@ def school_step(now=None):
         shutil.rmtree(Path(m["last_video"]).parent, ignore_errors=True)
         wins = sum(bool(x["kept"]) for x in m["log"][before:])
         gap = 1200 if wins else min(4 * 3600, s["gap"] * 1.6)      # quick while it helps, slower when nothing gets better
+    except motion().NoArms as e:                                   # 4.4: crossed or hidden arms teach the hands nothing
+        print("[school] photo dropped:", str(e)[:120], flush=True)
+        for x in ("jpg", "wav"):
+            (school_dir() / f"{i}.{x}").unlink(missing_ok=True)
+        gap = 60
     except Exception as e:  # noqa: BLE001
         print("[school] lesson failed:", str(e)[:200], flush=True)
         gap = 3 * 3600                                             # Gemini's free minutes are out, or the photo has no arms
