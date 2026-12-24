@@ -1,5 +1,5 @@
 {
- "commit": "eb08d7b97312661fa45403784f619e9aeb0738e0",
+ "commit": "afde9ad33beec79f402d8ade8b768d935e0c4f74",
  "files": {
   "motion/engine.py": "f5c73a3a7aa41450a5baceede746eac7d50377b4df3a028837f1c6b113bab2b9",
   "motion/learn.py": "7aeab8b729304daa6aa0cc0a3387bda475d6a283c2718ab5957d5dc18e9b3fdf",
@@ -43,7 +43,7 @@
   "server/pool.json": "4f79e37268d308c43bf25a25da7392e6481a081a2e431e5658f7e6b233a4dc6a",
   "server/self_tune.py": "95410fb174c5aa6e6a76004d67010ef8b778654797e08ea3bbae1dea058025cd",
   "server/shelf.py": "ba82b2b48708ae2e4940a218f096ddf969c152e0acfb1e8a10a3a0321473043d",
-  "server/studio.py": "576e116879af9a0887bc392eb6b81c0bca151174f549ac814c65c8e771994a48",
+  "server/studio.py": "500d3a1ad445e52eaab6e2d2ad894b149e27324d5e39e4624b0c8db9383a22c5",
   "server/vault.py": "1ed81e5630e913bc5d49895974598f2790d303ea72617875dc7b5b1e118492d8",
   "server/voice.py": "d30dcefc62fdc3536a81ba07d5697290e0b015f0c6e90d9eeda7a8df46c9377f",
   "server/watch.html": "29ca38625343b44820d189f60b8c1e051cf8b34d2a0e54962916647d31d6a9df",
