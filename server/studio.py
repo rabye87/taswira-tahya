@@ -81,8 +81,26 @@ OPS_49 = """
 | {"op":"read","id":text id} a free voice reads a written text aloud (no id = all of them) | {"op":"read","text":"...","t":s} reads a sentence that is not written | {"op":"nudge","s":-0.25} all captions a little earlier (negative) or later"""
 
 
+OPS_50 = """
+| captions may also have "pos":"top|mid|low", "color":"#rrggbb", "size":0.5-2, "style":"bold|gold|box|neon|clean" (only when asked); text may have "color":"#rrggbb"; auto may have "to" like captions
+| {"op":"copy","clip":id} the same clip once more"""
+
+
+def _look(o, r, size=True):
+    """the look asked for a text, only what is valid"""
+    if re.fullmatch(r"#[0-9a-fA-F]{6}", str(o.get("color") or "")):
+        r["color"] = o["color"]
+    if size:
+        if o.get("pos") in POS:
+            r["pos"] = o["pos"]
+        if o.get("style") in STYLES:
+            r["style"] = o["style"]
+        if isinstance(o.get("size"), (int, float)):
+            r["size"] = _n(o["size"], 0.5, 2)
+
+
 def ops_for(project) -> str:
-    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "") + (OPS_47 if project.get("v", 0) >= 47 else "") + (OPS_48 if project.get("v", 0) >= 48 else "") + (OPS_49 if project.get("v", 0) >= 49 else "")        # an older page doesn't know them
+    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "") + (OPS_47 if project.get("v", 0) >= 47 else "") + (OPS_48 if project.get("v", 0) >= 48 else "") + (OPS_49 if project.get("v", 0) >= 49 else "") + (OPS_50 if project.get("v", 0) >= 50 else "")        # an older page doesn't know them
 
 
 def _n(v, lo, hi):
@@ -113,6 +131,8 @@ def clean(ops, project) -> list:
                      "pos": "low" if o.get("anim") == "words" and o.get("pos") == "mid" else o.get("pos") if o.get("pos") in POS else "low", "style": o.get("style") if o.get("style") in STYLES else "bold", "anim": o.get("anim") if o.get("anim") in ANIM else "pop"}
                 if not r["text"]:
                     continue
+                if project.get("v", 0) >= 50:
+                    _look(o, r, size=False)
             elif k == "volume":
                 if o["id"] not in clips and o["id"] not in sounds:
                     continue
@@ -123,6 +143,10 @@ def clean(ops, project) -> list:
                 r = {"kind": o["kind"]}
             elif k == "beat":
                 r = {}
+            elif k == "copy":
+                if project.get("v", 0) < 50 or o["clip"] not in clips:
+                    continue
+                r = {"clip": o["clip"]}
             elif k in ("read", "nudge"):
                 if project.get("v", 0) < 49:
                     continue
@@ -164,6 +188,8 @@ def clean(ops, project) -> list:
                     r["near"] = True
                 if k in ("track", "clean") and o.get("on") is False:
                     r["on"] = False
+                if k == "auto" and project.get("v", 0) >= 50 and o.get("to") in LANGS:
+                    r["to"] = o["to"]
                 if k in ("bg", "voice"):
                     if o["kind"] not in (BACK if k == "bg" else VOICE):
                         continue
@@ -172,6 +198,8 @@ def clean(ops, project) -> list:
                 if project.get("v", 0) < 46 or any(x["op"] == "captions" for x in out):
                     continue
                 r = {"to": o.get("to") if o.get("to") in LANGS else ""}
+                if project.get("v", 0) >= 50:
+                    _look(o, r)
             elif k == "fx":
                 if o["kind"] not in FX:
                     continue
@@ -286,7 +314,7 @@ def allowed(uid, owner: bool, most: int = 200, guests: int = 8) -> bool:
     return True
 
 
-EARS, EYES = ("read", "nudge", "clean", "voice", "cut", "text", "captions", "sfx", "volume", "music", "beat", "find", "remove", "drop", "set"), ("bg", "track", "turn", "freeze", "reverse", "adjust", "zoom", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio")
+EARS, EYES = ("read", "nudge", "clean", "voice", "cut", "text", "captions", "sfx", "volume", "music", "beat", "find", "remove", "drop", "set"), ("bg", "copy", "track", "turn", "freeze", "reverse", "adjust", "zoom", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio")
 
 
 def half(gem, who: str, project: dict, ask: str, pics: list, times: list, sound: bytes) -> dict:
