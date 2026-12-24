@@ -160,6 +160,7 @@ function draw(g, W, H, t, src, p = P) {
     if (cut) { const k = Math.min(1, w0 * s / w0, h0 * s / h0), me = Who.person(f, Math.round(w0 * k), Math.round(h0 * k), c.id, x, playing, m.kind === "image"); if (me) { g.filter = tone; g.drawImage(me, px + jx, py, w0 * s, h0 * s); g.filter = "none"; } }
     if (e < 1 && (c.trans === "fade" || c.trans === "white")) { g.globalAlpha = 1 - e; g.fillStyle = c.trans === "fade" ? "#000" : "#fff"; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
   }
+  if (c.bed?.L && m) { const b = media.get(c.bed.m); if (b) { const cover = Math.max(W / b.w, H / b.h), fit = Math.min(W / b.w, H / b.h), s = cover / fit < 1.45 ? cover : fit; g.save(); g.translate((W - b.w * s) / 2, (H - b.h * s) / 2); Lines.over(g, b.id, c.bed.L, p.words?.[b.id], c.bed.in + x * (c.bed.speed || 1), b.w * s, b.h * s, c.id + c.m); g.restore(); } }
   for (const o of p.over) if (o.fx && t >= o.at && t < o.at + o.d) effect(g, W, H, o, t);
   for (const o of p.over) if (!o.fx && !o.behind && t >= o.at && t < o.at + o.d) item(g, W, H, o, t, p);
   for (const x of p.texts) if (!x.off && !x.behind && t >= x.at && t < x.at + x.d) item(g, W, H, x, t, p);
@@ -255,7 +256,7 @@ function lanes() {
     if (sel === x.id) for (const k of ["l", "r"]) { const g = document.createElement("i"); g.className = "hd " + k; g.dataset.k = k; d.append(g); }
     return d;
   }));
-  put($("trMain"), P.clips.map((c, i) => ({ x: c, s: st[i], l: len(c), label: [c.own?.slot && "حطّ تصويرتك " + c.own.slot, c.speed !== 1 && +c.speed.toFixed(2) + "x", c.trans !== "none" && TRANS[c.trans], c.look !== "none" && LOOKS[c.look][0], P.jobs.some(j => j.clip === c.id) && "يخدم..."].filter(Boolean).join(" · "), paint: (g, w, h) => {
+  put($("trMain"), P.clips.map((c, i) => ({ x: c, s: st[i], l: len(c), label: [c.own?.slot && "حطّ تصويرتك " + c.own.slot, Math.abs(c.speed - 1) > .02 && +c.speed.toFixed(2) + "x", c.trans !== "none" && TRANS[c.trans], c.look !== "none" && LOOKS[c.look][0], P.jobs.some(j => j.clip === c.id) && "يخدم..."].filter(Boolean).join(" · "), paint: (g, w, h) => {
     const m = media.get(c.m), n = m?.thumbs.length; if (!n) return; const tw = h * m.w / m.h; for (let x = 0; x < w; x += tw) { const sec = c.in + (x + tw / 2) / PX * c.speed, k = n === 1 ? 0 : clamp(Math.floor(sec / m.dur * n), 0, n - 1); g.drawImage(m.thumbs[k], x, 0, tw, h); }
     if (m.wave && c.vol) { g.fillStyle = "rgba(255,255,255,.55)"; for (let x = 0; x < w; x += 3) { const v = m.wave[Math.floor((c.in + x / PX * c.speed) * 50)] || 0; g.fillRect(x, h - v * 14, 2, v * 14); } } } })));
   put($("trText"), P.texts.filter(x => !x.off).map(x => ({ x, s: x.at, l: x.d, label: x.text })));
@@ -979,10 +980,10 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) { sto
 addEventListener("keydown", e => { if (/INPUT|TEXTAREA/.test(e.target.tagName)) return; if (e.code === "Space") { e.preventDefault(); playing ? stop() : start(); } if (e.ctrlKey && e.key === "z") step(undoS, redoS); if (e.key === "Delete" && sel && !busy) { const f = find(sel); if (f) edit(() => { P[f.k].splice(f.i, 1); sel = null; }); } });
 (async () => {
   // what is to be opened: a video that was just chosen on the home page, one of the projects, a new one, else the last one
-  const q = new URLSearchParams(location.search), go = location.hash, clean = () => history.replaceState(null, "", location.pathname + (/tgWebApp/.test(go) ? go : "")), got = /^#in/.test(go) ? await Proj.passed() : null, bot = q.get("open") === "copy" && q.get("v"); if (/^#(copy|films|new|in|p=)/.test(go) || q.get("open")) clean();
+  const q = new URLSearchParams(location.search), go = location.hash, clean = () => history.replaceState(null, "", location.pathname + (/tgWebApp/.test(go) ? go : "")), got = /^#in/.test(go) ? await Proj.passed() : null, bot = q.get("open") === "copy"; if (/^#(copy|films|new|in|p=)/.test(go) || q.get("open")) clean();
   try { const l = await Proj.list(), id = got || bot || /^#(new|copy|films)/.test(go) ? "" : go.match(/^#p=(\w+)/)?.[1] || (sessionStorage.getItem("studio_in") ? "" : await Proj.last()) || l[0]?.id; if (!id || !(await openProject(id))) changed(); Proj.tidy([...media.keys()]).catch(() => {}); } catch (e) { console.warn(e); changed(); }
   if (P.brief && !P.brief.end) { ag.dot(true); ag.open(); ag.log("", `البرومت «${P.brief.title || ""}» وقف في النصّ. نكمّلو؟`); ag.buttons([["كمّل", () => brief(P.brief.text, P.brief)], ["لا، خلّيه هكا", (b, r) => { r.remove(); delete P.brief; save(); }, true]]); }
-  appDb.persist(); fromHome().catch(() => {}); if (got?.what === "copy" && got.file) Remix.begin(desk, got.file); else if (/^#films/.test(go)) Desk.shelfOf(desk); if (bot) Desk.fromBot(desk, () => S.sent(bot)); if (P.jobs.length) watch(); document.fonts?.ready.then(paint);
+  appDb.persist(); fromHome().catch(() => {}); if (got?.what === "copy" && got.file) Remix.begin(desk, got.file); else if (/^#films/.test(go)) Desk.shelfOf(desk); if (bot) Desk.fromBot(desk, () => S.sent(q.get("v") || "")); if (P.jobs.length) watch(); document.fonts?.ready.then(paint);
   const w = tg(); try { w?.ready(); w?.expand(); w?.disableVerticalSwipes?.(); w?.BackButton?.show(); w?.BackButton?.onClick(() => { location.href = "index.html"; }); } catch {}
   S.ensureId().then(ok => ok && S.check(20000)).then(() => S.late() && Renew.offer()).catch(() => {});
 })();

@@ -2,7 +2,7 @@
 // it plays and when it is made (js/retouch.js). A project keeps only what the person changed: P.words[video][line] = { to: "..." } or { off: true }.
 // Reading goes on by itself in small steps, the lines that were changed first; whoever listens is told what is there already.
 import { scan, words } from "./remix.js";
-import { change, closely, poseAt, spot as spotOf, trace } from "./retouch.js";
+import { change, closely, over as write, poseAt, spot as spotOf, trace } from "./retouch.js";
 import { need, ready } from "./letters.js";
 import { reel } from "./eye.js";
 import * as Read from "./read.js";
@@ -63,9 +63,9 @@ async function pump(w) {
 export function ask(m, ids) { const w = team.get(m.id); if (!w) return; for (const id of ids) { const q = w.by.get(id); if (q?.look && !q.keys) w.ask.add(id); } if (w.ask.size && !w.going) start(m); }
 // before the video is made: every line that was changed knows its way
 export async function settle(p, media, on = () => {}, off = () => false) {
-  for (const id of Object.keys(p.words || {})) {
-    const m = media.get(id), ids = Object.keys(p.words[id]); if (!m || !ids.length || !p.clips.some(c => c.m === id)) continue; if (!team.has(id)) await load([id]); if (!lines(id)) { const go = start(m); while (!lines(id) && team.get(id)?.state !== "bad") { on("نقراو الكتابة", team.get(id)?.p || 0); await Promise.race([go, wait(400)]); if (off()) return; } }
-    await Promise.all(ids.map(k => need(p.words[id][k].f || team.get(id)?.by.get(k)?.look?.face))); ask(m, ids); const w = team.get(id), left = () => ids.filter(k => { const q = w?.by.get(k); return q?.look && (!q.keys || w.now?.has(q)); }).length, all = left(); while (left()) { on("نتبّعو الكلام الجديد في الفيديو", 1 - (left() - (w.part || 0) * Math.min(left(), 6)) / Math.max(1, all)); if (!w.going) ask(m, ids); await wait(250); if (off() || w.ctl.signal.aborted) return; }
+  for (const id of new Set([...Object.keys(p.words || {}), ...p.clips.filter(c => c.bed?.L).map(c => c.bed.m)])) {
+    const m = media.get(id), ids = mine(p, id); if (!m || !ids.length || !p.clips.some(c => (c.bed?.L ? c.bed.m : c.m) === id)) continue; if (!team.has(id)) await load([id]); if (!lines(id)) { const go = start(m); while (!lines(id) && team.get(id)?.state !== "bad") { on("نقراو الكتابة", team.get(id)?.p || 0); await Promise.race([go, wait(400)]); if (off()) return; } }
+    await Promise.all(ids.map(k => need(p.words?.[id]?.[k]?.f || team.get(id)?.by.get(k)?.look?.face))); ask(m, ids); const w = team.get(id), left = () => ids.filter(k => { const q = w?.by.get(k); return q?.look && (!q.keys || w.now?.has(q)); }).length, all = left(); while (left()) { on("نتبّعو الكلام الجديد في الفيديو", 1 - (left() - (w.part || 0) * Math.min(left(), 6)) / Math.max(1, all)); if (!w.going) ask(m, ids); await wait(250); if (off() || w.ctl.signal.aborted) return; }
   }
 }
 
@@ -79,6 +79,14 @@ export function on(f, m, ch, sec, W, H, { out = false, playing = false } = {}) {
   if (!l.length) return f; const fw = f.videoWidth || f.width, fh = f.videoHeight || f.height, k = Math.min(1, Math.max(W / fw, H / fh)) * (playing ? slow : 1), cw = Math.max(2, Math.round(fw * k)), chh = Math.max(2, Math.round(fh * k)), [c, g] = two[out ? 1 : 0]; if (c.width !== cw || c.height !== chh) { c.width = cw; c.height = chh; }
   const t0 = performance.now(); g.drawImage(f, 0, 0, cw, chh); try { change(g, cw, chh, t, l); } catch (e) { console.warn(e); } if (playing) { costs = costs * .8 + (performance.now() - t0) * .2; if (costs > 26 && slow > .45) { slow = Math.max(.42, slow * .8); costs = 14; } } return c;
 }
+// the words of a shot over the picture that was put in its place. ids: the lines that were seen in it; k: how many times bigger the video was than this place, and where
+export function over(g, id, ids, ch, sec, W, H, key) {
+  const w = team.get(id); if (!w?.read?.lines) return 0; const t = sec - (w.read.first || 0), l = [];
+  for (const i of new Set([...ids, ...Object.keys(ch || {}).filter(i => ch[i].to)])) { const q0 = w.by.get(i), v = ch?.[i]; if (!q0 || v?.off) continue; const q = !w.now?.has(q0) && q0.keys?.length ? q0 : w.rough.get(q0); if (!q?.look?.size || !q.keys || t < q.keys[0][0] - .05 || t > q.keys.at(-1)[0] + .05) continue; l.push([q, v?.to || q.txt, v]); const f = v?.f || q.look.face; if (f && !ready(f)) need(f); }
+  if (!l.length) return 0; try { return write(g, W, H, t, l, key); } catch (e) { console.warn(e); return 0; }
+}
+// every line of a video that is written again: those that were changed, and those of a shot whose picture was changed
+export const mine = (p, id) => [...new Set([...Object.keys(p.words?.[id] || {}), ...p.clips.filter(c => c.bed?.m === id).flatMap(c => c.bed.L || [])])];
 // where a line is at a second of the file, in parts of the picture: { x, y, w, h, a } or null
 export function place(id, k, sec) { const w = team.get(id), q = w?.by.get(k); if (!q) return null; const t = sec - (w.read.first || 0), K = q.keys?.length && !w.now?.has(q) ? q.keys : null; if (t < (K ? K[0][0] : q.t0) - .04 || t > (K ? K.at(-1)[0] : q.t1) + .06) return null; let i = K ? K.findIndex(x => x[0] > t) : -1; if (!K) return { ...q.box }; if (i < 0) i = K.length; const a = K[Math.max(0, i - 1)], b = K[i] || a, f = a === b ? 0 : Math.min(1, Math.max(0, (t - a[0]) / (b[0] - a[0]))), v = n => a[n] + (b[n] - a[n]) * f; return { x: q.box.x + v(1), y: q.box.y + v(2), w: q.box.w * v(3), h: q.box.h * v(3), a: q.box.a }; }
 // where the new words of a changed line are at a second of the file
