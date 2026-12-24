@@ -1,6 +1,6 @@
 // Service worker: keeps the whole app on the phone so it opens without internet.
 // The AI models themselves run on Hugging Face and are never cached here.
-const VERSION = "v5.0";
+const VERSION = "v5.1";
 const SHELL = `taswira-shell-${VERSION}`;
 const RUNTIME = "taswira-runtime";
 const PRECACHE = [
@@ -78,6 +78,7 @@ self.addEventListener("fetch", e => {
     e.respondWith(cacheFirst(req, LIBS));
     return;
   }
+  if (url.pathname.endsWith(".tflite")) { e.respondWith(cacheFirst(req, LIBS)); return; }      // the small models: once
   if (url.pathname.includes("/lib/talkinghead/vendor/")) {
     e.respondWith(cacheFirst(req, RUNTIME));
     return;

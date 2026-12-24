@@ -86,6 +86,12 @@ OPS_50 = """
 | {"op":"copy","clip":id} the same clip once more"""
 
 
+OPS_51 = """
+| {"op":"wear","clip":id or "all","kind":"none|white|black|red|blue|sky|green|yellow|orange|pink|violet|grey|beige|brown","all":true for the whole outfit, not only the top} the colour of the clothes (another garment
+is not possible: say so and offer a colour) | bg may be {"op":"bg","kind":"photo","q":"two or three English words","said":"the same in Tunisian"}: a free picture of that place goes behind the person"""
+WEAR = ("none", "white", "black", "red", "blue", "sky", "green", "yellow", "orange", "pink", "violet", "grey", "beige", "brown")
+
+
 def _look(o, r, size=True):
     """the look asked for a text, only what is valid"""
     if re.fullmatch(r"#[0-9a-fA-F]{6}", str(o.get("color") or "")):
@@ -100,7 +106,7 @@ def _look(o, r, size=True):
 
 
 def ops_for(project) -> str:
-    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "") + (OPS_47 if project.get("v", 0) >= 47 else "") + (OPS_48 if project.get("v", 0) >= 48 else "") + (OPS_49 if project.get("v", 0) >= 49 else "") + (OPS_50 if project.get("v", 0) >= 50 else "")        # an older page doesn't know them
+    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "") + (OPS_47 if project.get("v", 0) >= 47 else "") + (OPS_48 if project.get("v", 0) >= 48 else "") + (OPS_49 if project.get("v", 0) >= 49 else "") + (OPS_50 if project.get("v", 0) >= 50 else "") + (OPS_51 if project.get("v", 0) >= 51 else "")        # an older page doesn't know them
 
 
 def _n(v, lo, hi):
@@ -143,6 +149,15 @@ def clean(ops, project) -> list:
                 r = {"kind": o["kind"]}
             elif k == "beat":
                 r = {}
+            elif k == "wear":
+                if project.get("v", 0) < 51 or o.get("kind") not in WEAR:
+                    continue
+                r = {"kind": o["kind"], **({"clip": o["clip"]} if o.get("clip") in clips else {}), **({"all": True} if o.get("all") is True else {})}
+            elif k == "bg" and o.get("kind") == "photo":
+                q = re.sub(r"[^A-Za-z0-9 -]", " ", str(o.get("q") or "")).strip()[:60]
+                if project.get("v", 0) < 51 or not q:
+                    continue
+                r = {"kind": "photo", "q": q, "said": str(o.get("said") or "")[:30], **({"clip": o["clip"]} if o.get("clip") in clips else {})}
             elif k == "copy":
                 if project.get("v", 0) < 50 or o["clip"] not in clips:
                     continue
@@ -314,7 +329,7 @@ def allowed(uid, owner: bool, most: int = 200, guests: int = 8) -> bool:
     return True
 
 
-EARS, EYES = ("read", "nudge", "clean", "voice", "cut", "text", "captions", "sfx", "volume", "music", "beat", "find", "remove", "drop", "set"), ("bg", "copy", "track", "turn", "freeze", "reverse", "adjust", "zoom", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio")
+EARS, EYES = ("read", "nudge", "clean", "voice", "cut", "text", "captions", "sfx", "volume", "music", "beat", "find", "remove", "drop", "set"), ("bg", "wear", "copy", "track", "turn", "freeze", "reverse", "adjust", "zoom", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio")
 
 
 def half(gem, who: str, project: dict, ask: str, pics: list, times: list, sound: bytes) -> dict:
