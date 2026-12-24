@@ -10,7 +10,7 @@ const PRECACHE = [
   "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/apple-touch-icon.png", "icons/favicon-64.png",
   "js/phonegpu.js", "js/server.js", "lib/gradio-client.js",
   "studio.html", "studio.css", "js/studio.js", "js/sounds.js",
-  "chat.css", "js/chat.js", "js/helper.js", "js/library.js", "js/words.js", "js/orders.js", "js/captions.js", "js/person.js", "js/voice.js", "js/effects.js", "js/motion.js", "js/brief.js", "js/memory.js", "js/follow.js", "js/arrange.js", "js/film.js", "js/films.js", "js/filmdesk.js", "js/give.js", "js/ready.js", "js/copy.js", "js/entrances.js", "js/review.js", "js/shelf.js", "js/finder.js", "js/eye.js", "js/say.js", "js/fit.js", "js/sights.js", "js/renew.js", "library/sounds.json", "library/more.json", "library/skills.json",
+  "chat.css", "js/chat.js", "js/helper.js", "js/library.js", "js/words.js", "js/orders.js", "js/captions.js", "js/person.js", "js/voice.js", "js/effects.js", "js/motion.js", "js/brief.js", "js/memory.js", "js/follow.js", "js/arrange.js", "js/film.js", "js/films.js", "js/filmdesk.js", "js/give.js", "js/ready.js", "js/copy.js", "js/entrances.js", "js/review.js", "js/shelf.js", "js/finder.js", "js/eye.js", "js/say.js", "js/fit.js", "js/sights.js", "js/renew.js", "js/projects.js", "js/taste.js", "js/letters.js", "js/lines.js", "js/remix.js", "js/remixdesk.js", "js/retouch.js", "js/read.js", "js/readwork.js", "library/sounds.json", "library/more.json", "library/skills.json",
 ];
 // The big libraries (the face model, the 3D viewer) are not downloaded again at every update: that made the
 // first open after an update heavy. They are kept once in their own cache, when first used or a while after
@@ -74,7 +74,8 @@ self.addEventListener("fetch", e => {
   }
   if (url.origin !== self.location.origin) return; // Hugging Face etc.: straight to the network
   // the phone-GPU engine's big libraries: kept once fetched, never re-downloaded (their names carry the version)
-  if (url.pathname.includes("/lib/human/") || url.pathname.endsWith("/lib/mediabunny.js") || url.pathname.endsWith("/lib/model-viewer.min.js")) {
+  // the reader of the writing in a video (lib/read) and the other letters (js/letters.js) too: the first time they are wanted
+  if (url.pathname.includes("/lib/human/") || url.pathname.includes("/lib/read/") || /\/fonts\/(wide|round|book|hand)-/.test(url.pathname) || url.pathname.endsWith("/lib/mediabunny.js") || url.pathname.endsWith("/lib/model-viewer.min.js")) {
     e.respondWith(cacheFirst(req, LIBS));
     return;
   }

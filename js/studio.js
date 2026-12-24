@@ -14,6 +14,7 @@ import { film, hole, page, showPics } from "./film.js";
 import * as Desk from "./filmdesk.js";
 import * as Remix from "./remixdesk.js";
 import * as Lines from "./lines.js";
+import { arrived } from "./letters.js";
 import * as Proj from "./projects.js";
 import * as Renew from "./renew.js";
 import { popup } from "./chat.js";
@@ -788,7 +789,8 @@ async function setTone(l, k) {
 function behind(l, on) { for (const x of l) { on ? x.behind = true : delete x.behind; if (on && x.text != null && x.py == null) { x.pos = "top"; x.size = Math.max(x.size || 1, 1.7); } } if (on) Who.load().catch(e => toast(e.message)); }
 // ✨ 4.7 the whole edit at once: silence out, clean voice, camera on the face, colours, music and the words. What the person kept last time is what it uses
 const habit = () => { try { return JSON.parse(localStorage.getItem("studio_style")) || {}; } catch { return {}; } };
-function remember() {                            // after each finished video
+function remember() {                            // after each finished video; a copied one keeps its own look, that is not the person's taste
+  if (P.copy) return;
   const most = l => { const n = {}; l.filter(Boolean).forEach(v => n[v] = (n[v] || 0) + 1); return Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0]; }, c = P.texts.find(x => x.cap && !x.off), m = P.audio.find(a => a.music && a.kind);
   const s = { ...habit(), look: most(P.clips.map(c => c.look)), trans: most(P.clips.slice(1).map(c => c.trans)), zoom: P.clips.every(c => c.track) ? habit().zoom : P.clips.some(c => c.zoom !== "none" && !c.track), n: (habit().n || 0) + 1, ...(m && { music: m.kind }), ...(c && { cap: { pos: c.pos, style: c.style, anim: c.anim, size: c.size, px: c.px, py: c.py } }) }; try { localStorage.setItem("studio_style", JSON.stringify(s)); } catch {}
 }
@@ -971,7 +973,7 @@ file("fMain", pickMain); file("fAud", l => addSound(l[0], l[0].name)); file("fMu
 $("ver").textContent = "النسخة " + EDITION; $("first").onclick = () => $("fMain").click(); $("eCopy").onclick = () => Remix.pick(desk); $("toEdit").onclick = () => { if (!busy) Remix.close(); }; $("eFilms").onclick = () => Desk.shelfOf(desk); $("fromApp").onclick = fromApp; $("play").onclick = () => playing ? stop() : start(); $("undo").onclick = () => step(undoS, redoS); $("redo").onclick = () => step(redoS, undoS);
 $("ridAll").onclick = () => { if (busy) return toast("نكمّل اللي في يدّي ومبعد"); if (P.jobs.length && Date.now() - sure > 4000) { sure = Date.now(); return toast("ثمّا خدمة تمشي وباش تتوقّف. عاود اضغط باش تأكّد."); } sure = 0; stop(); openAi(); row1?.remove(); row1 = null; empty(); };
 $("ratio").onclick = () => { if (busy) return; sel = null; show("ratio"); lanes(); }; $("export").onclick = exportAll; 
-document.addEventListener("visibilitychange", () => { if (document.hidden) { stop(); if (saveT) store(); } }); addEventListener("pagehide", () => { if (saveT) store(); }); Lines.calm(() => playing); addEventListener("resize", () => { follow(); ruler(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) { stop(); if (saveT) store(); } }); addEventListener("pagehide", () => { if (saveT) store(); }); Lines.calm(() => playing); arrived(() => { if (!playing) paint(); }); addEventListener("resize", () => { follow(); ruler(); });
 addEventListener("keydown", e => { if (/INPUT|TEXTAREA/.test(e.target.tagName)) return; if (e.code === "Space") { e.preventDefault(); playing ? stop() : start(); } if (e.ctrlKey && e.key === "z") step(undoS, redoS); if (e.key === "Delete" && sel && !busy) { const f = find(sel); if (f) edit(() => { P[f.k].splice(f.i, 1); sel = null; }); } });
 (async () => {
   // what is to be opened: a video that was just chosen on the home page, one of the projects, a new one, else the last one

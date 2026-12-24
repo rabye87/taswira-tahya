@@ -7,7 +7,13 @@ They are stored here so the app works without internet.
 | `lib/gradio-client.js` | @gradio/client 2.9.0 | ISC (package.json); LICENSE file shipped with the package is in `gradio-client-LICENSE.txt` |
 | `lib/model-viewer.min.js` | @google/model-viewer 4.4.0 | Apache-2.0 |
 | `lib/human/human.esm.js`, `lib/human/models/*` | @vladmandic/human 3.3.6 (BlazeFace + FaceMesh models) | MIT |
-| `fonts/Cairo.woff2` | Cairo by Mohamed Gaber, Arabic + Latin subset | SIL Open Font License 1.1 |
+| `fonts/Cairo.woff2` | Cairo by Mohamed Gaber, Arabic + Latin subset | SIL Open Font License 1.1, see `fonts-OFL.txt` |
+| `fonts/wide-*.woff2` | Lalezar by Borna Izadpanah (@fontsource/lalezar 5.3.1, unmodified) | SIL Open Font License 1.1, see `fonts-OFL.txt` |
+| `fonts/round-*.woff2` | Baloo Bhaijaan 2 by Ek Type, weight 800 (@fontsource/baloo-bhaijaan-2 5.3.1, unmodified) | SIL Open Font License 1.1, see `fonts-OFL.txt` |
+| `fonts/book-*.woff2` | Amiri Bold by Khaled Hosny (@fontsource/amiri 5.3.1, unmodified) | SIL Open Font License 1.1, see `fonts-OFL.txt` |
+| `fonts/hand-*.woff2` | Aref Ruqaa Bold by Abdullah Aref, Khaled Hosny and Hermann Zapf (@fontsource/aref-ruqaa 5.3.1, unmodified) | SIL Open Font License 1.1, see `fonts-OFL.txt` |
+| `lib/read/find.onnx`, `lib/read/read.onnx`, `lib/read/letters.txt` | PaddleOCR PP-OCRv5 (mobile det, Arabic mobile rec) by PaddlePaddle; the weights stored in 16 bits | Apache-2.0, see `paddleocr-LICENSE.txt` |
+| `lib/read/ort*` | onnxruntime-web 1.31.1 (wasm build) | MIT, see `onnxruntime-web-1.31.1-LICENSE.txt` |
 | `lib/talkinghead/engine.js`, `lib/talkinghead/py/**` | Ampixa talkinghead (git 7200e67), the browser engine and its Python ops, adapted: local copies of its libraries and a SHA-256 check on every model file | Apache-2.0, see `ampixa-talkinghead-LICENSE.txt` and `ampixa-talkinghead-NOTICE.txt` (derived from Ditto, Apache-2.0, and LivePortrait, MIT) |
 | `lib/talkinghead/vendor/ort/*` | onnxruntime-web 1.31.1 (WebGPU build) | MIT |
 | `lib/talkinghead/vendor/pyodide/*` | Pyodide 0.29.0 core | MPL-2.0 (unmodified) |
