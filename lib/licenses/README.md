@@ -12,6 +12,8 @@ They are stored here so the app works without internet.
 | `fonts/round-*.woff2` | Baloo Bhaijaan 2 by Ek Type, weight 800 (@fontsource/baloo-bhaijaan-2 5.3.1, unmodified) | SIL Open Font License 1.1, see `fonts-OFL.txt` |
 | `fonts/book-*.woff2` | Amiri Bold by Khaled Hosny (@fontsource/amiri 5.3.1, unmodified) | SIL Open Font License 1.1, see `fonts-OFL.txt` |
 | `fonts/hand-*.woff2` | Aref Ruqaa Bold by Abdullah Aref, Khaled Hosny and Hermann Zapf (@fontsource/aref-ruqaa 5.3.1, unmodified) | SIL Open Font License 1.1, see `fonts-OFL.txt` |
+| `fonts/tall-la.woff2` | Oswald (@fontsource-variable/oswald 5.3.1, unmodified) | SIL Open Font License 1.1, see `fonts-OFL.txt` |
+| `fonts/tall-ar.woff2` | Noto Sans Arabic (@fontsource-variable/noto-sans-arabic, one narrow bold cut of it, only the Arabic letters in use) | SIL Open Font License 1.1, see `fonts-OFL.txt` |
 | `lib/read/find.onnx`, `lib/read/read.onnx`, `lib/read/letters.txt` | PaddleOCR PP-OCRv5 (mobile det, Arabic mobile rec) by PaddlePaddle; the weights stored in 16 bits | Apache-2.0, see `paddleocr-LICENSE.txt` |
 | `lib/read/ort*` | onnxruntime-web 1.31.1 (wasm build) | MIT, see `onnxruntime-web-1.31.1-LICENSE.txt` |
 | `lib/talkinghead/engine.js`, `lib/talkinghead/py/**` | Ampixa talkinghead (git 7200e67), the browser engine and its Python ops, adapted: local copies of its libraries and a SHA-256 check on every model file | Apache-2.0, see `ampixa-talkinghead-LICENSE.txt` and `ampixa-talkinghead-NOTICE.txt` (derived from Ditto, Apache-2.0, and LivePortrait, MIT) |

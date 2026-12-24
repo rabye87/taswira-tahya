@@ -457,11 +457,13 @@ async function render(W, H, onP, p = JSON.parse(JSON.stringify(P))) {   // a cop
     const out = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: "in-memory" }), target: new M.BufferTarget() }), vs = new M.CanvasSource(c, { codec: vc, bitrate: rate }); out.addVideoTrack(vs, { frameRate: FPS });
     const snd = await mix(48000, 2, { p }), ak = await M.getFirstEncodableAudioCodec(["aac", "opus"], { numberOfChannels: 2, sampleRate: 48000, bitrate: 160000 }), as = ak && new M.AudioBufferSource({ codec: ak, bitrate: 160000 }); if (as) out.addAudioTrack(as);
     await out.start(); if (as) { await as.add(snd); as.close(); }
+    // a picture that is another one than the one before is written whole: marks of the old one would stay in it
+    const tiny = document.createElement("canvas"); tiny.width = 12; tiny.height = 20; const tg = tiny.getContext("2d", { willReadFrequently: true }); let last = null, whole = 0; const jump = t => { tg.drawImage(c, 0, 0, 12, 20); const d = tg.getImageData(0, 0, 12, 20).data; let v = 0; if (last) for (let i = 0; i < d.length; i++) v += Math.abs(d[i] - last[i]); const was = last; last = d; if (!was || v / 720 < 14 || t - whole < .4) return false; whole = t; return true; };
     let k = 0, s = 0;
     for (const cl of p.clips) {
       const l = len(cl), m = media.get(cl.m), ts = []; while (k + ts.length < n && (k + ts.length) / FPS < s + l - 1e-6) ts.push(cl.in + ((k + ts.length) / FPS - s) * cl.speed); s += l;
       const frames = m.kind === "image" ? ts.map(() => m.img) : pictures(M, m, ts); let f = null;
-      for await (const x of frames) { if (stopOut.no) { await out.cancel(); throw Object.assign(new Error("بطّلنا"), { cancelled: true }); } f = x || f; draw(g, W, H, k / FPS, () => f, p); await vs.add(k / FPS, 1 / FPS); if (++k % 6 === 0) onP(k / n); }
+      for await (const x of frames) { if (stopOut.no) { await out.cancel(); throw Object.assign(new Error("بطّلنا"), { cancelled: true }); } f = x || f; draw(g, W, H, k / FPS, () => f, p); await vs.add(k / FPS, 1 / FPS, jump(k / FPS) ? { keyFrame: true } : undefined); if (++k % 6 === 0) onP(k / n); }
     }
     vs.close(); await out.finalize(); return new Blob([out.target.buffer], { type: "video/mp4" });
   } finally { stopOut = null; }
