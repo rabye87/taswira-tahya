@@ -92,6 +92,68 @@ is not possible: say so and offer a colour) | bg may be {"op":"bg","kind":"photo
 WEAR = ("none", "white", "black", "red", "blue", "sky", "green", "yellow", "orange", "pink", "violet", "grey", "beige", "brown")
 
 
+OPS_52 = """
+| {"op":"motion","t":s,"d":s,"kind":"title|lower|list|count|ring|chart|arrow|circle|follow|progress|wipe|intro|outro|quote", "text":"...","sub":"small second line","items":["..."],"from":0,"to":100,"unit":"%","color":"#rrggbb","x":0-1,"y":0-1,"s":0.5-1.5} motion
+graphics drawn over the video: title = big animated title, lower = name and job bar, list = points one after the other (items), count = number that counts up to «to» (text = what it counts), ring = a percentage (to), chart = bars (items like "coffee 62"),
+arrow / circle = points at the place x,y of the picture, follow = follow button that gets tapped, progress = time bar for the whole video, wipe = coloured shapes over a cut (t = 0.5 s before the cut, d 1), intro / outro = full page opening / end card, quote = a saying. *stars* around a
+word of text colour it. One accent colour for the whole video. Not over a face, not two at the same place and time, readable time (2.5 s or more).
+| {"op":"motion","kind":"free","name":"short Tunisian name","t":s,"d":s,"layers":[up to 24]} your own animation, when the kinds above don't fit: layer = {"k":"rect|circle|ring|line|tri|star|heart|text|emoji","x":0-1,"y":0-1 (its centre),"w","h":parts of the picture's
+short side,"c":"#rrggbb","c2":second colour of a gradient,"r":0-1 roundness,"a":0-1,"rot":degrees,"line":0-0.1 (outline only),"text":"...","size":0.04-0.4,"t":when it comes (s, from the start of the animation),"to":when it leaves,"in":"pop|up|down|left|right|fade|draw|spin|wipe|none",
+"out":same,"loop":"spin|float|pulse|swing|shake|none","keys":[{"t":s,"x","y","s":scale,"rot","a"}] (moves with easing through these moments)}. Work like a motion designer: one idea, 5 to 14 layers, things come 0.1 to 0.3 s after each other, two or three colours, text large and never
+covered, empty space around; build objects from shapes. «taste» in the project = a design this person kept.
+| {"op":"scene","kind":"night|sun|sea|rose|paper|leaf","d":s,"to":index} a full page with a moving background (for a video made only of animation, or a card between clips; motion goes over it; its time must be known: it is added at «to», else at the end) | remove may have "what":"motion";
+set works on motions too (id, t, d, text, x, y, color, size)"""
+MOTION = ("title", "lower", "list", "count", "ring", "chart", "arrow", "circle", "follow", "progress", "wipe", "intro", "outro", "quote", "free")
+WALLS = ("night", "sun", "sea", "rose", "paper", "leaf")
+
+
+def _has(v):
+    return v is not None and not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(v)
+
+
+def motion_ok(layers) -> list:
+    """the layers of a free animation, only what can be drawn (the same limits as design() in js/motion.js)"""
+    out = []
+    ins, loops = ("pop", "up", "down", "left", "right", "fade", "draw", "spin", "wipe", "none"), ("spin", "float", "pulse", "swing", "shake", "none")
+    for l in layers if isinstance(layers, list) else []:
+        if not isinstance(l, dict) or l.get("k") not in ("rect", "circle", "ring", "line", "tri", "star", "heart", "text", "emoji") or len(out) >= 24:
+            continue
+        r = {"k": l["k"]}
+        for n, lo, hi in (("x", -.5, 1.5), ("y", -.5, 1.5), ("w", .005, 3), ("h", .005, 3), ("r", 0, 1), ("a", 0, 1), ("rot", -720, 720), ("line", 0, .2), ("size", .015, .8), ("t", 0, 60), ("to", 0, 60)):
+            if _has(l.get(n)):
+                r[n] = _n(l[n], lo, hi)
+        for n in ("c", "c2"):
+            if re.fullmatch(r"#[0-9a-fA-F]{6}", str(l.get(n) or "")):
+                r[n] = l[n]
+        for n, ok in (("in", ins), ("out", ins), ("loop", loops)):
+            if l.get(n) in ok:
+                r[n] = l[n]
+        if l["k"] in ("text", "emoji"):
+            r["text"] = re.sub(r"\s+", " ", str(l.get("text") or "")).strip()[:120]
+            if not r["text"]:
+                continue
+        ks = [{n: _n(q[n], lo, hi) for n, lo, hi in (("t", 0, 60), ("x", -.5, 1.5), ("y", -.5, 1.5), ("s", 0, 8), ("rot", -1440, 1440), ("a", 0, 1)) if _has(q.get(n))} for q in (l.get("keys") or [])[:12] if isinstance(q, dict) and _has(q.get("t"))] if isinstance(l.get("keys"), list) else []
+        if ks:
+            r["keys"] = ks
+        out.append(r)
+    return out
+
+
+def _words(o, r):
+    for n, most in (("text", 160), ("sub", 120), ("unit", 6)):
+        v = re.sub(r"\s+", " ", str(o.get(n) or "")).strip()[:most]
+        if v:
+            r[n] = v
+    if isinstance(o.get("items"), list):
+        r["items"] = [i for i in (re.sub(r"\s+", " ", str(x)).strip()[:80] for x in o["items"][:6]) if i]
+    for n in ("from", "to"):
+        if _has(o.get(n)):
+            r[n] = _n(o[n], -1e9, 1e9)
+    if re.fullmatch(r"#[0-9a-fA-F]{6}", str(o.get("color") or "")):
+        r["color"] = o["color"]
+    return r
+
+
 def _look(o, r, size=True):
     """the look asked for a text, only what is valid"""
     if re.fullmatch(r"#[0-9a-fA-F]{6}", str(o.get("color") or "")):
@@ -106,7 +168,7 @@ def _look(o, r, size=True):
 
 
 def ops_for(project) -> str:
-    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "") + (OPS_47 if project.get("v", 0) >= 47 else "") + (OPS_48 if project.get("v", 0) >= 48 else "") + (OPS_49 if project.get("v", 0) >= 49 else "") + (OPS_50 if project.get("v", 0) >= 50 else "") + (OPS_51 if project.get("v", 0) >= 51 else "")        # an older page doesn't know them
+    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "") + (OPS_47 if project.get("v", 0) >= 47 else "") + (OPS_48 if project.get("v", 0) >= 48 else "") + (OPS_49 if project.get("v", 0) >= 49 else "") + (OPS_50 if project.get("v", 0) >= 50 else "") + (OPS_51 if project.get("v", 0) >= 51 else "") + (OPS_52 if project.get("v", 0) >= 52 else "")        # an older page doesn't know them
 
 
 def _n(v, lo, hi):
@@ -118,7 +180,7 @@ def _n(v, lo, hi):
 def clean(ops, project) -> list:
     clips = {c["id"]: c for c in project["clips"]}
     sounds = {a["id"] for a in project.get("audio", [])}
-    things = sounds | {x["id"] for k in ("texts", "stickers", "effects", "photos") for x in project.get(k) or [] if isinstance(x, dict) and isinstance(x.get("id"), str)}
+    things = sounds | {x["id"] for k in ("texts", "stickers", "effects", "photos", "motions") for x in project.get(k) or [] if isinstance(x, dict) and isinstance(x.get("id"), str)}
     dur, out = project["dur"], []
     if project.get("v", 0) >= 46 and isinstance(ops, list):       # captions written by ear have the wrong words and times: they are heard properly instead
         mine = [o for o in ops if isinstance(o, dict) and o.get("op") == "text" and o.get("anim") == "words"]
@@ -149,6 +211,24 @@ def clean(ops, project) -> list:
                 r = {"kind": o["kind"]}
             elif k == "beat":
                 r = {}
+            elif k == "motion":
+                if project.get("v", 0) < 52 or o.get("kind") not in MOTION:
+                    continue
+                m, t = o["kind"], _n(o.get("t", 0), 0, max(0, dur - 0.4))
+                r = _words(o, {"kind": m, "t": 0.0 if m == "progress" else t, "d": dur if m == "progress" else _n(o.get("d", 3.5), 0.5, max(0.5, dur - t))})
+                for n, lo, hi in (("x", 0.05, 0.95), ("y", 0.05, 0.95), ("s", 0.4, 1.8)):
+                    if _has(o.get(n)):
+                        r[n] = _n(o[n], lo, hi)
+                if m == "free":
+                    r["layers"], r["name"] = motion_ok(o.get("layers")), re.sub(r"\s+", " ", str(o.get("name") or "")).strip()[:30] or "تصميم"
+                    if not r["layers"]:
+                        continue
+                elif (m in ("title", "lower", "quote", "intro") and not r.get("text")) or (m in ("list", "chart") and not r.get("items")) or (m in ("count", "ring") and "to" not in r):
+                    continue
+            elif k == "scene":
+                if project.get("v", 0) < 52 or o.get("kind") not in WALLS:
+                    continue
+                r = {"kind": o["kind"], "d": _n(o.get("d", 5), 1, 60), **({"to": int(_n(o["to"], 0, len(clips)))} if _has(o.get("to")) else {})}
             elif k == "wear":
                 if project.get("v", 0) < 51 or o.get("kind") not in WEAR:
                     continue
@@ -232,7 +312,7 @@ def clean(ops, project) -> list:
                 if not r["name"] or not r["ask"]:
                     continue
             elif k == "remove":
-                if o["what"] not in GONE:
+                if o["what"] not in GONE and not (o["what"] == "motion" and project.get("v", 0) >= 52):
                     continue
                 r = {"what": o["what"]}
             elif k == "drop":
@@ -253,6 +333,12 @@ def clean(ops, project) -> list:
                     r["text"] = re.sub(r"\s+", " ", str(o["text"])).strip()[:120]
                 if re.fullmatch(r"#[0-9a-fA-F]{6}", str(o.get("color") or "")):
                     r["color"] = o["color"]
+                if o["id"] in {x.get("id") for x in project.get("motions") or [] if isinstance(x, dict)}:
+                    r.pop("s", None)
+                    _words(o, r)
+                    for key in ("x", "y"):
+                        if _has(o.get(key)):
+                            r[key] = _n(o[key], 0.05, 0.95)
                 if isinstance(o.get("behind"), bool):
                     r["behind"] = o["behind"]
                 if len(r) < 2:
@@ -329,7 +415,7 @@ def allowed(uid, owner: bool, most: int = 200, guests: int = 8) -> bool:
     return True
 
 
-EARS, EYES = ("read", "nudge", "clean", "voice", "cut", "text", "captions", "sfx", "volume", "music", "beat", "find", "remove", "drop", "set"), ("bg", "wear", "copy", "track", "turn", "freeze", "reverse", "adjust", "zoom", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio")
+EARS, EYES = ("read", "nudge", "clean", "voice", "cut", "text", "captions", "sfx", "volume", "music", "beat", "find", "remove", "drop", "set"), ("bg", "wear", "copy", "track", "turn", "freeze", "reverse", "adjust", "zoom", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio", "motion", "scene")
 
 
 def half(gem, who: str, project: dict, ask: str, pics: list, times: list, sound: bytes) -> dict:
@@ -342,6 +428,100 @@ def half(gem, who: str, project: dict, ask: str, pics: list, times: list, sound:
     if not isinstance(d, dict):
         raise RuntimeError("no answer")
     return {"say": str(d.get("say", ""))[:300], "ops": [o for o in clean(d.get("ops"), project) if o["op"] in me]}
+
+
+def _parts(pics, sound):
+    return [{"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(p).decode()}} for p in pics] + ([{"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(sound).decode()}}] if sound else [])
+
+
+def _json(api, key, models, parts, temp=0.4) -> dict:
+    """one careful question to Gemini, answered in JSON; the next model when one doesn't answer"""
+    body, why = {"contents": [{"role": "user", "parts": parts}], "generationConfig": {"responseMimeType": "application/json", "temperature": temp}}, "no model"
+    with httpx.Client(timeout=150) as c:
+        for m in models(c)[:4]:
+            try:
+                r = c.post(f"{api}/{m}:generateContent", headers={"x-goog-api-key": key}, json=body)
+                if r.status_code != 200:
+                    why = f"HTTP {r.status_code}"
+                    continue
+                d = json.loads(re.sub(r"^```(?:json)?|```$", "", "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought")).strip()))
+                if isinstance(d, dict):
+                    return d
+                why = "not an object"
+            except (KeyError, IndexError, ValueError, AttributeError, httpx.HTTPError) as e:
+                why = type(e).__name__
+    raise RuntimeError(why)
+
+
+# ------------------------------------------------------------------ 📋 5.2 a long brief: understood whole, done in steps, then checked
+STEPS = {"cut": ("cut", "move", "speed", "length", "copy", "freeze", "reverse", "turn", "ratio", "drop", "scene", "find"), "sound": ("clean", "voice", "music", "beat", "volume", "sfx", "read", "find", "drop", "set"),
+         "picture": ("bg", "wear", "track", "adjust", "look", "zoom", "trans", "fx", "find", "sticker", "drop", "set"), "words": ("captions", "text", "motion", "nudge", "set", "drop", "remove")}
+NEVER = ("learn", "skill", "auto", "tool")
+BRIEF = """You lead a professional video editing team that works inside a phone editor like CapCut. A client gives you material (pictures of the timeline in order, at {times} s, and its sound) and a brief. Nothing is edited yet: first understand
+the WHOLE brief, slowly, sentence by sentence. The timeline as JSON (audio with music true = the client's own song: it is used, no other music):
+{project}
+The brief (Tunisian Arabic, French, English or a mix; it may be long, unordered or repeat itself):
+«{ask}»
+{past}The tools the team has afterwards: {ops}
+Answer JSON: {{"title": "2 to 5 words, Tunisian Arabic", "say": "one or two short sentences in Tunisian Arabic (Arabic letters): how you understood the brief",
+"items": [every single thing the brief asks for, one by one, none left out, none invented, at most 20: {{"do": "concrete, at most 14 words, Tunisian Arabic; keep exact names, numbers, texts and times of the brief", "step": "cut|sound|picture|words"}}],
+"cannot": ["things asked that the tools can't do: what and why, Tunisian Arabic"], "facts": {{"ratio": "9:16|1:1|16:9|4:5 or empty when not asked", "secs": total length asked in seconds or 0, "captions": true or false, "music": true or false}},
+"style": "one line in English: the taste of this client seen in the brief (rhythm, look, colours, fonts, words), for next time"}}
+step: cut = what stays, order, length, speed, format; sound = voice, music, beats, sound effects; picture = colours, camera, transitions, effects, background, clothes; words = captions, titles, motion graphics. A brief with few details: add the two or three items a professional
+would surely do for that kind of video, and no more."""
+STEP = """
+This is one step of a bigger job. The whole brief of the client: «{ask}»
+The checklist made from it: {items}
+Steps already done (their edits are in the project above): {done}. Now do ONLY the step «{step}», completely: the items {mine}. Use only these ops: {me}. The other items belong to other steps: leave them.
+Before you answer, go through each item of this step and make sure an op does it, with the exact texts, numbers and times of the brief."""
+REVIEW = """You are the strict reviewer of a video editing team. The edit is finished: you see pictures of the RESULT in order (times {times} s) and hear its sound. Its timeline as JSON:
+{project}
+The client's brief: «{ask}»
+The checklist: {items}
+Measured by the phone (these are facts): {checks}
+Go through the checklist one by one, honestly, by what is really in the pictures, the sound and the timeline: an item is ok only if it is truly there. Look also for mistakes of the work: a text over a face or over another text, a wrong or misspelt word, a title too short to read,
+an empty or black picture, music over the voice, two things at once, a cut in the middle of a word.
+Then give the edits that repair what isn't right, and only those (never do again what is already there; to change a thing use set or drop with its id). Times are those of the timeline as it is now.
+Answer JSON: {{"items": [{{"n": number of the item, "ok": true or false, "why": "at most 10 words, Tunisian Arabic, only when not ok"}}], "say": "one or two short sentences in Tunisian Arabic: an honest verdict", "ops": [at most 25 of: {ops}, each with "why": 3 to 8 words in Tunisian Arabic]}}"""
+
+
+def _listed(b) -> list:
+    out = []
+    for x in b if isinstance(b, list) else []:
+        if isinstance(x, dict) and str(x.get("do") or "").strip() and len(out) < 20:
+            out.append({"do": re.sub(r"\s+", " ", str(x["do"])).strip()[:160], "step": x.get("step") if x.get("step") in STEPS else "picture"})
+    return out
+
+
+def big(api, key, models, who: str, project: dict, ask: str, pics: list, times: list, sound: bytes) -> dict:
+    """who: «brief» reads everything and writes the checklist, «step» does one part of it, «review» looks at the result and repairs"""
+    job = project.pop("brief", None)
+    job, ask = job if isinstance(job, dict) else {}, ask.replace("»", "")
+    pj, items = json.dumps(project, ensure_ascii=False), _listed(job.get("items"))
+    line = lambda l: "; ".join(f"{i + 1}. {x['do']} ({x['step']})" for i, x in enumerate(l))  # noqa: E731
+    if who == "brief":
+        past = [re.sub(r"\s+", " ", str(x))[:160] for x in job.get("past") or []][:4] if isinstance(job.get("past"), list) else []
+        d = _json(api, key, models, _parts(pics, sound) + [{"text": BRIEF.format(times=times, project=pj, ask=ask, ops=ops_for(project), past=("Tastes of this client from earlier briefs (use them only where this brief says nothing): " + " | ".join(past) + "\n") if past else "")}], 0.2)
+        f = d.get("facts") if isinstance(d.get("facts"), dict) else {}
+        got = _listed(d.get("items"))
+        if not got:
+            raise RuntimeError("no list")
+        return {"title": str(d.get("title") or "")[:60], "say": str(d.get("say") or "")[:400], "items": got, "cannot": [str(x)[:160] for x in d.get("cannot") or []][:5] if isinstance(d.get("cannot"), list) else [],
+                "facts": {"ratio": f.get("ratio") if f.get("ratio") in RATIOS else "", "secs": _n(f["secs"], 0, 3600) if _has(f.get("secs")) else 0, "captions": f.get("captions") is True, "music": f.get("music") is True}, "style": re.sub(r"\s+", " ", str(d.get("style") or ""))[:160]}
+    if who == "step":
+        step = job.get("step") if job.get("step") in STEPS else "picture"
+        mine = ", ".join(str(i + 1) for i, x in enumerate(items) if x["step"] == step)
+        done = [x for x in job.get("done") or [] if x in STEPS] if isinstance(job.get("done"), list) else []
+        q = PROMPT.format(ops=ops_for(project), times=times, project=pj, ask=f"step «{step}» of the brief below") + STEP.format(ask=ask, items=line(items), done=", ".join(done) or "none", step=step, mine=mine or "of this kind", me=", ".join(STEPS[step]))
+        d = _json(api, key, models, _parts(pics, sound) + [{"text": q}], 0.3)
+        return {"say": str(d.get("say") or "")[:300], "ops": [o for o in clean(d.get("ops"), project) if o["op"] in STEPS[step]]}
+    checks = [str(x)[:200] for x in job.get("checks") or []][:12] if isinstance(job.get("checks"), list) else []
+    d = _json(api, key, models, _parts(pics, sound) + [{"text": REVIEW.format(times=times, project=pj, ask=ask, items=line(items), checks="; ".join(checks) or "nothing wrong", ops=ops_for(project))}], 0.2)
+    seen = {}
+    for x in d.get("items") if isinstance(d.get("items"), list) else []:
+        if isinstance(x, dict) and _has(x.get("n")) and 1 <= int(x["n"]) <= len(items) and isinstance(x.get("ok"), bool):
+            seen[int(x["n"])] = {"n": int(x["n"]), "ok": x["ok"], **({"why": str(x["why"])[:120]} if x.get("why") and not x["ok"] else {})}
+    return {"say": str(d.get("say") or "")[:400], "items": [seen[i] for i in sorted(seen)], "ops": [o for o in clean(d.get("ops"), project) if o["op"] not in NEVER][:25]}
 
 
 def plan(api: str, key: str, models, project: dict, ask: str, pics: list, times: list, sound: bytes) -> dict:

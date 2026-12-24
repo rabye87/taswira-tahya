@@ -2709,6 +2709,8 @@ async def studio_plan(request: Request, init_data: str = Form(...), ask: str = F
     if not studio.allowed(uid, is_owner(uid), 300, 16 if who else 8):
         raise HTTPException(429, "too many today")
     try:
+        if who in ("brief", "step", "review"):                          # 5.2 a long brief: understood, done in steps, checked
+            return await run_in_threadpool(studio.big, GEMINI_API, GEMINI_KEY, gemini_models, who, p, ask[:6000], shots, ts, snd)
         if (who == "ears" and snd) or (who == "eyes" and shots):          # 4.3 half the work each, at the same time
             import agents_team
             return await run_in_threadpool(studio.half, lambda parts, n: agents_team._gemini(parts, n, fast=True, wait=40), who, p, ask[:500], shots, ts, snd)

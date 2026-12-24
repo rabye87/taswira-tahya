@@ -30,7 +30,8 @@ export function start(app) {
     chips: ["خلّي تصويرتي ترقص", "تصويرة تحكي بصوتي", "صفّيلي فيديو 2K", "اكتب الكلام على فيديو", "منتجلي آخر فيديو", ["المكتبة", () => act({ do: "library" })], ["وين وصلت الخدمة؟", () => ask("وين وصلت الخدمة؟")]], onOpen: () => { app.server().catch(() => {}); app.opened(true); }, onClose: () => app.opened(false) });
   let busy = false, want = null, row = null;
   async function ask(text, voice) {
-    text = (text || "").trim(); if (busy || (!text && !voice)) return; ag.open(); const mine = ag.log("", text || "🎙️ ...", true); let r = text && order(text);
+    text = (text || "").trim(); if (busy || (!text && !voice)) return; ag.open(); const mine = ag.log("", text || "🎙️ ...", true); if (text.length > 170 || text.split("\n").filter(l => l.trim().length > 3).length > 3) { ag.log("", "هذا برومت كامل: نحلّو الاستوديو ونخدموه غادي."); return app.studio("none", text); }
+    let r = text && order(text);
     if (!r) {
       busy = true; ag.wait(true);
       try { const S = await app.server(); r = await S.agent("home", text, await app.state(), ag.talk, voice); }

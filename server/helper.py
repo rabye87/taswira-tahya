@@ -111,7 +111,7 @@ def clean_home(acts, owner: bool) -> list:
 DROP = re.compile(r"(^|\s)(و?(نح[يّ]|فسخ|فسّخ|امسح|احذف|شيل|طف[يّ]|بلا )\S*)")
 LESS = re.compile(r"(^|\s)و?(خفض|اخفض|أخفض|نزّل|نقص|نقّص|هبط|هبّط|وطي|وطّي|صغر|صغّر|خفف|خفّف)\S*")
 ADD = re.compile(r"(^|\s)و?(زيد|زبد|حط|حطّ|ضيف|أضف|اكتب|ركب|ركّب|اعمل|اعملي|دير|هات|جيب|نزيد|تزيد|نحط|تحط|منتج|خل[يّ]|بدل|بدّل|غير|غيّر|رجع|رجّع)\S*")
-ADDS = {"music", "sfx", "find", "fx", "text", "sticker"}
+ADDS = {"music", "sfx", "find", "fx", "text", "sticker", "motion", "scene"}
 ASKS = re.compile(r"[؟?]\s*$|(^|\s)(علاش|كيفاش|وقتاش|شنو[ّة]*|شنية|شنيّة|قدّاش|قداش|وين|فين)(\s|$)")
 
 
@@ -212,7 +212,7 @@ def answer(gem, place: str, text: str, state: dict, hist: list, voice: bytes, ow
         if d and not fits:
             d = {**d, "do": []}
     elif sure:
-        d, by, sec, fits = sure(parts + [{"text": q}], 1800, lambda a, b: same(a, b, state), lambda x: odd(text or str(x.get("heard") or ""), x, state),
+        d, by, sec, fits = sure(parts + [{"text": q}], 4500 if (state.get("v") or 0) >= 52 else 1800, lambda a, b: same(a, b, state), lambda x: odd(text or str(x.get("heard") or ""), x, state),
                                 lambda x: bool({o["op"] for o in studio.clean(x.get("ops"), state)} & {"remove", "drop", "cut"}))
     else:
         d, by, sec = gem(parts + [{"text": q}], 1800)
