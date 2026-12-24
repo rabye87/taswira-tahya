@@ -3,7 +3,8 @@ import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 import { MOVES } from "./js/moves.js";
 
-const VERSION = "5.7";
+const VERSION = "5.8";
+try { document.getElementById("ver").textContent = VERSION; } catch {}
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
@@ -1399,7 +1400,7 @@ async function connect() {
     if (!(await S.ensureId())) return;
     await S.check(60000);
     const me = await S.me();
-    teamUI(); limitsUI(me); refresh();
+    teamUI(); limitsUI(me); refresh(); import("./js/renew.js").then(R => S.late() && R.offer()).catch(() => {});
     const M = MODES[mode]; if (M.vid) $("vidLbl").innerHTML = `${ico("film")} ${M.vid} <span class="muted">${vidHint(mode)}</span>`;
   } catch (e) { logErr("connect", e?.message || e); }
 }
@@ -1423,3 +1424,4 @@ start();
 
 // ---------------- the tab bar ----------------
 $("tabHome").onclick = () => { haptic(); window.scrollTo({ top: 0, behavior: "smooth" }); };
+window.appReady?.();

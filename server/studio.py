@@ -454,10 +454,41 @@ def _parts(pics, sound):
 THINK, _best = ({"thinkingLevel": "low"}, {"thinkingBudget": 1024}, None), {}
 
 
-def _call(api, key, models, parts, temp=0.4, wait=75) -> dict:
+def _call(api, key, models, parts, temp=0.4, wait=75, patient=0) -> dict:
     """5.4 one careful question answered in JSON, as quickly as it can be: a little thinking only (left alone, Gemini thinks for half a
-    minute), the model and the setting that worked are asked first the next time, and a busy model is left at once for the next one"""
-    why, end = "no model", time.time() + wait * 1.6
+    minute), the model and the setting that worked are asked first the next time, and a busy model is left at once for the next one.
+    5.8 patient: when every model says «too many this minute», wait as long as it asks (at most so many seconds) and try once more"""
+    late = time.time() + patient
+    while True:
+        try:
+            return _once(api, key, models, parts, temp, wait)
+        except Full as e:
+            if e.secs is None or time.time() + e.secs > late:
+                raise
+            time.sleep(e.secs + .5)
+
+
+class Full(RuntimeError):
+    """every model is used up; secs: how long until there is room again, None when it is for the day"""
+    def __init__(self, secs=None):
+        super().__init__("HTTP 429" + (" for today" if secs is None else ""))
+        self.secs = secs
+
+
+def _room(r):
+    """what a 429 says: seconds to wait, or None when the day's share is gone"""
+    try:
+        d = r.json()["error"].get("details") or []
+        if any("PerDay" in str(v.get("quotaId", "")) for x in d for v in x.get("violations") or []):
+            return None
+        w = next((x["retryDelay"] for x in d if x.get("retryDelay")), "20s")
+        return min(65.0, max(1.0, float(str(w).rstrip("s"))))
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return 20.0
+
+
+def _once(api, key, models, parts, temp, wait) -> dict:
+    why, end, full = "no model", time.time() + wait * 1.6, []
     with httpx.Client(timeout=wait) as c:
         names = models(c)[:4]
         for m in ([_best["m"]] if _best.get("m") in names else []) + [m for m in names if m != _best.get("m")]:
@@ -473,6 +504,8 @@ def _call(api, key, models, parts, temp=0.4, wait=75) -> dict:
                         continue
                     if r.status_code != 200:
                         why = f"HTTP {r.status_code}"
+                        if r.status_code == 429:
+                            full.append(_room(r))
                         break
                     d = json.loads(re.sub(r"^```(?:json)?|```$", "", "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought")).strip()))
                     if isinstance(d, dict):
@@ -482,6 +515,8 @@ def _call(api, key, models, parts, temp=0.4, wait=75) -> dict:
                 except (KeyError, IndexError, ValueError, AttributeError, httpx.HTTPError) as e:
                     why = type(e).__name__
                 break
+    if full and why == "HTTP 429":
+        raise Full(min((x for x in full if x is not None), default=None))
     raise RuntimeError(why)
 
 

@@ -2,6 +2,27 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
+<script>
+// 5.8 a tap that comes before the app is ready is not lost: it is done as soon as it is
+(function (d) {
+  var el = null, at = 0;
+  function keep(e) { var b = e.target.closest && e.target.closest("button"); if (!b) return; e.preventDefault(); if (el) el.classList.remove("soon"); el = b; at = Date.now(); b.classList.add("soon"); }
+  d.addEventListener("click", keep, true);
+  window.appReady = function () { d.removeEventListener("click", keep, true); if (!el) return; el.classList.remove("soon"); if (el.isConnected && Date.now() - at < 4500) el.click(); el = null; };
+})(document);
+// 5.8 a new version arrives whole: never this page with the files of the one before. Two tries at most, then it opens as it is
+(function (V) {
+  var W = navigator.serviceWorker, d = document, over = 0, t0 = Date.now(), L, S, n;
+  try { L = localStorage; S = sessionStorage; if (L.app_v === V) return; if (!W || !window.caches) return; if (!W.controller) { W.getRegistration().then(function (r) { if (!r || !r.active) L.app_v = V; }); return; } n = +(S.app_try || 0); if (!navigator.onLine || n > 1) return; S.app_try = n + 1; if (+S.app_try !== n + 1) return; } catch (e) { return; }
+  window.stop(); d.documentElement.style.background = "#0b0b0d"; var b = d.body || d.documentElement.appendChild(d.createElement("body")), p = d.createElement("p"); p.style.cssText = "position:fixed;inset:0;margin:0;display:grid;place-content:center;text-align:center;padding:24px;background:#0b0b0d;color:#f4f4f5;font:600 17px/1.7 system-ui,sans-serif"; b.appendChild(p);
+  function say(x) { p.textContent = x; }
+  function go(ok) { if (over) return; over = 1; try { if (ok) L.app_v = V; else S.app_try = 9; } catch (e) {} location.reload(); }
+  function look() { return caches.keys().then(function (l) { l = l.filter(function (x) { return x.indexOf("taswira-shell-") === 0; }); return l.length === 1 && l[0].indexOf("taswira-shell-v" + V) === 0; }); }
+  function wait(r) { look().then(function (ok) { var s = Date.now() - t0; if (ok) return go(true); if (s > 30000 || s > 5000 && !r.installing && !r.waiting) return go(false); if (s > 9000) say("الكونكسيون ثقيلة شويّة، مازلنا نهبّطو في النسخة الجديدة..."); setTimeout(wait, 350, r); }).catch(function () { go(false); }); }
+  setTimeout(function () { if (!over && !p.textContent) say("نحدّثو التطبيق، ثواني برك..."); }, 300);
+  look().then(function (ok) { return ok ? go(true) : W.getRegistration().then(function (r) { return r.update().then(function () { wait(r); }); }); }).catch(function () { go(false); });
+})("5.8");
+</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>تصويرة تحيا</title>
 <meta name="description" content="حوّل تصويرة لفيديو يحكي ويتحرّك، ومنتجو. يخدم على التلفون.">
@@ -53,7 +74,7 @@
 </svg>
   <header class="top">
     <span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9"/><path d="M6.5 16c3-4.2 5.6-6.1 7.7-6.1 1 0 1.3.6 1.8.6s.8-.6 1.8-.6c2.1 0 4.7 1.9 7.7 6.1-3 4.1-6.2 6.1-9.5 6.1S9.5 20.1 6.5 16z"/><path d="M6.5 16h19"/></svg></span>
-    <div class="brand"><h1>تصويرة تحيا</h1><small>استوديو الفم والصوت</small></div>
+    <div class="brand"><h1>تصويرة تحيا <i id="ver"></i></h1><small>استوديو الفم والصوت</small></div>
     <div class="net" id="net"><i></i><span>متصل</span></div>
   </header>
 

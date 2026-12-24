@@ -1,6 +1,7 @@
 // ✍️ 4.6 the words on the video: drawn in the direction they are read, each lit at the moment it is said, and tied to the sound they
 // came from (cut, move or slow the video down: they follow it)
 const AR = /[\u0590-\u08ff\ufb1d-\ufefc]/, LETTER = /\p{L}/u, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const pale = c => { const v = [1, 3, 5].map(i => parseInt(String(c).slice(i, i + 2), 16) || 0); return v[0] * .3 + v[1] * .59 + v[2] * .11 > 140; };
 const way = w => AR.test(w) ? 1 : LETTER.test(w) ? -1 : 0;
 // Arabic goes from the right, English and French from the left; a mixed text goes from the right when it begins in Arabic or is at least half Arabic
 export function dirOf(text) { const k = text.split(" ").map(way).filter(Boolean); return !k.length || k[0] === 1 || k.reduce((a, b) => a + b, 0) >= 0 ? "rtl" : "ltr"; }
@@ -48,7 +49,7 @@ export function drawText(g, W, H, x, t) {
       return;
     }
     let l = ws.join(" "); if (left !== Infinity) { const m = l.length; l = l.slice(0, Math.max(0, left)); left -= m + 1; } if (!l) return;
-    if (x.style === "box") { const w = g.measureText(l).width + size * .8; g.fillStyle = col || "#f2b33d"; g.beginPath(); g.roundRect(-w / 2, yy - lh * .47, w, lh * .94, size * .25); g.fill(); g.fillStyle = "#1c1200"; g.fillText(l, 0, yy); return; }
+    if (x.style === "box") { const w = g.measureText(l).width + size * .8; g.fillStyle = x.box || col || "#f2b33d"; g.beginPath(); g.roundRect(-w / 2, yy - lh * .47, w, lh * .94, size * .25); g.fill(); g.fillStyle = x.box ? col || (pale(x.box) ? "#15171c" : "#fff") : "#1c1200"; g.fillText(l, 0, yy); return; }      // x.box: the box has a colour of its own (a copied caption)
     if (x.style === "neon") { g.shadowColor = col || "#38e8ff"; g.shadowBlur = size * .5; g.fillStyle = "#e9fdff"; g.fillText(l, 0, yy); g.fillText(l, 0, yy); g.shadowBlur = 0; return; }
     if (x.style === "clean") { g.shadowColor = "rgba(0,0,0,.9)"; g.shadowBlur = size * .3; g.fillStyle = col || "#fff"; g.fillText(l, 0, yy); g.shadowBlur = 0; return; }
     ink(l, 0, yy, col || (x.style === "gold" ? "#ffcf5c" : "#fff"));

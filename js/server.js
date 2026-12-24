@@ -51,20 +51,32 @@ const sleep = (ms, signal) => new Promise((res, rej) => {
 });
 
 // is the engine there? (a sleeping Space can take a minute to wake up)
-export async function check(timeoutMs = 60000) {
+export async function check(timeoutMs = 60000, strict = false) {      // strict: only a real answer counts
   if (!okUrl(base())) return false;
   try {
     const r = await fetch(base() + "/", { cache: "no-store", signal: AbortSignal.timeout(timeoutMs) });
     const j = await r.json();
-    localStorage.setItem("server_engine", j.engine ? "1" : "0");
+    localStorage.setItem("server_engine", j.engine ? "1" : "0"); localStorage.setItem("server_ed", j.edition || "0");
     localStorage.setItem("server_lipsync", j.lipsync ? "1" : "0"); // «👄 يحكي فيديو» on the server
     localStorage.setItem("server_enh", j.enhance ? "1" : "0");       // ✨ «حسّن» on the server
     localStorage.setItem("server_cap", j.captions ? "1" : "0");      // ✍️ «كتابة وموشن» on the server
     localStorage.setItem("server_voice", j.voice ? "1" : "0");       // 🎙️ «صوتي» on the server
     if (typeof j.telegram === "boolean") localStorage.setItem("server_tg", j.telegram ? "1" : "0"); // can it reach Telegram
-    return !!j.engine;
-  } catch { return localStorage.getItem("server_engine") === "1"; }
+    return strict || !!j.engine;
+  } catch { return !strict && localStorage.getItem("server_engine") === "1"; }
 }
+
+const LATE = "السرفار يلزمو آخر نسخة", old = r => { if (r.status === 404 || r.status === 405) setTimeout(() => dispatchEvent(new Event("server-old"))); };
+// 5.8 the edition that this app needs; an older server still does all the rest
+const NEED = "5.8", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
+export const late = () => localStorage.getItem("server_ed") != null && num(localStorage.getItem("server_ed")) < num(NEED);
+export const chat = () => { const u = "https://t.me/humanorbit360_bot?text=" + encodeURIComponent("/update"), w = window.Telegram?.WebApp; if (tgData() && w?.openTelegramLink) w.openTelegramLink(u); else window.open(u, "_blank") || (location.href = u); };
+// the owner's tap: "asked" (it restarts), "busy", "off" (no answer), "chat" (a server that can't be asked yet: its message is ready in the bot)
+export async function renew() { let r; try { const fd = new FormData(); fd.append("init_data", initData()); r = await fetch(base() + "/owner/update", { method: "POST", body: fd, signal: AbortSignal.timeout(40000) }); } catch { return "off"; } if (r.ok) return "asked"; if (r.status === 409) return "busy"; chat(); return "chat"; }
+
+// 5.8 the video this person has just sent to the bot (v: which one), to be copied here; null when it is no longer there (or the server is older).
+// Telegram's own script says who the person is: on a page opened from the bot it is waited for
+export async function sent(v = "") { for (const t0 = Date.now(); /tgWebApp/.test(location.hash) && !tgData() && Date.now() - t0 < 8000;) await sleep(120); const r = await ask("/copy/video", { v }, 120000); if (!r.ok) { old(r); return null; } const b = await r.blob(); return b.size > 2000 ? new File([b], "الفيديو من Rabyebot.mp4", { type: b.type || "video/mp4" }) : null; }
 
 const WHY = { 401: "سكّر التطبيق وعاود حلّو، ومبعد عاود جرّب", 403: "السرفار ما قبلش الخدمة هذي", 413: "الملف كبير برشا",
   415: "التصويرة لازمها jpg ولا png، والفيديو mp4 ولا mov", 428: "لازم توافق قبل: الوجه متاعك ولا عندك الإذن",
@@ -105,7 +117,7 @@ export async function startHands(photo, voice, { tg = false, caption = "", signa
   fd.append("init_data", initData()); fd.append("tg", tg ? "1" : "0"); fd.append("caption", caption); fd.append("consent", consent());
   fd.append("photo", photo, "photo." + ((photo.type || "").split("/")[1] || "jpg")); fd.append("voice", voice, voiceName(voice));
   const r = await fetch(base() + "/hands", { method: "POST", body: fd, signal });
-  if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(r.status === 404 ? "سرفارك قديم: ابعث /update لـ Rabyebot" : WHY[r.status] || d.detail || "HTTP " + r.status), { status: r.status }); }
+  old(r); if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(r.status === 404 ? LATE : WHY[r.status] || d.detail || "HTTP " + r.status), { status: r.status }); }
   return (await r.json()).id;
 }
 // 🎬 4.2: the photo makes a movement (move), or the movements of a body in a video. By code, no GPU
@@ -114,7 +126,7 @@ export async function startMove(photo, { move = "", video = null, secs = 5, tg =
   fd.append("init_data", initData()); fd.append("tg", tg ? "1" : "0"); fd.append("caption", caption); fd.append("consent", consent()); fd.append("move", move); fd.append("secs", String(secs));
   fd.append("photo", photo, "photo." + ((photo.type || "").split("/")[1] || "jpg")); if (video) fd.append("video", video, "video.mp4");
   const r = await fetch(base() + "/move", { method: "POST", body: fd, signal });
-  if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(r.status === 404 ? "سرفارك قديم: ابعث /update لـ Rabyebot" : WHY[r.status] || d.detail || "HTTP " + r.status), { status: r.status }); }
+  old(r); if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(r.status === 404 ? LATE : WHY[r.status] || d.detail || "HTTP " + r.status), { status: r.status }); }
   return (await r.json()).id;
 }
 // 🎬 4.1 the studio's agents: the timeline (JSON), small pictures and the sound -> the edits to make
@@ -123,36 +135,36 @@ export async function plan(ask, project, pics, times, sound, { signal, who = "" 
   fd.append("init_data", initData()); fd.append("ask", ask); fd.append("project", JSON.stringify(project)); fd.append("times", JSON.stringify(times));
   pics.forEach((p, i) => fd.append("pics", p, i + ".jpg")); if (sound) fd.append("sound", sound, "sound.wav");
   const r = await fetch(base() + "/studio/plan", { method: "POST", body: fd, signal });
-  if (!r.ok) throw Object.assign(new Error({ 404: "سرفارك قديم: ابعث /update لـ Rabyebot", 429: "كمّلت طلبات الـ agents متاع اليوم", 502: "Gemini ما جاوبش توّا، عاود بعد شوية", 503: "الـ agents يلزمهم Gemini في سرفارك" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status });
+  old(r); if (!r.ok) throw Object.assign(new Error({ 404: LATE, 429: "كمّلت طلبات الـ agents متاع اليوم", 502: "Gemini ما جاوبش توّا، عاود بعد شوية", 503: "الـ agents يلزمهم Gemini في سرفارك" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status });
   return r.json();
 }
-// 🔬 5.6 a video taken apart and made again (server/remake.py): step = story | shot | check | words
+// 🔬 5.6 a video taken apart and made again (server/remake.py): step = read | again | words
 export async function remake(step, job, pics = [], sound = null, { signal } = {}) {
   const fd = new FormData(); fd.append("init_data", initData()); fd.append("step", step); fd.append("job", JSON.stringify(job)); pics.forEach((p, i) => fd.append("pics", p, i + ".jpg")); if (sound) fd.append("sound", sound, "sound.wav");
   const r = await fetch(base() + "/studio/remake", { method: "POST", body: fd, signal: signal && AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(175000)]) : signal });
-  if (!r.ok) throw Object.assign(new Error({ 404: "سرفارك قديم: ابعث /update لـ Rabyebot", 429: "كمّلت التقليد متاع اليوم، عاود غدوة", 502: "Gemini ما جاوبش توّا، عاود بعد شوية", 503: "السرفار مازال يفيق ولا يلزمو Gemini" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status }); return r.json();
+  if (!r.ok) { const d = String((await r.json().catch(() => ({}))).detail || ""), none = r.status === 404 || r.status === 422; throw Object.assign(new Error(none ? LATE : /for today/.test(d) ? "Gemini كمّل الحصّة المجانية متاع اليوم، غدوة ترجع" : /busy/.test(d) ? "Gemini عندو برشا خدمة توّا، عاود بعد دقيقة" : { 429: "كمّلت التقليد متاع اليوم، عاود غدوة", 502: "Gemini ما جاوبش توّا، عاود بعد شوية", 503: "السرفار مازال يفيق، عاود بعد دقيقة" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status }); } return r.json();
 }
 // ✍️ 4.6 what is said in a sound, each word with its time -> { lang, how, lines: [{ s, e, w: [[s, e, word]] }] }
 export async function words(sound, to = "", { signal } = {}) {
   const r = await ask("/studio/words", { to, sound }, 170000, signal);
-  if (!r.ok) throw Object.assign(new Error({ 404: "باش نسمعو الكلام بالصحيح ابعث /update لـ Rabyebot، استنّى دقيقتين وعاود", 429: "كمّلت الكتابات متاع اليوم، عاود غدوة", 502: "ما نجّمش يسمع توّا، عاود بعد شوية", 503: "السرفار مازال يفيق، عاود بعد دقيقة" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status });
+  old(r); if (!r.ok) throw Object.assign(new Error({ 404: LATE, 429: "كمّلت الكتابات متاع اليوم، عاود غدوة", 502: "ما نجّمش يسمع توّا، عاود بعد شوية", 503: "السرفار مازال يفيق، عاود بعد دقيقة" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status });
   return r.json();
 }
 // 🗣️ 4.9 a written line read aloud by the server -> a wav
 export async function say(text, speed = 1) {
   const r = await ask("/studio/say", { text, speed }, 170000);
-  if (!r.ok) throw Object.assign(new Error({ 400: "ما ثمّا حتى كلمة تتقرا", 404: "باش نقراو الكتابة ابعث /update لـ Rabyebot، استنّى دقيقتين وعاود", 429: "كمّلت القراية متاع اليوم، عاود غدوة", 502: "الصوت مازال يتحضّر، عاود بعد دقيقة" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status }); return r.blob();
+  old(r); if (!r.ok) throw Object.assign(new Error({ 400: "ما ثمّا حتى كلمة تتقرا", 404: LATE, 429: "كمّلت القراية متاع اليوم، عاود غدوة", 502: "الصوت مازال يتحضّر، عاود بعد دقيقة" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status }); return r.blob();
 }
 // 💬 4.3 the popup agent: one line or a few spoken words -> { say, heard, do / ops, by, sec }
 export async function agent(place, text, state, hist, voice, signal) {
   const r = await ask("/agent", { place, text, state: JSON.stringify(state), hist: JSON.stringify(hist), voice: voice || null }, 30000, signal && AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(30000)]) : undefined);
-  if (!r.ok) throw Object.assign(new Error({ 404: "سرفارك قديم: ابعث /update لـ Rabyebot", 429: "كمّلت كلامك مع الـ agent اليوم", 502: "الـ agents ما جاوبوش توّا", 503: "الـ agent يلزمو Gemini في سرفارك" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status });
+  old(r); if (!r.ok) throw Object.assign(new Error({ 404: LATE, 429: "كمّلت كلامك مع الـ agent اليوم", 502: "الـ agents ما جاوبوش توّا", 503: "الـ agent يلزمو Gemini في سرفارك" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status });
   return r.json();
 }
 // 🎨 5.4 a new picture painted from words on the server's CPU: on({ p, stage, ahead, secs }) while it works -> a jpg
 export async function draw(text, ratio, on = () => {}, signal) {
-  const bad = (st, m) => Object.assign(new Error({ 404: "باش نرسملك تصاور ابعث /update لـ Rabyebot، استنّى دقيقتين وعاود", 429: "كمّلت الرسم متاع اليوم، عاود غدوة", 502: "الرسّام ما فهمش توّا، عاود بعد شوية", 503: "الرسّام عندو خدمة برشا ولا مازال يفيق، عاود بعد دقيقة" }[st] || m || WHY[st] || "HTTP " + st), { status: st });
-  const r = await ask("/draw", { text, ratio }, 45000, signal); if (!r.ok) throw bad(r.status); const j = await r.json(); if (j.no) throw new Error(j.no); let lost = 0;
+  const bad = (st, m) => Object.assign(new Error({ 404: LATE, 429: "كمّلت الرسم متاع اليوم، عاود غدوة", 502: "الرسّام ما فهمش توّا، عاود بعد شوية", 503: "الرسّام عندو خدمة برشا ولا مازال يفيق، عاود بعد دقيقة" }[st] || m || WHY[st] || "HTTP " + st), { status: st });
+  const r = await ask("/draw", { text, ratio }, 45000, signal); old(r); if (!r.ok) throw bad(r.status); const j = await r.json(); if (j.no) throw new Error(j.no); let lost = 0;
   for (;;) {
     await sleep(1500, signal); let s = null; try { const q = await fetch(`${base()}/draw/${j.id}`, { headers: H(), cache: "no-store", signal: AbortSignal.timeout(15000) }); if (q.status === 404) throw bad(500, "السرفار عاود بدا في وسط الرسم. عاود اطلبها."); if (q.ok) s = await q.json(); } catch (e) { if (e.status || ++lost > 10) throw e.status ? e : new Error("تقطعت الكونكسيون مع السرفار"); }
     if (!s) continue; lost = 0; on(s); if (s.state === "error") throw new Error(s.why || "الرسّام وقف"); if (s.state === "done") break;
@@ -167,13 +179,13 @@ export async function library() { await ensureId(); const r = await fetch(base()
 export async function libraryAdd(blob, name, found) {
   const fd = new FormData(); fd.append("init_data", initData()); fd.append("file", blob, "file"); fd.append("name", name || ""); if (found) fd.append("found", JSON.stringify(found));
   const r = await fetch(base() + "/library/add", { method: "POST", body: fd, signal: AbortSignal.timeout(180000) });
-  if (!r.ok) throw new Error({ 404: "سرفارك قديم: ابعث /update لـ Rabyebot", 403: "المكتبة يزيد فيها كان مولى التطبيق", 413: "الملف كبير برشا (40 MB بالكثير)", 415: "الملف هذا موش صوت ولا تصويرة ولا فيديو" }[r.status] || WHY[r.status] || "HTTP " + r.status); return r.json();
+  old(r); if (!r.ok) throw new Error({ 404: LATE, 403: "المكتبة يزيد فيها كان مولى التطبيق", 413: "الملف كبير برشا (40 MB بالكثير)", 415: "الملف هذا موش صوت ولا تصويرة ولا فيديو" }[r.status] || WHY[r.status] || "HTTP " + r.status); return r.json();
 }
 export async function libraryDo(what, a, b = "") { if (!isOwner()) return false; const fd = new FormData(); for (const [k, v] of Object.entries({ init_data: initData(), what, a, b })) fd.append(k, v); const r = await fetch(base() + "/library/do", { method: "POST", body: fd, signal: AbortSignal.timeout(20000) }); return r.ok && (await r.json()).ok; }
 // 🔎 4.3 a free photo or video from the open libraries, with its author and licence
 export async function find(what, q, skip = []) {
   const r = await ask("/studio/find", { what, q, skip: JSON.stringify(skip) }, 120000);
-  if (!r.ok) throw Object.assign(new Error({ 404: "سرفارك قديم: ابعث /update لـ Rabyebot", 410: "ما لقينا شي بلاش على هذا", 429: "كمّلت التلويج متاع اليوم", 502: "المكتبة ما جاوبتش توّا، عاود" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status });
+  old(r); if (!r.ok) throw Object.assign(new Error({ 404: LATE, 410: "ما لقينا شي بلاش على هذا", 429: "كمّلت التلويج متاع اليوم", 502: "المكتبة ما جاوبتش توّا، عاود" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status });
   let about = {}; try { about = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(r.headers.get("X-Found")), c => c.charCodeAt(0)))); } catch {}
   return { blob: await r.blob(), about };
 }

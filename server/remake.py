@@ -1,16 +1,18 @@
 """🔬 5.6 a video is taken apart shot by shot and made again out of code (js/copy.js asks, js/film.js draws).
-story: the whole video on sheets of pictures -> its shots; shot: one of them, looked at closely -> layers; check: theirs and ours side by side
--> better layers; words: the same film about something else."""
+5.8: the phone measures the video and builds the film by itself. read: Gemini reads the whole of it once -> the words, the names, what each
+filmed shot could show; again: one shot, theirs above and ours under it -> better layers; words: the same film about something else.
+(story, shot, check: the way of 5.6, for phones that still have the old app.)"""
 import json
 import math
 import re
 
-STEPS = ("story", "shot", "check", "words")
+STEPS = ("read", "again", "words", "story", "shot", "check")
 MAX_SHEET, MAX_JOB = 900_000, 30_000
-KINDS = ("text", "glow", "dots", "pile", "panel", "clock", "flip", "burst", "checklist", "beam", "app", "wires", "blob", "agenda", "notes", "phone", "dial", "typing", "bars", "bubble", "pic", "check")
+KINDS = ("text", "glow", "dots", "pile", "panel", "clock", "flip", "burst", "checklist", "beam", "app", "wires", "blob", "agenda", "notes", "phone", "dial", "typing", "bars", "bubble", "pic", "check", "box", "disc", "buddy")
 OLD = ("rect", "circle", "ring", "line", "tri", "star", "heart", "emoji")
 NUMS = {"x": (-1, 2), "y": (-1, 2), "w": (.02, 3), "h": (.004, 3), "t": (0, 60), "to": (.05, 60), "a": (0, 1), "rot": (-360, 360), "size": (.015, .5), "n": (1, 900), "from": (-1e6, 1e6), "upto": (-1e6, 1e6), "run": (0, 60), "for": (.05, 60),
-        "dim": (0, 60), "done": (0, 60), "hi": (0, 12), "bar": (0, 1), "bar2": (0, 1), "px": (-1, 2), "py": (-1, 2), "r": (0, 1), "line": (0, .2)}
+        "dim": (0, 60), "done": (0, 60), "hi": (0, 12), "bar": (0, 1), "bar2": (0, 1), "px": (-1, 2), "py": (-1, 2), "r": (0, 1), "line": (0, .2),
+        "ln": (0, .2), "ax": (-1, 2), "ay": (-1, 2), "aw": (0, 3), "ah": (0, 3)}
 GO = ("none", "fade", "pop", "grow", "up", "down", "left", "right", "fromtop", "frombottom", "fromleft", "fromright", "suck", "shrink", "draw", "spin", "wipe")
 NAMED = ("acc", "ink", "paper", "white", "card", "bg", "dark")
 
@@ -28,7 +30,8 @@ checklist: a sheet whose boxes get ticked one by one: "items" (or "n" plain grey
 wires: "items" 2-5 names as points one under the other at x (spread over h), lines draw themselves from them to the place px,py | agenda: a day calendar: "text" title,"items" hours,"sub" the coloured event,"from" which row
 notes: "n" 1-9 notifications around the picture: "items":["title|small line"], "dim" second when they fade away | bubble: a chat message "text", "me":true for the person's own
 phone: a phone's frame (w 0.7,h 1.45) with "text" as its title; put the other layers over it | dial: a round counter: "from","upto" in % ,"text":"45:00" or "%" (counts), "tag" small label above,"done": second when it closes and turns into a tick
-typing: a field that types "text" by itself, "tag" a label that pops when done, "for" | bars: "items":["Mon 40",...],"hi": how many are bright | check: a big tick | pic: the client's own logo or picture (w 0.2-0.5), "line":true to make it shine
+typing: a field that types "text" by itself, "tag" a label that pops when done, "for" | bars: "items":["Mon 40",...],"hi": how many are bright | check: a big tick
+box: a plain card ("r" roundness 0-1, "sh":true a shadow, "ln" the width of an outline and ink its colour) | disc: a round shape, the same way | buddy: a small friendly character of our own (c its colour, w and h its size), where a mascot or a drawn person stood | pic: the client's own logo or picture (w 0.2-0.5), "line":true to make it shine
 Plain shapes too: rect (r = roundness 0-1), circle, ring, line, tri, star, heart (c, c2, "line" = outline width), emoji ("text","size")."""
 STORY = """You take apart how a video was made, like a motion designer who will build the same kind of video again from nothing. You see {n} sheets: small pictures of the whole video in order, each with its second in yellow. {snd}
 Measured by the phone (facts): {facts}
@@ -62,6 +65,27 @@ WORDS = """These are all the words written in a short animated advert, in the or
 Write them again so that the same advert is about: «{about}»
 Keep the story (the problem, the turn, how it works, the name, the call), the «·», the *stars*, and nearly the same length: longer words don't fit. Tunisian Arabic in Arabic letters unless the subject asks for another language; exact names as given; invent no prices, figures, addresses or promises. Bars and hours keep their numbers.
 Answer JSON: {{"say":"one short sentence, Tunisian Arabic","texts":[{{"n":number,"v":"..."}}]}}"""
+
+
+READ = """You are an art director. A phone has measured a video and built one of the same kind out of code; you read the pictures and write its words. Picture 1: the whole original video in order, each small picture with its second in yellow.{crops}
+Measured (facts): {facts}
+Its shots (n; from t to to; filmed with a camera, or drawn): {shots}
+The places of writing in the NEW video, in the order they come: number | shot | second | kind | the words that stand there now (only a guess by the phone).
+{texts}
+{about}
+1. Read what the original says at each place{where}, and understand the story it tells.
+2. Write the words of EVERY place for the new video: the same role in the story, the same tone, about the same number of letters as the ORIGINAL has there (longer words don't fit). Read one after the other they must be one clear story, each line right for what is seen at that moment; no line twice unless the original does it. A place that is only a
+number, a day, an hour or a small label stays that kind of thing. Keep «·» where it stands (title · small line) and at most one *starred* word in a line that has stars.
+3. For every filmed shot: q = 1 to 3 plain English words to find a free photo that could stand there in the new video (a thing or a place, no brand, no famous person). For every drawn shot: see = English, 25 to 50 words: each thing on the screen, its place, size and colour, and exactly how and when it moves.
+Answer JSON: {{"title":"2 to 4 words, Tunisian Arabic: the name of this video","say":"two short sentences, Tunisian Arabic in Arabic letters: what makes the original strong","learned":[3 or 4 short Tunisian Arabic lines: a trick of rhythm, movement or writing used in it, and at which second],"shots":[{{"n":number,"name":"2 to 4 words, Tunisian
+Arabic","q":"","see":""}}],"texts":[{{"n":number,"v":"..."}}]}}"""
+AGAIN = """You are a motion designer. One shot of a video was built again by code and is not close enough yet. Picture 1 (ORIGINAL): the shot in order, 4 on a row, each with its second of the whole video in yellow. Picture 2 (OURS): the same seconds as our code draws them. Ours has other words on purpose: keep our words and our language.
+The shot runs from {t} to {to} s ({d} s long): subtract {t} to get this shot's own seconds. What is in it: {see}
+Format {ratio}. Colours: {palette}.
+Our layers now: {layers}
+{parts}
+Correct the list so that OURS looks like the ORIGINAL: the same things at the same places and sizes, arriving in the same way at the same seconds, the same light, the same emptiness, nothing that isn't there. Keep what is already right exactly as it is. No writing over writing, no writing out of the picture, nothing dark on dark; every writing stays long enough
+to be read. A drawn person, an animal or a mascot = buddy; a photo = pic with "r". Answer JSON: {{"wrong":[at most 4 short English lines],"layers":[1 to 24 layers, the furthest back first],"cam":[only if the whole picture moves: {{"t","x":0.5,"y":0.5,"s":1,"rot":0}}]}}"""
 
 
 def _num(v, lo, hi):
@@ -119,7 +143,7 @@ def film_ok(layers) -> list:
             r["al"] = l["al"]
         if l.get("how") in ("rise", "fade", "type", "still"):
             r["how"] = l["how"]
-        for n in ("line", "me", "ap"):
+        for n in ("line", "me", "ap", "sh", "fig", "icon"):
             if l.get(n) is True:
                 r[n] = True
         if keys_ok(l.get("keys")):
@@ -163,6 +187,8 @@ def run(ask, step: str, job: dict, parts: list, sound: bool) -> dict:
         return {"say": _line(d.get("say"), 300), "texts": [{"n": int(x["n"]), "v": _line(x["v"], 700)} for x in d.get("texts") or [] if isinstance(x, dict) and _num(x.get("n"), 0, 400) is not None and int(x["n"]) in known and _line(x.get("v"), 700)]}
     if not parts:
         raise ValueError("no pictures")
+    if step == "read":
+        return read(ask, job, facts, parts)
     if step == "story":
         secs = _num(facts.get("secs"), .5, 60) or 10
         d = ask(parts + [{"text": STORY.format(n=len(parts) - bool(sound), snd="You also hear its sound: the hits of the picture land on the hits of the sound." if sound else "It has no sound.", facts=_js(facts, 5000), few=9, about=_about(job), kinds=", ".join(KINDS))}], .2)
@@ -176,7 +202,9 @@ def run(ask, step: str, job: dict, parts: list, sound: bool) -> dict:
         raise ValueError("no shot")
     s, pal = shot[0], {k: v for k, v in (facts.get("palette") or {}).items() if k in NAMED and _hex(v)} if isinstance(facts.get("palette"), dict) else {}
     d_ = round(s["to"] - s["t"], 2)
-    if step == "shot":
+    if step == "again":
+        d = ask(parts + [{"text": AGAIN.format(t=s["t"], to=s["to"], d=d_, see=s["see"] or s["name"] or "look at it", ratio=_line(facts.get("ratio"), 5) or "9:16", palette=_js(pal), layers=_js(film_ok(job.get("layers")), 14000), parts=PARTS)}], .2)
+    elif step == "shot":
         q = SHOT.format(no=int(_num(job.get("n"), 1, 20) or 1), t=s["t"], to=s["to"], d=d_, shots=_js([{k: x.get(k) for k in ("n", "t", "to", "see")} for x in job.get("shots") or [] if isinstance(x, dict)][:12], 7000), shot=_js(s), about=_about(job), ratio=_line(facts.get("ratio"), 5) or "9:16", palette=_js(pal), parts=PARTS)
         d = ask(parts + [{"text": q}], .3)
     else:
@@ -185,3 +213,20 @@ def run(ask, step: str, job: dict, parts: list, sound: bool) -> dict:
     if not got:
         raise RuntimeError("no layers")
     return {"layers": got, "cam": keys_ok(d.get("cam")), **({"wrong": [_line(x, 160) for x in d.get("wrong") or []][:5]} if step == "check" and isinstance(d.get("wrong"), list) else {})}
+
+
+def read(ask, job: dict, facts: dict, parts: list) -> dict:
+    """5.8 the whole video read once: its words written again, the names of its shots, what could be seen in the filmed ones"""
+    shots = [{"n": int(q["n"]), "t": _num(q.get("t"), 0, 180) or 0, "to": _num(q.get("to"), 0, 180) or 0, "k": "filmed" if q.get("k") == "filmed" else "drawn"} for q in job.get("shots") or [] if isinstance(q, dict) and _num(q.get("n"), 1, 60) is not None][:60]
+    texts = [(int(x["n"]), int(_num(x.get("shot"), 0, 60) or 0), _num(x.get("t"), 0, 180) or 0, _line(x.get("k"), 8), _line(x.get("v"), 160)) for x in job.get("texts") or [] if isinstance(x, dict) and _num(x.get("n"), 0, 400) is not None][:120]
+    if not shots:
+        raise ValueError("no shots")
+    crops = " Picture 2: the writings of the original cut out of it, #n is the place number n." if len(parts) > 1 else ""
+    d = ask(parts + [{"text": READ.format(crops=crops, where=" (#n on picture 2)" if crops else "", facts=_js(facts, 3000), shots=_js(shots, 6000), texts="\n".join(f"{n} | {q} | {t} | {k} | {v}" for n, q, t, k, v in texts) or "(none)", about=_about(job))}], .35)
+    known, have = {t[0] for t in texts}, {s["n"] for s in shots}
+    out = {"title": _line(d.get("title"), 40), "say": _line(d.get("say"), 400), "learned": [x for x in (_line(i, 140) for i in (d.get("learned") if isinstance(d.get("learned"), list) else [])) if x][:5],
+           "shots": [{"n": int(x["n"]), "name": _line(x.get("name"), 40), "q": re.sub(r"[^A-Za-z0-9 '-]", "", _line(x.get("q"), 48)).strip(), "see": _line(x.get("see"), 500)} for x in d.get("shots") or [] if isinstance(x, dict) and _num(x.get("n"), 1, 60) is not None and int(x["n"]) in have],
+           "texts": [{"n": int(x["n"]), "v": _line(x["v"], 160)} for x in d.get("texts") or [] if isinstance(x, dict) and _num(x.get("n"), 0, 400) is not None and int(x["n"]) in known and _line(x.get("v"), 160)]}
+    if not out["texts"] and not out["shots"]:
+        raise RuntimeError("nothing read")
+    return out

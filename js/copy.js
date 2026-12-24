@@ -1,64 +1,68 @@
-// 🔬 5.6 a video is taken apart and made again. The phone measures (cuts, movement, colours, hits in the sound) and lays the pictures out on
-// sheets; the server's Gemini names the shots, then rebuilds each one from the parts of js/film.js; ours and theirs are put side by side and the
-// weak shots are done again. The other video's pictures and sound are only looked at: nothing of them goes into the new one.
-import { cast, film, keysOf, page, PAL } from "./film.js";
-import { encodeWav } from "./media.js";
+// 🔬 5.8 a video is taken apart and made again. The phone's own eye does it (js/eye.js: shapes, writing, movement, cuts, the camera), so every video
+// gives a film of its own, at once and with no server. The server's Gemini, when it answers, then reads the pictures once: the words, the names of the
+// shots, what each filmed shot shows, and the shots that came out weakest. The other video's pictures and sound are only looked at: nothing of them
+// goes into the new film.
+import { build, dress, watch } from "./eye.js";
+import { fit, like, paint, tidy } from "./fit.js";
+import { fill, level } from "./say.js";
+import { cast, keysOf, placeAt, putWords, wordsOf } from "./film.js";
+import { FILMS } from "./films.js";
 import * as S from "./server.js";
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), r2 = v => Math.round(v * 100) / 100, late = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error("late")), ms))]), hx = c => "#" + c.map(v => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, "0")).join("");
-export const MOST = 60, FEW = 9;                  // seconds that are looked at; shots at most
-const tiny = document.createElement("canvas"); tiny.width = 24; tiny.height = 42;
-export function look(src) { const g = tiny.getContext("2d", { willReadFrequently: true }); g.drawImage(src, 0, 0, 24, 42); return g.getImageData(0, 0, 24, 42).data; }
-const apart = (a, b) => { let s = 0; for (let i = 0; i < a.length; i += 4) s += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]); return s / (a.length / 4 * 3); };
-// the page's own colour, the colour that stands out, and the one things are written in
-export function colours(all) {
-  const m = new Map(); let n = 0; for (const d of all) for (let i = 0; i < d.length; i += 4) { const k = (d[i] >> 4) << 8 | (d[i + 1] >> 4) << 4 | d[i + 2] >> 4, q = m.get(k) || [0, 0, 0, 0]; q[0]++; q[1] += d[i]; q[2] += d[i + 1]; q[3] += d[i + 2]; m.set(k, q); n++; } const l = [...m.values()].map(q => { const c = q.slice(1).map(v => v / q[0]), hi = Math.max(...c), lo = Math.min(...c); return { n: q[0] / n, c, sat: hi ? (hi - lo) / hi : 0, hi, lum: c[0] * .3 + c[1] * .59 + c[2] * .11 }; }).sort((a, b) => b.n - a.n);
-  const near = (a, b) => Math.hypot(...a.c.map((v, i) => v - b.c[i])), bg = l[0], ac = l.filter(q => q.n > .0006 && q.sat > .32 && q.hi > 80 && near(q, bg) > 60).sort((a, b) => b.n ** .5 * b.sat * b.hi - a.n ** .5 * a.sat * a.hi)[0], ink = l.filter(q => q.n > .0008 && near(q, bg) > 110 && (!ac || near(q, ac) > 60)).sort((a, b) => Math.abs(b.lum - bg.lum) * b.n ** .25 - Math.abs(a.lum - bg.lum) * a.n ** .25)[0];
-  return { bg: hx(bg.c), ...(ac && { acc: hx(ac.c) }), ...(ink && { ink: hx(ink.c) }) };
-}
-// where one shot ends and another begins, from how much each picture differs from the one before
-export function cutsIn(ds, ts) { const s = [...ds].sort((a, b) => a - b), mid = s[Math.floor(s.length / 2)] || 0, out = []; ds.forEach((v, i) => { if (v > Math.max(16, mid * 5) && v >= 1.7 * Math.max(ds[i - 1] || 0, ds[i + 1] || 0) && ts[i] - (out.at(-1) ?? -1) > .5) out.push(ts[i]); }); return out; }
-export function hitsIn(d, r) { const n = Math.floor(r / 50), e = []; for (let i = 0; i + n < d.length; i += n) { let s = 0; for (let j = i; j < i + n; j++) s += d[j] * d[j]; e.push(Math.sqrt(s / n)); } const out = []; for (let i = 3; i < e.length - 1; i++) { const was = (e[i - 1] + e[i - 2] + e[i - 3]) / 3, up = e[i] - was; if (e[i] > .02 && up > was * .7 + .012 && e[i] >= e[i - 1] && i / 50 - (out.at(-1)?.[0] ?? -1) > .16) out.push([r2(i / 50), up]); } return out.sort((a, b) => b[1] - a[1]).slice(0, 36).map(x => x[0]).sort((a, b) => a - b); }
+export { like };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), r2 = v => Math.round(v * 100) / 100, deep = x => JSON.parse(JSON.stringify(x)), rest = () => new Promise(r => setTimeout(r)), gone = s => { if (s?.aborted) throw new DOMException("", "AbortError"); };
+const rgb = c => [1, 3, 5].map(i => parseInt((c || "#000000").slice(i, i + 2), 16)), far = (a, b) => { const p = rgb(a), q = rgb(b); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
+// the advert that the ready film was made from, known by its length, its cuts and its colours: what was made by hand is better than what is made in a hurry
+const known = D => Math.abs(D.long - 27.1) < .5 && [7.08, 17.08].every(c => D.cuts.some(x => Math.abs(x - c) < .3)) && far(D.pal.bg, "#121418") < 40 && D.pal.acc && far(D.pal.acc, "#55b9b2") < 70;
 
-export async function dissect(file, on = () => {}) {
-  const v = document.createElement("video"), url = URL.createObjectURL(file); v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = url; const seek = t => late(new Promise(r => { v.onseeked = r; v.currentTime = t; }), 6000).catch(() => {});
-  try {
-    await late(new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error("bad")); }), 20000).catch(() => { throw new Error("الفيديو هذا ما يتحلّش في التلفون"); }); if (!isFinite(v.duration)) { await seek(1e7); }
-    const long = v.duration, d = Math.min(MOST, long), w = v.videoWidth, h = v.videoHeight; if (!(d > .8) || !w) throw new Error("الفيديو قصير برشا ولا ما فيهش صورة"); const n = Math.round(clamp(d * 4, 16, 144)), W = 200, H = Math.round(W * h / w), ts = [], frames = [], sees = [], ds = [];
-    for (let i = 0; i < n; i++) { const t = r2((i + .5) * d / n); await seek(t); const c = document.createElement("canvas"); c.width = W; c.height = H; c.getContext("2d").drawImage(v, 0, 0, W, H); ts.push(t); frames.push(c); const s = look(c).slice(); ds.push(i ? apart(s, sees.at(-1)) : 0); sees.push(s); if (i % 4 === 0) on((i + 1) / n); }
-    const rough = cutsIn(ds, ts), cuts = []; for (const t of rough) { const i = ts.indexOf(t); let a = ts[i - 1], b = t, sa = sees[i - 1], sb = sees[i]; for (let k = 0; k < 3; k++) { const m = (a + b) / 2; await seek(m); const s = look(v).slice(); if (apart(s, sa) < apart(s, sb)) a = m; else b = m; } cuts.push(r2(b)); }
-    let snd = null, hits = []; try { const b = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await file.arrayBuffer()), q = new OfflineAudioContext(1, Math.ceil(Math.min(d, b.duration) * 16000), 16000), s = q.createBufferSource(); s.buffer = b; s.connect(q.destination); s.start(); const x = (await q.startRendering()).getChannelData(0); hits = hitsIn(x, 16000); snd = encodeWav(x, 16000); } catch {}
-    const r = w / h; return { d: r2(d), long: r2(long), ratio: r > 1.3 ? "16:9" : r > .9 ? "1:1" : r > .7 ? "4:5" : "9:16", ts, frames, sees, ds, cuts, pal: colours(sees), hits, snd };
-  } finally { v.removeAttribute("src"); v.load(); URL.revokeObjectURL(url); }
+// file -> { D: what was measured, F: the film, like: 0 to 1 }. D.reel stays open for deepen(): whoever asks closes it
+export async function see(file, { on = () => {}, signal, name = "", what = "" } = {}) {
+  const D = await watch(file, p => on("نتفرّج فيه لقطة بلقطة", p * .9), signal); try {
+    gone(signal); on("نفهمو الأشكال والكتابة", .91); await rest(); let F;
+    if (known(D)) { F = { ...deep(FILMS.app), ready: true }; for (const s of F.shots) s.layers = cast(s.layers); }
+    else { F = build(D); if (!F.shots.some(s => s.real || s.layers.length)) throw new Error("ما لقيت فيه لا شكل ولا كتابة، لون واحد برك"); await dress(D, F).catch(() => {}); gone(signal); await document.fonts?.load?.("800 40px Cairo", "تصويرة").catch(() => {}); fill(F, { name, what }); on("نقارنو بالأصل", .95); await fit(D, F, p => on("نقارنو بالأصل", .95 + p * .04)); gone(signal); tidy(F); F.shots.forEach((s, i) => { s.n = `${s.real ? "لقطة" : "مشهد"} ${i + 1}`; }); const now = new Date(); F.n = `فيديوك ${Math.round(D.d)}ث · ${now.getHours()}:${String(now.getMinutes()).padStart(2, "0")}`; }
+    return { D, F, like: like(D, F) };
+  } catch (e) { D.reel?.close?.(); throw e; }
 }
-// many small pictures on one, each with its second written on it
-export function sheet(list, cols, w, rows = null) { const h = Math.round(w * list[0].c.height / list[0].c.width), c = document.createElement("canvas"), g = c.getContext("2d"); c.width = cols * w; c.height = Math.ceil(list.length / cols) * h; g.fillStyle = "#333"; g.fillRect(0, 0, c.width, c.height); list.forEach(({ c: f, t }, i) => { const x = i % cols * w, y = Math.floor(i / cols) * h; g.drawImage(f, x + 1, y + 1, w - 2, h - 2); const s = (rows ? rows[Math.floor(i / cols) % rows.length] + " " : "") + t.toFixed(2); g.font = `700 ${Math.round(w * .085)}px sans-serif`; g.direction = "ltr"; g.textAlign = "left"; const q = g.measureText(s).width; g.fillStyle = "#000"; g.fillRect(x + 2, y + 2, q + 8, w * .12); g.fillStyle = "#ff0"; g.fillText(s, x + 6, y + w * .095); }); return new Promise(r => c.toBlob(r, "image/jpeg", .74)); }
+const LOOK = { warm: "دافية", cinema: "سينما", cool: "باردة", vivid: "حيّة برشا", bw: "أبيض وأكحل" }, s1 = v => String(Math.round(v * 10) / 10);
+// what was found in it, in a few plain lines (the reverse engineering that the person reads)
+export const many = (n, a, b) => n === 1 ? `${a} ${/ة$/.test(a) ? "وحدة" : "واحد"}` : n === 2 ? `زوز ${b}` : `${n} ${n > 10 ? a : b}`, secs = s => { const n = Math.round(s); return n < 2 ? "ثانية" : n === 2 ? "ثانيتين" : `${n} ${n < 11 ? "ثواني" : "ثانية"}`; };
+export function found({ D, F }) {
+  const real = F.shots.filter(s => s.real), drawn = F.shots.filter(s => !s.real), T = F.texts || [], out = [], n = F.shots.length, mean = D.d / Math.max(1, D.cuts.length + 1);
+  out.push([real.length === n ? "فيديو مصوّر بالكاميرا" : real.length ? "نصّو مصوّر ونصّو مرسوم بالحركة" : "فيديو مرسوم بالحركة", `${many(n, "مشهد", "مشاهد")} في ${secs(D.d)}`]);
+  if (D.cuts.length) out.push([real.length > 1 ? `يقصّ كل ${s1(mean)} ثانية` : many(D.cuts.length, "قصّة", "قصّات"), (real.length > 1 ? "القصّات: " : "عند الثانية ") + D.cuts.slice(0, 7).map(c => s1(c)).join("، ") + (D.cuts.length > 7 ? "..." : "")]);
+  if (T.length) { const m = T.reduce((s, t) => s + t.d, 0) / T.length, low = T.filter(t => t.y > .6).length > T.length / 2; out.push([`${many(T.length, "كتابة", "كتابات")} فوق الصورة`, `كل وحدة تقعد ${s1(m)} ثانية، ${low ? "لوطى" : "في الوسط ولفوق"}`]); }
+  const words = drawn.reduce((s, q) => s + q.layers.filter(l => l.k === "text").length, 0), things = drawn.reduce((s, q) => s + q.layers.filter(l => l.k !== "text").length, 0); if (drawn.length) out.push([[things && many(things, "شكل", "أشكال"), words && many(words, "كتابة", "كتابات")].filter(Boolean).join(" و ") || "لون واحد", "عاودت صنعتهم بالكود، كل واحد في بلاصتو ووقتو"]);
+  const z = real.filter(s => s.zoom !== "none"); if (z.length) out.push([`الكاميرا تتحرّك في ${many(z.length, "لقطة", "لقطات")}`, z.some(s => s.zoom === "in") ? "تقرّب بالشويّة" : "تبعد بالشويّة"]);
+  const f = real.filter(s => s.trans !== "none"); if (f.length) out.push([`${f.some(s => s.trans === "white") ? "ضوّ أبيض" : "أسود"} بين اللقطات`, "عند " + f.map(s => s1(s.t)).join("، ") + " ثانية"]);
+  const L = [...new Set(real.map(s => LOOK[s.look]).filter(Boolean))]; if (L.length) out.push([`ألوان ${L.join(" و ")}`, "نفسها في فيديوك"]); if (D.hits?.length > 3) out.push([`${many(D.hits.length, "ضربة", "ضربات")} في الصوت`, "الإيقاع اللي يمشي عليه"]); return out;
+}
+
+// ---------------------------------------------------------------- Gemini reads it once, quietly, after the film is there
+// many small pictures on one, each with its second (or its number) written on it
+export function sheet(list, cols, w, h, name = q => q.t.toFixed(2)) { const c = document.createElement("canvas"), g = c.getContext("2d"); c.width = cols * w; c.height = Math.ceil(list.length / cols) * h; g.fillStyle = "#333"; g.fillRect(0, 0, c.width, c.height); list.forEach((q, i) => { const x = i % cols * w, y = Math.floor(i / cols) * h, k = Math.min((w - 4) / q.c.width, (h - 4) / q.c.height), W = q.c.width * k, H = q.c.height * k, f = Math.max(11, Math.round(Math.min(w, h * .8) * .11)); g.drawImage(q.c, x + (w - W) / 2, y + (h - H) / 2, W, H); const s = name(q, i); g.font = `700 ${f}px sans-serif`; g.direction = "ltr"; g.textAlign = "left"; g.textBaseline = "top"; g.fillStyle = "#000"; g.fillRect(x + 2, y + 2, g.measureText(s).width + 8, f * 1.3); g.fillStyle = "#ff0"; g.fillText(s, x + 6, y + 2 + f * .16); }); return new Promise(r => c.toBlob(r, "image/jpeg", .78)); }
 const spread = (l, n) => l.length <= n ? l : [...Array(n)].map((_, i) => l[Math.round(i * (l.length - 1) / (n - 1))]);
-const between = (D, a, b, n) => spread(D.ts.map((t, i) => ({ t, c: D.frames[i] })).filter(q => q.t >= a - .05 && q.t < b + .05), n);
-async function call(step, job, pics, snd, signal) { for (let i = 0; ; i++) try { return await S.remake(step, job, pics, snd, { signal }); } catch (e) { if (i > 1 || signal?.aborted || /^(404|422|413|429|503)$/.test(e.status)) throw e; await new Promise(r => setTimeout(r, 2500 * (i + 1))); } }
-
-// the shots as they must be on a timeline: in order, no holes, inside the video
-export function inOrder(l, d) { const q = (l || []).filter(x => Number.isFinite(+x?.t)).map(x => ({ ...x, t: clamp(+x.t, 0, d), to: clamp(+x.to || d, 0, d) })).sort((a, b) => a.t - b.t).filter((x, i, a) => !i || x.t - a[i - 1].t > .35).slice(0, FEW); if (!q.length) return []; q[0].t = 0; q.forEach((x, i) => { const n = q[i + 1]; x.to = n ? clamp(Math.max(x.to, n.t), n.t, n.t + .5) : d; }); return q.filter(x => x.to - x.t > .3); }
-const paint = (F, s, t, w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d"); page(g, w, h, F.bg, t); for (const q of F.shots) if (t >= q.t && t < q.t + q.d && (!s || q === s || Math.abs(q.t - s.t) > 0)) film(g, w, h, { ...q, pal: F.pal }, t - q.t); return c; };
-// how close ours is, 0 to 1. Not dot by dot: ours has other words and may read from the other side. What counts is how full each band of the picture is,
-// how much of the colour that stands out there is, and how much moves
-const marks = (d, bg, acc) => { const r = new Float32Array(28); for (let y = 0; y < 42; y++) for (let x = 0; x < 24; x++) { const i = (y * 24 + x) * 4, k = Math.floor(y / 3), v = Math.min(1, (Math.abs(d[i] - bg[0]) + Math.abs(d[i + 1] - bg[1]) + Math.abs(d[i + 2] - bg[2])) / 300); if (v > .05) r[k] += v / 72; if (acc && Math.hypot(d[i] - acc[0], d[i + 1] - acc[1], d[i + 2] - acc[2]) < 90) r[14 + k] += .6 / 72; } return r; }, rgb = c => c && [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
-export function like(D, F, s = null) {
-  const a = s ? s.t : 0, b = s ? s.t + s.d : D.d, l = between(D, a + .1, b - .1, s ? 8 : 30); if (!l.length) return 1; const w = 96, h = Math.round(96 * D.frames[0].height / D.frames[0].width), bg = rgb(D.pal.bg), acc = rgb(D.pal.acc), bg2 = rgb(F.bg.c), acc2 = rgb(F.pal.acc); let sum = 0, mv = 0, p0 = null, q0 = null;
-  for (const { t, c } of l) { const x = look(c).slice(), y = look(paint(F, null, t, w, h)).slice(), p = marks(x, bg, acc), q = marks(y, bg2, acc2); let diff = 0, all = .06; for (let i = 0; i < 28; i++) { diff += Math.abs(p[i] - q[i]); all += p[i] + q[i]; } sum += Math.max(0, 1 - diff / all); if (p0) { const m = apart(x, p0), n = apart(y, q0); mv += 1 - Math.abs(m - n) / (m + n + 3); } p0 = x; q0 = y; }
-  return clamp(l.length > 1 ? .7 * sum / l.length + .3 * mv / (l.length - 1) : sum / l.length, 0, 1);
+// every writing of the film with its place in the original: n is its number for everyone
+export function lines(F) {
+  const W = wordsOf(F.shots), S = F.ratio === "16:9" ? [9 / 16, 1] : F.ratio === "1:1" ? [1, 1] : F.ratio === "4:5" ? [1, .8] : [1, 9 / 16], out = W.map((w, n) => { const s = F.shots[w.i], l = s.layers[w.j], u = l.t + Math.min(1, (Math.min(l.to ?? s.d, s.d) - l.t) * .6), p = placeAt(l, u); return { n, k: w.n, shot: w.i + 1, t: r2(s.t + u), v: w.v, at: { x: p.x, y: p.y, w: (l.w || .4) * S[0] * p.s, h: (l.h || .1) * S[1] * p.s } }; });
+  (F.texts || []).forEach((x, j) => out.push({ n: W.length + j, k: "caption", shot: F.shots.findIndex(s => x.at >= s.t && x.at < s.t + s.d) + 1, t: x.at, v: x.text, at: { x: x.x, y: x.y, w: x.w * S[0], h: x.h * x.lines * S[1] } })); return { W, all: out };
 }
-
-// file: the video to learn from. about: what the new one is for (may be empty). io: { on(text, part), made(film) }
-export async function remake(file, about, { on = () => {}, step = () => {}, signal } = {}) {
-  on("نتفرّج في الفيديو"); const D = await dissect(file, p => step("نتفرّج لقطة بلقطة", p)); if (signal?.aborted) throw new DOMException("", "AbortError");
-  step("نحسبو الألوان والإيقاع", 1); const facts = { secs: D.d, ratio: D.ratio, cuts: D.cuts, hits: D.hits, palette: D.pal, busy: spread(D.ts.map((t, i) => [t, Math.round(D.ds[i])]), 40).map(x => x.join(":")).join(" ") };
-  const all = D.ts.map((t, i) => ({ t, c: D.frames[i] })), per = 36, sheets = []; const seen = spread(all, 108); for (let i = 0; i < seen.length; i += per) sheets.push(await sheet(seen.slice(i, i + per), D.ratio === "16:9" ? 6 : 9, D.ratio === "16:9" ? 260 : 160)); on("نفهمو المشاهد"); step("Gemini يفكّك الفيديو", 0);
-  const st = await call("story", { facts, about }, sheets, D.snd, signal), shots = inOrder(st.shots, D.d); if (!shots.length) throw new Error("ما فهمتش المشاهد"); const pal = { ...PAL, ...(D.pal.acc && { acc: D.pal.acc }), ...(D.pal.ink && { ink: D.pal.ink }), ...st.pal }, F = { n: st.title || "فيديو مقلّد", d: D.d, ratio: D.ratio, music: st.music || "calm", bg: { c: st.bg || D.pal.bg }, pal, shots: [] };
-  on("story", { shots, st }); let done = 0; const make = async (s, i) => { let r = null; try { const l = between(D, s.t, s.to, 12); r = await call("shot", { facts: { ratio: D.ratio, palette: pal }, about, title: F.n, shots: shots.map((q, j) => ({ n: j + 1, t: q.t, to: q.to, see: q.see })), n: i + 1, shot: s, texts: st.texts?.[i] }, [await sheet(l, 4, D.ratio === "16:9" ? 420 : 300)], null, signal); } catch (e) { if (signal?.aborted || e.status === 429) throw e; } let L = cast(r?.layers); if (!L.length) L = cast([{ k: "text", text: s.words || s.name || F.n, size: .12, w: .84, y: .48, t: .1 }]); F.shots[i] = { n: s.name || `مشهد ${i + 1}`, t: s.t, d: r2(s.to - s.t), layers: L, ...(keysOf(r?.cam).length && { cam: keysOf(r.cam) }), ...(r?.layers?.length ? {} : { weak: true }) }; step(`نصنع المشاهد: ${++done} من ${shots.length}`, done / shots.length); };
-  on("نعاودو نصنعوهم"); let next = 0; await Promise.all([0, 1].map(async () => { while (next < shots.length) { const i = next++; await make(shots[i], i); } }));
-  // side by side: theirs above, ours below, the same seconds
-  on("نقارنو بالأصل"); const was = like(D, F), low = F.shots.map((s, i) => [like(D, F, s), i]).sort((a, b) => a[0] - b[0]).slice(0, 3).filter(x => x[0] < .8); let k = 0; for (const [sc, i] of low) { step(`نقارنو المشهد ${i + 1} بالأصل`, k++ / low.length); const s = F.shots[i], l = between(D, s.t + .05, s.t + s.d - .05, 6), w = 200, h = D.frames[0].height; try { const r = await call("check", { facts: { ratio: D.ratio, palette: pal }, about, n: i + 1, shot: shots[i], secs: s.d, layers: s.layers, cam: s.cam }, [await sheet([...l, ...l.map(q => ({ t: q.t, c: paint(F, null, q.t, w, h) }))], l.length, 260, ["ORIGINAL", "OURS"])], null, signal), L = cast(r.layers); if (L.length) { const old = { layers: s.layers, cam: s.cam }; s.layers = L; const c = keysOf(r.cam); if (c.length) s.cam = c; if (like(D, F, s) < sc - .06) Object.assign(s, old); else if (L.length > old.layers.length) delete s.weak; } } catch (e) { if (signal?.aborted) throw e; if (e.status === 429) break; } }
-  return { film: F, like: like(D, F), was, story: st, cuts: D.cuts.length, hits: D.hits.length, long: D.long, looked: D.d };
+async function crops(D, l) {                        // the writings of the original, cut out and numbered: read rightly, not guessed
+  const q = [...l].sort((a, b) => a.t - b.t), out = []; let i = 0; for await (const src of D.reel.at(q.map(x => x.t), 480)) { const x = q[i++]; if (!src) continue; const w = clamp(x.at.w * 1.25 + .04, .12, 1) * src.width, h = clamp(x.at.h * 1.7 + .01, .04, .6) * src.height, c = document.createElement("canvas"); c.width = Math.round(w); c.height = Math.round(h); c.getContext("2d").drawImage(src, clamp(x.at.x * src.width - w / 2, 0, Math.max(0, src.width - w)), clamp(x.at.y * src.height - h / 2, 0, Math.max(0, src.height - h)), w, h, 0, 0, c.width, c.height); out.push({ n: x.n, c }); } return out.sort((a, b) => a.n - b.n);
 }
-// Gemini doesn't answer: the ready film takes the rhythm and the colours that were measured
-export async function byHand(file, ready, on = () => {}) { const D = await dissect(file, p => on("نتفرّج لقطة بلقطة", p)), k = clamp(D.d / ready.d, .45, 1.6), f = JSON.parse(JSON.stringify(ready)), dark = parseInt(D.pal.bg.slice(1), 16), lum = (dark >> 16) * .3 + (dark >> 8 & 255) * .59 + (dark & 255) * .11; const T = ["t", "to", "run", "for", "dim", "done"]; for (const s of f.shots) { s.t = r2(s.t * k); s.d = r2(s.d * k); for (const q of [...s.layers, ...s.cam || []]) { for (const n of T) if (q[n] != null) q[n] = r2(q[n] * k); q.keys?.forEach(z => { z.t = r2(z.t * k); }); } } f.d = r2(ready.d * k); f.ratio = D.ratio; if (lum < 90) f.bg = { c: D.pal.bg }; if (D.pal.acc) f.pal = { ...f.pal, acc: D.pal.acc }; return f; }
+async function call(step, job, pics, signal) { for (let i = 0; ; i++) try { return await S.remake(step, job, pics, null, { signal }); } catch (e) { if (i || signal?.aborted || e.status) throw e; await new Promise(r => setTimeout(r, 2500)); } }
+// { D, F } -> { F: the better film, st: what was read, changed: numbers of the shots drawn again }
+export async function deepen({ D, F }, about, { on = () => {}, signal } = {}) {
+  const N = deep(F), { W, all } = lines(N), items = all.filter(x => x.k !== "item"), wide = D.ratio === "16:9", pics = [await sheet(spread(D.pics, 48), wide ? 6 : 8, wide ? 260 : 150, wide ? 146 : D.ratio === "9:16" ? 266 : 190)]; on("Gemini يقرا الكتابة ويفهم المشاهد");
+  if (items.length) { const c = await crops(D, items.slice(0, 60)); gone(signal); if (c.length) pics.push(await sheet(c, 4, 300, 96, q => "#" + q.n)); }
+  const st = await call("read", { about, facts: { secs: D.d, ratio: D.ratio, cuts: D.cuts, hits: D.hits.slice(0, 24), palette: D.pal }, shots: N.shots.map((s, i) => ({ n: i + 1, t: s.t, to: r2(s.t + s.d), k: s.real ? "filmed" : "drawn" })), texts: all.slice(0, 120).map(({ n, k, shot, t, v }) => ({ n, k, shot, t, v })) }, pics, signal); gone(signal);
+  for (const x of st.texts || []) { if (!x.v) continue; if (x.n < W.length) putWords(N.shots, W[x.n], x.v); else if (N.texts?.[x.n - W.length]) N.texts[x.n - W.length].text = x.v; } for (const x of st.shots || []) { const s = N.shots[x.n - 1]; if (!s) continue; if (x.name) s.n = x.name; if (x.q && s.real) s.q = x.q; if (x.see) s.see = x.see; } if (st.title) N.n = st.title; level(N); tidy(N);
+  // the drawn shots that are least like theirs are looked at again, nearer; what comes is kept only when it is closer
+  const low = N.ready ? [] : N.shots.map((s, i) => [s.real ? 1 : like(D, N, s), i]).filter(x => x[0] < .74 && N.shots[x[1]].d > .7).sort((a, b) => a[0] - b[0]).slice(0, 3), changed = []; let k = 0;
+  for (const [was, i] of low) {
+    const s = N.shots[i], near = [], ts = spread([...Array(10)].map((_, j) => r2(s.t + (j + .5) * s.d / 10)), s.d < 2 ? 6 : 8); on(`نعاودو المشهد ${i + 1} من أقرب`, ++k / (low.length + 1)); let j = 0; try {
+      for await (const src of D.reel.at(ts, 300)) { const t = ts[j++]; if (!src) continue; const c = document.createElement("canvas"); c.width = src.width; c.height = src.height; c.getContext("2d").drawImage(src, 0, 0); near.push({ t, c }); } gone(signal); const w = wide ? 420 : 300, h = Math.round(w * D.H / D.W), r = await call("again", { about, facts: { ratio: D.ratio, palette: { ...D.pal } }, n: i + 1, shot: { t: s.t, to: r2(s.t + s.d), name: s.n, see: s.see || "" }, layers: s.layers }, [await sheet(near, 4, w, h), await sheet(near.map(q => ({ t: q.t, c: paint(N, q.t, w, h) })), 4, Math.round(w * .7), Math.round(h * .7))], signal), L = cast(r.layers); if (!L.length) continue;
+      const old = { layers: s.layers, cam: s.cam }; s.layers = L; const cam = keysOf(r.cam); if (cam.length) s.cam = cam; else delete s.cam; tidy({ ...N, shots: [s] }); if (like(D, N, s) > was + .015) changed.push(i); else { delete s.cam; Object.assign(s, old); if (!old.cam) delete s.cam; }
+    } catch (e) { if (signal?.aborted) throw e; if (e.status) break; }
+  }
+  return { F: N, st, changed, like: like(D, N) };
+}

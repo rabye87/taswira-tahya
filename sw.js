@@ -1,6 +1,6 @@
 // Service worker: keeps the whole app on the phone so it opens without internet.
 // The AI models themselves run on Hugging Face and are never cached here.
-const VERSION = "v5.7";
+const VERSION = "v5.8";
 const SHELL = `taswira-shell-${VERSION}`;
 const RUNTIME = "taswira-runtime";
 const PRECACHE = [
@@ -10,7 +10,7 @@ const PRECACHE = [
   "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/apple-touch-icon.png", "icons/favicon-64.png",
   "js/phonegpu.js", "js/server.js", "lib/gradio-client.js",
   "studio.html", "studio.css", "js/studio.js", "js/sounds.js",
-  "chat.css", "js/chat.js", "js/helper.js", "js/library.js", "js/words.js", "js/orders.js", "js/captions.js", "js/person.js", "js/voice.js", "js/effects.js", "js/motion.js", "js/brief.js", "js/memory.js", "js/follow.js", "js/arrange.js", "js/film.js", "js/films.js", "js/filmdesk.js", "js/copy.js", "js/entrances.js", "js/review.js", "js/shelf.js", "js/finder.js", "library/sounds.json", "library/more.json", "library/skills.json",
+  "chat.css", "js/chat.js", "js/helper.js", "js/library.js", "js/words.js", "js/orders.js", "js/captions.js", "js/person.js", "js/voice.js", "js/effects.js", "js/motion.js", "js/brief.js", "js/memory.js", "js/follow.js", "js/arrange.js", "js/film.js", "js/films.js", "js/filmdesk.js", "js/copy.js", "js/entrances.js", "js/review.js", "js/shelf.js", "js/finder.js", "js/eye.js", "js/say.js", "js/fit.js", "js/sights.js", "js/renew.js", "library/sounds.json", "library/more.json", "library/skills.json",
 ];
 // The big libraries (the face model, the 3D viewer) are not downloaded again at every update: that made the
 // first open after an update heavy. They are kept once in their own cache, when first used or a while after
@@ -86,25 +86,29 @@ self.addEventListener("fetch", e => {
 
   if (req.mode === "navigate") {
     const page = url.pathname.endsWith("/studio.html") ? "studio.html" : "index.html";
+    // 5.8 the page is asked for again each time (never an old copy that the browser kept), for at most 5 s; it is not stored: the kept
+    // page and the kept files are always of one version. A newer page sees by itself that its files are missing (top of the html)
     e.respondWith((async () => {
-      try {
-        const fresh = await fetch(req);
-        if (fresh.ok) (await caches.open(SHELL)).put(page, fresh.clone());
-        return fresh;
-      } catch {
-        return (await caches.match(page, { cacheName: SHELL })) || (await caches.match("./")) || Response.error();
-      }
+      const kept = async () => (await caches.match(page, { cacheName: SHELL })) || (await caches.match("./", { cacheName: SHELL }));
+      const net = fetch(url.href, { cache: "no-cache", credentials: "same-origin" }).then(r => r.ok ? r : null).catch(() => null);
+      const first = await Promise.race([net, new Promise(r => setTimeout(r, 5000, null))]);
+      return first || (await kept()) || (await net) || Response.error();
     })());
     return;
   }
-  e.respondWith(staleWhileRevalidate(req, SHELL));
+  // what grows by itself is refreshed behind; the app's own files come from this version only
+  if (url.pathname.includes("/library/")) { e.respondWith(staleWhileRevalidate(req, RUNTIME, SHELL)); return; }
+  e.respondWith((async () => {
+    const cache = await caches.open(SHELL), hit = await cache.match(req, { ignoreSearch: true }); if (hit) return hit;
+    try { const res = await fetch(req); if (res.status === 200) cache.put(req, res.clone()).catch(() => {}); return res; } catch { return new Response("offline", { status: 503 }); }
+  })());
 });
 
-async function staleWhileRevalidate(req, cacheName) {
+async function staleWhileRevalidate(req, cacheName, first = "") {
   const cache = await caches.open(cacheName);
-  const hit = await cache.match(req, { ignoreSearch: true });
+  const hit = (await cache.match(req, { ignoreSearch: true })) || (first && (await (await caches.open(first)).match(req, { ignoreSearch: true })));
   const net = fetch(req).then(res => {
-    if (res && (res.ok || res.type === "opaque")) cache.put(req, res.clone());
+    if (res && (res.status === 200 || res.type === "opaque")) cache.put(req, res.clone()).catch(() => {});
     return res;
   }).catch(() => null);
   return hit || (await net) || new Response("offline", { status: 503 });

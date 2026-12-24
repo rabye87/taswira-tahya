@@ -68,6 +68,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
+EDITION = "5.8"                     # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -144,7 +145,7 @@ def favicon():
 @app.get("/")
 def health():
     """3.2: the public page says only what the app needs (which tools are on); the owner's numbers are in /me."""
-    return {"ok": bool(BOT_TOKEN), "engine": bool(BOT_TOKEN) and engine_ok(), "service": "taswira-tahya server",
+    return {"edition": EDITION, "ok": bool(BOT_TOKEN), "engine": bool(BOT_TOKEN) and engine_ok(), "service": "taswira-tahya server",
             "agent": bool(GEMINI_KEY), "lipsync": bool(BOT_TOKEN) and lipsync_ok(), "enhance": bool(BOT_TOKEN) and enhance_ok(),
             "captions": bool(BOT_TOKEN) and cap_ok(), "voice": bool(BOT_TOKEN) and voice_ok(), "team": TEAM, "chat": BOT_CHAT and bridge_ok(), "telegram": bridge_ok()}
 
@@ -1765,6 +1766,42 @@ def restart():
         os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve().parent / "app.py")])
 
 
+NEWER = "🔄 حدّث السرفار"
+
+
+@app.post("/owner/update")
+def owner_update(request: Request, init_data: str = Form(...)):
+    """5.8 the owner's tap in the app: the server takes the latest files and starts again"""
+    if not is_owner(check_request(request, init_data)):
+        raise HTTPException(403, "only the owner")
+    if not server_idle():
+        raise HTTPException(409, "a video is being made")
+    threading.Timer(2, restart).start()
+    return {"ok": True}
+
+
+def news_loop():
+    """5.8 when newer files are published, the owner is told once in the bot, with the button that takes them. The server never changes its own code alone."""
+    here = Path(__file__).resolve().parent
+    told = ""
+    while True:
+        time.sleep(1500)
+        try:
+            m = json.loads(httpx.get("https://raw.githubusercontent.com/rabye87/taswira-tahya/main/server/files.json", timeout=30).text)
+            new = [n for n, sha in m["files"].items() if not (here / n.removeprefix("server/")).exists() or hashlib.sha256((here / n.removeprefix("server/")).read_bytes()).hexdigest() != sha]
+            if new and m["commit"] != told:
+                told = m["commit"]
+                for o in OWNER_IDS:
+                    outbox.append({"method": "sendMessage", "params": {"chat_id": o, "text": "🔄 فمّا نسخة جديدة للسرفار. اضغط الزرّ لوطى ويتحدّث وحدو (دقيقتين).",
+                                                                       "reply_markup": {"keyboard": [[{"text": NEWER}]], "resize_keyboard": True, "one_time_keyboard": True}}})
+        except Exception as e:  # noqa: BLE001
+            print("[news]", type(e).__name__, flush=True)
+
+
+if (Path(__file__).resolve().parent / "app.py").exists() and os.environ.get("NEWS", "on") != "off":
+    threading.Thread(target=news_loop, daemon=True).start()
+
+
 def server_idle() -> bool:
     """No video waiting or being made: the agent may watch films then."""
     return not any(j["state"] in ("queued", "working") for j in list(jobs.values()))
@@ -2754,9 +2791,11 @@ async def studio_remake(request: Request, init_data: str = Form(...), step: str 
     if not studio.allowed(("remake", uid), is_owner(uid), 300, 26):
         raise HTTPException(429, "too many today")
     try:
-        return await run_in_threadpool(remake.run, lambda parts, temp: studio._call(GEMINI_API, GEMINI_KEY, gemini_models, parts, temp, wait=100), step, j, studio._parts(shots, snd), bool(snd))
+        return await run_in_threadpool(remake.run, lambda parts, temp: studio._call(GEMINI_API, GEMINI_KEY, gemini_models, parts, temp, wait=60, patient=66), step, j, studio._parts(shots, snd), bool(snd))
     except ValueError as e:
         raise HTTPException(422, str(e)[:60])
+    except studio.Full as e:
+        raise HTTPException(503, "Gemini is used up for today" if e.secs is None else "Gemini is busy")
     except RuntimeError as e:
         raise HTTPException(502, "Gemini: " + str(e)[:80])
 
@@ -2898,7 +2937,8 @@ async def studio_find(request: Request, init_data: str = Form(...), what: str = 
     import studio
     from starlette.concurrency import run_in_threadpool
     uid = check_request(request, init_data)
-    q = re.sub(r"[^A-Za-z0-9 -]", " ", q).strip()[:60]
+    gem = (lambda parts, n: agents_team._gemini(parts, n, fast=True, wait=10)) if GEMINI_KEY else None
+    q = re.sub(r"[^A-Za-z0-9 -]", " ", await run_in_threadpool(finder.english, q, gem)).strip()[:60]
     if what not in ("photo", "video") or not q:
         raise HTTPException(422, "bad search")
     if not studio.allowed(("find", uid), is_owner(uid), 150, 15):
@@ -2907,7 +2947,6 @@ async def studio_find(request: Request, init_data: str = Form(...), what: str = 
         sk = [str(x) for x in json.loads(skip)][:50]
     except Exception:  # noqa: BLE001
         sk = []
-    gem = (lambda parts, n: agents_team._gemini(parts, n, fast=True, wait=10)) if GEMINI_KEY else None
     try:
         got = await run_in_threadpool(finder.find, what, q, sk, gem)
     except RuntimeError as e:
@@ -3381,11 +3420,13 @@ TXT_START = ("👋 مرحبا بيك في «تصويرة تحيا»!\n\n"
              "2️⃣ ومبعد رسالة صوتية 🎤 (حتى {sec} ثانية)\n"
              "3️⃣ نخدم الفيديو في السرفار، ونكتبلك هوني شنوّة نعمل ووين وصلت بالنسبة المئوية، ونبعثهولك كي يكمل.\n\n"
              "👄 وإلا ابعثلي فيديو فيه وجه، ومبعد صوت: نركّبو الصوت على الفيديو والفم يمشي معاه.\n"
+             "🔬 وإلا ابعثلي أي فيديو عجبك واضغط «قلّد الفيديو هذا»: نصنعلك واحد كيفو.\n"
              "تنجم تسكّر Telegram وأنا نخدم.\n\n"
              "ولا حلّ التطبيق الكامل من البوطون اللوطة 👇")
 TXT_PUBLIC = ("👋 مرحبا بيك في «تصويرة تحيا»! بلاش، وما يلزمك حتى حساب.\n\n"
               "🗣️ تصويرة تحكي: ابعث تصويرة وجه 📸، ومبعد رسالة صوتية 🎤 (حتى {sec} ثانية)\n"
               "👄 فيديو يحكي بصوت جديد: ابعث فيديو فيه وجه 🎬، ومبعد الصوت\n"
+              "🔬 قلّد فيديو: ابعث أي فيديو عجبك واضغط «قلّد الفيديو هذا»، نصنعلك واحد كيفو\n"
               "✨ حسّن: ابعث تصويرة ولا فيديو واكتب معاه «حسّن»، يطلع حتى 4K وملوّن\n"
               "🎨 تلوين برك: اكتب «لوّن» (ولا «لوّن سينما»، «لوّن دافي»)\n"
               "🧑 avatar: ابعث تصويرتك ولا فيديو قصير مع كلمة «avatar» مرّة وحدة، ومبعد كل صوت يحكي بيه\n\n"
@@ -3396,6 +3437,7 @@ TXT_HELP = ("🧭 كيفاش:\n"
             "📸 ابعث تصويرة الوجه (قدّام، ضوء باهي، فم مسكّر)\n"
             "🎤 ومبعد رسالة صوتية حتى {sec} ثانية\n"
             "👄 ولا: ابعث فيديو (حتى 15 MB) ومبعد الصوت، والفم يمشي مع الصوت\n"
+            "🔬 ولا: ابعث أي فيديو عجبك واضغط «قلّد الفيديو هذا»، نصنعلك واحد كيفو\n"
             "⏳ الفيديو ياخذ دقايق، ونكتبلك كل خطوة والنسبة المئوية\n"
             "👁️📏 فريق العونين يتفرّج في كل فيديو ويعاودو كي ما يطلعش طبيعي\n"
             "✨ ابعث تصويرة ولا فيديو واكتب معاه «حسّن»: يطلع حتى 4K، ملوّن، والوجه مصلّح\n"            "🎨 «لوّن»: التلوين برك بنفس الحجم · 🧽 «حسّن واترمارك» (ولا «… تحت يمين»): يفسخ العلامة من فيديوك\n"
@@ -3409,7 +3451,7 @@ TXT_HELP = ("🧭 كيفاش:\n"
             "🎬🧠🤖📏 أربعة agents (المخرج، الـ agent المفتوح، Gemini والقيّاس) يتناقشو على كلامك وعلى كل فيديو\n"
             "💬 احكي معاهم: «/team كلامك» هوني، ولا 🏗️ الفريق في التطبيق، ولا تحت المراحل متاع كل فيديو\n"
             "🏗️ كل نهار يتلاقاو كيف المقاولين ويحسّنو وحدهم. يستنّاوك كان في الكود الجديد\n\n"
-            "/new فيديو جديد · /enhance حسّن 4K · /captions كتابة وموشن · /voice صوتي · /videos خدماتي · /brain شنوّة تعلّم · /report التقرير توّا · /team المقاولين · /work الورشة · /help المعاونة")
+            "/new فيديو جديد · /copy قلّد فيديو · /enhance حسّن 4K · /captions كتابة وموشن · /voice صوتي · /videos خدماتي · /brain شنوّة تعلّم · /report التقرير توّا · /team المقاولين · /work الورشة · /help المعاونة")
 
 
 def hook_key() -> str:
@@ -3434,6 +3476,43 @@ def mine_url() -> str:
 
 def app_button(text="🎬 حلّ التطبيق"):
     return {"inline_keyboard": [[{"text": text, "web_app": {"url": APP_URL}}]]}
+
+
+# 5.8 🔬 a video sent to the bot can be copied: its button opens the app, which takes that same video from here and starts by itself
+COPY_ASK = re.compile(r"(?:^|\s)و?[يتن]?قلد|هندس[هة] عكسي|(?:اعمل|اصنع|اخدم|نحب|هات)(?:لي|ي)? (?:(?:فيديو|فيدو|فديو|اشهار|كليب|فيلم|حاج[هة]|واحد) ){0,2}(?:كيفو|(?:كيف|كيما|مثل) ?(?:هذا|هاذا|هكا|ال))|(?:^|\s)(?:copy|copie|remake)(?:\s|$)")
+copies: dict = {}                                     # (user, its mark) -> (a video sent here, its time): the button of a video opens that very one
+
+
+def plain_ar(t: str) -> str:
+    return re.sub("[أإآ]", "ا", re.sub("[\u064b-\u0652\u0640]", "", t or "")).strip().lower()
+
+
+def keep_copy(uid: int, data: bytes) -> str:
+    mark = hashlib.sha256(data).hexdigest()[:12]
+    copies.pop((uid, mark), None)
+    copies[(uid, mark)] = (data, time.time())
+    for k in [k for k, (_, t) in list(copies.items()) if time.time() - t > 6 * 3600] + list(copies)[:-10]:
+        copies.pop(k, None)
+    return mark
+
+
+def last_copy(uid: int) -> str:
+    return next((k[1] for k, (_, t) in reversed(list(copies.items())) if k[0] == uid and time.time() - t < 6 * 3600), "")
+
+
+def copy_button(text="🔬 قلّد الفيديو هذا", mark=""):
+    page = re.sub(r"[^/]+\.html$", "", APP_URL.split("?")[0].split("#")[0]).rstrip("/") + "/studio.html?open=copy"
+    return {"inline_keyboard": [[{"text": text, "web_app": {"url": page + (f"&v={mark}" if mark else "")}}]]}
+
+
+@app.post("/copy/video")
+def copy_video(request: Request, init_data: str = Form(...), v: str = Form("")):
+    """A video that this person sent to the bot, for their own app only. Never another one in its place."""
+    uid = check_request(request, init_data)
+    got = copies.get((uid, v or last_copy(uid)))
+    if not got or time.time() - got[1] > 6 * 3600:
+        raise HTTPException(410, "no video")
+    return Response(got[0], media_type="video/mp4", headers={"Cache-Control": "no-store"})
 
 
 def say(acts: list, chat: int, text: str, markup=None, ack: Optional[str] = None):
@@ -3660,6 +3739,11 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
                        "الـ agent يتعلّم منو كيفاش الصوت يحلّ الفم، ويحفظ وجهك باش يرسمو خير.\n"
                        "👀 وزيد يتفرّج وحدو على أفلام ووثائقيات ملك عام كي السرفار فارغ.")
         return None
+    if text.startswith("/copy") or (text and len(text) < 90 and COPY_ASK.search(plain_ar(text)) and not re.search("حرك|صوت|بدن", plain_ar(text))):
+        mark = last_copy(uid)
+        say(acts, cid, "🔬 اضغط الزرّ: التطبيق يتحلّ ويبدا يقلّد في آخر فيديو بعثتو." if mark else
+            "🔬 ابعثلي الفيديو هوني، ولا اضغط الزرّ واختارو من تليفونك.", copy_button(mark=mark) if mark else copy_button("🔬 قلّد فيديو"))
+        return None
     if text.startswith("/new"):
         pending.pop(uid, None)
         say(acts, cid, "📸 ابعثلي تصويرة الوجه.")
@@ -3687,7 +3771,7 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         consented.add(uid)
         say(acts, cid, "🙏 مرسي. توّا ابعثلي تصويرة الوجه ولا فيديو، ومبعد الصوت.", {"remove_keyboard": True})
         return None
-    if is_owner(uid) and text.startswith("/update"):
+    if is_owner(uid) and (text.startswith("/update") or text.startswith(NEWER)):
         if not server_idle():
             say(acts, cid, "⏳ فمّا فيديو يتعمل توّا. كي يكمل ابعث /update.")
         else:
@@ -3785,13 +3869,15 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         return {"file_id": audio["file_id"], "kind": "voice", "uid": uid, "chat": cid}
     vid = m.get("video") or m.get("video_note") or (doc if doc.get("mime_type", "").startswith("video/") else None)
     if vid:
-        if not lipsync_ok():
-            say(acts, cid, "⚠️ «يحكي فيديو» موش خدّام توّا في السرفار.")
-            return None
         if (vid.get("file_size") or 0) > MAX_IN:
-            say(acts, cid, "⚠️ الفيديو كبير برشا (أكثر من 15 MB). صغّرو ولا قصّو وابعثو مرّة أخرى.")
+            say(acts, cid, "⚠️ الفيديو أكبر من 15 MB، ما نجّمش نهبّطو من هوني.\n🔬 تحبّ تقلّدو؟ اضغط الزرّ واختارو من تليفونك، أي حجم.\n👄 تحبّو يحكي؟ قصّو وابعثو مرّة أخرى.",
+                copy_button("🔬 قلّد فيديو"))
             return None
         cap = re.sub("[\u064b-\u0652]", "", (m.get("caption") or "")).lower()
+        if COPY_ASK.search(plain_ar(m.get("caption") or "")):
+            say(acts, cid, "📥 الفيديو وصل، نهبّطو فيه...")
+            wanted[(uid, "copyvid")] = time.time()
+            return {"file_id": vid["file_id"], "kind": "copyvid", "uid": uid, "chat": cid}
         if any(w in cap for w in AV_WORDS):
             say(acts, cid, "📥 الفيديو وصل، نحفظوه avatar...")
             wanted[(uid, "avvideo")] = time.time()
@@ -3812,8 +3898,9 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
             return {"file_id": vid["file_id"], "kind": "learnvid", "uid": uid, "chat": cid}
         pending.pop(uid, None)
         say(acts, cid, "📥 الفيديو وصل، نثبّت فيه...")
-        wanted[(uid, "video")] = time.time()
-        return {"file_id": vid["file_id"], "kind": "video", "uid": uid, "chat": cid}
+        kind = "video" if lipsync_ok() else "copyvid"
+        wanted[(uid, kind)] = time.time()
+        return {"file_id": vid["file_id"], "kind": kind, "uid": uid, "chat": cid}
     say(acts, cid, (TXT_HELP if is_owner(uid) else TXT_PUBLIC).format(sec=sec), app_button())
     return None
 
@@ -3881,12 +3968,16 @@ def on_file(uid: int, cid: int, kind: str, data: bytes, acts: list):
             return
         threading.Thread(target=learn_video, args=(cid, data), daemon=True).start()
         return
-    if kind == "video":
+    if kind in ("video", "copyvid"):
         if not is_video(data):
             say(acts, cid, "⚠️ الفيديو لازمو mp4 ولا mov.")
             return
+        mark = keep_copy(uid, data)
+        if kind == "copyvid":
+            say(acts, cid, "✅ الفيديو وصل.\n🔬 اضغط الزرّ لوطى: التطبيق يتحلّ ويبدا يقلّد فيه وحدو.", copy_button(mark=mark))
+            return
         pending[uid] = {"video": data, "t": time.time()}
-        say(acts, cid, f"✅ الفيديو جاهز.\n🎤 توّا ابعثلي الصوت: رسالة صوتية ولا ملف صوت (حتى {int(LIPSYNC_SEC)} ثانية).")
+        say(acts, cid, f"✅ الفيديو وصل. شنوّة نعملو بيه؟\n🔬 نعمل فيديو كيفو: اضغط الزرّ لوطى.\n👄 يحكي بصوت آخر: ابعثلي الصوت توّا (حتى {int(LIPSYNC_SEC)} ثانية).", copy_button(mark=mark))
         return
     if kind == "photo":
         if not is_image(data):
@@ -3992,7 +4083,7 @@ async def hook_update(request: Request, x_hook_key: str = Header("")):
 async def hook_file(request: Request, kind: str, uid: int, chat: int, ok: int = 1, x_hook_key: str = Header("")):
     check_hook(x_hook_key)
     acts: list = []
-    if kind not in ("photo", "voice", "video", "talk", "avphoto", "avvideo", "enhphoto", "enhvid", "learnvid", "capvid",
+    if kind not in ("photo", "voice", "video", "talk", "avphoto", "avvideo", "enhphoto", "enhvid", "learnvid", "capvid", "copyvid",
                     "vcref", "vcgo", "dbfile", "libfile"):
         return {"actions": acts}
     data = await request.body() if ok else b""
@@ -4066,6 +4157,7 @@ def hook_setup(x_hook_key: str = Header("")):
     return {"actions": [
         {"method": "setMyCommands", "params": {"commands": [{"command": "start", "description": "ابدا"},
                                                             {"command": "new", "description": "فيديو جديد"},
+                                                            {"command": "copy", "description": "🔬 قلّد فيديو عجبك"},
                                                             {"command": "hands", "description": "👐 تصويرة تحكي بيديها"},
                                                             {"command": "videos", "description": "📂 خدماتي وفيديواتي"},
                                                             {"command": "report", "description": "📊 شنوّة تعلّم الـ agent + نسخة الداتابيز"},

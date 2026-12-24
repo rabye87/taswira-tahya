@@ -4,6 +4,7 @@
 import { FX } from "./effects.js";
 import { MUSIC } from "./sounds.js";
 import { AR, bare, direct, names, plain } from "./library.js";
+import { sight } from "./sights.js";
 
 // ------------------------------------------------------------------ words
 const LATIN = {};
@@ -105,7 +106,7 @@ function word(w, i) {                            // one written word -> the word
 
 // ------------------------------------------------------------------ what was learned from the person's corrections
 // «that was wrong» without saying what was meant only counts for this version of the app: a newer one may do it right
-const EDITION = "5.7"; export const lessons = () => { try { return JSON.parse(localStorage.getItem("orders_learned") || "[]").filter(x => x.meant || x.v === EDITION); } catch { return []; } };
+export const EDITION = "5.8"; export const lessons = () => { try { return JSON.parse(localStorage.getItem("orders_learned") || "[]").filter(x => x.meant || x.v === EDITION); } catch { return []; } };
 export const teach = l => { const k = plain(l.said); if (k) try { localStorage.setItem("orders_learned", JSON.stringify([{ ...l, k, v: EDITION }, ...lessons().filter(x => x.k !== k)].slice(0, 60))); } catch {} };
 
 // ------------------------------------------------------------------ the order
@@ -354,7 +355,7 @@ function one(raw, st, more, loose) {
   const en = q => { const l = q.split(" ").map(x => AR[x]?.[0]); return l.length && l.every(Boolean) ? l.join(" ") : ""; }, seek = (what, q, said) => ({ ops: [{ op: "find", what, q, said, ...(span(what === "sound" ? 0 : 4) || { here: true }), ...(what === "video" && { as: "clip" }) }] });
   if (is("add") && B(PI) || is("add") && B("لوغو|لوقو|شعار")) return { ask: B(PI) ? "منين نجيبوها؟ ولا قلّي شنوّة فيها، كيما «زيد تصويرة بحر»." : "اختار تصويرة اللوغو:", picks: [["من التلفون", { runs: ["pickOver"] }]] };
   if (is("add") && (B("مقطع|لقطه") || vid && !body) && !timed && !when) return { ask: "منين نجيبوه؟ ولا قلّي شنوّة فيه، كيما «زيد فيديو متاع بحر».", picks: [["من التلفون", { runs: ["pickMain"] }]] };
-  const ph = body.match(new RegExp(`^${PI} (.+)$`)); if (ph && is("add") && en(ph[1])) return seek("photo", en(ph[1]), ph[1]); if (vid && is("add") && /^ ?\S+ (?:فيديو|مقطع) /.test(s) && body && en(body)) return seek("video", en(body), body);
+  const ph = body.match(new RegExp(`^${PI} (.+)$`)), shown = q => sight(q) || en(q); if (ph && is("add") && shown(ph[1])) return seek("photo", shown(ph[1]), ph[1]); if (vid && is("add") && /^ ?\S+ (?:فيديو|مقطع) /.test(s) && body && shown(body)) return seek("video", shown(body), body);
   if (is("add") && THING.has(body) && en(body)) return { ask: `شنوّة نزيد متاع «${body}»؟`, picks: [["🔊 الصوت", seek("sound", en(body), body)], ["🖼️ تصويرة", seek("photo", en(body), body)], EMO[body] && [EMO[body] + " ملصق", stick(EMO[body])]].filter(Boolean) };
 
   // captions, a professional edit: straight to the ones who listen and look

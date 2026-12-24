@@ -97,6 +97,24 @@ def choose(c, got, q, gem):
     return pics[n][0] if isinstance(n, int) and 0 <= n < len(pics) else pics[0][0]
 
 
+SAID = {}
+
+
+def english(q: str, gem=None) -> str:
+    """5.8 what the person typed, in the words that the libraries know ("" when nobody can translate it)"""
+    q = re.sub(r"\s+", " ", re.sub(r"[^\w '-]", " ", q)).strip()[:60]
+    if not re.search(r"[^\x00-\x7f]", q):
+        return q
+    if q not in SAID and gem:
+        d = gem([{"text": f"Translate for a photo search. «{q}» was typed in Tunisian Arabic (or French). What would the photo show? 1 to 3 plain English words, a thing or a place. Answer JSON {{\"q\": \"...\"}}"}], 40)
+        e = re.sub(r"[^A-Za-z0-9 '-]", "", str((d or {}).get("q") or "")).strip()[:48]
+        if e:
+            if len(SAID) > 500:
+                SAID.clear()
+            SAID[q] = e
+    return SAID.get(q, "")
+
+
 def find(what: str, q: str, skip: list, gem=None):
     """(bytes, mime, about) or None when nothing free was found"""
     with client() as c:

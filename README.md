@@ -11,8 +11,14 @@
 | ⚡ يحكي خفيف | تصويرة + صوت ← الفم والعينين والراس يتحرّكو مع الصوت | **التلفون، بلا إنترنت** |
 | 👄 يحكي فيديو | فيديو + صوت ← lip-sync | سرفارك |
 
-## 🔬 يقلّد فيديو: هندسة عكسية (5.6)
-- **«قلّد فيديو»:** تعطيه فيديو عجبك (أول 60 ثانية). التلفون يقيس القصّات والحركة والألوان وضربات الصوت، و Gemini يقسّمو مشاهد، ومبعد كل مشهد يتصنع من جديد بالكود، ويتقارن بالأصل ويتصلّح.
+## 🔬 يقلّد فيديو: هندسة عكسية (5.8)
+- **«قلّد فيديو»:** تعطيه فيديو عجبك (أول 60 ثانية). التلفون وحدو يتفرّج فيه لقطة بلقطة: القصّات، الأشكال، بلايص الكتابة، الحركة، الألوان وضربات الصوت. **كل فيديو يعطي الفيلم متاعو هو**، حتى كان السرفار راقد ولا Gemini كمّل الحصّة متاع اليوم.
+  - فيديو **مرسوم بالحركة**: كل شكل وكل كتابة يتصنعو من جديد بالكود، في بلاصتهم ووقتهم، ويتقارنو بالأصل.
+  - فيديو **مصوّر بالكاميرا**: قالب بنفس القصّات والحركة وبلايص الكتابة، تحطّ فيه تصاورك، ولا يلوّجلك على تصاور مجانية.
+- **الزوز جنب بعضهم:** الفيديو متاعك والفيلم متاعنا يخدمو مع بعضهم، وتحتهم «شوف الفيديو»، «بدّل الكلام»، «قلّد فيديو آخر». Gemini يزيد يحسّن الكلام والمشاهد من بعد، في الخلفية.
+- **زر «قلّدو»** تلقاه وين ثمّة فيديو: كي تزيدو، كي تختارو، وفي الصفحة الأولى.
+- **من Rabyebot زادة:** ابعثلو أي فيديو واضغط «🔬 قلّد الفيديو هذا»: التطبيق يتحلّ ويقلّد نفس الفيديو هذاكة. كل زرّ يحلّ الفيديو متاعو.
+- **السرفار يتحدّث بضغطة:** كي تخرج نسخة جديدة، البوت يعلّمك والتطبيق يوريك «حدّث السرفار» (لمولاه برك).
 - التصاور والصوت متاع الفيديو الأصلي يتشافو برك (يمشيو لـ Gemini)، ما يدخلش منهم شي في فيديوك. الموسيقى يصنعها التطبيق.
 - **22 قطعة متحرّكة جديدة:** وريقات تطيح وتتكدّس، ساعة تجري، رزنامة تتقلب، انفجار نقاط، خيوط توصل، تلفون، عدّاد، كتابة تتكتب، أعمدة...
 - **«أفلام جاهزة»:** إشهار تطبيق 27 ثانية، وكل فيديو قلّدتو. «بدّل الكلام» يوريك الكلام الكل في صفحة، «بدّلو لمشروعي» يكتبهم على مشروعك، «اللوغو متاعي»، «اللون».
@@ -119,7 +125,7 @@ Telegram ما يخلّيش الصفحات تحفظ فيديو مصنوع على 
 
 Sound library: free CC0 recordings that stay where they were published, read from fixed revisions: `Robj1925/free-sfx-library` (GitHub) and the CC0-licensed clips of FSD50K (E. Fonseca et al., Freesound; `Fhrozen/FSD50k` on Hugging Face). `library/build.py` and `library/build_more.py` write the indexes; `server/shelf.py` grows it (FSD50K's other CC0 clips, public-domain audio of Wikimedia Commons) and packs it for Telegram.
 
-Reverse engineering: `js/copy.js` (measures, contact sheets, comparison) and `server/remake.py` (shots, layers, corrections) rebuild a video out of `js/film.js` parts; `js/films.js` holds ready films, `js/filmdesk.js` the desk.
+Reverse engineering: the phone takes a video apart by itself (`js/eye.js`) and rebuilds it out of `js/film.js` parts; the server (`server/remake.py`) only improves the words and the shots afterwards.
 
 Memory and coordination: `js/memory.js` (the talk and the lasting wishes, in localStorage and Telegram CloudStorage), `js/follow.js` (orders about what was just touched), `js/arrange.js` (free places on the picture, one style).
 
@@ -144,7 +150,9 @@ Telegram Mini App + installable PWA, no server, no build step (plain static file
 - `sw.js`, `manifest.webmanifest`, `icons/`: offline shell and install.
 - `lib/`, `fonts/`: bundled libraries and the Cairo font (see `lib/licenses/`).
 
-When you change a file, bump `VERSION` in `sw.js` so phones pick up the new version.
+- `js/eye.js` (5.8: the phone looks at a video and takes it apart), `js/say.js` (first words), `js/fit.js` (compares with the original), `js/copy.js` (the whole way, and Gemini afterwards), `js/filmdesk.js` (its window), `js/film.js` / `js/films.js` (film engine and ready films), `js/sights.js` (Tunisian → English words for picture search), `js/renew.js` (one-tap server update), `server/remake.py` (Gemini's part).
+
+**A new version.** Phones keep one version whole, so every change of an app file needs a new number, the same in `sw.js`, `app.js`, `js/orders.js`, `index.html` and `studio.html`. When the server changes too, also `EDITION` in `server/bot_sender.py`; when the app needs the newer server, `NEED` in `js/server.js`. Then commit, run `python3 server/pin.py` (it stops when a number is missing or was already published) and commit `server/files.json`.
 
 ## بالكود (Google Colab)
 
