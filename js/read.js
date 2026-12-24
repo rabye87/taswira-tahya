@@ -1,6 +1,6 @@
 // 🔎 6.0 the page's side of js/readwork.js: a picture goes in, its lines of writing come out, with their places and their words.
 // Two readers work side by side when the phone has the strength for it
-let team = [], turn = 0, n = 0; const wait = new Map(), HANDS = (navigator.hardwareConcurrency || 2) >= 4 && (navigator.deviceMemory || 4) >= 4 ? 2 : 1;
+let team = [], turn = 0, n = 0; const wait = new Map(), HANDS = (navigator.hardwareConcurrency || 2) >= 4 && (navigator.deviceMemory || 4) >= 8 ? 2 : 1;
 function hire() {
   const w = new Worker(new URL("./readwork.js", import.meta.url), { type: "module" }); w.onmessage = ({ data: d }) => { const q = wait.get(d.n); if (!q) return; if (d.p != null) return q.on?.(d.p); wait.delete(d.n); "e" in d ? q.no(new Error(d.e)) : q.ok(d.v); };
   w.onerror = e => { e.preventDefault?.(); for (const [k, q] of [...wait]) if (q.w === w) { wait.delete(k); q.no(new Error(e.message || "worker")); } team = team.filter(x => x !== w); }; return w;

@@ -77,7 +77,7 @@ const shut = () => { eye?.D.reel?.close?.(); eye = null; };      // the file tha
 let field = null; const files = (accept, many, f) => { field?.remove(); const i = field = el("input"); Object.assign(i, { type: "file", accept, multiple: many, hidden: true, onchange: () => { const l = [...i.files]; i.remove(); if (l.length) f(l); } }); document.body.append(i); i.click(); };
 export const pick = (d, about = "") => files("video/*", false, l => copy(d, l[0], about));
 const mins = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`, subject = t => { const [a, ...b] = t.split(/[،,.؛:]| - /).map(x => x.trim()).filter(Boolean); return { name: a && a.length <= 26 ? a : "", what: b.join("، ").slice(0, 60) }; };
-// 6.0 a copied video keeps its own pictures (js/remixdesk.js); built again out of shapes only when it is asked for in those words
+// 6.0 a copied video keeps its own pictures (js/remixdesk.js); built again out of shapes only where that page is not there
 export const copy = (d, file, about = "") => d.copyVideo ? d.copyVideo(file, about) : rebuild(d, file, about);
 export async function rebuild(d, file, about = "") {
   if (d.isBusy()) return d.toast("نكمّل اللي في يدّي ومبعد"); later?.abort(); shut(); d.busy(true); d.openAi(); const me = stopIt = new AbortController(), who = card(file); d.log("المخرج", "نتفرّج في الفيديو هذا لقطة بلقطة، ونعاود نصنعو."); d.ag.put(who.box); d.ag.wait(true); d.ag.step("نحلّو الفيديو", 0); const row = d.ag.buttons([["بطّل", () => me.abort(), true]]); let R = null, lock = null; try { lock = await navigator.wakeLock?.request("screen"); } catch {}
