@@ -65,7 +65,7 @@ export function ask(m, ids) { const w = team.get(m.id); if (!w) return; for (con
 export async function settle(p, media, on = () => {}, off = () => false) {
   for (const id of Object.keys(p.words || {})) {
     const m = media.get(id), ids = Object.keys(p.words[id]); if (!m || !ids.length || !p.clips.some(c => c.m === id)) continue; if (!team.has(id)) await load([id]); if (!lines(id)) { const go = start(m); while (!lines(id) && team.get(id)?.state !== "bad") { on("نقراو الكتابة", team.get(id)?.p || 0); await Promise.race([go, wait(400)]); if (off()) return; } }
-    await Promise.all(ids.map(k => need(p.words[id][k].f))); ask(m, ids); const w = team.get(id), left = () => ids.filter(k => { const q = w?.by.get(k); return q?.look && (!q.keys || w.now?.has(q)); }).length, all = left(); while (left()) { on("نتبّعو الكلام الجديد في الفيديو", 1 - (left() - (w.part || 0) * Math.min(left(), 6)) / Math.max(1, all)); if (!w.going) ask(m, ids); await wait(250); if (off() || w.ctl.signal.aborted) return; }
+    await Promise.all(ids.map(k => need(p.words[id][k].f || team.get(id)?.by.get(k)?.look?.face))); ask(m, ids); const w = team.get(id), left = () => ids.filter(k => { const q = w?.by.get(k); return q?.look && (!q.keys || w.now?.has(q)); }).length, all = left(); while (left()) { on("نتبّعو الكلام الجديد في الفيديو", 1 - (left() - (w.part || 0) * Math.min(left(), 6)) / Math.max(1, all)); if (!w.going) ask(m, ids); await wait(250); if (off() || w.ctl.signal.aborted) return; }
   }
 }
 
@@ -75,7 +75,7 @@ let slow = 1, costs = 0;                          // while it plays the picture 
 // f: the picture (a video, a canvas); its second in the file; ch: what was changed in this video; W, H: how big it will be shown -> the picture with the new words
 export function on(f, m, ch, sec, W, H, { out = false, playing = false } = {}) {
   const w = team.get(m.id); if (!w?.read?.lines) return f; const t = sec - (w.read.first || 0), l = [];
-  for (const id in ch) { const q0 = w.by.get(id); if (!q0) continue; const q = !w.now?.has(q0) && q0.keys?.length ? q0 : w.rough.get(q0); if (!q?.look?.size || t < q.keys[0][0] - .1 || t > q.keys.at(-1)[0] + .15) continue; l.push([q, ch[id].off ? "" : ch[id].to || "", ch[id]]); if (ch[id].f && !ready(ch[id].f)) need(ch[id].f); }
+  for (const id in ch) { const q0 = w.by.get(id); if (!q0) continue; const q = !w.now?.has(q0) && q0.keys?.length ? q0 : w.rough.get(q0); if (!q?.look?.size || t < q.keys[0][0] - .1 || t > q.keys.at(-1)[0] + .15) continue; l.push([q, ch[id].off ? "" : ch[id].to || "", ch[id]]); const f = ch[id].f || q.look.face; if (f && !ready(f)) need(f); }
   if (!l.length) return f; const fw = f.videoWidth || f.width, fh = f.videoHeight || f.height, k = Math.min(1, Math.max(W / fw, H / fh)) * (playing ? slow : 1), cw = Math.max(2, Math.round(fw * k)), chh = Math.max(2, Math.round(fh * k)), [c, g] = two[out ? 1 : 0]; if (c.width !== cw || c.height !== chh) { c.width = cw; c.height = chh; }
   const t0 = performance.now(); g.drawImage(f, 0, 0, cw, chh); try { change(g, cw, chh, t, l); } catch (e) { console.warn(e); } if (playing) { costs = costs * .8 + (performance.now() - t0) * .2; if (costs > 26 && slow > .45) { slow = Math.max(.42, slow * .8); costs = 14; } } return c;
 }
