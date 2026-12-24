@@ -140,3 +140,12 @@ and the `libegl1 libgles2` packages already in `packages.txt`).
 - Every evening something was learned, the bot sends its owner the whole database (`agent-db-<date>.zip`, in parts of 14 MB).
 - Bringing it back: the owner forwards the parts, with their captions, to the bot. Names inside are checked, the server's
   present copy is sent first, then the files are put in place. Files the copy doesn't have stay.
+
+### 👐 Hands that talk and learn
+- Owner: «يديه» (or `/hands`), a photo, a voice. `motion/` draws the arms, head and body on the voice, the lip sync engine does
+  the mouth, then the hands take a two-round lesson with Gemini in the background (`global/motion.json`). A video sent with «تعلّم»
+  teaches its gestures too.
+
+### 🔄 Updating
+- `app.py` reads `server/files.json` on `main` at every start (commit + SHA-256 of each file). After committing a server change:
+  `python3 server/pin.py`, commit `files.json`, push. The owner then sends `/update` to the bot. `app.py` itself needn't change.

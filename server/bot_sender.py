@@ -404,6 +404,76 @@ def media_seconds(path: Path) -> float:
         return 0.0
 
 
+# 👐 a photo speaks with its hands (owner only): motion/ draws arms, head and body on the voice by code, Gemini chooses the
+# gestures, then the lip sync engine does the mouth. After each video the hands take a lesson with the same photo and voice:
+# Gemini compares the best known with a new try, and only what is better is kept (global/motion.json, in the database).
+HANDS_WORDS = {"يديه", "يديها", "يدين", "اليدين", "يدي", "بيديه", "hands", "/hands", "👐"}
+hands_wait: dict = {}                         # uid -> when «يديه» was asked, before its photo
+_hands_school = threading.Lock()
+
+
+def hands_wanted(text: str) -> bool:
+    return bool(HANDS_WORDS & set(re.sub("[\u064b-\u0652]", "", text or "").lower().split()))
+
+
+def motion():
+    import sys
+    here = Path(__file__).resolve().parent
+    p = str(next((d for d in (here / "motion", here.parent / "motion") if (d / "learn.py").exists()), here / "motion"))
+    if p not in sys.path:
+        sys.path.insert(0, p)
+    import learn
+    return learn
+
+
+def motion_file() -> str:
+    import lipsync_agent as agent
+    p = Path(agent.memory().folder) / "global" / "motion.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return str(p)
+
+
+def draw_hands(job: dict):
+    d = Path(job["dir"])
+    step(job, "👐 نرسمو حركة اليدين على صوتك")
+    motion().perform(str(d / "photo.in"), str(d / "voice.in"), motion_file(), str(d / "hands.mp4"), key=GEMINI_KEY,
+                     secs=limits(job["user"])["lipsync_sec"], say=lambda t: step(job, t))
+    os.replace(d / "hands.mp4", d / "video.in")
+
+
+def hands_lesson(job: dict):
+    """In the background, once no video is being made."""
+    if not GEMINI_KEY:
+        return
+    d = Path(tempfile.mkdtemp(prefix="hands_"))
+    for n in ("photo.in", "voice.in"):
+        shutil.copy(Path(job["dir"]) / n, d / n)
+
+    def go():
+        try:
+            import light
+            import lipsync_agent as agent
+            light.low()
+            with _hands_school:
+                while not server_idle():
+                    time.sleep(15)
+                f = motion_file()
+                before = len(motion().load(f)["log"])
+                m = motion().lessons(str(d / "photo.in"), str(d / "voice.in"), f, GEMINI_KEY, rounds=2, secs=8, say=lambda t: print("[hands]", t, flush=True))
+                shutil.rmtree(Path(m["last_video"]).parent, ignore_errors=True)
+                agent.db_push([], "hands lesson")
+            new = m["log"][before:]
+            if new and job.get("chat"):
+                tell(job["chat"], "🧠 اليدين عملت درس مع Gemini:\n" + "\n".join(
+                    ("✅ تحسّنت: " if x["kept"] else "↩️ المحاولة ما كانتش خير: ") + x["why"] for x in new)
+                    + f"\n📚 تعرف توّا {len(m['gestures'])} حركات.")
+        except Exception as e:  # noqa: BLE001
+            print("[hands] lesson failed:", str(e)[:200], flush=True)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+    threading.Thread(target=go, daemon=True).start()
+
+
 def run_lipsync(job: dict) -> Path:
     """Video + voice -> the same video, the mouth redrawn from the voice. The 🤖 agent (lipsync_agent.py) chooses the
     engine (LatentSync on the owner's GPU minutes, else the CPU engine), measures, fixes and learns; a «lipsync_fix»
@@ -457,7 +527,7 @@ def run_lipsync(job: dict) -> Path:
                           note=note, cpu_quality=LIPSYNC_QUALITY, stages=st,
                           preview=(lambda path: send_preview(job, path)) if job.get("tg") else None,
                           weight=job.get("weight") or mouth_pref(job["user"]))
-        if is_owner(job["user"]):
+        if is_owner(job["user"]) and not job.get("hands"):   # drawn hands come from a photo: its mouth teaches nothing
             learn_job_video(d / "video.in", job["id"])       # the agent learns only from the owner's own videos
     job["qc"] = rep_
     job["review"] = {"score": rep_["score"], "note": rep_["note"], "tries": rep_.get("tries", 1)}
@@ -1345,6 +1415,8 @@ def worker():
         try:
             if job.get("myvoice"):
                 to_my_voice(job)
+            if job.get("hands"):
+                draw_hands(job)
             job["out"] = str(run_lipsync(job) if job.get("kind") in ("lipsync", "lipsync_fix") else
                              run_voice(job) if job.get("kind") == "voice" else
                              run_enhance(job) if job.get("kind") == "enhance" else
@@ -1362,6 +1434,8 @@ def worker():
                 keep_video(job)                                  # only the owner's are kept in his private dataset
             if job.get("kind") == "lipsync" and is_owner(job["user"]):
                 threading.Thread(target=agents_review, args=(job,), daemon=True).start()
+            if job.get("hands"):
+                hands_lesson(job)
             if job.get("team_talk"):
                 stages_note(job, "team", "🧠🤖 الفريق تناقش على كلامك", job["team_talk"])
         except Exception as e:  # noqa: BLE001
@@ -1541,6 +1615,13 @@ def preview_answer(uid: int, cid: int, text: str, acts: list) -> bool:
 
 threading.Thread(target=worker, daemon=True).start()
 threading.Thread(target=prefetch, daemon=True).start()
+
+
+def restart():
+    """Runs the Space's app.py again from the start: it brings the latest checked files from GitHub."""
+    import sys
+    if (Path(__file__).resolve().parent / "app.py").exists():
+        os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve().parent / "app.py")])
 
 
 def server_idle() -> bool:
@@ -1895,6 +1976,20 @@ def learn_video(chat: int, data: bytes):
         while not server_idle():
             time.sleep(10)
         r = watch_learn.learn_own(str(f), "own" + secrets.token_hex(4))
+        try:                                                 # 👐 his gestures too, as numbers
+            with _hands_school:
+                new, gap = motion().watch(str(f), most=40)
+                if new:
+                    mem = motion().load(motion_file())
+                    motion().add_gestures(mem, new)
+                    if gap:
+                        mem["knobs"]["gap"] = gap
+                    motion().save(mem, motion_file())
+                    import lipsync_agent as agent
+                    agent.db_push([], "gestures from a video")
+                    tell(chat, f"👐 تعلّمت زادة {len(new)} حركات يدين من الفيديو.")
+        except Exception as e:  # noqa: BLE001
+            print("[hands] not learned:", str(e)[:200], flush=True)
         shutil.rmtree(d, ignore_errors=True)
         if not r.get("ok"):
             tell(chat, "⚠️ الفيديو ما فيهش صوت، ما نجّمتش نتعلّم منو.")
@@ -2426,17 +2521,17 @@ def limit_reason(uid: int) -> str:
 
 
 def create_job(uid: int, img: bytes, aud: bytes, seed=1, head=None, tg=False, caption="", chat=None, status_msg=None,
-               kind="talk") -> str:
+               kind="talk", hands=False) -> str:
     jid = secrets.token_urlsafe(12)
     d = WORK / jid
     d.mkdir()
-    (d / ("video.in" if kind == "lipsync" else "photo.in")).write_bytes(img)
+    (d / ("video.in" if kind == "lipsync" and not hands else "photo.in")).write_bytes(img)
     (d / "voice.in").write_bytes(aud)
     now = time.time()
     jobs[jid] = {"user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now,
                  "seed": max(0, min(10**6, int(seed))), "head": None if head is None else max(0.0, min(1.5, float(head))),
                  "tg": bool(tg), "caption": caption[:1000], "chat": chat, "status_msg": status_msg, "id": jid,
-                 "kind": kind, "log": ["📥 وصل الفيديو والصوت" if kind == "lipsync" else "📥 وصلت التصويرة والصوت"]}
+                 "kind": kind, "hands": hands, "log": ["📥 وصل الفيديو والصوت" if kind == "lipsync" and not hands else "📥 وصلت التصويرة والصوت"]}
     made[uid].append(now)
     todo.put(jid)
     return jid
@@ -2757,6 +2852,7 @@ TXT_HELP = ("🧭 كيفاش:\n"
             "🧠 ابعث فيديو تحكي فيه واكتب معاه «تعلّم»: الـ agent يتعلّم منو\n"
             "📂 كل فيديو يكمل يتحفظ في بلاصة مسكّرة متاعك، ما يتفسخش\n\n"
             "📊 كل ليلة على 9 نبعثلك شنوّة تعلّم الـ agent ونسخة من الداتابيز متاعو\n"
+            "👐 اكتب «يديه»، ابعث تصويرة ومبعد الصوت: يحكي ويحرّك يديه، ومع كل فيديو يتعلّم\n"
             "💾 باش ترجّع الداتا: ابعث النسخة (agent-db) هوني بـ forward، كل الأجزاء\n"
             "🎬🧠🤖📏 أربعة agents (المخرج، الـ agent المفتوح، Gemini والقيّاس) يتناقشو على كلامك وعلى كل فيديو\n"
             "💬 احكي معاهم: «/team كلامك» هوني، ولا 🏗️ الفريق في التطبيق، ولا تحت المراحل متاع كل فيديو\n"
@@ -3029,6 +3125,22 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         consented.add(uid)
         say(acts, cid, "🙏 مرسي. توّا ابعثلي تصويرة الوجه ولا فيديو، ومبعد الصوت.", {"remove_keyboard": True})
         return None
+    if is_owner(uid) and text.startswith("/update"):
+        if not server_idle():
+            say(acts, cid, "⏳ فمّا فيديو يتعمل توّا. كي يكمل ابعث /update.")
+        else:
+            say(acts, cid, "🔄 نجيب آخر نسخة ونعاود نحلّ. استنّى دقيقتين ومبعد ابعث /start.")
+            threading.Timer(5, restart).start()
+        return None
+    if is_owner(uid) and text and len(text) < 20 and hands_wanted(text):
+        p = pending.get(uid)
+        if p and "photo" in p and time.time() - p["t"] < 6 * 3600:
+            p["hands"] = True
+            say(acts, cid, "👐 باهي، يحكي بيديه. 🎤 توّا ابعثلي الصوت.")
+        else:
+            hands_wait[uid] = time.time()
+            say(acts, cid, "👐 ابعثلي تصويرة اليدين فيها هابطين وباينين (من الوسط لفوق ولا البدن الكل)، ومبعد الصوت.")
+        return None
     if is_owner(uid) and text and not text.startswith("/") and lipsync_talk(uid, cid, text, None, acts):
         return None
     photo = None
@@ -3053,6 +3165,8 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
             wanted[(uid, "enhphoto")] = time.time()
             return {"file_id": photo["file_id"], "kind": "enhphoto", "uid": uid, "chat": cid}
         pending.pop(uid, None)
+        if is_owner(uid) and hands_wanted(m.get("caption") or ""):
+            hands_wait[uid] = time.time()
         say(acts, cid, "📥 التصويرة وصلت، نثبّت فيها...")
         wanted[(uid, "photo")] = time.time()
         return {"file_id": photo["file_id"], "kind": "photo", "uid": uid, "chat": cid}
@@ -3212,7 +3326,11 @@ def on_file(uid: int, cid: int, kind: str, data: bytes, acts: list):
             say(acts, cid, "⚠️ التصويرة لازمها jpg ولا png.")
             return
         pending[uid] = {"photo": data, "t": time.time()}
-        say(acts, cid, f"✅ التصويرة جاهزة.\n🎤 توّا ابعثلي رسالة صوتية (حتى {int(MAX_AUDIO_SEC)} ثانية).")
+        if is_owner(uid) and time.time() - hands_wait.pop(uid, 0) < 1800:
+            pending[uid]["hands"] = True
+            say(acts, cid, "✅ التصويرة جاهزة، ويحكي بيديه 👐\n🎤 توّا ابعثلي الصوت.")
+            return
+        say(acts, cid, ("👐 تحبّو يحكي بيديه؟ اكتب «يديه» قبل الصوت.\n" if is_owner(uid) else "") + f"✅ التصويرة جاهزة.\n🎤 توّا ابعثلي رسالة صوتية (حتى {int(MAX_AUDIO_SEC)} ثانية).")
         return
     p = pending.get(uid)
     if not p:
@@ -3224,7 +3342,10 @@ def on_file(uid: int, cid: int, kind: str, data: bytes, acts: list):
         say(acts, cid, "⏳ عندك جوج فيديوات يتعملو توّا. استنّى يكملو." if why == "busy" else "⏳ عملت برشا فيديوات اليوم. نكمّلو غدوة.")
         return
     pending.pop(uid, None)
-    if "video" in p:
+    if p.get("hands") and lipsync_ok():
+        jid = create_job(uid, p["photo"], data, tg=True, chat=cid, kind="lipsync", hands=True,
+                         caption="✅ 👐 يحكي بيديه · 🖥️ تعمل على سرفارك · تصويرة تحيا")
+    elif "video" in p:
         jid = create_job(uid, p["video"], data, tg=True, chat=cid, kind="lipsync",
                          caption="✅ 👄 يحكي فيديو · 🖥️ تعمل على سرفارك · تصويرة تحيا")
     else:
@@ -3232,7 +3353,7 @@ def on_file(uid: int, cid: int, kind: str, data: bytes, acts: list):
                          caption="✅ 🗣️ يحكي · 🖥️ تعمل على سرفارك · تصويرة تحيا")
     jobs[jid]["status_wait"] = True
     shown[jid] = progress_text(jobs[jid])
-    say(acts, cid, shown[jid], watch_button(jid) if "video" in p else None, ack=f"status:{jid}")
+    say(acts, cid, shown[jid], watch_button(jid) if jobs[jid]["kind"] == "lipsync" else None, ack=f"status:{jid}")
 
 
 def progress_text(j: dict) -> str:
@@ -3373,6 +3494,7 @@ def hook_setup(x_hook_key: str = Header("")):
     return {"actions": [
         {"method": "setMyCommands", "params": {"commands": [{"command": "start", "description": "ابدا"},
                                                             {"command": "new", "description": "فيديو جديد"},
+                                                            {"command": "hands", "description": "👐 تصويرة تحكي بيديها"},
                                                             {"command": "videos", "description": "📂 خدماتي وفيديواتي"},
                                                             {"command": "report", "description": "📊 شنوّة تعلّم الـ agent + نسخة الداتابيز"},
                                                             {"command": "team", "description": "🏗️ اجتماع المقاولين توّا، مرحلة بمرحلة"},
