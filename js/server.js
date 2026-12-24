@@ -10,15 +10,26 @@ const tgData = () => window.Telegram?.WebApp?.platform && window.Telegram.WebApp
 const initData = () => tgData() || (localStorage.getItem("owner_key") ? "owner:" + localStorage.getItem("owner_key") : "")
   || (localStorage.getItem("guest") ? "guest:" + localStorage.getItem("guest") : "")
   || (location.hostname === "localhost" ? localStorage.getItem("dev_init_data") || "" : ""); // tests only
+let asking = null;                                // several calls at the start wait for the same pass
 export async function ensureId() {
   if (initData()) return true;
-  try {
-    const r = await fetch(base() + "/guest", { method: "POST", signal: AbortSignal.timeout(60000) });
-    if (!r.ok) return false;
-    const { token } = await r.json();
-    if (token) localStorage.setItem("guest", token);
-    return !!token;
-  } catch { return false; }
+  return asking ??= (async () => {
+    for (let i = 0; i < 3; i++) {                 // a busy or waking server gets a second and a third try
+      if (i) await new Promise(r => setTimeout(r, 1500 * i));
+      try {
+        const r = await fetch(base() + "/guest", { method: "POST", signal: AbortSignal.timeout(60000) }); if (r.status === 429 || r.status === 403) return false;
+        const { token } = r.ok ? await r.json() : {}; if (token) { localStorage.setItem("guest", token); return true; }
+      } catch (e) { if (e.name === "TimeoutError") return false; }
+    }
+    return false;
+  })().finally(() => { asking = null; });
+}
+// a small request that can be sent twice: once more when the connection drops, and with a new pass when the old one is refused
+async function ask(path, fields, ms, signal) {
+  if (!(await ensureId())) throw new Error(navigator.onLine ? "السرفار ما جاوبش" : "ما ثماش كونكسيون");
+  const send = () => { const fd = new FormData(); fd.append("init_data", initData()); for (const [k, v] of Object.entries(fields)) v != null && v !== undefined && (v instanceof Blob ? fd.append(k, v, k + ".wav") : fd.append(k, v)); return fetch(base() + path, { method: "POST", body: fd, signal: signal || AbortSignal.timeout(ms) }); };
+  const go = async () => { try { return await send(); } catch (e) { if (e.name === "TimeoutError") throw new Error("السرفار طوّل برشا، عاود بعد شوية"); if (e.name === "AbortError") throw e; await sleep(2000, signal); try { return await send(); } catch (x) { throw x.name === "AbortError" ? x : new Error(x.name === "TimeoutError" ? "السرفار طوّل برشا، عاود بعد شوية" : "ما ثماش كونكسيون"); } } };
+  const pass = localStorage.getItem("guest"); let r = await go(); if (r.status === 401 && !tgData() && !localStorage.getItem("owner_key") && pass) { if (localStorage.getItem("guest") === pass) localStorage.removeItem("guest"); if (await ensureId()) r = await go(); } return r;
 }
 export const hasId = () => !!initData();
 // who am I to the server (the owner sees the team; everyone sees how many are left today)
@@ -117,16 +128,18 @@ export async function plan(ask, project, pics, times, sound, { signal, who = "" 
 }
 // ✍️ 4.6 what is said in a sound, each word with its time -> { lang, how, lines: [{ s, e, w: [[s, e, word]] }] }
 export async function words(sound, to = "", { signal } = {}) {
-  if (!(await ensureId())) throw new Error(navigator.onLine ? "السرفار ما جاوبش" : "ما ثماش كونكسيون");
-  const fd = new FormData(); fd.append("init_data", initData()); fd.append("to", to); fd.append("sound", sound, "sound.wav");
-  const r = await fetch(base() + "/studio/words", { method: "POST", body: fd, signal: signal || AbortSignal.timeout(170000) }).catch(e => { throw new Error(e.name === "TimeoutError" ? "السرفار طوّل برشا، عاود بعد شوية" : "ما ثماش كونكسيون"); });
+  const r = await ask("/studio/words", { to, sound }, 170000, signal);
   if (!r.ok) throw Object.assign(new Error({ 404: "باش نسمعو الكلام بالصحيح ابعث /update لـ Rabyebot، استنّى دقيقتين وعاود", 429: "كمّلت الكتابات متاع اليوم، عاود غدوة", 502: "ما نجّمش يسمع توّا، عاود بعد شوية", 503: "السرفار مازال يفيق، عاود بعد دقيقة" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status });
   return r.json();
 }
+// 🗣️ 4.9 a written line read aloud by the server -> a wav
+export async function say(text, speed = 1) {
+  const r = await ask("/studio/say", { text, speed }, 170000);
+  if (!r.ok) throw Object.assign(new Error({ 400: "ما ثمّا حتى كلمة تتقرا", 404: "باش نقراو الكتابة ابعث /update لـ Rabyebot، استنّى دقيقتين وعاود", 429: "كمّلت القراية متاع اليوم، عاود غدوة", 502: "الصوت مازال يتحضّر، عاود بعد دقيقة" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status }); return r.blob();
+}
 // 💬 4.3 the popup agent: one line or a few spoken words -> { say, heard, do / ops, by, sec }
 export async function agent(place, text, state, hist, voice) {
-  const fd = new FormData(); for (const [k, v] of Object.entries({ init_data: initData(), place, text, state: JSON.stringify(state), hist: JSON.stringify(hist) })) fd.append(k, v); if (voice) fd.append("voice", voice, "voice.wav");
-  const r = await fetch(base() + "/agent", { method: "POST", body: fd, signal: AbortSignal.timeout(30000) });
+  const r = await ask("/agent", { place, text, state: JSON.stringify(state), hist: JSON.stringify(hist), voice: voice || null }, 30000);
   if (!r.ok) throw Object.assign(new Error({ 404: "سرفارك قديم: ابعث /update لـ Rabyebot", 429: "كمّلت كلامك مع الـ agent اليوم", 502: "الـ agents ما جاوبوش توّا", 503: "الـ agent يلزمو Gemini في سرفارك" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status });
   return r.json();
 }
@@ -143,8 +156,7 @@ export async function libraryAdd(blob, name, found) {
 export async function libraryDo(what, a, b = "") { if (!isOwner()) return false; const fd = new FormData(); for (const [k, v] of Object.entries({ init_data: initData(), what, a, b })) fd.append(k, v); const r = await fetch(base() + "/library/do", { method: "POST", body: fd, signal: AbortSignal.timeout(20000) }); return r.ok && (await r.json()).ok; }
 // 🔎 4.3 a free photo or video from the open libraries, with its author and licence
 export async function find(what, q, skip = []) {
-  const fd = new FormData(); for (const [k, v] of Object.entries({ init_data: initData(), what, q, skip: JSON.stringify(skip) })) fd.append(k, v);
-  const r = await fetch(base() + "/studio/find", { method: "POST", body: fd, signal: AbortSignal.timeout(120000) });
+  const r = await ask("/studio/find", { what, q, skip: JSON.stringify(skip) }, 120000);
   if (!r.ok) throw Object.assign(new Error({ 404: "سرفارك قديم: ابعث /update لـ Rabyebot", 410: "ما لقينا شي بلاش على هذا", 429: "كمّلت التلويج متاع اليوم", 502: "المكتبة ما جاوبتش توّا، عاود" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status });
   let about = {}; try { about = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(r.headers.get("X-Found")), c => c.charCodeAt(0)))); } catch {}
   return { blob: await r.blob(), about };

@@ -77,8 +77,12 @@ OPS_48 = """
 (silent, 20 s at most) | track may have "near":true = close to the face. In set, "color":"#rrggbb" for a text"""
 
 
+OPS_49 = """
+| {"op":"read","id":text id} a free voice reads a written text aloud (no id = all of them) | {"op":"read","text":"...","t":s} reads a sentence that is not written | {"op":"nudge","s":-0.25} all captions a little earlier (negative) or later"""
+
+
 def ops_for(project) -> str:
-    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "") + (OPS_47 if project.get("v", 0) >= 47 else "") + (OPS_48 if project.get("v", 0) >= 48 else "")        # an older page doesn't know them
+    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "") + (OPS_47 if project.get("v", 0) >= 47 else "") + (OPS_48 if project.get("v", 0) >= 48 else "") + (OPS_49 if project.get("v", 0) >= 49 else "")        # an older page doesn't know them
 
 
 def _n(v, lo, hi):
@@ -119,6 +123,19 @@ def clean(ops, project) -> list:
                 r = {"kind": o["kind"]}
             elif k == "beat":
                 r = {}
+            elif k in ("read", "nudge"):
+                if project.get("v", 0) < 49:
+                    continue
+                if k == "nudge":
+                    r = {"s": _n(o["s"], -2, 2)}
+                elif o.get("id"):
+                    if o["id"] not in {x.get("id") for x in project.get("texts", [])}:
+                        continue
+                    r = {"id": o["id"]}
+                elif str(o.get("text") or "").strip():
+                    r = {"text": str(o["text"]).strip()[:400], "t": _n(o.get("t", 0), 0, dur)}
+                else:
+                    r = {}
             elif k in ("turn", "freeze", "reverse"):
                 if project.get("v", 0) < 48:
                     continue
@@ -269,7 +286,7 @@ def allowed(uid, owner: bool, most: int = 200, guests: int = 8) -> bool:
     return True
 
 
-EARS, EYES = ("clean", "voice", "cut", "text", "captions", "sfx", "volume", "music", "beat", "find", "remove", "drop", "set"), ("bg", "track", "turn", "freeze", "reverse", "adjust", "zoom", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio")
+EARS, EYES = ("read", "nudge", "clean", "voice", "cut", "text", "captions", "sfx", "volume", "music", "beat", "find", "remove", "drop", "set"), ("bg", "track", "turn", "freeze", "reverse", "adjust", "zoom", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio")
 
 
 def half(gem, who: str, project: dict, ask: str, pics: list, times: list, sound: bytes) -> dict:

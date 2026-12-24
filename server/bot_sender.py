@@ -2743,6 +2743,25 @@ async def studio_words(request: Request, init_data: str = Form(...), to: str = F
         raise HTTPException(502, "captions: " + str(e)[:60])
 
 
+@app.post("/studio/say")
+async def studio_say(request: Request, init_data: str = Form(...), text: str = Form(...), speed: float = Form(1.0)):
+    """🗣️ 4.9 a written line read aloud (reader.py) -> a wav; no key needed"""
+    import reader
+    import studio
+    from starlette.concurrency import run_in_threadpool
+    uid = check_request(request, init_data)
+    if not studio.allowed(("say", uid), is_owner(uid), 400, 40):
+        raise HTTPException(429, "too many today")
+    try:
+        snd = await run_in_threadpool(reader.say, text[:reader.MOST], speed if 0.6 <= speed <= 1.6 else 1.0)
+    except ValueError:
+        raise HTTPException(400, "nothing to read")
+    except Exception as e:  # noqa: BLE001
+        print("reader:", str(e)[:200], flush=True)
+        raise HTTPException(502, "the voice is not ready")
+    return Response(snd, media_type="audio/wav")
+
+
 @app.post("/agent")
 async def agent_now(request: Request, init_data: str = Form(...), place: str = Form("home"), text: str = Form(""), state: str = Form("{}"),
                     hist: str = Form("[]"), voice: Optional[UploadFile] = File(None)):

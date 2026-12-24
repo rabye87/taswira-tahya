@@ -70,9 +70,9 @@ export function follow(P, media) {
   for (const x of caps) {
     const s = x.src, mine = l.filter(p => p.m === s.m && !!p.bg === s.bg), put = s.w.map(([a, b]) => { const c = (a + b) / 2, ok = mine.filter(p => c >= p.in && c < p.in + (p.b - p.a) * p.k); if (!ok.length) return null; const T = p => p.a + (a - p.in) / p.k, p = ok.sort((p, q) => Math.abs(T(p) - x.at) - Math.abs(T(q) - x.at))[0]; return [Math.max(p.a, T(p)), Math.min(p.b, p.a + (b - p.in) / p.k)]; });
     const have = put.filter(Boolean); if (!have.length) { x.off = true; continue; } delete x.off;
-    const at = Math.min(...have.map(q => q[0])), end = Math.max(...have.map(q => q[1])), whole = s.text.split(" "); x.at = at; x.d = Math.max(.25, end - at + s.tail);
-    if (whole.length === put.length && x.text === (x.cutText ?? s.text)) { x.text = x.cutText = whole.filter((w, i) => put[i]).join(" "); x.w = have.map(q => [q[0] - at, q[1] - at]); if (x.text === s.text) delete x.cutText; }
-    else x.w = have.length === x.text.split(" ").length ? have.map(q => [q[0] - at, q[1] - at]) : null;
+    const at0 = Math.min(...have.map(q => q[0])), at = Math.max(0, at0 + (s.lag || 0)), end = Math.max(...have.map(q => q[1])), whole = s.text.split(" "); x.at = at; x.d = Math.max(.25, end - at0 + s.tail);
+    if (whole.length === put.length && x.text === (x.cutText ?? s.text)) { x.text = x.cutText = whole.filter((w, i) => put[i]).join(" "); x.w = have.map(q => [q[0] - at0, q[1] - at0]); if (x.text === s.text) delete x.cutText; }
+    else x.w = have.length === x.text.split(" ").length ? have.map(q => [q[0] - at0, q[1] - at0]) : null;
   }
   const on = caps.filter(x => !x.off && x.cap).sort((a, b) => a.at - b.at); on.forEach((x, i) => { const n = on[i + 1]; if (n && x.at + x.d > n.at) x.d = Math.max(.2, n.at - x.at); });
 }
