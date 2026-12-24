@@ -60,10 +60,10 @@ Our layers now: {layers}
 Our camera: {cam}
 {parts}
 Give the whole list of layers again, corrected so that the lower row looks like the upper one (keep what is good exactly as it is, keep our words). Answer JSON: {{"wrong":[at most 5 short English lines],"layers":[...],"cam":[...]}}"""
-WORDS = """These are all the words written in a short animated advert, in the order they come (n = number, k = where: text, sub, tag, big, item = one of a list, «title · small line» when it has one):
+WORDS = """These are all the words written in a short animated advert, in the order they come (n = number, k = where: text, sub, tag, big, item = one of a list, «title · small line» when it has one). They were read by a phone: a letter can be wrong.
 {texts}
 Write them again so that the same advert is about: «{about}»
-Keep the story (the problem, the turn, how it works, the name, the call), the «·», the *stars*, and nearly the same length: longer words don't fit. Tunisian Arabic in Arabic letters unless the subject asks for another language; exact names as given; invent no prices, figures, addresses or promises. Bars and hours keep their numbers.
+{learnt}Keep the story (the problem, the turn, how it works, the name, the call), the «·», the *stars*, and nearly the same length: longer words don't fit. Tunisian Arabic in Arabic letters unless the subject asks for another language; exact names as given; invent no prices, figures, addresses or promises. Bars and hours keep their numbers.
 Answer JSON: {{"say":"one short sentence, Tunisian Arabic","texts":[{{"n":number,"v":"..."}}]}}"""
 
 
@@ -165,6 +165,21 @@ def shots_ok(l, secs) -> list:
     return sorted(out, key=lambda q: q["t"])
 
 
+def _pairs(v, n=12) -> list:
+    """what the person wrote or corrected before: [[was, now], ...]"""
+    return [(a, b) for a, b in ((_line(x[0], 120).replace("»", ""), _line(x[1], 120).replace("»", "")) for x in (v if isinstance(v, list) else [])[:n] if isinstance(x, (list, tuple)) and len(x) == 2) if a and b and a != b]
+
+
+def _learnt(job) -> str:
+    """5.9 → 6.0: the phone keeps what this person wrote themselves and what they corrected; the next words follow it"""
+    done, fixed, out = _pairs(job.get("done")), _pairs(job.get("fixed")), ""
+    if done:
+        out += "This person wrote these lines themselves in other videos of the same project (old words → theirs). Take their names, their spelling and their way of speaking from here:\n" + "\n".join(f"«{a}» → «{b}»" for a, b in done) + "\n"
+    if fixed:
+        out += "These lines were written for them before and they corrected them (ours → theirs). See what they changed and don't make the same mistake again:\n" + "\n".join(f"«{a}» → «{b}»" for a, b in fixed) + "\n"
+    return out
+
+
 def _js(v, n=9000):
     return json.dumps(v, ensure_ascii=False)[:n]
 
@@ -182,7 +197,7 @@ def run(ask, step: str, job: dict, parts: list, sound: bool) -> dict:
         about = _line(job.get("about"), 500).replace("»", "")
         if not texts or not about:
             raise ValueError("nothing to write")
-        d = ask([{"text": WORDS.format(texts="\n".join(f"{n} ({k}): {v}" for n, k, v in texts), about=about)}], .5)
+        d = ask([{"text": WORDS.format(texts="\n".join(f"{n} ({k}): {v}" for n, k, v in texts), about=about, learnt=_learnt(job))}], .5)
         known = {n for n, _, _ in texts}
         return {"say": _line(d.get("say"), 300), "texts": [{"n": int(x["n"]), "v": _line(x["v"], 700)} for x in d.get("texts") or [] if isinstance(x, dict) and _num(x.get("n"), 0, 400) is not None and int(x["n"]) in known and _line(x.get("v"), 700)]}
     if not parts:

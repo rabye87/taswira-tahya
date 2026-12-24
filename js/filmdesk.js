@@ -8,6 +8,7 @@ import { FILMS } from "./films.js";
 import { drawText, linesPage } from "./captions.js";
 import { deepen, found, many, secs, see } from "./copy.js";
 import { HUES, hue } from "./memory.js";
+import * as Taste from "./taste.js";
 export { many };
 const KEEP = "studio_films", r2 = v => Math.round(v * 100) / 100, deep = x => JSON.parse(JSON.stringify(x)), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), same = (a, b) => JSON.stringify(a) === JSON.stringify(b), el = (n, c = "", t = "") => { const e = document.createElement(n); if (c) e.className = c; if (t) e.textContent = t; return e; };
 export const mine = () => { try { return JSON.parse(localStorage.getItem(KEEP) || "[]"); } catch { return []; } };
@@ -151,7 +152,7 @@ export function tint(d, c) { d.edit(() => { for (const x of shotsOn(d.P())) { co
 export function askAbout(d) { d.openAi(); waits = "about"; d.log("", "على شنوّة يحكي؟ اكتبلي إسم المشروع وشنوّة يعمل. مثلاً: «قهوة ليلى، قهوة عربي توصل للدار»."); }
 async function about(d, text) {
   later?.abort(); d.busy(true); d.ag.wait(true); d.ag.step("نكتبو الكلام من جديد"); const L = list(d.P()), W = wordsOf(L), caps = capsOn(d.P());
-  try { if (!(await d.S.ensureId())) throw new Error("السرفار ما جاوبش"); const r = await d.S.remake("words", { about: text, texts: [...W.map((w, n) => ({ n, k: w.n, v: w.v })), ...caps.map((x, i) => ({ n: W.length + i, k: "text", v: x.text }))] }, [], null); d.mark(); for (const t of r.texts) if (W[t.n]) putWords(L, W[t.n], t.v); else if (caps[t.n - W.length]) caps[t.n - W.length].text = t.v; d.ag.wait(false); d.log("", `${r.say || "كتبت الكلام على مشروعك."} (${r.texts.length} من ${W.length + caps.length})`); d.changed(); offer(d); }
+  try { if (!(await d.S.ensureId())) throw new Error("السرفار ما جاوبش"); const r = await d.S.remake("words", { about: text, texts: [...W.map((w, n) => ({ n, k: w.n, v: w.v })), ...caps.map((x, i) => ({ n: W.length + i, k: "text", v: x.text }))], ...Taste.examples() }, [], null); d.mark(); for (const t of r.texts) if (W[t.n]) putWords(L, W[t.n], t.v); else if (caps[t.n - W.length]) caps[t.n - W.length].text = t.v; d.ag.wait(false); d.log("", `${r.say || "كتبت الكلام على مشروعك."} (${r.texts.length} من ${W.length + caps.length})`); d.changed(); offer(d); }
   catch (e) { d.ag.wait(false); const { name } = subject(text); let n = 0; if (name) { d.mark(); const last = L.at(-1), big = last && W.filter(w => w.i === L.length - 1 && w.n === "text").sort((a, b) => last.layers[b.j].size - last.layers[a.j].size)[0]; for (const w of W) if (/إسم مشروعك/.test(w.v) || w === big) { putWords(L, w, /إسم مشروعك/.test(w.v) ? w.v.replace("إسم مشروعك", name) : name); n++; } if (!n && caps.length) { caps.at(-1).text = name; n++; } if (!n) d.unmark(); } d.log("", `${n ? `حطّيت الإسم «${name}». باقي الكلام` : "الكلام"} ما نجّمتش نكتبو توّا: ${e.message || e}. تنجّم تكتبو بيدّك.`); if (/^(404|422)$/.test(e.status)) d.update?.(); d.ag.buttons([["بدّل الكلام", () => wordsPage(d)], ["عاود جرّب", (b, r) => { r.remove(); if (!d.isBusy()) about(d, text); }, true]]); } finally { d.busy(false); d.changed(); }
 }
 const flat = s => s.replace(/[ًٌٍَُِّْـ]/g, "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").trim();
