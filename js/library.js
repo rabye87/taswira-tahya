@@ -16,9 +16,10 @@ glitch=غليتش تشويش; laser=ليزر; robot=روبو; computer=اورد�
 scary=يخوف مخيف; eerie=مخيف رعب; ominous=مخيف رعب; horror=رعب; scream=صرخة; ghost=شبح; ambience=جو; ambient=جو هادي; city=مدينة شارع; drum=طبل; darbuka=دربوكة; cymbal=صنج; crash=صنج; piano=بيانو; guitar=قيتارة; sax=ساكسو; orchestral=اوركسترا; techno=تكنو; emotional=حزينة مؤثرة; sad=حزينة; happy=فرحانة; summer=صيف; peaceful=هادية; magic-town=سحرية; adventure=مغامرة; cinematic=سينما; tone=رنة; whip=كرباج; error-beep=بيب; beep=بيب; braking=فران; swell=موجة; drop=دروب; bass=باس; sub=باس غليظ; suck=شفطة; collapse=انهيار; burst=انفجار`;
 
 export const plain = s => String(s || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/ؤ/g, "و").replace(/ئ/g, "ي").replace(/(.)\1{2,}/g, "$1").replace(/[^\p{L}\p{N}:]+/gu, " ").trim();
-const bare = w => w.length > 4 && w.startsWith("ال") ? w.slice(2) : w;
-const EN = {}, AR = {};                          // English -> shown name; how it is said -> English
-for (const e of SAY.split(/[;\n]+/)) { const [k, v] = e.trim().split("="); if (!v) continue; EN[k] ??= v.split(" ")[0]; for (const w of v.split(" ")) { const a = AR[bare(plain(w))] ??= []; if (!a.includes(k)) a.push(k); } }
+export const bare = w => w.length > 4 && w.startsWith("ال") ? w.slice(2) : w;
+export const EN = {}, AR = {};                          // English -> shown name; how it is said -> English
+for (const e of SAY.split(/[;\n]+/)) { const [k, v] = e.trim().split("="); if (!v) continue; EN[k] ??= v.split(" ")[0]; }
+for (const main of [true, false]) for (const e of SAY.split(/[;\n]+/)) { const [k, v] = e.trim().split("="); if (v) v.split(" ").forEach((w, i) => { const a = AR[bare(plain(w))] ??= []; if ((i === 0) === main && !a.includes(k)) a.push(k); }); }     // the word it means first of all comes first
 
 // ------------------------------------------------------------------ the sounds
 let list, wait;
@@ -53,10 +54,10 @@ export const forget = id => localStorage.setItem("my_skills", JSON.stringify(min
 
 // ------------------------------------------------------------------ «زيد اهتزاز»: understood on the phone
 const ADD = /^(زيد|زبد|زيدلي|زيدلو|زيدو|زيدها|زيدنا|ضيف|اضف|حط|حطلي|حطو|حطها|اعمل|اعملي|اعملو|دير|ديرلي|ديرو|اعطيني|هات|جيب|جيبلي|ركب|ركبلي|نحب|add|ajoute|mets|طبق|طبقلي)$/, DROP = /^(نحي|نحيلي|فسخ|فسخلي|امسح|نقص|احذف|remove|supprime|بلا)$/;
-const FILL = /^(موثر|موثرات|تاثير|تاثيرات|effect|effects|effet|effets|sfx|متاع|متاعو|متاعها|حركه|شويه|شوي|برشا|خفيف|في|علي|ع|الفيديو|فيديو|video|هوني|لهوني|هنا|توا|بلاهي|من|فضلك|لو|سمحت|واحد|وحده|كيف|قالب|دخله|الوان|لون|نحب|لي|لنا|مهاره|الكل|كامل|كل)$/;
+const FILL = /^(موثر|موثرات|تاثير|تاثيرات|effect|effects|effet|effets|sfx|متاع|متاعو|متاعها|حركه|شويه|شوي|برشا|خفيف|في|علي|ع|الفيديو|فيديو|video|هوني|لهوني|هنا|توا|بلاهي|من|فضلك|لو|سمحت|واحد|وحده|كيف|قالب|الوان|لون|نحب|لي|لنا|مهاره|الكل|كامل|كل)$/;
 const far = (a, b) => { const d = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++) { let p = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const q = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, p + (a[i - 1] !== b[j - 1])); p = q; } } return d[b.length]; };
 let dict;
-function names(more) {                           // everything that has a name, on this phone
+export function names(more) {                           // everything that has a name, on this phone
   dict ??= [...Object.entries(FX).flatMap(([k, v]) => [v.n, ...v.w.split(" ")].map(w => [w, { op: "fx", kind: k }])), ...Object.entries(FX).filter(([, v]) => v.n.includes(" ")).flatMap(([k, v]) => [[v.n, { op: "fx", kind: k }]]),
     ...Object.entries(SFX).map(([k, n]) => [n, { op: "sfx", kind: k }]), ["موسيقى", { op: "music", kind: "calm" }], ["music", { op: "music", kind: "calm" }], ["musique", { op: "music", kind: "calm" }], ["موزيك", { op: "music", kind: "calm" }], ...Object.entries(MUSIC).flatMap(([k, v]) => [["موسيقى " + v[0], { op: "music", kind: k }]]), ["دربوكة", { op: "music", kind: "darb" }],
     ...Object.entries({ warm: "دافي دافية", cinema: "سينما سينمائي", cool: "بارد باردة", vivid: "حي حية", bw: "ابيض_واكحل ابيض_واسود nb" }).flatMap(([k, v]) => v.split(" ").map(w => ["لون " + w.replace("_", " "), { op: "look", clip: "all", look: k }]))].map(([n, o]) => [plain(n).split(" ").map(bare).join(" "), o]).filter(([n]) => n);
@@ -81,7 +82,7 @@ export function direct(text, more = [], loose = false) {
 function find(words, more, loose) {
   const snd = words.some(x => /^(صوت|اصوات|sound|bruit|son)$/.test(x)), mus = words.some(x => /^(موسيقي|موزيك|music|musique)$/.test(x)), col = words.some(x => /^(لون|الوان)$/.test(x)), key = words.filter(x => !FILL.test(x) && !/^(صوت|اصوات|sound|bruit|son)$/.test(x)).map(bare); if (!key.length || words.some(x => /^(تصويره|تصاور|صوره|صور|photo|image|picture|كتابه|كلمه|كلمات|نص|عنوان|اسم|ترجمه|ملصق|ايموجي)$/.test(x))) return null;
   const s = key.join(" "); if (!snd && /^(ابيض|لبيض) و ?ا?كحل$|^noir et blanc$/.test(s)) return { op: "look", clip: "all", look: "bw", why: "أبيض وأكحل" };
-  if (!snd) { const L = names(more); let f = L.find(([n]) => n === (col ? "لون " + s : s)) || (col && L.find(([n]) => n === s)); if (!f) { const near = L.map(([n, o]) => [far(n, s), n, o]).filter(([d, n]) => n[0] === s[0] && d <= (Math.min(n.length, s.length) >= 6 ? 2 : loose && n.length >= 4 ? 1 : 0)).sort((a, b) => a[0] - b[0]); if (near[0]) f = [0, near[0][2]]; } if (f) return { ...f[1] }; }
+  if (!snd) { const L = names(more); let f = L.find(([n]) => n === (col ? "لون " + s : s)) || (col && L.find(([n]) => n === s)); if (!f && loose) { const near = L.map(([n, o]) => [far(n, s), n, o]).filter(([d, n]) => n[0] === s[0] && d <= (Math.min(n.length, s.length) >= 6 ? 2 : loose && n.length >= 4 ? 1 : 0)).sort((a, b) => a[0] - b[0]); if (near[0]) f = [0, near[0][2]]; } if (f) return { ...f[1] }; }
   if (mus) return null;
-  const en = key.map(k => AR[k]?.[0] || (/^[a-z]{3,}$/.test(k) && snd ? k : null)); return en.every(Boolean) ? { op: "find", what: "sound", q: en.join(" "), said: s } : null;
+  const en = key.map(k => AR[k]?.[0] || (/^[a-z]{3,}$/.test(k) && snd ? k : null)); return en.every(Boolean) ? { op: "find", what: "sound", q: [...new Set(en)].join(" "), said: s } : null;
 }

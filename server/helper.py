@@ -42,20 +42,26 @@ titles, montage (last = the newest finished video, file = the video or photo cho
 {{"do":"open","what":"mine|settings|team|studio"}} (mine = the finished videos) | {{"do":"cancel"}} stops the work under way, only when clearly asked |
 {{"do":"retry"}} again what failed | {{"do":"team","text":"..."}} the owner wants the app itself changed or has an idea or complaint about it: it
 goes to the team that improves it. When the owner asks for something the app can't do yet, use it too, with what is missing
-A question gets an answer and no action. Say only what is true from the services and the JSON: never say something is finished, sent or
+A question, a complaint or a "how" gets an answer and no action. Start a service only when that very thing is asked: read every word, the verb decides (a photo that "talks" is not one that
+"dances"; "writes the words" is not "changes the voice"). When two services fit and the files given don't tell, ask which in one short question, no action.{learned}
+Say only what is true from the services and the JSON: never say something is finished, sent or
 started unless the JSON shows it (say you are starting it). If the app can't do what is asked, say so plainly and name the closest thing it can do."""
 
-EDIT = """You are the video editor that lives in a popup of a phone editor like CapCut. You answer at once and your edits are done at once.
+EDIT = """You are the video editor that lives in a popup of a phone editor like CapCut. Your edits are done at once, so they must be exactly what was asked.
 You do NOT see the pictures or hear the sound now: only this project (JSON; cursor = where the person is on the timeline; silences were measured, null = not yet, then look: ears): {state}
 The talk so far: {hist}
 {who}
 If it can't be done well without watching or listening (captions of what is said, "make it professional", choosing the best moments, judging
-the picture), answer {{{heard}"look":"ears" (only the sound matters: captions, what is said)
+the picture), answer {{{heard}{order}"look":"ears" (only the sound matters: captions, what is said)
 or "eyes" (only the picture matters) or "both" (each does its half) or "whole" (sound and picture must be judged together: best moments, a summary),
 "say":"what you are going to do, in one sentence","ops":[]}}. Otherwise do exactly what is asked, nothing more.
+Read every word of the order. The verb decides: زيد / حط = add, نحّي / فسّخ = take away, نقّص / هبّط = lower or shorter (never take away), علّي / كبّر = louder or bigger, بدّل / غيّر = change what is there,
+خلّي = set to; and which thing: الكتابة = the texts, الكلام = the speech, الصوت = the sound of the video, الموسيقى = the music, المقطع = one clip. Don't add anything that was not named, don't take away what was
+not named. If a word can't be understood or the order has two really different meanings, don't guess: "pick" with 2 or 3 readings and "ops":[]. If it can't be done with the ops below, say so plainly,
+name the closest thing, and "ops":[].{learned}
 All times are seconds on the timeline as it is now; when no moment is said, effects and sounds go at the cursor, and rain, snow, film, bars and such last the
 whole video. "زيد ..." means add it now: take it from the effects, else find it in the libraries. "كبّر الصوت" is volume, "طوّل" is length for a picture. Never invent words to write on the video.
-Answer JSON {{{heard}{say}, "look":"no", "ops":[at most 30 of:
+Answer JSON {{{heard}{order}{say}, "look":"no", "pick":[only when unsure: {{"name":"2 to 5 words in Tunisian","ops":[...]}}], "ops":[at most 30 of:
 {ops}]}} A question gets an answer and no edits. Never claim an edit that is not in ops.
 To take back the last edit add "act":"undo"; to make the finished video add "act":"export" (only when asked). When there are no clips yet, say to
 add a video or pictures first."""
@@ -102,25 +108,129 @@ def clean_home(acts, owner: bool) -> list:
     return out[:2]
 
 
+DROP = re.compile(r"(^|\s)(و?(نح[يّ]|فسخ|فسّخ|امسح|احذف|شيل|طف[يّ]|بلا )\S*)")
+LESS = re.compile(r"(^|\s)و?(خفض|اخفض|أخفض|نزّل|نقص|نقّص|هبط|هبّط|وطي|وطّي|صغر|صغّر|خفف|خفّف)\S*")
+ADD = re.compile(r"(^|\s)و?(زيد|زبد|حط|حطّ|ضيف|أضف|اكتب|ركب|ركّب|اعمل|اعملي|دير|هات|جيب|نزيد|تزيد|نحط|تحط|منتج|خل[يّ]|بدل|بدّل|غير|غيّر|رجع|رجّع)\S*")
+ADDS = {"music", "sfx", "find", "fx", "text", "sticker"}
+ASKS = re.compile(r"[؟?]\s*$|(^|\s)(علاش|كيفاش|وقتاش|شنو[ّة]*|شنية|شنيّة|قدّاش|قداش|وين|فين)(\s|$)")
+
+
+def odd(text: str, d: dict, state: dict) -> str:
+    """What in an answer doesn't fit the order, measured with rules and no AI; "" when it fits."""
+    raw = d.get("ops") or []
+    ops = studio.clean(raw, state)
+    if raw and not ops and not d.get("pick"):
+        return "none of the ops is allowed as written (wrong id, kind or field)."
+    ks = {o["op"] for o in ops}
+    if not text or not ks:
+        return ""
+    if re.search(r"(^|\s)(علاش|كيفاش|وقتاش|شنية|شنيّة|قدّاش|قداش)(\s|$)", text):
+        return "it is a question, so it gets an answer and no edits."
+    drop, less, add = bool(DROP.search(text)), bool(LESS.search(text)), bool(ADD.search(text))
+    if (drop or less) and not add and ks & ADDS:
+        return f"the order only takes away or lowers, and the answer adds ({', '.join(sorted(ks & ADDS))})."
+    if less and not drop and not add and ks & {"remove", "drop"}:
+        return "the order lowers or shortens, and the answer takes the thing away completely."
+    if add and not drop and not less and ks & {"remove", "drop"} and not re.search(r"بدل|بدّل|غير|غيّر|خل|رجع|رجّع|منتج|محترف", text):
+        return "the order only adds, and the answer takes something away."
+    words = len(text.split())
+    if words <= 4 and len(ops) > 3 + 2 * len(state["clips"]) and not re.search(r"منتج|محترف|اكتب|سكوت|سكات", text):
+        return f"the order is one small thing, and the answer makes {len(ops)} edits."
+    if re.search(r"مطر|ثلج|نار|دخان", text) and "fx" in ks and add:
+        want = {k for w, k in (("مطر", "rain"), ("ثلج", "snow"), ("نار", "fire"), ("دخان", "smoke")) if w in text and not re.search("صوت[^،,.]{0,12}" + w, text)}
+        if want - {o.get("kind") for o in ops if o["op"] == "fx"}:
+            return f"missing the effect {', '.join(sorted(want))}."
+    return ""
+
+
+def same(a: dict, b: dict, state: dict) -> bool:
+    def key(d):
+        return sorted((o["op"], str(o.get("kind") or o.get("what") or o.get("id") or o.get("clip") or o.get("look") or o.get("text") or o.get("r") or ""), round(float(o.get("t") or o.get("a") or 0)), round(float(o.get("v") or o.get("x") or 0), 1))
+                      for o in studio.clean(d.get("ops"), state))
+    ka, kb = key(a), key(b)
+    return (a.get("look") or "no") == (b.get("look") or "no") and ka == kb and bool(ka or (a.get("look") or "no") != "no") and not a.get("pick") and not b.get("pick")
+
+
+# ------------------------------------------------------------------ what the owner corrected: kept in the agent's database
+def lessons() -> list:
+    try:
+        import lipsync_agent
+        return json.loads((lipsync_agent.memory().folder / "global" / "orders.json").read_text(encoding="utf-8"))[:200]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def remember(said: str, did: str, meant: str) -> int:
+    import lipsync_agent
+    tidy = lambda t, n: re.sub(r"\s+", " ", str(t)).strip()[:n]  # noqa: E731
+    l = {"said": tidy(said, 160), "wrong": tidy(did, 160), "meant": tidy(meant, 200)}
+    if not l["said"] or not l["meant"]:
+        return 0
+    al = [l] + [x for x in lessons() if x.get("said") != l["said"]]
+    p = lipsync_agent.memory().folder / "global" / "orders.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(al[:200], ensure_ascii=False), encoding="utf-8")
+    try:
+        lipsync_agent.db_push([], "an order was corrected")
+    except Exception:  # noqa: BLE001
+        pass
+    return len(al)
+
+
+def taught(state: dict, owner: bool) -> str:
+    l = [x for x in (state.pop("learned", None) or []) if isinstance(x, dict)][:12] + (lessons()[:30] if owner else [])
+    seen, out = set(), []
+    for x in l:
+        s = str(x.get("said", ""))[:160]
+        if s and s not in seen:
+            seen.add(s)
+            out.append(f"«{s}» was done wrong ({str(x.get('wrong') or '')[:120]})" + (f"; it meant: «{str(x['meant'])[:200]}»" if x.get("meant") else ""))
+    return "\nThis person's own corrections, follow them: " + " | ".join(out[:30]) if out else ""
+
+
 def good(d) -> bool:
     return bool(str(d.get("say") or "").strip() or d.get("do") or d.get("ops"))
 
 
-def answer(gem, place: str, text: str, state: dict, hist: list, voice: bytes, owner: bool) -> dict:
-    """gem(parts, max_tokens) -> (dict or None, who answered, seconds)"""
+def answer(gem, place: str, text: str, state: dict, hist: list, voice: bytes, owner: bool, sure=None) -> dict:
+    """gem(parts, max_tokens) -> (dict or None, who answered, seconds); sure(parts, max_tokens, same, odd, heavy) -> the same + does it fit the order"""
+    learned = taught(state, owner)
     talk = json.dumps([{"who": "agent" if h.get("a") else "person", "text": str(h.get("t", ""))[:300]} for h in hist[-8:] if isinstance(h, dict)],
                       ensure_ascii=False)
     who = (f"The person speaks to you in the sound (Tunisian Arabic). {'They also wrote: «' + text + '». ' if text else ''}" if voice
            else "The person writes: «" + text.replace("»", "") + "»")
     kw = {"state": json.dumps(state, ensure_ascii=False), "hist": talk, "who": who, "say": SAY,
-          "heard": '"heard": the exact words you heard, Arabic letters, ' if voice else ""}
-    q = HOME.format(modes=json.dumps(MODES, ensure_ascii=False), **kw) if place == "home" else EDIT.format(ops=studio.OPS, **kw)
+          "heard": '"heard": the exact words you heard, Arabic letters, ' if voice else "", "learned": learned,
+          "order": '"order": what the person wants, word by word, in plain English, '}
+    q = HOME.format(modes=json.dumps(MODES, ensure_ascii=False), **kw) if place == "home" else EDIT.format(ops=studio.ops_for(state), **kw)
     parts = [{"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(voice).decode()}}] if voice else []
-    d, by, sec = gem(parts + [{"text": q}], 1800)
+    fits = True
+    if sure and place == "home":
+        d, by, sec, fits = sure(parts + [{"text": q}], 1800, lambda a, b: bool(a.get("do")) and clean_home(a.get("do"), owner) == clean_home(b.get("do"), owner),
+                                lambda x: "it is a question, so it gets an answer and no work is started." if ASKS.search(text or str(x.get("heard") or "")) and any(k["do"] in ("make", "studio") for k in clean_home(x.get("do"), owner)) else "", lambda x: False)
+        if d and not fits:
+            d = {**d, "do": []}
+    elif sure:
+        d, by, sec, fits = sure(parts + [{"text": q}], 1800, lambda a, b: same(a, b, state), lambda x: odd(text or str(x.get("heard") or ""), x, state),
+                                lambda x: bool({o["op"] for o in studio.clean(x.get("ops"), state)} & {"remove", "drop", "cut"}))
+    else:
+        d, by, sec = gem(parts + [{"text": q}], 1800)
     if not isinstance(d, dict):
         raise RuntimeError("no answer")
     r = {"say": re.sub(r"\s+", " ", str(d.get("say") or "")).strip()[:400], "heard": str(d.get("heard") or "").strip()[:400] if voice else "", "by": by, "sec": sec}
     if place == "home":
         return {**r, "do": clean_home(d.get("do"), owner)}
+    pick = []
+    for x in d.get("pick") if isinstance(d.get("pick"), list) and state["clips"] else []:
+        ops = studio.clean(x.get("ops"), state) if isinstance(x, dict) else []
+        if ops and str(x.get("name") or "").strip():
+            pick.append({"name": re.sub(r"\s+", " ", str(x["name"])).strip()[:40], "ops": ops})
+    if len(pick) > 1:
+        r["pick"] = pick[:3]
+        d = {**d, "ops": [], "look": ""}
+    if not fits and not r.get("pick"):
+        r["sure"] = False
+        if d.get("ops") and state["clips"] and not studio.clean(d.get("ops"), state):
+            r["say"] = "فهمتك، أما هذي ما نجّمتش نعملها. قلّي بكلام آخر ولا اختار من الأزرار اللوطانية."
     return {**r, "look": d["look"] if d.get("look") in ("ears", "eyes", "both", "whole") and state["clips"] else "", "ops": studio.clean(d.get("ops"), state) if state["clips"] else [],
             "act": d.get("act") if d.get("act") in ("undo", "export") else ""}

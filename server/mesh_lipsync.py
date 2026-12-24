@@ -280,7 +280,7 @@ class DB:
                         ops.append(CommitOperationAdd(f"faces/{fid}/{name}", p))
             school = [f"global/school/{i}.{e}" for i in range(3) for e in ("jpg", "wav")] + ["global/school/state.json"]
             for rel in (*school, "index.json", "global/watch.npz", "global/watched.json", "global/changelog.json", "report.json",
-                        "global/prefs.json", "global/coach.json", "global/motion.json", "global/avatar/avatar.bin", "global/avatar/kind.txt"):   # 3.3 the owner's avatar
+                        "global/prefs.json", "global/coach.json", "global/motion.json", "global/orders.json", "global/library.json", "global/avatar/avatar.bin", "global/avatar/kind.txt"):   # 3.3 the owner's avatar
                 p = os.path.join(self.folder, rel)
                 if os.path.exists(p):
                     ops.append(CommitOperationAdd(rel, p))

@@ -65,6 +65,76 @@ def _gemma(parts, n, wait):
     return None
 
 
+def _strong(parts, n, wait):
+    """The better Gemini, with a little thinking: slower by some seconds, far fewer mistakes."""
+    import lipsync_agent as AG
+    tries = ([S["strong"]] if S.get("strong") else []) + [(m, t) for m in ("gemini-flash-latest", "gemini-2.5-flash") for t in ({"thinkingLevel": "low"}, {"thinkingBudget": 1024})
+                                                         if (m, t) != S.get("strong")]
+    end = time.time() + wait
+    for m, t in tries:
+        left = end - time.time()
+        if left < 2 or time.time() < S.get("strong_off", 0):
+            return None
+        r = httpx.post(f"{AG.GEMINI_API}/{m}:generateContent", headers={"x-goog-api-key": AG.GEMINI_KEY}, timeout=left,
+                       json={"contents": [{"role": "user", "parts": parts}], "generationConfig": {"temperature": 0.1, "maxOutputTokens": n + 1500, "responseMimeType": "application/json", "thinkingConfig": t}})
+        if r.status_code == 200:
+            S["strong"] = (m, t)
+            return loads("".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought")))
+        if r.status_code == 429 and m == "gemini-2.5-flash":
+            S["strong_off"] = time.time() + 60
+    return None
+
+
+def sure(parts, n=1800, wait=14, good=lambda d: True, same=lambda a, b: False, odd=lambda d: "", heavy=lambda d: False):
+    """🎯 4.4 for orders: right before quick. The better Gemini, the light one and Gemma work on it at the same time. Two that agree are
+    enough (not for taking something away: heavy(d), there the better one is waited for); else the better one decides. odd(d) says what doesn't fit the order: then the better one looks once more, knowing it.
+    -> (answer, who, seconds, does everything fit?)"""
+    import agents_team
+    t0, got, jobs = time.time(), {}, {}
+
+    def run(who, f):
+        t = time.time()
+        try:
+            d = f()
+            ok = isinstance(d, dict) and bool(good(d))
+        except Exception:  # noqa: BLE001
+            d, ok = None, False
+        _note(who, ok, time.time() - t)
+        return d if ok else None
+    jobs[pool.submit(run, "Gemini+", lambda: _strong(parts, n, wait))] = "Gemini+"
+    jobs[pool.submit(run, "Gemini", lambda: agents_team._gemini(parts, n, fast=True, wait=wait))] = "Gemini"
+    if all("text" in p for p in parts):
+        jobs[pool.submit(run, "Gemma", lambda: _gemma(parts, n, wait))] = "Gemma"
+    left, pick, by = set(jobs), None, ""
+    while left and time.time() - t0 < wait:
+        done, left = wait_for(left, timeout=max(.1, wait - (time.time() - t0)), return_when=FIRST_COMPLETED)
+        for f in done:
+            if f.result() is not None:
+                got[jobs[f]] = f.result()
+        fit = {w: d for w, d in got.items() if not odd(d)}
+        pair = next(((a, b) for a in fit for b in fit if a < b and same(fit[a], fit[b]) and not heavy(fit[a])), None)
+        if "Gemini+" in fit:
+            pick, by = fit["Gemini+"], "Gemini+"
+            break
+        if pair:
+            pick, by = fit[pair[0]], " + ".join(pair)
+            break
+    if pick is None and got:
+        by = next(w for w in ("Gemini+", "Gemini", "Gemma") if w in got)
+        pick, why = got[by], odd(got[by])
+        if why:
+            q = parts[:-1] + [{"text": parts[-1]["text"] + f"\nAnother editor answered {json.dumps(pick, ensure_ascii=False)[:1500]}\nbut that is not what was asked: {why} Read the order again, word by word, and give the right answer."}]
+            again = run("Gemini+", lambda: _strong(q, n, 10)) or run("Gemini", lambda: agents_team._gemini(q, n, fast=True, wait=8))
+            if again:
+                pick, by = again, "Gemini+"
+    if pick is None:
+        d, by, sec = ask(parts, n, wait, good) if not got else (None, "", 0)
+        return d, by, round(time.time() - t0, 1), bool(d) and not odd(d)
+    for w in by.split(" + "):
+        S["stats"].setdefault(w, {"won": 0, "ok": 0, "asked": 0, "sec": None})["won"] += 1
+    return pick, by, round(time.time() - t0, 1), not odd(pick)
+
+
 def ask(parts, n=1800, wait=12, good=lambda d: True):
     """(answer, who, seconds); (None, "", s) when nobody answers. good(d): is it a usable answer?"""
     import agents_team

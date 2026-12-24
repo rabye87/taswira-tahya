@@ -122,6 +122,8 @@ export async function agent(place, text, state, hist, voice) {
   if (!r.ok) throw Object.assign(new Error({ 404: "سرفارك قديم: ابعث /update لـ Rabyebot", 429: "كمّلت كلامك مع الـ agent اليوم", 502: "الـ agents ما جاوبوش توّا", 503: "الـ agent يلزمو Gemini في سرفارك" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status });
   return r.json();
 }
+// 🎓 4.4 an order that was done wrong and what it really meant: the server's agents remember it too
+export async function lesson(l) { const fd = new FormData(); for (const [k, v] of Object.entries({ init_data: initData(), said: l.said, did: l.did || "", meant: l.meant })) fd.append(k, v); const r = await fetch(base() + "/agent/lesson", { method: "POST", body: fd, signal: AbortSignal.timeout(15000) }); return r.ok; }
 // 🔎 4.3 a free photo or video from the open libraries, with its author and licence
 export async function find(what, q, skip = []) {
   const fd = new FormData(); for (const [k, v] of Object.entries({ init_data: initData(), what, q, skip: JSON.stringify(skip) })) fd.append(k, v);

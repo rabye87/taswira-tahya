@@ -44,6 +44,10 @@ says to remember a way of editing under a name)
 | {"op":"tool","clip":id,"tool":"upscale|hands|talk|lips|move","move":"wave|gest|clap|dance|turn|near|far|side"} (better quality; a picture talks with
 its hands to the voice added; a picture talks; a video's lips follow the added voice; a picture makes that movement, no voice. Slow, on the
 server, and it starts at once: only when asked)"""
+OPS_44 = """
+| {"op":"drop","id":"id of a clip, text, sticker, photo, effect or sound"} takes away just that one | {"op":"set","id":"id of a text, sticker, photo, effect or sound","t":s,"d":s,"text":"...",
+"pos":"top|mid|low","style":"bold|gold|box|neon","size":0.5-2 for a text or 0.1-1 of the width for a sticker or photo,"s":0.1-1 strength of an effect} changes what is already there: only
+the fields to change | {"op":"adjust","clip":id or "all","b":0.5-1.5,"c":0.5-1.5,"s":0.5-1.5} light, contrast, colour strength (1 = as now)"""
 PROMPT = """You are a team of professional video editors (director, sound, writer, colour) working inside a phone editor like CapCut.
 You see pictures of the timeline in order (their times: {times}) and hear its sound. The project as JSON:
 {project}
@@ -56,6 +60,10 @@ Answer JSON: {{"say": "one or two short sentences in Tunisian Arabic (Arabic let
 {ops}], each with "why": 3 to 8 words in Tunisian Arabic}}"""
 
 
+def ops_for(project) -> str:
+    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "")        # an older page doesn't know them
+
+
 def _n(v, lo, hi):
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
         raise ValueError
@@ -65,6 +73,7 @@ def _n(v, lo, hi):
 def clean(ops, project) -> list:
     clips = {c["id"]: c for c in project["clips"]}
     sounds = {a["id"] for a in project.get("audio", [])}
+    things = sounds | {x["id"] for k in ("texts", "stickers", "effects", "photos") for x in project.get(k) or [] if isinstance(x, dict) and isinstance(x.get("id"), str)}
     dur, out = project["dur"], []
     for o in ops if isinstance(ops, list) else []:
         try:
@@ -109,6 +118,30 @@ def clean(ops, project) -> list:
                 if o["what"] not in GONE:
                     continue
                 r = {"what": o["what"]}
+            elif k == "drop":
+                if o["id"] not in things and o["id"] not in clips or (o["id"] in clips and len(clips) < 2):
+                    continue
+                r = {"id": o["id"]}
+            elif k == "set":
+                if o["id"] not in things:
+                    continue
+                r = {"id": o["id"]}
+                for key, lo, hi in (("t", 0, dur), ("d", 0.2, max(0.2, dur)), ("size", 0.1, 2), ("s", 0.1, 1)):
+                    if o.get(key) is not None:
+                        r[key] = _n(o[key], lo, hi)
+                for key, allowed in (("pos", POS), ("style", STYLES), ("anim", ANIM)):
+                    if o.get(key) in allowed:
+                        r[key] = o[key]
+                if str(o.get("text") or "").strip() and o["id"] in {x.get("id") for x in project.get("texts", [])}:
+                    r["text"] = re.sub(r"\s+", " ", str(o["text"])).strip()[:120]
+                if len(r) < 2:
+                    continue
+            elif k == "adjust":
+                if o["clip"] != "all" and o["clip"] not in clips:
+                    continue
+                r = {"clip": o["clip"], **{q: _n(o[q], 0.5, 1.5) for q in ("b", "c", "s") if o.get(q) is not None}}
+                if len(r) < 2:
+                    continue
             elif k == "sfx":
                 if o["kind"] not in SFX:
                     continue
@@ -175,7 +208,7 @@ def allowed(uid, owner: bool, most: int = 200, guests: int = 8) -> bool:
     return True
 
 
-EARS, EYES = ("cut", "text", "sfx", "volume", "music", "beat", "find", "remove"), ("zoom", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio")
+EARS, EYES = ("cut", "text", "sfx", "volume", "music", "beat", "find", "remove", "drop", "set"), ("adjust", "zoom", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio")
 
 
 def half(gem, who: str, project: dict, ask: str, pics: list, times: list, sound: bytes) -> dict:
@@ -184,7 +217,7 @@ def half(gem, who: str, project: dict, ask: str, pics: list, times: list, sound:
     parts = [{"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(sound).decode()}}] if who == "ears" else \
             [{"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(p).decode()}} for p in pics]
     rule = f"\nA colleague does the other half at the same time: you {'only hear the sound' if who == 'ears' else 'only see the pictures'}, and use only these ops: {', '.join(me)}."
-    d = gem(parts + [{"text": PROMPT.format(ops=OPS, times=times, project=json.dumps(project, ensure_ascii=False), ask=ask.replace("»", "")) + rule}], 7000)
+    d = gem(parts + [{"text": PROMPT.format(ops=ops_for(project), times=times, project=json.dumps(project, ensure_ascii=False), ask=ask.replace("»", "")) + rule}], 7000)
     if not isinstance(d, dict):
         raise RuntimeError("no answer")
     return {"say": str(d.get("say", ""))[:300], "ops": [o for o in clean(d.get("ops"), project) if o["op"] in me]}
@@ -194,7 +227,7 @@ def plan(api: str, key: str, models, project: dict, ask: str, pics: list, times:
     parts = [{"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(p).decode()}} for p in pics]
     if sound:
         parts.append({"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(sound).decode()}})
-    parts.append({"text": PROMPT.format(ops=OPS, times=times, project=json.dumps(project, ensure_ascii=False), ask=ask.replace("»", ""))})
+    parts.append({"text": PROMPT.format(ops=ops_for(project), times=times, project=json.dumps(project, ensure_ascii=False), ask=ask.replace("»", ""))})
     body = {"contents": [{"role": "user", "parts": parts}], "generationConfig": {"responseMimeType": "application/json", "temperature": 0.4}}
     why = "no model"
     with httpx.Client(timeout=120) as c:

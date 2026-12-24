@@ -2604,9 +2604,21 @@ async def agent_now(request: Request, init_data: str = Form(...), place: str = F
         raise HTTPException(429, "too many today")
     try:
         return await run_in_threadpool(helper.answer, lambda parts, n: crew.ask(parts, n, good=helper.good), "studio" if place == "studio" else "home",
-                                       text, st, hs if isinstance(hs, list) else [], snd, is_owner(uid))
+                                       text, st, hs if isinstance(hs, list) else [], snd, is_owner(uid),
+                                       lambda parts, n, same, odd, heavy: crew.sure(parts, n, good=helper.good, same=same, odd=odd, heavy=heavy))
     except RuntimeError:
         raise HTTPException(502, "Gemini did not answer")
+
+
+@app.post("/agent/lesson")
+async def agent_lesson(request: Request, init_data: str = Form(...), said: str = Form(...), did: str = Form(""), meant: str = Form(...)):
+    """🎓 4.4 an order that was done wrong, and what it meant: only the owner teaches the server."""
+    import helper
+    from starlette.concurrency import run_in_threadpool
+    uid = check_request(request, init_data)
+    if not is_owner(uid):
+        return {"kept": 0}
+    return {"kept": await run_in_threadpool(helper.remember, said, did, meant)}
 
 
 @app.post("/studio/find")
