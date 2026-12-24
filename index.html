@@ -89,10 +89,7 @@
       <input type="file" id="copyFile" accept="video/*" hidden>
       <div class="two"><a class="studio-in" href="studio.html#new"><svg class="ico" aria-hidden="true"><use href="#i-film"/></svg><b>مونتاج جديد</b></a><a href="studio.html#films" id="toFilms"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg><b>أفلام جاهزة</b></a></div>
     </section>
-    <div class="card hidden" id="outbox">
-      <p class="lbl"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg> يخدمو توّا <span class="muted" id="outboxHint"></span></p>
-      <div id="jobs"></div>
-    </div>
+    <section class="hidden" id="outbox"><h2 id="outboxT">يخدمو توّا</h2><div class="card" id="jobs"></div><p class="small muted" id="outboxHint"></p></section>
     <section class="hidden" id="myProj"><h2>مشاريعي</h2><div class="projs" id="projs"></div></section>
     <section id="modes"></section>
   </main>
@@ -326,11 +323,11 @@
   <div class="sheet" id="guideSheet"><div class="panel">
     <div class="grab"></div>
     <h2><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg> مرحبا بيك <button class="iconbtn x" data-close aria-label="سكّر"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></h2>
-    <p class="small muted">بلاش، وما يلزمك حتى حساب. ثلاثة خطوات برك:</p>
+    <p class="small muted">بلاش، وما يلزمك حتى حساب.</p>
     <ol class="guide">
-      <li><b>اختار شنوّة تحب</b><span>فيديو يحكي بصوت جديد، تصويرة تحكي، ولا حسّن تصويرة ولا فيديو.</span></li>
-      <li><b>حطّ الملفات</b><span>اضغط على المربّع واختار من تلفونك، ولا سجّل صوتك.</span></li>
-      <li><b>اضغط «ابدا»</b><span>تشوف كل خطوة، وتنجم تسكّر التطبيق. كي يكمل تلقاه في «خدماتي».</span></li>
+      <li><b>قلّد فيديو</b><span>حطّ فيديو عجبك. نقراو الكلام اللي فيه، وتبدّلو بكلامك بنفس الشكل ونفس الحركة.</span></li>
+      <li><b>مونتاج</b><span>اجمع فيديوات وتصاور، وزيد صوت وكتابة. تنجم تطلب كل شي بالكلام من «المساعد».</span></li>
+      <li><b>تصويرة تحكي وتتحرّك</b><span>حطّ تصويرة وصوت، والوجه يحكي بيه.</span></li>
     </ol>
     <label class="consent"><input type="checkbox" id="consentBox"><span>الوجه اللي نخدم بيه متاعي، ولا عندي الإذن متاع صاحبو. ما نستعملوش باش نخلّي حد يقول حاجة ما قالهاش.</span></label>
     <p class="small muted">الفيديوات اللي يحكي فيها وجه تخرج بعلامة صغيرة «AI».</p>

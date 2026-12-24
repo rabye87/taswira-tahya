@@ -30,7 +30,7 @@ export function order(text, loose = false) {
 
 // app: what the page lends (app.js): state(), make(mode, opts) -> what is missing, need, go, open, cancel, retry, team, studio, server()
 export function start(app) {
-  const ag = popup({ title: "الـ agent متاعك", hint: "قلّي شنوّة تحب", hello: "أهلا! قلّي شنوّة تحب، بالكتابة ولا بصوتك، ونعملها توّا.", onSay: ask,
+  const ag = popup({ title: "المساعد", hint: "قلّي شنوّة تحب", hello: "أهلا! قلّي شنوّة تحب، بالكتابة ولا بصوتك، ونعملها توّا.", onSay: ask,
     chips: ["خلّي تصويرتي ترقص", "تصويرة تحكي بصوتي", "صفّيلي فيديو 2K", "اكتب الكلام على فيديو", "منتجلي آخر فيديو", ["المكتبة", () => act({ do: "library" })], ["وين وصلت الخدمة؟", () => ask("وين وصلت الخدمة؟")]], onOpen: () => { app.server().catch(() => {}); app.opened(true); }, onClose: () => app.opened(false) });
   let busy = false, want = null, row = null;
   async function ask(text, voice) {

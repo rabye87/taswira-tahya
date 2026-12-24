@@ -154,7 +154,7 @@ function buildModes() {
 }
 // a tool on its own screen: its name on top, what it needs, and «ابدا». The phone's back button returns to the home page
 function openTool(m) { setMode(m); if (!stack.includes("form")) openSheet("form"); scrollTo(0, 0); }
-const inTool = () => stack.includes("form");
+const inTool = () => stack.includes("form"), goHome = () => { scrollTo(0, 0); if (inTool()) closeAll(); };
 function view() {
   const t = inTool(), f = document.getElementById("agFab"); document.body.classList.toggle("tool", t); document.body.classList.toggle("home", !t); $("hTitle").textContent = t ? MODES[mode].name : "تصويرة تحيا"; if (f) (t ? $("hEnd") : $("tabAg")).append(f);
   document.querySelectorAll(".mode").forEach(x => x.classList.toggle("hidden", !!MODES[x.dataset.m].owner && !meNow().owner));
@@ -299,7 +299,7 @@ function progStart(steps, who, { lite = false, keepBg = false } = {}) {
   stepList = [];
   $("pSteps").innerHTML = steps.map(s => `<li><i></i>${s}</li>`).join("");
   $("pWho").textContent = who || ""; $("pMsg").textContent = "";
-  $("pCanvas").classList.toggle("hidden", !lite); $("pBg").classList.toggle("hidden", lite && !keepBg);
+  $("pCanvas").classList.add("hidden"); $("pBg").classList.toggle("hidden", lite && !keepBg);
   progBar(null); if (steps.length) progStep(0);
   const t0 = Date.now(); clearInterval(pTimer);
   pTimer = setInterval(() => $("pTime").textContent = fmtSec((Date.now() - t0) / 1000), 500);
@@ -367,13 +367,15 @@ const srvTg = () => !!tg()?.initData && botOn() && localStorage.getItem("server_
 
 // 3.3 🧑 the avatar: the saved photo (a talking photo) or video (lip sync) with the voice just given
 $("go").onclick = async () => {
-  if (mode !== "avatar") return goMode();
+  if (mode !== "avatar" || AV.blob) { $("go").disabled = true; $("go").textContent = "نبداو..."; }          // seen at once, also when the phone is slow
+  if (mode !== "avatar") { try { await goMode(); } finally { refresh(); } return; }
   if (!AV.blob) { toast("🧑 اختار الـ avatar متاعك قبل"); return $("avFile").click(); }
   const keep = { img: files.img, video: files.video };
   files[AV.kind] = AV.blob;
   mode = AV.kind === "video" ? "sync" : "talk";
   try { await goMode(); } finally { mode = "avatar"; files.img = keep.img; files.video = keep.video; refresh(); }
 };
+const SENT = () => srvTg() ? "بدات الخدمة. تنجم تسكّر التطبيق، ويوصلك في Telegram كي يكمل." : "بدات الخدمة. تنجم تسكّر التطبيق، وكي تحلّو تلقاها كاملة.";
 async function goMode() {
   haptic("medium"); busy.held = false;
   if (!MODES[mode].remote) return runLite();
@@ -382,33 +384,32 @@ async function goMode() {
     if (!srvVoice()) { toast("🎙️ «صوتي» يخدم على سرفارك، ومازال ما وصلش. عاود بعد دقيقة."); return; }
     if (!meNow().voice) { toast("🎙️ سجّل مرجع صوتك قبل (فوق)"); $("vrefCard").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
     const job = await enqueue(); await db.put("jobs", job);
-    toast(srvTg() ? "🎙️ سرفارك يحوّلو لصوتك. تنجم تسكّر، Rabyebot يبعثهولك في Telegram." : "🎙️ سرفارك يحوّلو لصوتك.");
-    haptic("success"); window.scrollTo({ top: 0, behavior: "smooth" });
+    toast(SENT());
+    haptic("success"); goHome();
     if (offline || busy.running) { renderOutbox(); return; }
     busy.fg = false; processQueue(); return;
   }
   if (mode === "cap") {
     if (!srvCap()) { toast("✍️ «كتابة» تخدم على سرفارك، ومازالت ما وصلتش. عاود بعد دقيقة."); return; }
     const job = await enqueue(); await db.put("jobs", job);
-    toast(offline ? "📥 تسجّلت. تتبعث لسرفارك كي ترجع الكونكسيون." : srvTg() ? "✍️ سرفارك يسمع ويكتب. تنجم تسكّر، Rabyebot يبعثهولك في Telegram." : "✍️ سرفارك يسمع ويكتب. كي يكمل تنجم تصلّح أي كلمة.");
-    haptic("success"); window.scrollTo({ top: 0, behavior: "smooth" });
+    toast(offline ? "تسجّلت. تتبعث كي ترجع الكونكسيون." : SENT());
+    haptic("success"); goHome();
     if (offline || busy.running) { renderOutbox(); return; }
     busy.fg = false; processQueue(); return;
   }
   if (mode === "enh") {
     if (!srvEnh()) { toast("✨ «حسّن» يخدم على سرفارك: حطّ رابط السرفار في الإعدادات، وحلّ التطبيق من Rabyebot."); return openSet(); }
     const job = await enqueue(); await db.put("jobs", job);
-    toast(offline ? "📥 تسجّلت. تتبعث لسرفارك كي ترجع الكونكسيون." : srvTg() ? "✨ سرفارك يحسّنها. تنجم تسكّر التطبيق، Rabyebot يبعثهالك في Telegram." : "✨ سرفارك يحسّنها. تنجم تسكّر، وكي تحلّ التطبيق تتنزّل وحدها.");
-    haptic("success"); window.scrollTo({ top: 0, behavior: "smooth" });
+    toast(offline ? "تسجّلت. تتبعث كي ترجع الكونكسيون." : SENT());
+    haptic("success"); goHome();
     if (offline || busy.running) { renderOutbox(); return; }
     busy.fg = false; processQueue(); return;
   }
   if (mode === "talk" && !srvOn()) { toast("⚡ سرفارك ما جاوبش، نعملوه خفيف على التلفون."); return runLite(); }
   if (!offline) {
     const job = await enqueue(); job.srv = true; await db.put("jobs", job);
-    toast(srvTg() ? "🖥️ سرفارك يعمل الفيديو. تنجم تسكّر التطبيق، Rabyebot يبعثهولك في Telegram كي يكمل."
-      : "🖥️ سرفارك يعمل الفيديو. تنجم تسكّر التطبيق، وكي تحلّو يتنزّل الفيديو لتلفونك وحدو.");
-    haptic("success"); window.scrollTo({ top: 0, behavior: "smooth" });
+    toast(SENT());
+    haptic("success"); goHome();
     if (busy.running) { renderOutbox(); return; }
     busy.fg = false; processQueue(); return;
   }
@@ -417,7 +418,7 @@ async function goMode() {
   await enqueue(); await renderOutbox();
   if (ctx) await runLite({ audioCtx: ctx, label: "مسودّة · النسخة الكبيرة تتبعث كي ترجع الكونكسيون" });
   toast("📥 تسجّلت. تتبعث لسرفارك وحدها كي ترجع الكونكسيون (خلّي التطبيق محلول).");
-  haptic("warning"); window.scrollTo({ top: 0, behavior: "smooth" });
+  haptic("warning"); if (!ctx) goHome();
 }
 
 
@@ -475,7 +476,7 @@ async function runJob(job) {
 }
 
 // ---------------- 🪶 light: the server makes the whole video ----------------
-const srvLive = {};
+const srvLive = {}, srvPart = {};                      // what each job on the server is doing, and how much of it is done
 // a smaller photo is enough for the engine and uploads faster (no face model on the phone: the server finds the face)
 async function smallPhoto(f) {
   try {
@@ -489,7 +490,7 @@ async function smallPhoto(f) {
 }
 async function handToServer(job) {
   const S = await import("./js/server.js");
-  busy.running = job.id; job.status = "running"; await db.put("jobs", job); srvLive[job.id] = job.mode === "cap" ? (job.again ? "📤 نبعثو الكتابة المصلّحة..." : "📤 نبعثو الفيديو لسرفارك...") : job.mode === "enh" ? "📤 نبعثوها لسرفارك..." : job.mode === "sync" ? "📤 نبعثو الفيديو والصوت لسرفارك..." : "📤 نبعثو التصويرة والصوت لسرفارك..."; renderOutbox();
+  busy.running = job.id; job.status = "running"; await db.put("jobs", job); srvLive[job.id] = "نبعثو الملفات..."; renderOutbox();
   try {
     const M = MODES[job.mode];
     job.tg = srvTg();
@@ -503,7 +504,7 @@ async function handToServer(job) {
       : job.mode === "hands" ? await S.startHands(job.files.img, job.files.audio, { tg: job.tg, caption: cap })
       : await S.start(await smallPhoto(job.files.img), job.files.audio, { tg: job.tg, caption: cap, myvoice: !!job.myvoice });
     job.status = "server"; job.srvAt = Date.now(); job.error = null; await db.put("jobs", job);
-    srvLive[job.id] = "🖥️ وصلت لسرفارك" + (job.tg ? " · تنجم تسكّر، الفيديو يجيك في Telegram" : "");
+    srvLive[job.id] = "وصلت، تبدا توّا";
   } catch (e) {
     const m = String(e?.message || e); logErr("server", m);
     if (e?.status === 428) { localStorage.removeItem("consent"); openGuide(); }
@@ -537,10 +538,12 @@ async function srvPollOnce() {
     let s;
     try { s = await S.status(j.srvId); } catch (e) { srvLive[j.id] = "🖥️ سرفارك ما جاوبش توّا، نعاودو نسألو بعد شوية"; continue; }
     if (s.watch && !j.watch && /^\/watch\/[\w-]+\/[0-9a-f]+$/.test(s.watch)) { j.watch = botUrl() + s.watch; await db.put("jobs", j); renderOutbox(); }
-    if (s.state === "queued") srvLive[j.id] = s.ahead ? `⏳ في الصف متاع سرفارك (${s.ahead} قبلك)` : "⏳ سرفارك يحضّر...";
-    else if (s.state === "working") srvLive[j.id] = `🖥️ سرفارك يخدم ${Math.round((s.progress || 0) * 100)}% · ${Math.round((s.seconds || 0) / 60)} دق`
-      + (s.tries > 1 ? ` · 🤖 نسخة ${s.try} من ${s.tries}` : "") + (j.tg ? " · تنجم تسكّر، يجيك في Telegram" : "");
-    else if (s.state === "done" && s.sending) srvLive[j.id] = "📨 Rabyebot يبعثلك فيه توّا...";
+    if (s.state === "queued") srvLive[j.id] = s.ahead ? `في الصف، ${s.ahead} قبلك` : "نحضّرو...";
+    else if (s.state === "working") {
+      const p = Math.min(.99, s.progress || 0), left = p > .06 && s.seconds > 20 ? s.seconds * (1 - p) / p : 0; srvPart[j.id] = p;
+      srvLive[j.id] = `${Math.round(p * 100)}%` + (left ? ` · باقي تقريبا ${fmtSec(left < 60 ? Math.ceil(left / 10) * 10 : Math.ceil(left / 60) * 60)}` : " · بدات الخدمة");
+    }
+    else if (s.state === "done" && s.sending) { srvLive[j.id] = "كمل، يوصلك توّا في Telegram"; srvPart[j.id] = 1; }
     else if (s.state === "gone") {
       j.status = "failed"; j.error = "🖥️ سرفارك تعاود شعل ونسى الخدمة. اضغط 🔁 عاود."; j.srvId = null; j.srv = true; await db.put("jobs", j); delete srvLive[j.id];
     } else if (s.state === "failed") {
@@ -567,12 +570,12 @@ async function srvPollOnce() {
         if (s.send_error && /unreachable/.test(s.send_error)) localStorage.setItem("server_tg", "0");
         if (!s.sent) { autoSave(rec); if (srvTg() && botReady(rec)) sendToBot(rec, { quiet: true }); }
         AG?.done(M.name, () => openViewer(rec.id));
-        toast(`✅ كمل «${M.name}» على سرفارك${s.sent ? " وبعثهولك Rabyebot في Telegram" : rec.remoteUrl ? " ⬇️ يتنزّل لتلفونك" : ""}. تلقاه في 🗂️`, () => openViewer(rec.id));
+        setFresh([...fresh(), rec.id]); updateCount(); toast(`كمل: ${M.name}. اضغط وتفرّج`, () => openViewer(rec.id));
       } catch (e) { srvLive[j.id] = "⬇️ الفيديو حاضر في سرفارك، نجيبوه بعد شوية"; logErr("get-result", e?.name + " " + (e?.message || "")); }
     }
   }
   renderOutbox();
-  if ((await db.all("jobs").catch(() => [])).some(j => j.status === "server")) pollT = setTimeout(srvPoll, 20000);
+  if ((await db.all("jobs").catch(() => [])).some(j => j.status === "server")) pollT = setTimeout(srvPoll, mine.some(j => Date.now() - (j.srvAt || 0) < 180000) ? 6000 : 15000);
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) srvPoll(); });
 
@@ -658,52 +661,26 @@ $("pBg").onclick = () => {
   toast("👍 تكمّل وحدها. خلّي التطبيق محلول، ونقلّك كي تكمل.");
 };
 
-const thumbUrls = [];
+const thumbUrls = [], fresh = () => { try { return JSON.parse(localStorage.getItem("fresh") || "[]"); } catch { return []; } }, setFresh = l => localStorage.setItem("fresh", JSON.stringify(l.slice(-5)));
+// 6.0 on the home page: what is being made, how far it is, and what is ready to be watched
 async function renderOutbox() {
-  const jobs = (await db.all("jobs").catch(() => [])).filter(j => !(j.id === busy.fg && j.status === "running"));
-  $("outbox").classList.toggle("hidden", !jobs.length);
-  if (AG) { const j = jobs.find(j => j.status === "server" || j.status === "running"); AG.sub(j ? `${MODES[j.mode].name}: ${(srvLive[j.id] || "يخدم").replace(/[^\p{L}\p{N}\s%.،:()]/gu, "").trim()}` : ""); }
-  if (!jobs.length) return;
-  $("outboxHint").textContent = navigator.onLine ? "" : "تتبعث وحدها كي ترجع الكونكسيون";
-  $("jobs").innerHTML = "";
+  const jobs = (await db.all("jobs").catch(() => [])).filter(j => !(j.id === busy.fg && j.status === "running")), ready = (await Promise.all(fresh().map(id => db.get("results", id).catch(() => null)))).filter(Boolean).reverse();
+  $("outbox").classList.toggle("hidden", !jobs.length && !ready.length);
+  if (AG) { const j = jobs.find(j => j.status === "server" || j.status === "running"); AG.sub(j ? `${MODES[j.mode].name}: ${plain(srvLive[j.id] || "يخدم")}` : ""); }
   for (const u of thumbUrls.splice(0)) URL.revokeObjectURL(u);
-  for (const j of jobs) {
-    const M = MODES[j.mode], d = document.createElement("div"); d.className = "job";
-    const live = j.status === "running" && busy.running === j.id ? busy.live : null;
-    const st = j.status === "server" ? (srvLive[j.id] || "🖥️ سرفارك يخدم" + (j.tg ? " · تنجم تسكّر، الفيديو يجيك في Telegram" : " · تنجم تسكّر، يتنزّل كي تحلّ التطبيق")) : live ? `🔄 ${live.now || "يخدم..."}` : j.status === "running" ? "⏳ يخدم توّا..." : (j.status === "failed" || j.status === "paused") ? (j.error || "❌ ما خدمتش") : busy.held && navigator.onLine ? "⏸️ تستنّاك: اضغط ▶️ توّا" : "📥 تستنى الكونكسيون";
-    d.innerHTML = `<img alt=""><div><b>${M.name}</b><small></small><ul class="wins"></ul></div>`;
-    if (j.thumb) { const u = URL.createObjectURL(j.thumb); thumbUrls.push(u); d.querySelector("img").src = u; }
-    d.querySelector("small").textContent = st;
-    // what it achieved so far, newest first: the person sees the work without waiting on a screen
-    if (live) {
-      const items = [live.best != null ? `⭐ أحسن نسخة لحدّ توّا: ${live.best}/100 · ⏱️ ${fmtSec((Date.now() - live.t0) / 1000)}` : `⏱️ ${fmtSec((Date.now() - live.t0) / 1000)}`, ...live.wins.slice(-3).reverse()];
-      d.querySelector(".wins").replaceChildren(...items.map(t => { const li = document.createElement("li"); li.textContent = t; return li; }));
-    }
-    if (j.status === "server") {
-      const x = document.createElement("button"); x.className = "pill ghost"; x.textContent = "✖️";
-      x.onclick = async () => { (await import("./js/server.js")).cancel(j.srvId); await db.del("jobs", j.id); delete srvLive[j.id]; renderOutbox(); toast("✖️ بطّلناها"); };
-      if (j.watch) {
-        const w = document.createElement("button"); w.className = "pill"; w.textContent = "👀 المراحل";
-        w.onclick = () => { haptic(); const t = tg(); t?.openLink ? t.openLink(j.watch) : window.open(j.watch, "_blank"); };
-        d.append(w);
-      }
-      d.append(x);
-    } else if (j.status !== "running") {
-      const retry = document.createElement("button"); retry.className = "pill ghost"; retry.textContent = j.status === "failed" || j.status === "paused" ? "🔁 عاود" : "▶️ توّا";
-      const go = async () => { j.status = "queued"; j.error = null; await db.put("jobs", j); busy.fg = j.id; processQueue(); };
-      retry.onclick = async () => {
-        if (!navigator.onLine) return toast("📴 ما ثماش كونكسيون توّا");
-        go();
-      };
-      const rm = document.createElement("button"); rm.className = "pill ghost"; rm.textContent = "🗑️";
-      rm.onclick = async () => { await db.del("jobs", j.id); renderOutbox(); };
-      d.append(retry, rm);
-    } else if (busy.fg !== j.id) {
-      const see = document.createElement("button"); see.className = "pill ghost"; see.textContent = "✖️";
-      see.onclick = () => busy.abort?.abort(); d.append(see);
-    }
-    $("jobs").append(d);
-  }
+  $("outboxT").textContent = jobs.length ? "يخدمو توّا" : "حاضر"; $("outboxHint").textContent = !jobs.length ? "" : !navigator.onLine ? "تتبعث وحدها كي ترجع الكونكسيون" : jobs.some(j => j.status === "server") ? "تنجم تسكّر التطبيق، تكمّل وحدها" : "";
+  const row = (thumb, name, say, part, ...bs) => {
+    const d = document.createElement("div"), im = document.createElement("img"), w = document.createElement("div"), b = document.createElement("b"), t = document.createElement("small"); d.className = "job"; im.alt = ""; if (thumb) { im.src = URL.createObjectURL(thumb); thumbUrls.push(im.src); }
+    b.textContent = name; t.textContent = plain(say); w.append(b, t); if (part != null) { const l = document.createElement("span"), i = document.createElement("i"); l.className = "bar" + (part ? "" : " indet"); if (part) i.style.width = Math.round(part * 100) + "%"; l.append(i); w.append(l); }
+    d.append(im, w, ...bs.filter(Boolean).map(([say, f, k, ic]) => { const x = document.createElement("button"); x.className = k; if (ic) { x.innerHTML = ico(ic); x.setAttribute("aria-label", say); } else x.textContent = say; x.onclick = () => { haptic(); f(); }; return x; })); return d;
+  };
+  $("jobs").replaceChildren(...jobs.map(j => {
+    const n = MODES[j.mode].name, off = async () => { await db.del("jobs", j.id); delete srvLive[j.id]; delete srvPart[j.id]; renderOutbox(); }, live = j.status === "running" && busy.running === j.id ? busy.live : null;
+    if (j.status === "server") return row(j.thumb, n, srvLive[j.id] || "تخدم...", srvPart[j.id] || 0, j.watch && ["المراحل", () => { const t = tg(); t?.openLink ? t.openLink(j.watch) : window.open(j.watch, "_blank"); }, "pill ghost"], ["بطّل", async () => { if (!(await ask(`نبطّلو «${n}»؟`))) return; (await import("./js/server.js")).cancel(j.srvId); await off(); toast("بطّلناها"); }, "iconbtn", "x"]);
+    if (j.status === "running") return row(j.thumb, n, live?.now || srvLive[j.id] || "تخدم توّا...", 0, busy.fg !== j.id && ["بطّل", () => busy.abort?.abort(), "iconbtn", "x"]);
+    const bad = j.status === "failed" || j.status === "paused", go = async () => { if (!navigator.onLine) return toast("ما ثماش كونكسيون توّا"); j.status = "queued"; j.error = null; await db.put("jobs", j); busy.fg = j.id; processQueue(); };
+    return row(j.thumb, n, bad ? j.error || "ما كملتش" : busy.held && navigator.onLine ? "مازالت ما تبعثتش" : "تستنّى الكونكسيون", null, [bad ? "عاود" : "ابعث", go, "pill"], ["نحّيها", off, "iconbtn", "trash"]);
+  }), ...ready.map(r => row(r.thumb, kindOf(r.mode).name, "كمل " + ago(r.created), null, ["تفرّج", () => openViewer(r.id), "pill"], ["نحّيه من هوني", () => { setFresh(fresh().filter(x => x !== r.id)); renderOutbox(); updateCount(); }, "iconbtn", "x"])));
 }
 
 // ---------------- offline lite mode ----------------
@@ -713,7 +690,7 @@ async function runLite({ audioCtx: given, label } = {}) {
   const audioCtx = given || newAudioCtx();
   busy.fg = "lite"; refresh();
   const lite = await import("./js/lite.js");
-  progStart(LITE_STEPS, "⚡ يحكي خفيف · على تلفونك", { lite: true });
+  progStart(LITE_STEPS, "على تلفونك", { lite: true });
   const ac = new AbortController(); busy.abort = ac;
   const steps = { "نحضّر": 0, "نلوّج": 1, "نقرا": 2, "نسجّل": 3 };
   const t0 = Date.now();
@@ -721,7 +698,7 @@ async function runLite({ audioCtx: given, label } = {}) {
     const out = await lite.render(files.img, files.audio, {
       preview: $("pCanvas"), strength: +$("strength").value, signal: ac.signal, audioCtx,
       onStage: s => { const k = Object.keys(steps).find(w => s.startsWith(w)); if (k != null) progStep(steps[k]); $("pMsg").textContent = s; },
-      onProgress: p => progBar(p),
+      onProgress: p => { progBar(p); $("pCanvas").classList.remove("hidden"); },
     });
     const rec = { id: db.uid(), mode: "lite", provider: label || "على التلفون", created: Date.now(), blob: out.blob, mime: out.mime, kind: "video",
       secs: Math.round((Date.now() - t0) / 1000), thumb: await thumbOf(files.img, "img") };
@@ -834,7 +811,7 @@ async function shareRec(rec) {
 // ---------------- history & viewer ----------------
 async function updateCount() {
   const n = (await db.all("results").catch(() => [])).length;
-  $("histCount").textContent = n; $("histCount").classList.toggle("hidden", !n);
+  const k = fresh().length; $("histCount").textContent = k; $("histCount").classList.toggle("hidden", !k);
   return n;
 }
 const ago = t => { const s = (Date.now() - t) / 1000;
@@ -842,7 +819,7 @@ const ago = t => { const s = (Date.now() - t) / 1000;
 async function renderHistory() {
   const list = await db.all("results");
   const g = $("histGrid"); g.innerHTML = "";
-  if (!list.length) { g.innerHTML = `<p class="empty" style="grid-column:1/-1">ما عملت حتى شي مازال.<br>اختار وضع واضغط «ابدا».</p>`; return; }
+  if (!list.length) { g.innerHTML = `<p class="empty" style="grid-column:1/-1">ما عملت حتى شي مازال.<br>كل فيديو يكمل تلقاه هوني.</p>`; return; }
   for (const r of list) {
     const M = kindOf(r.mode), b = document.createElement("button"); b.className = "tile";
     b.innerHTML = `<img alt=""><em>${ico(M.ic)}</em><span></span>`;
@@ -854,10 +831,10 @@ async function renderHistory() {
 }
 let viewing = null;
 async function openViewer(id) {
-  const r = await db.get("results", id); if (!r) return;
+  const r = await db.get("results", id); if (fresh().includes(id)) { setFresh(fresh().filter(x => x !== id)); renderOutbox(); updateCount(); } if (!r) return;
   viewing = r; const M = kindOf(r.mode);
   $("vTitle").textContent = M.name;
-  $("vMeta").textContent = `${r.score != null ? "⭐ " + r.score + "/100 · " : ""}${r.provider || ""} · ${new Date(r.created).toLocaleString("ar-TN")} · ${r.blob ? (r.blob.size / 1e6).toFixed(1) + " MB" : "رابط"}`;
+  $("vMeta").replaceChildren(...[ago(r.created), r.blob ? (r.blob.size / 1e6).toFixed(1) + " MB" : ""].filter(Boolean).flatMap((t, i) => { const b = document.createElement("bdi"); b.textContent = t; return i ? [" · ", b] : [b]; }));
   const el = await mediaEl(r); $("vMedia").replaceChildren(el);
   renderCands(r, $("vCands"), $("vMedia"), v => { viewing = { ...v, id: r.id }; });
   renderLog(r, $("vLog"));
@@ -936,12 +913,12 @@ function renderMine(d) {
     const el = document.createElement("div"); el.className = "mjob" + (j.state === "failed" ? " bad" : "");
     const pct = j.state === "working" ? Math.round(j.progress * 100) : j.state === "done" ? 100 : 0;
     el.innerHTML = `<div class="t"><span></span><span class="p"></span></div><p class="s"></p><div class="bar2"><i></i></div><div class="row2"></div>`;
-    el.querySelector(".t span").textContent = j.title;
+    el.querySelector(".t span").textContent = plain(j.title);
     el.querySelector(".p").textContent = j.state === "working" ? pct + "%" : j.score != null ? "⭐ " + Math.round(j.score) + "/10" : "";
-    el.querySelector(".s").textContent = stateTxt(j);
+    el.querySelector(".s").textContent = plain(stateTxt(j));
     el.querySelector(".bar2 i").style.width = pct + "%";
     const row = el.querySelector(".row2");
-    const btn = (t, f) => { const b = document.createElement("button"); b.textContent = t; b.onclick = () => { haptic(); f(); }; row.append(b); };
+    const btn = (t, f) => { const b = document.createElement("button"); b.textContent = plain(t); b.onclick = () => { haptic(); f(); }; row.append(b); };
     if (j.watch) btn("👀 المراحل", () => tg()?.openLink ? tg().openLink(j.watch) : open(j.watch, "_blank"));
     if (j.state === "queued" || j.state === "working") btn("✖️ بطّل", async () => {
       if (!(await ask("نبطّلو هالخدمة؟"))) return;
@@ -975,7 +952,7 @@ function renderMine(d) {
 }
 function openKept(k) {
   keptOpen = k; haptic();
-  $("kTitle").textContent = k.title;
+  $("kTitle").textContent = plain(k.title);
   const when = new Date((k.finished || 0) * 1000).toLocaleString("ar-TN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   // each part in its own <bdi>, so numbers and "MB" keep their order inside the Arabic line
   $("kMeta").replaceChildren(...[k.score != null ? "⭐ " + Math.round(k.score) + "/10" : "", k.seconds ? fmtSec(k.seconds) : "",
@@ -1277,8 +1254,9 @@ function ask(q) {
   return Promise.resolve(confirm(q));
 }
 let toastT;
+const plain = t => String(t ?? "").replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\uFE0F\u200D]/gu, "").replace(/\s{2,}/g, " ").replace(/^[\s·:]+|[\s·]+$/g, "");
 function toast(msg, onTap) {
-  const el = $("toast"); el.textContent = msg; el.classList.add("show");
+  const el = $("toast"); el.textContent = plain(msg); el.classList.add("show");
   el.style.pointerEvents = onTap ? "auto" : "none"; el.onclick = onTap ? () => { hideToast(); onTap(); } : null;
   clearTimeout(toastT); toastT = setTimeout(hideToast, onTap ? 6000 : 4200);
 }

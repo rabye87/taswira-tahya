@@ -5,7 +5,7 @@ const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></
 import { keep, talk, wake } from "./memory.js";
 
 export function popup({ title, hello, hint, chips = [], onSay, onOpen, onClose, onFiles, host = document.body }) {
-  host.insertAdjacentHTML("beforeend", `<button id="agFab" aria-label="كلّم الـ agent" aria-expanded="false">${svg(I.face)}<i></i></button>`);
+  host.insertAdjacentHTML("beforeend", `<button id="agFab" aria-label="كلّم المساعد" aria-expanded="false">${svg(I.face)}<i></i></button>`);
   document.body.insertAdjacentHTML("beforeend", `<section id="ai" class="hide" role="dialog" aria-label="${title}"><header><span class="ag-f">${svg(I.face)}</span><div><b>${title}</b><small id="aiSub"></small></div><button id="aiX" aria-label="سكّر">${svg(I.x)}</button></header>
     <div id="aiLog" aria-live="polite"></div><div id="aiChips"></div><form id="aiForm">${onFiles ? `<button type="button" id="aiAdd" aria-label="زيد فيديوات، تصاور وموسيقى">${svg(I.add)}</button><input type="file" id="aiFiles" accept="video/*,image/*,audio/*" multiple hidden>` : ""}<textarea id="aiSay" rows="1" maxlength="6000" enterkeyhint="send" autocomplete="off" placeholder="${hint}"></textarea><button type="button" id="aiMic" aria-label="احكي بصوتك">${svg(I.mic)}</button><button id="aiGo" aria-label="ابعث">${svg(I.send)}</button></form></section>`);
   const box = $("ai"), L = $("aiLog"), fab = $("agFab"), say = $("aiSay"), on = () => !box.classList.contains("hide");
