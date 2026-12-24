@@ -1,5 +1,5 @@
 {
- "commit": "afde9ad33beec79f402d8ade8b768d935e0c4f74",
+ "commit": "36988dc0487c9ff4dadf13ce5719ea9436df66c3",
  "files": {
   "motion/engine.py": "f5c73a3a7aa41450a5baceede746eac7d50377b4df3a028837f1c6b113bab2b9",
   "motion/learn.py": "7aeab8b729304daa6aa0cc0a3387bda475d6a283c2718ab5957d5dc18e9b3fdf",
@@ -7,7 +7,7 @@
   "server/Cairo-Bold.ttf": "cad8564334938a5867e2b8200e9b882067811bc09e26314f2d3aa95ccfe54015",
   "server/OPENVOICE_LICENSE.txt": "bb3541f421e6273d3a3e3dd5bdba2bd3b79a3c2eadca65cde9c62c2467903ac0",
   "server/agents_team.py": "7dc9d8372efa96f5e186df6f907caaf04a215c313770fd5c79587521b7fe49e5",
-  "server/bot_sender.py": "04e52744c40c390779068ce722b6292b85fa96cf2f2a09a7f2d22f5d0c468882",
+  "server/bot_sender.py": "eb8c2eb7d615a6064e6deca6ae361a7bc1c7ab7370d85d4b2461880d948eadb1",
   "server/brain_report.py": "c4e5e523e2c8a354f70b40eca0c6f45e1c576fd485ccc682e57516b94dc17744",
   "server/captions.py": "2396a10087b72f99b0500dc93058df78a5a750e0490ed2d5ae9a36b4e197b984",
   "server/coach.py": "d45f8f5ff9eb5528a658d4fcab47ea2fbbfac6e146c53d3e9588e593421783a9",
@@ -41,9 +41,10 @@
   "server/ov_modules.py": "a74d78bf5fa69470d43e069e4a85f7fa7a7c52b6e9ab3905a57b4427e352054b",
   "server/ov_transforms.py": "5b34769dfb6e3a3f49a1163ce8d9aad93a29f8fed68b88b2905b10ccc4157c20",
   "server/pool.json": "4f79e37268d308c43bf25a25da7392e6481a081a2e431e5658f7e6b233a4dc6a",
+  "server/reader.py": "8dcc65c9ec9b119225d802a9b234ccf8f8420f09361ffc5feb3cb45cbabc68f6",
   "server/self_tune.py": "95410fb174c5aa6e6a76004d67010ef8b778654797e08ea3bbae1dea058025cd",
   "server/shelf.py": "ba82b2b48708ae2e4940a218f096ddf969c152e0acfb1e8a10a3a0321473043d",
-  "server/studio.py": "500d3a1ad445e52eaab6e2d2ad894b149e27324d5e39e4624b0c8db9383a22c5",
+  "server/studio.py": "52e45a1744ee7ea703002a404eefcee6a9d3213a889e3f1dc3e09facde56c310",
   "server/vault.py": "1ed81e5630e913bc5d49895974598f2790d303ea72617875dc7b5b1e118492d8",
   "server/voice.py": "d30dcefc62fdc3536a81ba07d5697290e0b015f0c6e90d9eeda7a8df46c9377f",
   "server/watch.html": "29ca38625343b44820d189f60b8c1e051cf8b34d2a0e54962916647d31d6a9df",
