@@ -23,10 +23,10 @@ export function drawText(g, W, H, x, t) {
   const long = Math.max(...all.map(w => g.measureText(w).width)); if (long > W * .9) { size *= W * .9 / long; font(); }        // one word wider than the picture
   const cur = an === "words" || an === "one" ? turn({ ...x, text }, all.length, t) : -1, lh = size * 1.4;
   const y = H * ({ top: .15, mid: .5, low: .8 }[x.pos] ?? .8); g.translate(W * (x.px ?? .5), x.py != null ? x.py * H : y); g.scale(pop, pop); g.globalAlpha = Math.min(1, k * 2);
-  const ink = (w, cx, cy, fill) => { g.lineWidth = size * .2; g.strokeStyle = "rgba(0,0,0,.85)"; g.strokeText(w, cx, cy); g.fillStyle = fill; g.fillText(w, cx, cy); };
+  const col = x.color || "", edge = col === "#151515" ? "rgba(255,255,255,.92)" : "rgba(0,0,0,.85)", ink = (w, cx, cy, fill) => { g.lineWidth = size * .2; g.strokeStyle = edge; g.strokeText(w, cx, cy); g.fillStyle = fill; g.fillText(w, cx, cy); };
   if (an === "one") {                                      // one big word at a time
     const w = all[cur], from = x.w?.length === all.length ? x.w[cur][0] + x.at : x.at, p = clamp((t - from) / .12, 0, 1); size *= 1.7; font(); const ww = g.measureText(w).width; if (ww > W * .88) { size *= W * .88 / ww; font(); }
-    g.scale(.75 + .25 * p, .75 + .25 * p); ink(w, 0, 0, x.style === "bold" || x.style === "clean" ? "#fff" : "#ffcf5c"); g.restore(); return;
+    g.scale(.75 + .25 * p, .75 + .25 * p); ink(w, 0, 0, col || (x.style === "bold" || x.style === "clean" ? "#fff" : "#ffcf5c")); g.restore(); return;
   }
   const lines = []; let line = []; for (const w of all) { if (line.length && g.measureText([...line, w].join(" ")).width > W * .84) { lines.push(line); line = [w]; } else line.push(w); } lines.push(line);
   if (lines.length > 1 && lines.at(-1).length === 1 && lines.at(-2).length > 2) lines.at(-1).unshift(lines.at(-2).pop());      // no word left alone under the others
@@ -38,20 +38,20 @@ export function drawText(g, W, H, x, t) {
       const sp = g.measureText(" ").width * 1.15, wd = ws.map(w => g.measureText(w).width), n0 = n; n += ws.length; let lx = -(wd.reduce((a, b) => a + b, 0) + sp * (ws.length - 1)) / 2;
       for (const q of visual(ws, dir)) {
         const on = n0 + q === cur, w = ws[q], cx = lx + wd[q] / 2; lx += wd[q] + sp;
-        if (x.style === "box") { g.fillStyle = on ? "#f2b33d" : "#fff"; g.fillText(w, cx, yy); }
-        else if (x.style === "clean") { g.shadowColor = "rgba(0,0,0,.9)"; g.shadowBlur = size * .3; g.fillStyle = on ? "#fff" : "rgba(255,255,255,.72)"; g.fillText(w, cx, yy); g.shadowBlur = 0; }
-        else if (x.style === "neon") { g.shadowColor = on ? "#ff4fd8" : "#38e8ff"; g.shadowBlur = size * (on ? .8 : .45); g.fillStyle = on ? "#ffe3f8" : "#e9fdff"; g.fillText(w, cx, yy); g.fillText(w, cx, yy); g.shadowBlur = 0; }
-        else if (x.style === "gold") ink(w, cx, yy, on ? "#ffcf5c" : "#fff");
+        if (x.style === "box") { g.fillStyle = on ? "#f2b33d" : col || "#fff"; g.fillText(w, cx, yy); }
+        else if (x.style === "clean") { g.shadowColor = "rgba(0,0,0,.9)"; g.shadowBlur = size * .3; g.globalAlpha *= on || !col ? 1 : .72; g.fillStyle = on ? col || "#fff" : col || "rgba(255,255,255,.72)"; g.fillText(w, cx, yy); g.shadowBlur = 0; g.globalAlpha = Math.min(1, k * 2); }
+        else if (x.style === "neon") { g.shadowColor = on ? "#ff4fd8" : col || "#38e8ff"; g.shadowBlur = size * (on ? .8 : .45); g.fillStyle = on ? "#ffe3f8" : "#e9fdff"; g.fillText(w, cx, yy); g.fillText(w, cx, yy); g.shadowBlur = 0; }
+        else if (x.style === "gold") ink(w, cx, yy, on ? "#ffcf5c" : col || "#fff");
         else if (on) { g.fillStyle = "#f2b33d"; g.beginPath(); g.roundRect(cx - wd[q] / 2 - size * .16, yy - lh * .45, wd[q] + size * .32, lh * .9, size * .2); g.fill(); g.fillStyle = "#1c1200"; g.fillText(w, cx, yy); }
-        else ink(w, cx, yy, "#fff");
+        else ink(w, cx, yy, col || "#fff");
       }
       return;
     }
     let l = ws.join(" "); if (left !== Infinity) { const m = l.length; l = l.slice(0, Math.max(0, left)); left -= m + 1; } if (!l) return;
-    if (x.style === "box") { const w = g.measureText(l).width + size * .8; g.fillStyle = "#f2b33d"; g.beginPath(); g.roundRect(-w / 2, yy - lh * .47, w, lh * .94, size * .25); g.fill(); g.fillStyle = "#1c1200"; g.fillText(l, 0, yy); return; }
-    if (x.style === "neon") { g.shadowColor = "#38e8ff"; g.shadowBlur = size * .5; g.fillStyle = "#e9fdff"; g.fillText(l, 0, yy); g.fillText(l, 0, yy); g.shadowBlur = 0; return; }
-    if (x.style === "clean") { g.shadowColor = "rgba(0,0,0,.9)"; g.shadowBlur = size * .3; g.fillStyle = "#fff"; g.fillText(l, 0, yy); g.shadowBlur = 0; return; }
-    ink(l, 0, yy, x.style === "gold" ? "#ffcf5c" : "#fff");
+    if (x.style === "box") { const w = g.measureText(l).width + size * .8; g.fillStyle = col || "#f2b33d"; g.beginPath(); g.roundRect(-w / 2, yy - lh * .47, w, lh * .94, size * .25); g.fill(); g.fillStyle = "#1c1200"; g.fillText(l, 0, yy); return; }
+    if (x.style === "neon") { g.shadowColor = col || "#38e8ff"; g.shadowBlur = size * .5; g.fillStyle = "#e9fdff"; g.fillText(l, 0, yy); g.fillText(l, 0, yy); g.shadowBlur = 0; return; }
+    if (x.style === "clean") { g.shadowColor = "rgba(0,0,0,.9)"; g.shadowBlur = size * .3; g.fillStyle = col || "#fff"; g.fillText(l, 0, yy); g.shadowBlur = 0; return; }
+    ink(l, 0, yy, col || (x.style === "gold" ? "#ffcf5c" : "#fff"));
   });
   g.restore();
 }

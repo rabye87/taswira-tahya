@@ -72,8 +72,13 @@ Answer JSON: {{"say": "one or two short sentences in Tunisian Arabic (Arabic let
 {ops}], each with "why": 3 to 8 words in Tunisian Arabic}}"""
 
 
+OPS_48 = """
+| {"op":"turn","clip":id,"by":90|-90|180,"flip":true} turns a clip by quarters and/or mirrors it | {"op":"freeze","t":s,"d":s} the picture stops there for a while | {"op":"reverse","clip":id} the clip runs backwards
+(silent, 20 s at most) | track may have "near":true = close to the face. In set, "color":"#rrggbb" for a text"""
+
+
 def ops_for(project) -> str:
-    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "") + (OPS_47 if project.get("v", 0) >= 47 else "")        # an older page doesn't know them
+    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "") + (OPS_47 if project.get("v", 0) >= 47 else "") + (OPS_48 if project.get("v", 0) >= 48 else "")        # an older page doesn't know them
 
 
 def _n(v, lo, hi):
@@ -114,6 +119,22 @@ def clean(ops, project) -> list:
                 r = {"kind": o["kind"]}
             elif k == "beat":
                 r = {}
+            elif k in ("turn", "freeze", "reverse"):
+                if project.get("v", 0) < 48:
+                    continue
+                if k == "freeze":
+                    r = {"t": _n(o["t"], 0, dur), "d": _n(o.get("d", 2), 0.5, 10)}
+                else:
+                    if o["clip"] not in clips:
+                        continue
+                    r = {"clip": o["clip"]}
+                    if k == "turn":
+                        if o.get("by") in (90, -90, 180):
+                            r["by"] = o["by"]
+                        if o.get("flip") is True:
+                            r["flip"] = True
+                        if len(r) < 2:
+                            continue
             elif k in ("bg", "track", "clean", "voice", "auto"):
                 if project.get("v", 0) < 47:
                     continue
@@ -122,6 +143,8 @@ def clean(ops, project) -> list:
                     r["clip"] = o["clip"]
                 if k in ("clean", "voice") and (o.get("id") in clips or o.get("id") in sounds):
                     r["id"] = o["id"]
+                if k == "track" and o.get("near") is True:
+                    r["near"] = True
                 if k in ("track", "clean") and o.get("on") is False:
                     r["on"] = False
                 if k in ("bg", "voice"):
@@ -168,6 +191,8 @@ def clean(ops, project) -> list:
                         r[key] = o[key]
                 if str(o.get("text") or "").strip() and o["id"] in {x.get("id") for x in project.get("texts", [])}:
                     r["text"] = re.sub(r"\s+", " ", str(o["text"])).strip()[:120]
+                if re.fullmatch(r"#[0-9a-fA-F]{6}", str(o.get("color") or "")):
+                    r["color"] = o["color"]
                 if isinstance(o.get("behind"), bool):
                     r["behind"] = o["behind"]
                 if len(r) < 2:
@@ -244,7 +269,7 @@ def allowed(uid, owner: bool, most: int = 200, guests: int = 8) -> bool:
     return True
 
 
-EARS, EYES = ("clean", "voice", "cut", "text", "captions", "sfx", "volume", "music", "beat", "find", "remove", "drop", "set"), ("bg", "track", "adjust", "zoom", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio")
+EARS, EYES = ("clean", "voice", "cut", "text", "captions", "sfx", "volume", "music", "beat", "find", "remove", "drop", "set"), ("bg", "track", "turn", "freeze", "reverse", "adjust", "zoom", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio")
 
 
 def half(gem, who: str, project: dict, ask: str, pics: list, times: list, sound: bytes) -> dict:
