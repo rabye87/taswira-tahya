@@ -1765,6 +1765,73 @@ def restart():
         os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve().parent / "app.py")])
 
 
+# 🔄 5.8 the server updates with one tap: a reply-keyboard button (a plain text, so it works through the bridge; inline
+# buttons don't). The new files are only fetched and run after the owner's tap; while a video is being made the tap waits
+# for the end by itself, so he never has to send /update again.
+UPD_KEY = "🔄 حدّث السرفار"
+UPD_KB = {"keyboard": [[{"text": UPD_KEY}]], "resize_keyboard": True, "one_time_keyboard": True}
+_upd = {"wait": False, "told": None, "new": (None, [])}
+
+
+def new_files() -> tuple:
+    """(commit, changed names) between server/files.json on GitHub's main and the files on this server; (None, []) on error."""
+    import hashlib
+    import urllib.request
+    here = Path(__file__).resolve().parent
+    try:
+        with urllib.request.urlopen("https://raw.githubusercontent.com/rabye87/taswira-tahya/main/server/files.json", timeout=30) as r:
+            m = json.loads(r.read())
+        ch = [n for n, sha in (m.get("files") or {}).items() if not (here / n.removeprefix("server/")).exists()
+              or hashlib.sha256((here / n.removeprefix("server/")).read_bytes()).hexdigest() != sha]
+        return str(m.get("commit") or "")[:7], ch
+    except Exception as e:  # noqa: BLE001
+        print("[update] check:", str(e)[:120], flush=True)
+        return None, []
+
+
+def update_tap(cid: int, acts: list):
+    """The owner's tap (or /update): now when the server is free, else by itself as soon as the video in work ends."""
+    if server_idle():
+        say(acts, cid, "🔄 نجيب آخر نسخة ونعاود نحلّ. بعد دقيقتين ابعث /start.", {"remove_keyboard": True})
+        threading.Timer(5, restart).start()
+        return
+    if _upd["wait"]:
+        say(acts, cid, "⏳ التحديث مستنّي: كي يكمل الفيديو اللي يتعمل توّا يتحدّث وحدو.", {"remove_keyboard": True})
+        return
+    _upd["wait"] = True
+    say(acts, cid, "⏳ فمّا فيديو يتعمل توّا. كي يكمل يتحدّث السرفار وحدو ونقلّك، ما تبعث شي.", {"remove_keyboard": True})
+
+    def go():
+        while not server_idle():
+            time.sleep(15)
+        tell(cid, "🔄 الفيديو كمل: نجيب آخر نسخة ونعاود نحلّ. بعد دقيقتين ابعث /start.")
+        time.sleep(8)
+        restart()
+    threading.Thread(target=go, daemon=True).start()
+
+
+def update_loop():
+    """Every 30 minutes: when GitHub has newer server files, the owner gets the button once for that version."""
+    time.sleep(240)
+    while True:
+        try:
+            c, ch = new_files()
+            _upd["new"] = (c, ch)
+            chats = report_chats()
+            if c and ch and chats and _upd["told"] != c and not _upd["wait"]:
+                _upd["told"] = c
+                for chat in chats:
+                    outbox.append({"method": "sendMessage", "params": {"chat_id": chat, "text": (
+                        f"🆕 فمّا نسخة جديدة للسرفار ({len(ch)} ملف تبدّل). اضغط «{UPD_KEY}» وقت ما تحب: "
+                        "كان فمّا فيديو يتعمل يستنّاه يكمل ومبعد يتحدّث وحدو."), "reply_markup": UPD_KB}})
+        except Exception as e:  # noqa: BLE001
+            print("[update] loop:", str(e)[:120], flush=True)
+        time.sleep(1800)
+
+
+threading.Thread(target=update_loop, daemon=True).start()
+
+
 def server_idle() -> bool:
     """No video waiting or being made: the agent may watch films then."""
     return not any(j["state"] in ("queued", "working") for j in list(jobs.values()))
@@ -3580,6 +3647,9 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         pending.pop(uid, None)
         if is_owner(uid):
             say(acts, cid, TXT_START.format(sec=sec) + f"\n\n🆔 رقمك في Telegram: {uid}", app_button())
+            c, ch = _upd["new"]
+            if c and ch:
+                say(acts, cid, f"🆕 فمّا نسخة جديدة للسرفار ({len(ch)} ملف). اضغط «{UPD_KEY}» باش تتحدّث.", UPD_KB)
         else:
             say(acts, cid, TXT_PUBLIC.format(sec=sec), app_button())
             if uid not in consented:
@@ -3687,12 +3757,8 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         consented.add(uid)
         say(acts, cid, "🙏 مرسي. توّا ابعثلي تصويرة الوجه ولا فيديو، ومبعد الصوت.", {"remove_keyboard": True})
         return None
-    if is_owner(uid) and text.startswith("/update"):
-        if not server_idle():
-            say(acts, cid, "⏳ فمّا فيديو يتعمل توّا. كي يكمل ابعث /update.")
-        else:
-            say(acts, cid, "🔄 نجيب آخر نسخة ونعاود نحلّ. استنّى دقيقتين ومبعد ابعث /start.")
-            threading.Timer(5, restart).start()
+    if is_owner(uid) and (text.startswith("/update") or text == UPD_KEY):
+        update_tap(cid, acts)
         return None
     if is_owner(uid) and text and len(text) < 20 and hands_wanted(text):
         p = pending.get(uid)

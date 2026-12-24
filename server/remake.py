@@ -1,16 +1,20 @@
 """🔬 5.6 a video is taken apart shot by shot and made again out of code (js/copy.js asks, js/film.js draws).
 story: the whole video on sheets of pictures -> its shots; shot: one of them, looked at closely -> layers; check: theirs and ours side by side
--> better layers; words: the same film about something else."""
+-> better layers; words: the same film about something else.
+5.8 read: the phone has already cut the video into shots (filmed or drawn) and cropped its writing; one look names every shot, gives
+English search words for a free picture in place of each filmed one, describes each drawn one, and writes every crop's words anew.
+again: one shot seen from nearer, theirs and ours at the same seconds -> its layers made again."""
 import json
 import math
 import re
 
-STEPS = ("story", "shot", "check", "words")
+STEPS = ("story", "shot", "check", "words", "read", "again")
 MAX_SHEET, MAX_JOB = 900_000, 30_000
-KINDS = ("text", "glow", "dots", "pile", "panel", "clock", "flip", "burst", "checklist", "beam", "app", "wires", "blob", "agenda", "notes", "phone", "dial", "typing", "bars", "bubble", "pic", "check")
+KINDS = ("text", "glow", "dots", "pile", "panel", "clock", "flip", "burst", "checklist", "beam", "app", "wires", "blob", "agenda", "notes", "phone", "dial", "typing", "bars", "bubble", "pic", "check", "box", "disc", "buddy")
 OLD = ("rect", "circle", "ring", "line", "tri", "star", "heart", "emoji")
 NUMS = {"x": (-1, 2), "y": (-1, 2), "w": (.02, 3), "h": (.004, 3), "t": (0, 60), "to": (.05, 60), "a": (0, 1), "rot": (-360, 360), "size": (.015, .5), "n": (1, 900), "from": (-1e6, 1e6), "upto": (-1e6, 1e6), "run": (0, 60), "for": (.05, 60),
-        "dim": (0, 60), "done": (0, 60), "hi": (0, 12), "bar": (0, 1), "bar2": (0, 1), "px": (-1, 2), "py": (-1, 2), "r": (0, 1), "line": (0, .2)}
+        "dim": (0, 60), "done": (0, 60), "hi": (0, 12), "bar": (0, 1), "bar2": (0, 1), "px": (-1, 2), "py": (-1, 2), "r": (0, 1), "line": (0, .2),
+        "ln": (0, .2), "ax": (-1, 2), "ay": (-1, 2), "aw": (0, 3), "ah": (0, 3)}
 GO = ("none", "fade", "pop", "grow", "up", "down", "left", "right", "fromtop", "frombottom", "fromleft", "fromright", "suck", "shrink", "draw", "spin", "wipe")
 NAMED = ("acc", "ink", "paper", "white", "card", "bg", "dark")
 
@@ -29,6 +33,8 @@ wires: "items" 2-5 names as points one under the other at x (spread over h), lin
 notes: "n" 1-9 notifications around the picture: "items":["title|small line"], "dim" second when they fade away | bubble: a chat message "text", "me":true for the person's own
 phone: a phone's frame (w 0.7,h 1.45) with "text" as its title; put the other layers over it | dial: a round counter: "from","upto" in % ,"text":"45:00" or "%" (counts), "tag" small label above,"done": second when it closes and turns into a tick
 typing: a field that types "text" by itself, "tag" a label that pops when done, "for" | bars: "items":["Mon 40",...],"hi": how many are bright | check: a big tick | pic: the client's own logo or picture (w 0.2-0.5), "line":true to make it shine
+box: a flat card or frame (r = roundness 0-1, "ln" = edge width, c = fill, c2 = edge) | disc: a flat round shape (c, c2 edge, "ln") | buddy: a simple drawn character (c body, c2 detail, "fig":true the whole body, else head and shoulders)
+Any layer may have "sh":true (a soft shadow under it) and "ax","ay","aw","ah" (a point or a small area the layer points or looks at, same units as x, y, w, h).
 Plain shapes too: rect (r = roundness 0-1), circle, ring, line, tri, star, heart (c, c2, "line" = outline width), emoji ("text","size")."""
 STORY = """You take apart how a video was made, like a motion designer who will build the same kind of video again from nothing. You see {n} sheets: small pictures of the whole video in order, each with its second in yellow. {snd}
 Measured by the phone (facts): {facts}
@@ -62,6 +68,56 @@ WORDS = """These are all the words written in a short animated advert, in the or
 Write them again so that the same advert is about: «{about}»
 Keep the story (the problem, the turn, how it works, the name, the call), the «·», the *stars*, and nearly the same length: longer words don't fit. Tunisian Arabic in Arabic letters unless the subject asks for another language; exact names as given; invent no prices, figures, addresses or promises. Bars and hours keep their numbers.
 Answer JSON: {{"say":"one short sentence, Tunisian Arabic","texts":[{{"n":number,"v":"..."}}]}}"""
+
+READ = """You look at a video that will be made again for another subject. Picture 1: small pictures of the whole video in order, each with its second in yellow. {crops}
+Measured by the phone (facts): {facts}
+The phone has already cut it into shots: {shots}
+(k = filmed: a real camera picture, which will be replaced by a free picture from the internet; k = drawn: graphics, which will be drawn again by code.)
+Its writing, cropped (n = the number on the crop, shot = the shot it is in, t = its second, v = what the phone could read, maybe empty): {texts}
+{about}
+Answer JSON: {{"title":"2 to 4 words, Tunisian Arabic: the name of this kind of video","say":"two short sentences in Tunisian Arabic (Arabic letters): what makes this video strong","learned":[3 to 6 short Tunisian Arabic lines: a trick used here and at which second],
+"shots":[for EVERY shot above: {{"n":its n,"name":"2 to 4 words, Tunisian Arabic","q":"filmed shots only: 3 to 6 English words to search a free photo or clip that would take its place in the new video","see":"drawn shots only: English, 30 to 60 words: every element, its place and size, its colour, and exactly how and when it moves"}}],
+"texts":[for EVERY crop: {{"n":its n,"was":"what is written on the crop, as it is","v":"the words that take its place in the new video, as short as the original"}}]}}"""
+AGAIN = """You are a motion designer. A shot of a video is being built again by code. The upper pictures (ORIGINAL) are this shot seen from nearer, the lower ones (OURS) are our build at the same seconds; the seconds on the pictures are those of the whole video, this shot runs from {t} to {to} s
+(it lasts {d} s, subtract {t} for its own seconds).
+This shot: {shot}
+{about}
+Format {ratio}. Colours: {palette}.
+Our layers now: {layers}
+Make the layers again so that ours looks like the original: the same things at the same places and sizes, arriving in the same way at the same seconds, the same light. Keep our words. Never put writing over writing.
+{parts}
+Answer JSON: {{"layers":[2 to 16 layers],"cam":[only if the whole picture moves: {{"t","x":0.5,"y":0.5,"s":1,"rot":0}}]}}"""
+
+
+def _n(v):
+    x = _num(v, 0, 400)
+    return int(x) if x is not None else None
+
+
+def read_ok(d, shots, texts) -> dict:
+    """the answer of «read», only for the shots and crops the phone sent"""
+    kind = {n: k for n, k in shots}
+    out = []
+    for q in d.get("shots") if isinstance(d.get("shots"), list) else []:
+        n = _n(q.get("n")) if isinstance(q, dict) else None
+        if n not in kind or any(x["n"] == n for x in out):
+            continue
+        r = {"n": n, "name": _line(q.get("name"), 40)}
+        if kind[n] == "filmed":
+            r["q"] = re.sub(r"[^A-Za-z0-9 ,'-]", "", _line(q.get("q"), 80)).strip()
+        else:
+            r["see"] = _line(q.get("see"), 700)
+        out.append(r)
+    known = {n for n, _ in texts}
+    tx = []
+    for q in d.get("texts") if isinstance(d.get("texts"), list) else []:
+        n = _n(q.get("n")) if isinstance(q, dict) else None
+        v = _line(q.get("v"), 300) if isinstance(q, dict) else ""
+        if n in known and v and not any(x["n"] == n for x in tx):
+            tx.append({"n": n, "v": v, **({"was": _line(q.get("was"), 300)} if _line(q.get("was"), 300) else {})})
+    return {"title": _line(d.get("title"), 40), "say": _line(d.get("say"), 400),
+            "learned": [x for x in (_line(i, 140) for i in (d.get("learned") if isinstance(d.get("learned"), list) else [])) if x][:6],
+            "shots": sorted(out, key=lambda x: x["n"]), "texts": sorted(tx, key=lambda x: x["n"])}
 
 
 def _num(v, lo, hi):
@@ -119,7 +175,7 @@ def film_ok(layers) -> list:
             r["al"] = l["al"]
         if l.get("how") in ("rise", "fade", "type", "still"):
             r["how"] = l["how"]
-        for n in ("line", "me", "ap"):
+        for n in ("line", "me", "ap", "sh", "fig"):
             if l.get(n) is True:
                 r[n] = True
         if keys_ok(l.get("keys")):
@@ -163,6 +219,31 @@ def run(ask, step: str, job: dict, parts: list, sound: bool) -> dict:
         return {"say": _line(d.get("say"), 300), "texts": [{"n": int(x["n"]), "v": _line(x["v"], 700)} for x in d.get("texts") or [] if isinstance(x, dict) and _num(x.get("n"), 0, 400) is not None and int(x["n"]) in known and _line(x.get("v"), 700)]}
     if not parts:
         raise ValueError("no pictures")
+    if step == "read":
+        secs = _num(facts.get("secs"), .5, 120) or 10
+        shots = []
+        for q in job.get("shots") or []:
+            n, t = (_n(q.get("n")), _num(q.get("t"), 0, secs)) if isinstance(q, dict) else (None, None)
+            if n is not None and t is not None and not any(x[0] == n for x in shots) and len(shots) < 24:
+                to = _num(q.get("to"), 0, secs)
+                shots.append((n, "filmed" if q.get("k") == "filmed" else "drawn", t, to if to and to > t else secs))
+        texts = []
+        for q in job.get("texts") or []:
+            n = _n(q.get("n")) if isinstance(q, dict) else None
+            if n is not None and not any(x[0] == n for x in texts) and len(texts) < 60:
+                texts.append((n, {"n": n, "k": _line(q.get("k"), 8), "shot": _n(q.get("shot")), "t": _num(q.get("t"), 0, secs), "v": _line(q.get("v"), 300)}))
+        if not shots:
+            raise ValueError("no shots")
+        pics = len(parts) - bool(sound)
+        q = READ.format(crops="Picture 2: the writing of the video, each crop numbered «#n» in yellow." if pics > 1 and texts else "",
+                        facts=_js({k: facts.get(k) for k in ("secs", "ratio", "cuts", "hits", "palette") if k in facts}, 4000),
+                        shots=_js([{"n": n, "t": t, "to": to, "k": k} for n, k, t, to in shots], 4000),
+                        texts=_js([x for _, x in texts], 7000) if texts else "none", about=_about(job))
+        d = ask(parts + [{"text": q}], .3)
+        r = read_ok(d, [(n, k) for n, k, _, _ in shots], texts)
+        if not r["shots"]:
+            raise RuntimeError("no shots")
+        return r
     if step == "story":
         secs = _num(facts.get("secs"), .5, 60) or 10
         d = ask(parts + [{"text": STORY.format(n=len(parts) - bool(sound), snd="You also hear its sound: the hits of the picture land on the hits of the sound." if sound else "It has no sound.", facts=_js(facts, 5000), few=9, about=_about(job), kinds=", ".join(KINDS))}], .2)
@@ -176,7 +257,11 @@ def run(ask, step: str, job: dict, parts: list, sound: bool) -> dict:
         raise ValueError("no shot")
     s, pal = shot[0], {k: v for k, v in (facts.get("palette") or {}).items() if k in NAMED and _hex(v)} if isinstance(facts.get("palette"), dict) else {}
     d_ = round(s["to"] - s["t"], 2)
-    if step == "shot":
+    if step == "again":
+        q = AGAIN.format(t=s["t"], to=s["to"], d=d_, shot=_js({k: s.get(k) for k in ("name", "see")}), about=_about(job), ratio=_line(facts.get("ratio"), 5) or "9:16",
+                         palette=_js(pal), layers=_js(film_ok(job.get("layers")), 14000), parts=PARTS)
+        d = ask(parts + [{"text": q}], .25)
+    elif step == "shot":
         q = SHOT.format(no=int(_num(job.get("n"), 1, 20) or 1), t=s["t"], to=s["to"], d=d_, shots=_js([{k: x.get(k) for k in ("n", "t", "to", "see")} for x in job.get("shots") or [] if isinstance(x, dict)][:12], 7000), shot=_js(s), about=_about(job), ratio=_line(facts.get("ratio"), 5) or "9:16", palette=_js(pal), parts=PARTS)
         d = ask(parts + [{"text": q}], .3)
     else:
