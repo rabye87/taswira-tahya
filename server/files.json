@@ -1,5 +1,5 @@
 {
- "commit": "8041b8eaf0561f8dd3fc07320da09ff139ef824c",
+ "commit": "93088342c005d90ba0de35233b4222f8a6b93b80",
  "files": {
   "motion/engine.py": "f5c73a3a7aa41450a5baceede746eac7d50377b4df3a028837f1c6b113bab2b9",
   "motion/learn.py": "7aeab8b729304daa6aa0cc0a3387bda475d6a283c2718ab5957d5dc18e9b3fdf",
@@ -7,7 +7,7 @@
   "server/Cairo-Bold.ttf": "cad8564334938a5867e2b8200e9b882067811bc09e26314f2d3aa95ccfe54015",
   "server/OPENVOICE_LICENSE.txt": "bb3541f421e6273d3a3e3dd5bdba2bd3b79a3c2eadca65cde9c62c2467903ac0",
   "server/agents_team.py": "7dc9d8372efa96f5e186df6f907caaf04a215c313770fd5c79587521b7fe49e5",
-  "server/bot_sender.py": "0d22ddda81e04aeb612d4e758a56757fcabaea37ae21395e6a4cfe496448d40a",
+  "server/bot_sender.py": "506b5beae3b7422a589fa41b23824e2afb7de51ce3789838ca5d5c4ec719b8ba",
   "server/brain_report.py": "c4e5e523e2c8a354f70b40eca0c6f45e1c576fd485ccc682e57516b94dc17744",
   "server/captions.py": "db2c5a2a2b96fe6178ee8c00e32729a2a0c98f25d0c24139aee1ab4b5f26be95",
   "server/coach.py": "d45f8f5ff9eb5528a658d4fcab47ea2fbbfac6e146c53d3e9588e593421783a9",
@@ -40,7 +40,9 @@
   "server/ov_models.py": "1cd4bb00448cefafab898c79ebcf53bcca040a4e5593b12093a690d10544bc76",
   "server/ov_modules.py": "a74d78bf5fa69470d43e069e4a85f7fa7a7c52b6e9ab3905a57b4427e352054b",
   "server/ov_transforms.py": "5b34769dfb6e3a3f49a1163ce8d9aad93a29f8fed68b88b2905b10ccc4157c20",
+  "server/pool.json": "4f79e37268d308c43bf25a25da7392e6481a081a2e431e5658f7e6b233a4dc6a",
   "server/self_tune.py": "95410fb174c5aa6e6a76004d67010ef8b778654797e08ea3bbae1dea058025cd",
+  "server/shelf.py": "ba82b2b48708ae2e4940a218f096ddf969c152e0acfb1e8a10a3a0321473043d",
   "server/studio.py": "913c9d017342c2b387d2bd42a16314fbaef25a04a36748403a02fcff373aaeb9",
   "server/vault.py": "1ed81e5630e913bc5d49895974598f2790d303ea72617875dc7b5b1e118492d8",
   "server/voice.py": "d30dcefc62fdc3536a81ba07d5697290e0b015f0c6e90d9eeda7a8df46c9377f",
