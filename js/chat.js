@@ -1,0 +1,46 @@
+// 💬 4.3 the agent's popup: a round button that floats over the page, and the small window that comes out of it. Written
+// or spoken; the page gives what to do with it. The same one on the home page and in the studio.
+const I = { face: "M12 4c5 0 9 3.100 9 7.200s-4 7.200-9 7.200c-.9 0-1.800-.1-2.600-.3L5 20.500l.7-3.600C4 15.600 3 13.500 3 11.200 3 7.100 7 4 12 4ZM9.200 10.300v1.700M14.800 10.300v1.700", x: "M6 6l12 12M18 6 6 18", mic: "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3M5 11a7 7 0 0 0 14 0M12 18v3", send: "M20 4 4 11l6 2.500M20 4l-7 16-3-6.500M20 4 10 13.500", stop: "M8 8h8v8H8z" };
+const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`, $ = id => document.getElementById(id);
+const past = (() => { try { return JSON.parse(sessionStorage.getItem("ag_talk") || "[]"); } catch { return []; } })();
+
+export function popup({ title, hello, hint, chips = [], onSay, onOpen, onClose, host = document.body }) {
+  host.insertAdjacentHTML("beforeend", `<button id="agFab" aria-label="كلّم الـ agent" aria-expanded="false">${svg(I.face)}<i></i></button>`);
+  document.body.insertAdjacentHTML("beforeend", `<section id="ai" class="hide" role="dialog" aria-label="${title}"><header><span class="ag-f">${svg(I.face)}</span><div><b>${title}</b><small id="aiSub"></small></div><button id="aiX" aria-label="سكّر">${svg(I.x)}</button></header>
+    <div id="aiLog" aria-live="polite"></div><div id="aiChips"></div><form id="aiForm"><input id="aiSay" maxlength="600" enterkeyhint="send" autocomplete="off" placeholder="${hint}"><button type="button" id="aiMic" aria-label="احكي بصوتك">${svg(I.mic)}</button><button id="aiGo" aria-label="ابعث">${svg(I.send)}</button></form></section>`);
+  const box = $("ai"), L = $("aiLog"), fab = $("agFab"), say = $("aiSay"), on = () => !box.classList.contains("hide");
+  const end = () => { L.scrollTop = L.scrollHeight; };
+  const me = {
+    get isOpen() { return on(); }, get talk() { return past.slice(-8); },
+    open() { if (on()) return; box.classList.remove("hide", "mini"); fab.classList.add("on"); fab.setAttribute("aria-expanded", "true"); me.dot(false); if (!L.children.length) { me.log("", hello); for (const m of past.slice(-4)) me.log("", m.t, !m.a); } end(); onOpen?.(); },
+    close() { if (!on()) return; box.classList.add("hide"); box.classList.remove("mini"); fab.classList.remove("on"); fab.setAttribute("aria-expanded", "false"); say.blur(); onClose?.(); },
+    mini(v) { box.classList.toggle("mini", v); end(); },           // one line only, so the work behind it is seen
+    dot(v) { fab.classList.toggle("new", v); },
+    sub(t) { $("aiSub").textContent = t; },
+    log(who, t, mine) { const p = document.createElement("p"); if (mine) p.className = "me"; else if (who) p.className = "did"; if (who) { const b = document.createElement("b"); b.textContent = who + ": "; p.append(b); } p.append(t); L.append(p); while (L.children.length > 60) L.firstChild.remove(); end(); return p; },
+    keep(t, a) { if (t) { past.push({ a: a ? 1 : 0, t: String(t).slice(0, 300) }); past.splice(0, past.length - 12); try { sessionStorage.setItem("ag_talk", JSON.stringify(past)); } catch {} } },
+    wait(v) { box.querySelector(".dots")?.remove(); if (v) { const d = document.createElement("p"); d.className = "dots"; d.setAttribute("aria-label", "يخمّم"); d.innerHTML = "<i></i><i></i><i></i>"; L.append(d); end(); } fab.classList.toggle("busy", !!v); },
+    buttons(list) { const r = document.createElement("div"); r.className = "ag-b"; r.append(...list.map(([n, f, soft]) => { const b = document.createElement("button"); b.type = "button"; b.textContent = n; b.className = soft ? "soft" : "cta"; b.onclick = () => f(b, r); return b; })); L.append(r); end(); return r; },
+    chips(list) { $("aiChips").replaceChildren(...list.map(c => { const [n, f] = Array.isArray(c) ? c : [c, null], b = document.createElement("button"); b.type = "button"; b.textContent = n; b.onclick = () => f ? f() : onSay(n); return b; })); },
+    fab,
+  };
+  fab.onclick = () => on() ? me.close() : me.open(); $("aiX").onclick = () => me.close(); me.chips(chips);
+  $("aiForm").onsubmit = e => { e.preventDefault(); if (rec) return rec.stop(); const t = say.value.trim(); if (!t) return; say.value = ""; box.classList.remove("typed"); say.blur(); onSay(t); };
+  say.oninput = () => box.classList.toggle("typed", !!say.value.trim());
+
+  // the voice: a tap starts it, a silence ends it
+  let rec = null;
+  $("aiMic").onclick = async () => {
+    if (rec) return rec.stop(); let st; try { st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch { return me.log("", "التلفون ما عطاش الإذن للميكرو. اكتبلي لوطى."); }
+    const parts = [], r = rec = new MediaRecorder(st), ac = new (window.AudioContext || window.webkitAudioContext)(), an = ac.createAnalyser(), b = new Uint8Array(an.fftSize = 512), t0 = Date.now(); ac.createMediaStreamSource(st).connect(an); let spoke = 0, last = t0;
+    box.classList.add("rec"); $("aiMic").innerHTML = svg(I.stop); const old = say.placeholder; say.placeholder = "نسمع فيك... احكي";
+    const T = setInterval(() => { an.getByteTimeDomainData(b); let m = 0; for (const v of b) m = Math.max(m, Math.abs(v - 128)); box.style.setProperty("--lv", Math.min(1, m / 60)); const n = Date.now(); if (m > 14) { spoke += 1; last = n; } if (n - t0 > 25000 || (spoke > 2 && n - last > 1400) || (spoke <= 2 && n - t0 > 8000)) r.state === "recording" && r.stop(); }, 80);
+    r.ondataavailable = e => e.data.size && parts.push(e.data);
+    r.onstop = async () => { clearInterval(T); st.getTracks().forEach(t => t.stop()); ac.close(); rec = null; box.classList.remove("rec"); $("aiMic").innerHTML = svg(I.mic); say.placeholder = old; if (spoke <= 2) return me.log("", "ما سمعت شي. عاود قرّب من التلفون.");
+      try { const { toWav } = await import("./media.js"), { wav } = await toWav(new Blob(parts, { type: r.mimeType || "audio/webm" }), 28); onSay("", wav); } catch { me.log("", "الصوت ما تقراش. اكتبلي لوطى."); } };
+    r.start(250);
+  };
+  // the keyboard pushes the window up instead of covering it
+  const vv = window.visualViewport; if (vv) vv.addEventListener("resize", () => { document.documentElement.style.setProperty("--kb", Math.max(0, innerHeight - vv.height - vv.offsetTop) + "px"); end(); });
+  return me;
+}

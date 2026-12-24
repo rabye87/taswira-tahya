@@ -20,10 +20,30 @@ MOVE = ("bounce", "shake", "pulse", "none")
 STYLES = ("bold", "gold", "box", "neon")
 POS = ("top", "mid", "low")
 RATIOS = ("9:16", "1:1", "16:9", "4:5")
-TOOLS = ("upscale", "hands", "talk", "lips")
+TOOLS = ("upscale", "hands", "talk", "lips", "move")
+ACTS = ("wave", "gest", "clap", "dance", "turn", "near", "far", "side")
+GONE = ("texts", "music", "sfx", "stickers", "sounds", "fx")
+FX = ("shake", "pulse", "flash", "glitch", "vhs", "film", "rain", "lightning", "snow", "confetti", "hearts", "petals", "stars", "sparks", "fire", "smoke", "leak", "focus", "bars", "mirror", "split", "invert")
+FIND = ("sound", "music", "photo", "video")
 MAX_PICS, MAX_PIC, MAX_SOUND, MAX_PROJECT = 16, 120_000, 3_000_000, 24_000
 used: dict = defaultdict(deque)
 
+OPS = """{"op":"cut","a":s,"b":s} removes that stretch | {"op":"text","t":s,"d":s,"text":"...","pos":"top|mid|low","style":"bold|gold|box|neon","anim":"pop|words|type|none"} (words: each word lights up as it is said, best for captions of 2 to 6 words)
+| {"op":"music","kind":"calm|hype|trap|cinema|darb"} (one piece under everything, it goes down under speech by itself; darb = darbouka) | {"op":"beat"} (clips end on its beat)
+| {"op":"sfx","t":s,"kind":"whoosh|pop|ding|boom|click|rise"} | {"op":"sticker","t":s,"d":s,"e":"one emoji","x":0-1,"y":0-1,"anim":"bounce|shake|pulse|none"} (never over a face; few)
+| {"op":"zoom","clip":id,"kind":"in|out|none"} | {"op":"look","clip":id or "all","look":"none|warm|cinema|cool|bw|vivid"}
+| {"op":"speed","clip":id,"x":0.5-2} | {"op":"volume","id":clip or audio id,"v":0-2} | {"op":"trans","clip":id,"kind":"none|fade|white|zoom|blur|shake"} (how that clip begins)
+| {"op":"length","clip":id,"d":seconds} (pictures only) | {"op":"move","clip":id,"to":index} | {"op":"ratio","r":"9:16|1:1|16:9|4:5"}
+| {"op":"fx","t":s,"d":s,"kind":"shake|pulse|flash|glitch|vhs|film|rain|lightning|snow|confetti|hearts|petals|stars|sparks|fire|smoke|leak|focus|bars|mirror|split|invert"} (an effect over the picture: leak = warm light, focus = dark
+edges, bars = cinema bars, pulse = zoom on a beat, split = four pictures; shake, flash, glitch about 1 s; rain, snow, film and such as long as asked)
+| {"op":"find","what":"sound|music|photo|video","q":"1 to 3 plain English words","t":s,"d":s,"as":"over|clip"} (looks in free libraries and adds what it finds: any real sound
+(applause, car horn, thunder...), a longer piece of music, a photo or a short video of something. as, for a photo: over the picture, or clip = its own full-screen piece)
+| {"op":"skill","id":"one of the project's skills"} (a ready recipe: instead of doing the same by hand, when its name is asked) | {"op":"learn","name":"...","ask":"..."} (the person
+says to remember a way of editing under a name)
+| {"op":"remove","what":"texts|music|sfx|stickers|sounds|fx"} (all of them; sounds = the voices and songs added)
+| {"op":"tool","clip":id,"tool":"upscale|hands|talk|lips|move","move":"wave|gest|clap|dance|turn|near|far|side"} (better quality; a picture talks with
+its hands to the voice added; a picture talks; a video's lips follow the added voice; a picture makes that movement, no voice. Slow, on the
+server, and it starts at once: only when asked)"""
 PROMPT = """You are a team of professional video editors (director, sound, writer, colour) working inside a phone editor like CapCut.
 You see pictures of the timeline in order (their times: {times}) and hear its sound. The project as JSON:
 {project}
@@ -33,14 +53,7 @@ dead time, light punch-ins, one consistent look, few transitions, captions only 
 Arabic script for Tunisian), a short title only if it helps. Never invent facts or words.
 All times are seconds on the timeline AS IT IS NOW, before any of your edits. Clip ids and audio ids come from the project.
 Answer JSON: {{"say": "one or two short sentences in Tunisian Arabic (Arabic letters): what you did", "ops": [at most 60 of:
-{{"op":"cut","a":s,"b":s}} removes that stretch | {{"op":"text","t":s,"d":s,"text":"...","pos":"top|mid|low","style":"bold|gold|box|neon","anim":"pop|words|type|none"}} (words: each word lights up as it is said, best for captions of 2 to 6 words)
-| {{"op":"music","kind":"calm|hype|trap|cinema|darb"}} (one piece under everything, it goes down under speech by itself; darb = darbouka) | {{"op":"beat"}} (clips end on its beat)
-| {{"op":"sfx","t":s,"kind":"whoosh|pop|ding|boom|click|rise"}} | {{"op":"sticker","t":s,"d":s,"e":"one emoji","x":0-1,"y":0-1,"anim":"bounce|shake|pulse|none"}} (never over a face; few)
-| {{"op":"zoom","clip":id,"kind":"in|out|none"}} | {{"op":"look","clip":id or "all","look":"none|warm|cinema|cool|bw|vivid"}}
-| {{"op":"speed","clip":id,"x":0.5-2}} | {{"op":"volume","id":clip or audio id,"v":0-2}} | {{"op":"trans","clip":id,"kind":"none|fade|white|zoom|blur|shake"}} (how that clip begins)
-| {{"op":"length","clip":id,"d":seconds}} (pictures only) | {{"op":"move","clip":id,"to":index}} | {{"op":"ratio","r":"9:16|1:1|16:9|4:5"}}
-| {{"op":"tool","clip":id,"tool":"upscale|hands|talk|lips"}} (upscale; a picture talks with its hands; a picture talks; a video's lips follow the added
-voice: slow, the person confirms them; only when asked)], each with "why": 3 to 8 words in Tunisian Arabic}}"""
+{ops}], each with "why": 3 to 8 words in Tunisian Arabic}}"""
 
 
 def _n(v, lo, hi):
@@ -76,6 +89,26 @@ def clean(ops, project) -> list:
                 r = {"kind": o["kind"]}
             elif k == "beat":
                 r = {}
+            elif k == "fx":
+                if o["kind"] not in FX:
+                    continue
+                t = _n(o["t"], 0, max(0, dur - 0.2))
+                r = {"t": t, "d": _n(o.get("d", 2), 0.2, max(0.2, dur - t)), "kind": o["kind"]}
+            elif k == "find":
+                q = re.sub(r"[^A-Za-z0-9 -]", " ", str(o["q"])).strip()[:60]
+                if o["what"] not in FIND or not q:
+                    continue
+                r = {"what": o["what"], "q": q, "t": _n(o.get("t", 0), 0, dur), "d": _n(o.get("d", 3), 0.5, 30), "as": "clip" if o.get("as") == "clip" or o["what"] == "video" else "over"}
+            elif k == "skill":
+                r = {"id": re.sub(r"\W", "", str(o["id"]))[:24]}
+            elif k == "learn":
+                r = {"name": str(o["name"]).strip()[:40], "ask": str(o["ask"]).strip()[:400]}
+                if not r["name"] or not r["ask"]:
+                    continue
+            elif k == "remove":
+                if o["what"] not in GONE:
+                    continue
+                r = {"what": o["what"]}
             elif k == "sfx":
                 if o["kind"] not in SFX:
                     continue
@@ -108,6 +141,8 @@ def clean(ops, project) -> list:
                     if o[key] not in allowed:
                         continue
                     r[key] = o[key]
+                    if r.get("tool") == "move":
+                        r["move"] = o.get("move") if o.get("move") in ACTS else "wave"
             else:
                 continue
             out.append({"op": k, **r, "why": str(o.get("why", ""))[:80]})
@@ -118,33 +153,48 @@ def clean(ops, project) -> list:
     return out
 
 
-def read_project(text: str) -> dict:
+def read_project(text: str, empty: bool = False) -> dict:
     if len(text) > MAX_PROJECT:
         raise ValueError("project too big")
     p = json.loads(text)
     ids = [c["id"] for c in p["clips"]]
-    if not ids or len(ids) > 80 or not all(isinstance(i, str) and re.fullmatch(r"\w{1,24}", i) for i in ids):
+    if not (ids or empty) or len(ids) > 80 or not all(isinstance(i, str) and re.fullmatch(r"\w{1,24}", i) for i in ids):
         raise ValueError("bad project")
     p["dur"] = _n(p["dur"], 0, 3600)
     p["audio"] = [a for a in p.get("audio", []) if isinstance(a, dict) and isinstance(a.get("id"), str)][:30]
     return p
 
 
-def allowed(uid, owner: bool) -> bool:
+def allowed(uid, owner: bool, most: int = 200, guests: int = 8) -> bool:
     q, now = used[uid], time.time()
     while q and now - q[0] > 86400:
         q.popleft()
-    if len(q) >= (200 if owner else 8):
+    if len(q) >= (most if owner else guests):
         return False
     q.append(now)
     return True
+
+
+EARS, EYES = ("cut", "text", "sfx", "volume", "music", "beat", "find", "remove"), ("zoom", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio")
+
+
+def half(gem, who: str, project: dict, ask: str, pics: list, times: list, sound: bytes) -> dict:
+    """⚡ 4.3 one half of the work, quickly: «ears» only listens (words, cuts, sounds), «eyes» only looks (camera, colours, effects)."""
+    me = EARS if who == "ears" else EYES
+    parts = [{"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(sound).decode()}}] if who == "ears" else \
+            [{"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(p).decode()}} for p in pics]
+    rule = f"\nA colleague does the other half at the same time: you {'only hear the sound' if who == 'ears' else 'only see the pictures'}, and use only these ops: {', '.join(me)}."
+    d = gem(parts + [{"text": PROMPT.format(ops=OPS, times=times, project=json.dumps(project, ensure_ascii=False), ask=ask.replace("»", "")) + rule}], 7000)
+    if not isinstance(d, dict):
+        raise RuntimeError("no answer")
+    return {"say": str(d.get("say", ""))[:300], "ops": [o for o in clean(d.get("ops"), project) if o["op"] in me]}
 
 
 def plan(api: str, key: str, models, project: dict, ask: str, pics: list, times: list, sound: bytes) -> dict:
     parts = [{"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(p).decode()}} for p in pics]
     if sound:
         parts.append({"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(sound).decode()}})
-    parts.append({"text": PROMPT.format(times=times, project=json.dumps(project, ensure_ascii=False), ask=ask.replace("»", ""))})
+    parts.append({"text": PROMPT.format(ops=OPS, times=times, project=json.dumps(project, ensure_ascii=False), ask=ask.replace("»", ""))})
     body = {"contents": [{"role": "user", "parts": parts}], "generationConfig": {"responseMimeType": "application/json", "temperature": 0.4}}
     why = "no model"
     with httpx.Client(timeout=120) as c:

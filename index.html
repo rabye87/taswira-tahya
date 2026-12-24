@@ -11,6 +11,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preload" href="fonts/Cairo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="chat.css">
 <script src="https://telegram.org/js/telegram-web-app.js" async></script>
 </head>
 <body>
@@ -201,17 +202,11 @@
   </section>
 
   <div class="dock" id="dock">
-    <!-- 3.4 the chat bar: talk to the agents from any screen -->
-    <div class="chatbar hidden" id="chatBar">
-      <button class="cb-av" id="cbOpen" aria-label="افتح الشات مع الفريق"><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg><span class="badge hidden" id="cbNew"></span></button>
-      <input id="cbSay" maxlength="600" enterkeyhint="send" autocomplete="off" placeholder="احكي مع الفريق: شنوّة نعملو؟">
-      <button class="cb-send" id="cbSend" aria-label="ابعث"><svg class="ico" aria-hidden="true"><use href="#i-send"/></svg></button>
-    </div>
     <div class="go-wrap"><button class="btn" id="go" disabled>ابدا</button><small id="goHint"></small></div>
     <nav class="tabbar" aria-label="القائمة">
       <button class="tab on" id="tabHome"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg><span>الرئيسية</span></button>
       <button class="tab" id="openHist"><svg class="ico" aria-hidden="true"><use href="#i-folder"/></svg><span>خدماتي</span><span class="badge hidden" id="histCount"></span></button>
-      <button class="tab hidden" id="openTeam"><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg><span>الفريق</span></button>
+      <button class="tab hidden" id="openTeam"><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg><span>الفريق</span><span class="badge hidden" id="cbNew"></span></button>
       <button class="tab" id="openSet"><svg class="ico" aria-hidden="true"><use href="#i-gear"/></svg><span>الإعدادات</span></button>
     </nav>
   </div>

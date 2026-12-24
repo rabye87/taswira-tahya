@@ -3,9 +3,12 @@
 // alike, so what is seen is what comes out. Media stay on the phone (IndexedDB), except what a server tool is asked to do.
 import * as S from "./server.js";
 import * as appDb from "./db.js";
-import { encodeWav } from "./media.js";
+import { encodeWav, saveFile } from "./media.js";
 import { MUSIC, SFX, music, sfx } from "./sounds.js";
 import { MOVES } from "./moves.js";
+import { FX, effect } from "./effects.js";
+import { popup } from "./chat.js";
+import * as Lib from "./library.js";
 
 const $ = id => document.getElementById(id), uid = () => "x" + Math.random().toString(36).slice(2, 9), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const tg = () => window.Telegram?.WebApp, haptic = () => { try { tg()?.HapticFeedback?.selectionChanged(); } catch {} };
@@ -110,7 +113,7 @@ async function pickMain(files) {
   edit(() => { const h = at(T), i = P.clips.length ? (T >= total() - 0.05 ? P.clips.length : P.clips.indexOf(h.c) + (h.x > h.l / 2 ? 1 : 0)) : 0;
     if (!P.clips.length) { const m = got[0], r = m.w / m.h; P.ratio = r > 1.3 ? "16:9" : r > 0.9 ? "1:1" : r > 0.7 ? "4:5" : "9:16"; }
     P.clips.splice(i, 0, ...got.map(clipOf)); });
-  toast(got.length > 1 ? `زدنا ${got.length} ملفات` : "زدناه");
+  toast(got.length > 1 ? `زدنا ${got.length} ملفات` : "زدناه"); if (later) { const t = later; later = ""; ask(t, null, true); }
 }
 
 // ------------------------------------------------------------------ drawing one moment
@@ -126,7 +129,8 @@ function draw(g, W, H, t, src, p = P) {
     const s = (full ? cover : fit) * z; g.filter = [LOOKS[c.look]?.[1], a && `brightness(${a.b}) contrast(${a.c}) saturate(${a.s})`, c.trans === "blur" && e < 1 && `blur(${((1 - e) * W * .03).toFixed(1)}px)`].filter(Boolean).join(" ") || "none"; g.drawImage(f, (W - w0 * s) / 2 + jx, (H - h0 * s) / 2, w0 * s, h0 * s); g.filter = "none";
     if (e < 1 && (c.trans === "fade" || c.trans === "white")) { g.globalAlpha = 1 - e; g.fillStyle = c.trans === "fade" ? "#000" : "#fff"; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
   }
-  for (const o of p.over) if (t >= o.at && t < o.at + o.d) { if (o.e) { sticker(g, W, H, o, held(o, p) ? 9 : t - o.at, o.at + o.d - t); continue; } const m = media.get(o.m); if (!m?.img) continue; const w = W * o.s, hh = w * m.h / m.w; g.globalAlpha = held(o, p) ? 1 : clamp(Math.min(t - o.at, o.at + o.d - t) / 0.2, 0, 1); g.drawImage(m.img, o.x * W - w / 2, o.y * H - hh / 2, w, hh); g.globalAlpha = 1; }
+  for (const o of p.over) if (o.fx && t >= o.at && t < o.at + o.d) effect(g, W, H, o, t);
+  for (const o of p.over) if (!o.fx && t >= o.at && t < o.at + o.d) { if (o.e) { sticker(g, W, H, o, held(o, p) ? 9 : t - o.at, o.at + o.d - t); continue; } const m = media.get(o.m); if (!m?.img) continue; const w = W * o.s, hh = w * m.h / m.w; g.globalAlpha = held(o, p) ? 1 : clamp(Math.min(t - o.at, o.at + o.d - t) / 0.2, 0, 1); g.drawImage(m.img, o.x * W - w / 2, o.y * H - hh / 2, w, hh); g.globalAlpha = 1; }
   for (const x of p.texts) if (t >= x.at && t < x.at + x.d) words(g, W, H, x, held(x, p) ? x.at + 1 : t);
 }
 const held = (x, p) => p === P && !playing && sel === x.id;                 // the one being changed is shown whole, without its entrance
@@ -212,7 +216,7 @@ function lanes() {
     const m = media.get(c.m), n = m?.thumbs.length; if (!n) return; const tw = h * m.w / m.h; for (let x = 0; x < w; x += tw) { const sec = c.in + (x + tw / 2) / PX * c.speed, k = n === 1 ? 0 : clamp(Math.floor(sec / m.dur * n), 0, n - 1); g.drawImage(m.thumbs[k], x, 0, tw, h); }
     if (m.wave && c.vol) { g.fillStyle = "rgba(255,255,255,.55)"; for (let x = 0; x < w; x += 3) { const v = m.wave[Math.floor((c.in + x / PX * c.speed) * 50)] || 0; g.fillRect(x, h - v * 14, 2, v * 14); } } } })));
   put($("trText"), P.texts.map(x => ({ x, s: x.at, l: x.d, label: x.text })));
-  put($("trOver"), P.over.map(x => ({ x, s: x.at, l: x.d, label: x.e || "تصويرة" })));
+  put($("trOver"), P.over.map(x => ({ x, s: x.at, l: x.d, label: x.fx ? "✦ " + FX[x.fx]?.n : x.e || "تصويرة" })));
   put($("trAud"), P.audio.map(x => ({ x, s: x.at, l: x.out - x.in, label: (x.music ? "♪ " : "") + (media.get(x.m)?.name || "صوت"), paint: (g, w, h) => { const m = media.get(x.m); if (!m?.wave) return; g.fillStyle = "rgba(255,255,255,.5)"; for (let i = 0; i < w; i += 3) { const v = (m.wave[Math.floor((x.in + i / PX) * 50)] || 0) * h * Math.min(1, x.vol); g.fillRect(i, (h - v) / 2, 2, Math.max(1, v)); } } })));
   ruler();
 }
@@ -258,8 +262,8 @@ function tools() {
   const f = sel && find(sel), b = [], x = f?.x; if (sel && !f) sel = null;
   const del = () => btn("del", "فسّخ", () => edit(() => { P[f.k].splice(f.i, 1); sel = null; }));
   if (!f) {
-    b.push(btn("agent", "الـ agents", openAi, "ag"), btn("add", "فيديو وتصاور", () => $("fMain").click()), btn("music", "صوت", () => $("fAud").click()), btn("mic", rec ? "وقّف" : "سجّل صوتك", record, rec ? "rec" : ""),
-      btn("text", "كتابة", addText), btn("look", "قوالب", () => show("tpl")), btn("music", "موسيقى", () => show("music")), btn("vol", "مؤثرات", () => show("sfx")), btn("smile", "ملصقات", () => show("emo")), btn("pic", "تصويرة فوق", () => $("fOver").click()), btn("split", "قصّ هوني", () => edit(() => splitAt(T) || toast("وقّف الخط الأبيض في وسط المقطع"))), btn("quiet", "نحّي السكوت", dropSilence), btn("speed", "على الإيقاع", () => { let n; edit(() => { n = onBeat(); }); toast(n ? `قصّينا ${n} مقاطع على الإيقاع` : "زيد موسيقى من «موسيقى» قبل"); }), btn("fresh", "مشروع جديد", fresh));
+    b.push(btn("add", "فيديو وتصاور", () => $("fMain").click()), btn("music", "صوت", () => $("fAud").click()), btn("mic", rec ? "وقّف" : "سجّل صوتك", record, rec ? "rec" : ""),
+      btn("text", "كتابة", addText), btn("look", "قوالب", () => show("tpl")), btn("agent", "مؤثرات", () => shelf("fx"), "ag"), btn("vol", "أصوات", () => shelf("sound"), "ag"), btn("music", "موسيقى", () => shelf("music"), "ag"), btn("up", "مهارات AI", () => shelf("skill"), "ag"), btn("smile", "ملصقات", () => show("emo")), btn("pic", "تصويرة فوق", () => $("fOver").click()), btn("split", "قصّ هوني", () => edit(() => splitAt(T) || toast("وقّف الخط الأبيض في وسط المقطع"))), btn("quiet", "نحّي السكوت", dropSilence), btn("speed", "على الإيقاع", () => { let n; edit(() => { n = onBeat(); }); toast(n ? `قصّينا ${n} مقاطع على الإيقاع` : "زيد موسيقى من «موسيقى» قبل"); }), btn("fresh", "مشروع جديد", fresh));
   } else if (f.k === "clips") {
     const m = media.get(x.m), im = m.kind === "image";
     b.push(btn("split", "قصّ هوني", () => edit(() => splitAt(T) || toast("وقّف الخط الأبيض في وسط المقطع"))), del(), im ? btn("size", "الطول", () => show("len")) : btn("speed", "السرعة", () => show("speed")), im ? "" : btn("vol", "الصوت", () => show("vol")),
@@ -267,7 +271,7 @@ function tools() {
       btn("up", "جودة 2K", () => tool("upscale", x), "ag"), im ? btn("agent", "حرّكها", () => show("act"), "ag") : "", im ? btn("hand", "يحكي بيديه", () => tool("hands", x), "ag") : btn("lips", "فم مع الصوت", () => tool("lips", x), "ag"), im ? btn("lips", "وجه يحكي", () => tool("talk", x), "ag") : "",
       btn("left", "قدّام", () => edit(() => { if (f.i) { P.clips.splice(f.i, 1); P.clips.splice(f.i - 1, 0, x); } })), btn("right", "لتالي", () => edit(() => { P.clips.splice(f.i, 1); P.clips.splice(f.i + 1, 0, x); })), btn("copy", "نسخة", () => edit(() => P.clips.splice(f.i + 1, 0, { ...x, id: uid() }))));
   } else if (f.k === "texts") b.push(btn("edit", "بدّل الكلام", () => show("words")), btn("look", "الستيل", () => show("style")), btn("agent", "الحركة", () => show("anim")), btn("size", "البلاصة", () => show("pos")), btn("zoom", "الحجم", () => show("tsize")), btn("copy", "نسخة", () => edit(() => P.texts.push({ ...x, id: uid(), at: x.at + x.d }))), del());
-  else if (f.k === "over") b.push(btn("size", "الحجم", () => show("osize")), x.e ? btn("agent", "الحركة", () => show("move")) : "", del());
+  else if (f.k === "over") b.push(btn("size", x.fx ? "القوّة" : "الحجم", () => show("osize")), x.fx ? btn("agent", "بدّل المؤثر", () => shelf("fx")) : "", x.fx ? btn("speed", "الفيديو الكل", () => edit(() => { x.at = 0; x.d = total(); })) : "", x.e ? btn("agent", "الحركة", () => show("move")) : "", del());
   else b.push(btn("vol", "الصوت", () => show("vol")), btn("split", "قصّ هوني", () => edit(() => { const d = T - x.at; if (d > 0.1 && d < x.out - x.in - 0.1) { P.audio.splice(f.i + 1, 0, { ...x, id: uid(), at: T, in: x.in + d }); x.out = x.in + d; } else toast("وقّف الخط الأبيض في وسط الصوت"); })), del());
   $("tools").replaceChildren(...b.filter(Boolean)); options(f);
 }
@@ -277,8 +281,6 @@ function options(f) {
   const range = (a, z, s, v, show, set) => { const r = document.createElement("input"), out = document.createElement("output"); Object.assign(r, { type: "range", min: a, max: z, step: s, value: v }); out.textContent = show(v); r.onpointerdown = () => mark(); r.oninput = () => { set(+r.value); out.textContent = show(+r.value); lanes(); paint(); }; r.onchange = save; o.append(r, out); };
   if (panel === "ratio") o.append(...Object.keys(RATIOS).map(k => { const b = document.createElement("button"); b.textContent = k; b.dir = "ltr"; b.className = P.ratio === k ? "on" : ""; b.onclick = () => edit(() => { P.ratio = k; }); return b; }));
   const list = (m, f) => o.append(...Object.entries(m).map(([k, n]) => { const b = document.createElement("button"); b.textContent = n; b.onclick = () => { if (!busy && need()) f(k); }; return b; }));
-  if (!x && panel === "music") list(Object.fromEntries(Object.entries(MUSIC).map(([k, v]) => [k, v[0]])), async k => { toast("نعملو الموسيقى..."); await putMusic(k, true); toast("الموسيقى تنقص وحدها كي يحكي واحد"); });
-  if (!x && panel === "sfx") list(SFX, async k => { mark(); await putSfx(k, T); changed(); });
   if (!x && panel === "emo") list(Object.fromEntries(EMO.map(e => [e, e])), e => edit(() => { const q = { id: uid(), e, at: Math.min(T, Math.max(0, total() - 1)), d: 2, x: .5, y: .3, s: .22, anim: "bounce" }; P.over.push(q); sel = q.id; panel = null; }));
   if (!x && panel === "tpl") list(Object.fromEntries(Object.entries(TEMPLATES).map(([k, v]) => [k, v.n])), template);
   if (!x) return;
@@ -321,7 +323,8 @@ async function template(k) {
     await apply(ops); toast(`قالب «${t.n}» تركّب`); } catch (e) { toast("ما كمّلش: " + (e.message || e)); } finally { busy = false; $("cursor").classList.add("hide"); changed(); }
 }
 let sure = 0;
-async function fresh() { if (Date.now() - sure > 4000) { sure = Date.now(); return toast("هذا يفسّخ المشروع هذا. عاود اضغط باش تأكّد."); } sure = 0; stop(); const jobs = P.jobs; jobs.forEach(j => S.cancel(j.id)); P = blank(); undoS.length = redoS.length = 0; for (const m of media.values()) URL.revokeObjectURL(m.url); media.clear(); gains.clear(); bufs.clear(); await tx("media", "readwrite", s => s.clear()); sel = null; T = 0; changed(); }
+async function fresh() { if (Date.now() - sure > 4000) { sure = Date.now(); return toast("هذا يفسّخ المشروع هذا. عاود اضغط باش تأكّد."); } sure = 0; await wipe(); }
+async function wipe() { stop(); const jobs = P.jobs; jobs.forEach(j => S.cancel(j.id)); P = blank(); undoS.length = redoS.length = 0; for (const m of media.values()) URL.revokeObjectURL(m.url); media.clear(); gains.clear(); bufs.clear(); await tx("media", "readwrite", s => s.clear()); sel = null; T = 0; changed(); }
 
 // ------------------------------------------------------------------ the sound of the whole timeline
 async function mix(rate, ch, { music = true, bg = true, own = true, from = 0, p = P, to = total(p) } = {}) {
@@ -381,7 +384,7 @@ function done(v) {
   openAi(); const url = URL.createObjectURL(v); log("المونتاج", `الفيديو حاضر، ${(v.size / 1e6).toFixed(1)} MB. محفوظ زادة في «خدماتي».`);
   const b = (n, f) => { const x = document.createElement("button"); x.className = "cta"; x.textContent = n; x.onclick = () => f(x); $("aiLog").append(x); x.scrollIntoView(); };
   if (S.hasId() && v.size < 50e6) b("ابعثو لتلغرام", async x => { x.disabled = true; try { await S.sendTg(v, "✅ المونتاج متاعك · تصويرة تحيا"); toast("يوصلك في الشات بعد شوية"); } catch (e) { x.disabled = false; toast(e.message); } });
-  b("نزّلو في التلفون", async () => { const f = new File([v], "montage.mp4", { type: "video/mp4" }); if (navigator.canShare?.({ files: [f] }) && /Android|iPhone/.test(navigator.userAgent)) { try { await navigator.share({ files: [f] }); return; } catch (e) { if (e.name === "AbortError") return; } } const a = document.createElement("a"); a.href = url; a.download = "montage.mp4"; document.body.append(a); a.click(); a.remove(); });
+  b("نزّلو في التلفون", () => saveFile(v, "montage.mp4")); const by = new Set((P.credits || []).filter(c => [...P.clips, ...P.over].some(x => x.m === c.m)).map(c => c.t)); if (by.size) log("", "فيه حاجات من مكتبات مجانية تطلب ذكر صاحبها. حطّ هذا في الوصف: " + [...by].join(" · "));
 }
 async function shot(t, w = 320) {               // one small picture of the timeline, from the film strips (fast)
   const c = document.createElement("canvas"), r = RATIOS[P.ratio]; c.width = w; c.height = Math.round(w * r[1] / r[0]); draw(c.getContext("2d"), c.width, c.height, t, (cl, s) => { const m = media.get(cl.m), n = m.thumbs.length; return n ? m.thumbs[clamp(Math.floor(s / (m.dur || 1) * n), 0, n - 1)] : null; }); return new Promise(k => c.toBlob(k, "image/jpeg", 0.72));
@@ -439,47 +442,137 @@ async function swap(j, blob) {
 }
 
 // ------------------------------------------------------------------ the agents: they move, and each edit is done in view
-const WHO = { cut: "المخرج", move: "المخرج", length: "المخرج", ratio: "المخرج", zoom: "المصوّر", trans: "المصوّر", look: "الألوان", speed: "المخرج", volume: "الصوت", text: "الكاتب", tool: "المخرج", music: "الصوت", sfx: "الصوت", beat: "الصوت", sticker: "الكاتب" };
-const CHIPS = ["منتجو فيديو محترف", "نحّي السكوت", "اكتب الكلام على الفيديو", "خلّيه سريع ومشوّق", "ألوان سينما", "زيد موسيقى ومؤثرات", "زيد ملصقات تضحّك"];
-function openAi() { $("ai").classList.remove("hide"); if (!$("aiChips").children.length) $("aiChips").append(...CHIPS.map(t => { const b = document.createElement("button"); b.textContent = t; b.onclick = () => ask(t); return b; })); if (!$("aiLog").children.length) log("", "قلّهم شنوّة تحب، وهوما يخدمو قدّامك. تنجم ترجّع أي حاجة. تصاور صغار من الفيديو والصوت يمشيو لـ Gemini."); }
-const closeAi = () => $("ai").classList.add("hide");
-function log(who, t, me) { const p = document.createElement("p"); if (me) p.className = "me"; if (who) { const b = document.createElement("b"); b.textContent = who + ": "; p.append(b); } p.append(t); $("aiLog").append(p); while ($("aiLog").children.length > 60) $("aiLog").firstChild.remove(); p.scrollIntoView(); }
+const WHO = { cut: "المخرج", move: "المخرج", length: "المخرج", ratio: "المخرج", zoom: "المصوّر", trans: "المصوّر", look: "الألوان", speed: "المخرج", volume: "الصوت", text: "الكاتب", tool: "المخرج", music: "الصوت", sfx: "الصوت", beat: "الصوت", sticker: "الكاتب", fx: "المؤثرات", find: "المكتبة", remove: "المخرج", skill: "المهارات" };
+const CHIPS = ["زيد اهتزاز", "نحّي السكوت", "زيد موسيقى حماسية", "زيد مطر وصوت رعد", "اكتب الكلام على الفيديو", "منتجو فيديو محترف", "ألوان سينما"];
+const ag = popup({ host: $("stage"), title: "الـ agent متاع المونتاج", hint: "مثلاً: زيد مطر", hello: "قلّي شنوّة نزيد ولا نبدّل، نعملو توّا. مثلاً: «زيد اهتزاز»، «زيد صوت تصفيق»، «زيد تصويرة بحر».", chips: CHIPS, onSay: (t, v) => ask(t, v), onOpen: () => { if (P.clips.length && !busy) hear().catch(() => {}); } });
+const openAi = () => ag.open(), closeAi = () => ag.close(), log = (who, t, me) => ag.log(who, t, me);
 const wait = ms => new Promise(r => setTimeout(r, ms));
-async function point(el, text) { const c = $("cursor"), r = el.getBoundingClientRect(); c.classList.remove("hide"); c.lastElementChild.textContent = text; c.style.transform = `translate(${clamp(r.left + r.width / 2, 20, innerWidth - 150)}px,${clamp(r.top + r.height / 2, 60, innerHeight - 70)}px)`; await wait(520); }
-async function ask(text) {
-  text = text.trim(); if (!text || busy || !need()) return; stop(); log("", text, true); busy = true; $("aiSay").value = "";
+async function point(el, text, ms = 520) { const c = $("cursor"), r = el.getBoundingClientRect(); c.classList.remove("hide"); c.lastElementChild.textContent = text; c.style.transform = `translate(${clamp(r.left + r.width / 2, 20, innerWidth - 150)}px,${clamp(r.top + r.height / 2, 60, innerHeight - 70)}px)`; await wait(ms); }
+let asking = false; const next = [];      // asked while it works: done right after
+let known = [], later = "", quietAt = null;      // the skills' names; what to do once there is a video; the silences already measured
+Lib.skills().then(l => { known = l; }).catch(() => {});
+const sig = () => JSON.stringify([P.clips.map(c => [c.m, c.in, c.out, c.speed, c.vol]), P.audio.map(a => [a.m, a.at, a.in, a.out, a.vol])]);
+async function hear() { const k = sig(); if (quietAt?.k !== k) { const b = await mix(16000, 1, { bg: false, to: Math.min(total(), 90) }); let top = 0; for (const v of b.getChannelData(0)) top = Math.max(top, Math.abs(v)); quietAt = { k, sil: await silences(b), snd: top > 0.005 ? encodeWav(b.getChannelData(0), 16000) : null }; } return quietAt; }
+// one order: understood here at once when it is plain; else the quick agents; and the full look and listen only when it is needed
+async function ask(text, voice, again = false) {
+  text = (text || "").trim(); if (!text && !voice) return; if (busy) { if (!asking) return toast("نكمّل اللي في يدّي ومبعد"); ag.log("", "نكمّل هذي ومبعد نعملها."); next.push([text, voice]); return; } stop(); openAi(); const mine = again ? {} : log("", text || "🎙️ ...", true); let tools = [], act = "", r = text && Lib.direct(text, known.map(s => [s.n, { op: "skill", id: s.id }]));
+  if (r?.run === "library") { closeAi(); return shelf("sound"); }
+  if (!P.clips.length && (r || !S.hasId())) { later = text; ag.log("", "حطّ فيديو ولا تصويرة قبل، ومبعد نعملها وحدي."); ag.buttons([["اختار فيديو ولا تصاور", () => $("fMain").click()]]); return; }
+  busy = asking = true;
   try {
-    let r, d = total(), sil = [];
-    try {
-      log("المخرج", "نتفرّجو ونسمعو..."); const b = await mix(16000, 1, { bg: false, to: Math.min(d, 90) }); sil = await silences(b); let top = 0; for (const v of b.getChannelData(0)) top = Math.max(top, Math.abs(v));
-      const n = clamp(Math.ceil(d / 1.5), 2, 16), ts = [...Array(n)].map((_, i) => +((i + .5) * d / n).toFixed(2)), pics = []; for (const t of ts) pics.push(await shot(t));
-      if (!(await S.ensureId())) throw new Error("السرفار ما جاوبش"); r = await S.plan(text, describe(sil), pics, ts, top > 0.005 ? encodeWav(b.getChannelData(0), 16000) : null);
-    } catch (e) { log("المخرج", `${e.message || e}. نخدمو بالقيّاس متاع التلفون برك.`); r = byHand(text, sil); }
-    if (r.ops.length) await apply(r.ops); log("المخرج", r.say || (r.ops.length ? "كملنا." : "ما فهمتش شنوّة نبدّل. قلّي بكلام آخر."));
-  } catch (e) { log("المخرج", "ما كمّلش: " + (e.message || e)); } finally { busy = false; $("cursor").classList.add("hide"); changed(); openAi(); }
+    if (r) { ag.keep(text); if (r.run) act = r.run; r.ops = (r.ops || []).map(o => ({ ...o, here: true })); }
+    else {
+      ag.wait(true); let { sil, snd } = P.clips.length ? await Promise.race([hear(), wait(1500).then(() => ({ sil: null }))]) : { sil: [] };
+      try {
+        if (!(await S.ensureId())) throw new Error("السرفار ما جاوبش");
+        try { r = await S.agent("studio", text, describe(sil), ag.talk, voice); } catch (e) { if (e.status !== 404 || !text || !P.clips.length) throw e; r = { look: "whole", ops: [] }; }   // an older server has only the full look
+        if (r.heard) { mine.textContent = text = r.heard; } ag.keep(text); act = r.act || "";
+        if (!P.clips.length) { ag.wait(false); later = text; ag.keep(r.say, true); log("", r.say || "حطّ فيديو ولا تصويرة قبل."); ag.buttons([["اختار فيديو ولا تصاور", () => $("fMain").click()]]); return; }
+        if (r.look) { ({ sil, snd } = await hear()); if (r.say) log("", r.say); r = { ...await watching2(text, r.look, sil, snd), by: r.by }; }
+      } catch (e) { if (!text || !P.clips.length) throw e; r = Lib.direct(text, known.map(s => [s.n, { op: "skill", id: s.id }]), true) || byHand(text, sil || (await hear()).sil); r.ops ||= []; if (!r.ops.length) throw e; r.ops = r.ops.map(o => ({ ...o, here: true })); r.say = `${e.message || e}. عملت اللي نجّمت بالتلفون برك.`; }
+      ag.wait(false);
+    }
+    let did = "", one = null, told = false; if (r.ops.length) { const res = await apply(r.ops); tools = res.tools; did = res.did; one = res.one; told = res.told; }
+    openAi(); const say = r.say || did || (act ? "" : "ما فهمتش شنوّة نبدّل. قلّي بكلام آخر."); if (say) { log("", say); ag.keep(say, true); } if (told && say !== did) { log("", did); ag.keep(did, true); } if (one) another(one); if (r.by && r.sec) ag.log("", `${r.by} · ${r.sec} ث`).className = "by";
+  } catch (e) { ag.wait(false); openAi(); log("", "ما كمّلش: " + (e.message || e)); } finally { busy = asking = false; ag.wait(false); ag.mini(false); $("cursor").classList.add("hide"); changed(); }
+  if (act) await run(act);
+  for (const o of tools) { const c = P.clips.find(x => x.id === o.clip); if (c) { closeAi(); await tool(o.tool, c, false, o.move || ""); } }
+  if (next.length) ask(...next.shift());
+      // the slow services start by themselves too; «بطّل» stops them, «رجّع» takes them back
+}
+// what the library brought isn't the right one: takes it back and brings the next
+let oneRow = null;
+function another(o) {
+  oneRow?.remove(); oneRow = ag.buttons([["وحدة أخرى", async (b, row) => {
+    if (busy) return; row.remove(); stop(); busy = true; let r; try { const f = find(o.id); if (f) P[f.k].splice(f.i, 1); r = await apply([{ ...o, id: undefined, here: false }]); log("", r.did); } catch (e) { log("", e.message || String(e)); } finally { busy = false; ag.wait(false); ag.mini(false); $("cursor").classList.add("hide"); changed(); }
+    if (r?.one) another(r.one);
+  }, true]]);
+}
+async function run(k) {
+  if (k === "undo") { if (!undoS.length) return log("", "ما ثمّا شي نرجّعوه."); step(undoS, redoS); log("", "رجّعتها كيف ما كانت."); }
+  if (k === "play") { closeAi(); T = 0; start(); } if (k === "export") { closeAi(); await exportAll(); } if (k === "quiet") { closeAi(); await dropSilence(); }
+  if (k === "split") { edit(() => splitAt(T) || toast("وقّف الخط الأبيض في وسط المقطع")); log("", "قصّيت هوني."); }
+}
+// the full look and listen. ⚡ «both»: one agent listens while another looks, so it takes half the time
+async function watching2(text, how, sil, snd) {
+  ag.log("المخرج", how === "ears" ? "نسمعو..." : how === "eyes" ? "نتفرّجو..." : "نتفرّجو ونسمعو..."); ag.wait(true);
+  const d = total(), n = clamp(Math.ceil(d / 1.5), 2, 16), ts = [...Array(n)].map((_, i) => +((i + .5) * d / n).toFixed(2)), pics = []; if (how !== "ears" || !snd) for (const t of ts) pics.push(await shot(t)); const p = describe(sil);
+  const whole = async () => { if (!pics.length) for (const t of ts) pics.push(await shot(t)); return S.plan(text, p, pics, ts, snd); };
+  if (how === "whole" || (how !== "eyes" && !snd)) return whole();
+  const got = await Promise.allSettled([how !== "eyes" && S.plan(text, p, [], [], snd, { who: "ears" }), how !== "ears" && S.plan(text, p, pics, ts, null, { who: "eyes" })]), ok = got.map(g => g.value).filter(Boolean);
+  if (!ok.length || !ok.some(g => g.ops.length)) return whole(); return { say: ok.map(g => g.say).filter(Boolean).join(" "), ops: ok.flatMap(g => g.ops) };
 }
 const r2 = v => Math.round(v * 100) / 100;
-function describe(sil) { const st = starts(); return { dur: r2(total()), ratio: P.ratio, clips: P.clips.map((c, i) => ({ id: c.id, type: media.get(c.m).kind, start: r2(st[i]), len: r2(len(c)), look: c.look, zoom: c.zoom, trans: c.trans, speed: c.speed, vol: c.vol })), audio: P.audio.map(a => ({ id: a.id, name: media.get(a.m)?.name || "", start: r2(a.at), len: r2(a.out - a.in), vol: a.vol, music: !!a.music })), stickers: P.over.filter(x => x.e).map(x => ({ t: r2(x.at), e: x.e })), texts: P.texts.map(x => ({ t: r2(x.at), d: r2(x.d), text: x.text })), silences: sil.map(s => s.map(r2)) }; }
+function describe(sil) { const st = starts(); return { cursor: r2(T), skills: known.map(s => ({ id: s.id, name: s.n })), effects: P.over.filter(x => x.fx).map(x => ({ t: r2(x.at), d: r2(x.d), kind: x.fx })), dur: r2(total()), ratio: P.ratio, clips: P.clips.map((c, i) => ({ id: c.id, type: media.get(c.m).kind, start: r2(st[i]), len: r2(len(c)), look: c.look, zoom: c.zoom, trans: c.trans, speed: c.speed, vol: c.vol })), audio: P.audio.map(a => ({ id: a.id, name: media.get(a.m)?.name || "", start: r2(a.at), len: r2(a.out - a.in), vol: a.vol, music: !!a.music })), stickers: P.over.filter(x => x.e).map(x => ({ t: r2(x.at), e: x.e })), texts: P.texts.map(x => ({ t: r2(x.at), d: r2(x.d), text: x.text })), silences: sil && sil.map(s => s.map(r2)) }; }
 function byHand(text, sil) {                    // no Gemini: what the phone can decide from measures alone
   const pro = /محترف|سريع|مشوق|مشوّق|منتج/.test(text), ops = []; if (pro || /سكوت|سكات/.test(text)) sil.forEach(([a, b]) => total() - (b - a) > 0.5 && ops.push({ op: "cut", a, b, why: "سكوت" }));
   if (pro) P.clips.forEach((c, i) => ops.push({ op: "zoom", clip: c.id, kind: i % 2 ? "out" : "in", why: "حركة خفيفة" })); if (pro || /ألوان|سينما|لون/.test(text)) ops.push({ op: "look", clip: "all", look: "cinema", why: "لون واحد" }); if (/موسيقى|موزيك|مزيك/.test(text)) ops.push({ op: "music", kind: "calm", why: "موسيقى هادية" }); return { say: ops.length ? "عملنا اللي نجّمنا بلا Gemini." : "", ops };
 }
-async function apply(ops) {
-  mark(); sel = null; panel = null; const rank = { ratio: 0, look: 1, zoom: 1, trans: 1, volume: 1, text: 2, cut: 3, length: 4, speed: 4, move: 5, music: 6, beat: 7, tool: 8, sticker: 2, sfx: 2 };   // times are those of before the edits: cuts go last, from the end
-  ops = [...ops].sort((a, b) => rank[a.op] - rank[b.op] || (a.op === "cut" ? b.a - a.a : (a.t || 0) - (b.t || 0))); const pace = clamp(9000 / ops.length, 160, 650), ask = [];
-  let low = Infinity; closeAi();
-  for (const o of ops) {
-    const c = o.clip && P.clips.find(x => x.id === o.clip), who = WHO[o.op]; if (o.clip && o.clip !== "all" && !c) continue; let t = null, el = cv;
-    if (o.op === "tool") { ask.push(o); continue; }
-    if (o.op === "cut") t = o.a; if ("t" in o) t = o.t; if (c) t = starts()[P.clips.indexOf(c)] + 0.05; if (t != null) { seek(t); follow(); await wait(60); }
-    if (c) el = $("trMain").querySelector(`[data-id="${c.id}"]`) || cv; if (o.op === "volume") el = document.querySelector(`.ck[data-id="${o.id}"]`) || $("trAud"); if (o.op === "text") el = $("trText"); if (o.op === "sticker") el = $("trOver"); if (/music|sfx|beat/.test(o.op)) el = $("trAud"); if (o.op === "cut") el = $("head"); if (o.op === "ratio") el = $("ratio");
-    if (el.classList?.contains("ck")) { const r = el.getBoundingClientRect(), k = { getBoundingClientRect: () => ({ left: Math.max(r.left, innerWidth / 2 - 10), width: 20, top: r.top, height: r.height }) }; await point(k, `${who}: ${o.why || ""}`); el.classList.add("flash"); } else await point(el, `${who}: ${o.why || ""}`);
-    if (o.op === "cut") { const b = Math.min(o.b, low); if (b - o.a > 0.05 && total() - (b - o.a) > 0.3) { cutRange(o.a, b); low = o.a; } }
-    if (o.op === "text") P.texts.push({ id: uid(), text: o.text, at: o.t, d: o.d, pos: o.pos, style: o.style, anim: o.anim || "pop" }); if (o.op === "music") await putMusic(o.kind); if (o.op === "sfx") await putSfx(o.kind, o.t); if (o.op === "beat") onBeat(); if (o.op === "sticker") P.over.push({ id: uid(), e: o.e, at: o.t, d: o.d, x: o.x, y: o.y, s: .2, anim: o.anim }); if (o.op === "zoom") c.zoom = o.kind; if (o.op === "trans") c.trans = o.kind; if (o.op === "ratio") P.ratio = o.r;
-    if (o.op === "look") (c ? [c] : P.clips).forEach(x => { x.look = o.look; }); if (o.op === "speed") c.speed = o.x; if (o.op === "length") c.out = c.in + o.d; if (o.op === "volume") { const f = find(o.id); if (f) f.x.vol = o.v; } if (o.op === "move") { P.clips.splice(P.clips.indexOf(c), 1); P.clips.splice(o.to, 0, c); }
-    log(who, o.why || o.op); const [w, h] = RATIOS[P.ratio]; if (cv.width !== w / 2 || cv.height !== h / 2) { cv.width = w / 2; cv.height = h / 2; } lanes(); seek(T); await wait(pace);
+// a ready recipe (library/skills.json) -> edits
+async function recipe(k) {
+  const all = known.length ? known : await Lib.skills(), s = all.find(x => x.id === k); if (!s) return []; if (!s.steps) { const { sil, snd } = await hear(); return (await watching2(s.ask, "whole", sil, snd)).ops; }
+  const out = [], d = total(), cuts = starts().slice(1), place = (st, dd) => st.at === "cuts" ? cuts : st.at === "end" ? [Math.max(0, d - dd)] : [0];
+  for (const st of s.steps) {
+    if (st.op === "quiet") { for (const [a, b] of (await hear()).sil) if (P.clips.some((c, i) => media.get(c.m).kind === "video" && starts()[i] < b && starts()[i] + len(c) > a) && d - (b - a) > 1) out.push({ op: "cut", a, b, why: "سكوت" }); }
+    else if (st.op === "look") out.push({ ...st, clip: "all", why: LOOKS[st.look][0] });
+    else if (st.op === "zoom") P.clips.forEach((c, i) => out.push({ op: "zoom", clip: c.id, kind: st.kinds[i % st.kinds.length], why: "حركة كاميرا" }));
+    else if (st.op === "trans") P.clips.forEach((c, i) => i && out.push({ op: "trans", clip: c.id, kind: st.kinds[i % st.kinds.length], why: "دخلة" }));
+    else if (st.op === "music") out.push({ ...st, why: MUSIC[st.kind][0] }); else if (st.op === "beat") out.push({ ...st, why: "على الإيقاع" });
+    else for (const t of place(st, st.d || 3)) out.push({ ...st, t, d: st.at === "all" ? d : Math.min(st.d || FX[st.kind]?.d || 3, d - t), why: st.op === "fx" ? FX[st.kind].n : st.op === "sfx" ? SFX[st.kind] : "" });
   }
-  for (const o of ask) { const c = P.clips.find(x => x.id === o.clip); if (!c) continue; const b = document.createElement("button"); b.className = "cta"; b.textContent = `${TOOL[o.tool]}: ${o.why || "ابدا"}`; b.onclick = () => { b.remove(); closeAi(); tool(o.tool, c); }; $("aiLog").append(b); }
+  return out;
+}
+const used = {};                                  // what was already found for these words: asking again brings another one
+async function putFound(o) {                      // «زيد صوت ... / تصويرة ...»: looked for in the free libraries, then on the timeline
+  const k = o.what + o.q, seen = used[k] ??= [];
+  if (o.what === "sound" || o.what === "music") {
+    const s = await Lib.pick(o.q, o.what === "music", seen); if (!s) throw new Error(`ما لقيتش صوت «${o.said || o.q}» في المكتبة`); seen.push(s.path); const m = await addMedia(await Lib.grab(s), s.name);
+    if (o.what === "music") { P.audio = P.audio.filter(a => !a.music); P.audio.push({ id: o.id = uid(), m: m.id, at: 0, in: 0, out: Math.min(m.dur, total()), vol: .55, music: true }); return `زدت موسيقى «${s.name}».`; }
+    P.audio.push({ id: o.id = uid(), m: m.id, at: Math.min(o.t, Math.max(0, total() - .3)), in: 0, out: m.dur, vol: .8, fx: true }); return `زدت صوت «${s.name}».`;
+  }
+  const { look: search } = await import("./finder.js"); let got; try { got = await search(o.what, o.q, seen); } catch { got = await S.find(o.what, o.q, seen); } if (!got) throw new Error(`ما لقيتش ${o.what === "video" ? "فيديو" : "تصويرة"} مجانية متاع «${o.q}»`);
+  const { blob, about } = got; if (about.id) seen.push(about.id); const m = await addMedia(blob, about.title || o.q);
+  if (o.as === "clip" || m.kind === "video") { const st = starts(), i = st.findIndex((x, n) => o.t < x + len(P.clips[n]) / 2), c = clipOf(m); c.out = Math.min(m.kind === "image" ? clamp(o.d, 1, 10) : m.dur, clamp(o.d, 2, 12)); if (m.kind === "video") c.vol = 0; o.id = c.id; P.clips.splice(i < 0 ? P.clips.length : i, 0, c); }
+  else P.over.push({ id: o.id = uid(), m: m.id, at: Math.min(o.t, Math.max(0, total() - .5)), d: clamp(o.d, 1, 10), x: .5, y: .35, s: .6 });
+  if (about.license && !/^(cc0|pdm|public|pd)/i.test(about.license)) (P.credits ??= []).push({ m: m.id, t: `${about.title || o.q} — ${about.by || "?"} (${about.license.replace(/^BY/, "CC BY")})` });
+  return `زدت ${o.what === "video" ? "فيديو" : "تصويرة"} «${about.title || o.q}».`;
+}
+async function apply(ops) {
+  mark(); sel = null; panel = null; const tools = [], notes = []; let bad = ""; const was = ag.isOpen;
+  ops = ops.map(o => !o.here ? o : o.op === "fx" ? (d => ({ ...o, t: d ? (T >= total() - .1 ? Math.max(0, total() - d) : T) : 0, d: o.all || !d ? total() : Math.min(d, total()), ...(o.all && { t: 0 }) }))(FX[o.kind].d) : /sfx|find/.test(o.op) && o.t == null ? { ...o, t: T >= total() - .1 ? 0 : T, d: 3 } : o);   // said on the phone: where the white line is
+  for (const o of ops.filter(o => o.op === "skill")) { const l = await recipe(o.id); ops = ops.filter(x => x !== o).concat(l); if (l.length) notes.push(`طبّقت «${known.find(s => s.id === o.id)?.n || ""}».`); }
+  const rank = { ratio: 0, remove: 0, learn: 0, look: 1, zoom: 1, trans: 1, volume: 1, text: 2, sticker: 2, sfx: 2, fx: 2, find: 2, cut: 3, length: 4, speed: 4, move: 5, music: 6, beat: 7, tool: 8 };   // times are those of before the edits: cuts go last, from the end
+  const late = o => o.op === "find" && (o.as === "clip" || o.what === "video") ? 4 : rank[o.op] ?? 2;
+  ops = [...ops].sort((a, b) => late(a) - late(b) || (a.op === "cut" ? b.a - a.a : late(a) === 4 && a.op === "find" ? b.t - a.t : (a.t || 0) - (b.t || 0))); const few = ops.length <= 3, pace = few ? 30 : clamp(1500 / ops.length, 30, 200), show = clamp(3500 / ops.length, 120, 450);   // all in view, and never long
+  let low = Infinity, first = null; if (!few || !ag.isOpen) { ag.open(); ag.mini(true); }
+  for (const o of ops) {
+    const c = o.clip && P.clips.find(x => x.id === o.clip), who = WHO[o.op] || "المخرج"; if (o.clip && o.clip !== "all" && !c) continue; let t = null, el = cv, why = o.why || "";
+    if (o.op === "tool") { tools.push(o); continue; } if (o.op === "learn") { if (Lib.learn(o.name, o.ask)) { known = await Lib.skills(); notes.push(`تعلّمتها. كل مرّة تقول «${o.name}» نعملها.`); } continue; }
+    if (o.op === "fx") why ||= FX[o.kind]?.n || ""; why ||= { find: "نلوّجو في المكتبة", music: MUSIC[o.kind]?.[0], sfx: SFX[o.kind], look: LOOKS[o.look]?.[0], zoom: ZOOMS[o.kind], trans: TRANS[o.kind], text: o.text, cut: "قصّينا", sticker: o.e, speed: `سرعة ${o.x}`, volume: "الصوت", ratio: o.r, length: "الطول", move: "ترتيب", beat: "على الإيقاع" }[o.op] || "";
+    if (o.op === "cut") t = o.a; if ("t" in o) t = o.t; if (c) t = starts()[P.clips.indexOf(c)] + 0.05; if (t != null) { seek(t); follow(); first ??= t; await wait(30); }
+    if (c) el = $("trMain").querySelector(`[data-id="${c.id}"]`) || cv; if (o.op === "volume") el = document.querySelector(`.ck[data-id="${o.id}"]`) || $("trAud"); if (o.op === "text") el = $("trText"); if (/^(sticker|fx)$/.test(o.op)) el = $("trOver"); if (/music|sfx|beat|find/.test(o.op)) el = $("trAud"); if (o.op === "cut") el = $("head"); if (o.op === "ratio") el = $("ratio");
+    if (!few) { if (el.classList?.contains("ck")) { const r = el.getBoundingClientRect(), k = { getBoundingClientRect: () => ({ left: Math.max(r.left, innerWidth / 2 - 10), width: 20, top: r.top, height: r.height }) }; await point(k, `${who}: ${why}`, show); el.classList.add("flash"); } else await point(el, `${who}: ${why}`, show); }
+    if (o.op === "cut") { const b = Math.min(o.b, low); if (b - o.a > 0.05 && total() - (b - o.a) > 0.3) { cutRange(o.a, b); low = o.a; } }
+    if (o.op === "text") P.texts.push({ id: uid(), text: o.text, at: o.t, d: o.d, pos: o.pos, style: o.style, anim: o.anim || "pop" }); if (o.op === "music") { ag.wait(true); await putMusic(o.kind); ag.wait(false); } if (o.op === "sfx") await putSfx(o.kind, o.t); if (o.op === "beat") onBeat(); if (o.op === "sticker") P.over.push({ id: uid(), e: o.e, at: o.t, d: o.d, x: o.x, y: o.y, s: .2, anim: o.anim }); if (o.op === "zoom") c.zoom = o.kind; if (o.op === "trans") c.trans = o.kind; if (o.op === "ratio") P.ratio = o.r;
+    if (o.op === "fx" && FX[o.kind]) P.over.push({ id: uid(), fx: o.kind, at: o.t, d: Math.min(o.d, total() - o.t), s: o.s ?? .6 });
+    if (o.op === "find") { ag.wait(true); try { notes.push(await putFound(o)); const i = P.clips.findIndex(x => x.id === o.id); if (i >= 0) first = starts()[i] + .05; } catch (e) { bad = e.message || String(e); } ag.wait(false); }
+    if (o.op === "remove") { const k = o.what, n = () => P.texts.length + P.over.length + P.audio.length, was = n(); if (k === "texts") P.texts = []; if (k === "stickers") P.over = P.over.filter(x => !x.e); if (k === "fx") P.over = P.over.filter(x => !x.fx || (o.kind && x.fx !== o.kind)); if (k === "music") P.audio = P.audio.filter(a => !a.music); if (k === "sfx") P.audio = P.audio.filter(a => !a.fx); if (k === "sounds") P.audio = P.audio.filter(a => a.music || a.fx); notes.push(n() < was ? "نحّيتها." : "ما لقيت شي ننحّيه."); }
+    if (o.op === "look") (c ? [c] : P.clips).forEach(x => { x.look = o.look; }); if (o.op === "speed") c.speed = o.x; if (o.op === "length") c.out = c.in + o.d; if (o.op === "volume") { const f = find(o.id); if (f) f.x.vol = o.v; } if (o.op === "move") { P.clips.splice(P.clips.indexOf(c), 1); P.clips.splice(o.to, 0, c); }
+    if (o.op !== "find" && o.op !== "remove") log(who, why || o.op); const [w, h] = RATIOS[P.ratio]; if (cv.width !== w / 2 || cv.height !== h / 2) { cv.width = w / 2; cv.height = h / 2; } lanes(); seek(T); await wait(pace);
+  }
+  ag.mini(false); if (!was) closeAi(); if (first != null) seek(first);
+  const fx = ops.filter(o => o.op === "fx"), done = [...fx.length && !notes.some(n => n.startsWith("طبّقت")) ? [`زدت ${fx.map(o => `«${FX[o.kind].n}»`).join(" و")}${fx.length === 1 ? (fx[0].d >= total() - .1 ? " على الفيديو الكل" : ` في ${fmt(fx[0].t, 1)}`) : ""}.`] : [], ...notes, bad].filter(Boolean).join(" ");
+  if (few && ops.some(o => /^(fx|sfx|music|find)$/.test(o.op)) && !bad) glance(first ?? 0, fx[0]?.d || 2.500); return { tools, did: done || (ops.length ? "كملنا." : ""), told: notes.length || bad, one: ops.length === 1 && ops[0].op === "find" && ops[0].id ? ops[0] : null };
+}
+// shows what was just added, by itself
+function glance(t, d) { setTimeout(() => { if (busy || playing || !P.clips.length) return; seek(Math.max(0, t - .2)); start(); const at0 = T; const q = setInterval(() => { if (!playing) return clearInterval(q); if (T > at0 + Math.min(d, 4) + .3) { clearInterval(q); stop(); } }, 100); }, 80); }
+// 📚 the library (js/shelf.js), only loaded when it is opened
+async function shelf(tab, q) {
+  const L = await import("./shelf.js"), doit = async ops => { if (busy) return; busy = true; try { const r = await apply(ops); if (r.did) toast(r.did); } catch (e) { toast(e.message || String(e)); } finally { busy = false; ag.wait(false); $("cursor").classList.add("hide"); changed(); } };
+  const was = sel && find(sel)?.x?.fx ? sel : null; stop();
+  L.openShelf({ ready: () => P.clips.length, frame: () => { if (!P.clips.length) return null; const c = document.createElement("canvas"); c.width = 216; c.height = Math.round(216 * cv.height / cv.width); c.getContext("2d").drawImage(cv, 0, 0, c.width, c.height); return c; },
+    fx: k => { const f = was && find(was); if (f) { edit(() => { f.x.fx = k; }); return glance(f.x.at, f.x.d); } doit([{ op: "fx", kind: k, here: true }]); }, music: async k => { toast("نعملو الموسيقى..."); await putMusic(k, true); toast("الموسيقى تنقص وحدها كي يحكي واحد"); }, skill: s => s.ask ? ask(s.ask) : doit([{ op: "skill", id: s.id }]),
+    sound: async (b, name, isMusic) => { const m = await addMedia(b, name); edit(() => { if (isMusic) P.audio = P.audio.filter(a => !a.music); const a = isMusic ? { id: uid(), m: m.id, at: 0, in: 0, out: Math.min(m.dur, total()), vol: .55, music: true } : { id: uid(), m: m.id, at: T >= total() - .1 ? 0 : T, in: 0, out: m.dur, vol: .8, fx: true }; P.audio.push(a); sel = a.id; }); toast("زدناه للفيديو"); } }, tab, q);
 }
 
 // ------------------------------------------------------------------ wiring
@@ -489,17 +582,24 @@ async function fromApp() {
   openAi(); log("", "اختار من خدماتك:"); const box = document.createElement("div"); box.style.cssText = "display:flex;flex-wrap:wrap;gap:8px"; $("aiLog").append(box);
   for (const r of all) { const b = document.createElement("button"), i = document.createElement("img"); i.alt = "خدمة"; i.style.cssText = "height:96px;border-radius:8px;display:block"; if (r.thumb) i.src = URL.createObjectURL(r.thumb); b.append(i); b.onclick = async () => { closeAi(); await pickMain([new File([r.blob], "خدمة", { type: r.mime || r.blob.type })]); }; box.append(b); }
 }
+// 💬 sent here by the agent of the home page: the video it means, and what to do with it
+async function fromHome() {
+  const raw = sessionStorage.getItem("studio_in"); if (!raw) return; sessionStorage.removeItem("studio_in"); const h = JSON.parse(raw), box = await caches.open("taswira-pass"), r = h.file && await box.match("/in"); await box.delete("/in"); if (h.shelf) return shelf(h.shelf);
+  const go = async f => { if (f) await pickMain([f]); if (h.ask) await ask(h.ask); };
+  if (!r) return go(); const b = await r.blob(), f = new File([b], "خدمة", { type: b.type }); if (!P.clips.length) return go(f);
+  openAi(); log("", "عندك مشروع محلول هوني. نبداو واحد جديد ولا نزيدو الفيديو فيه؟"); ag.buttons([["مشروع جديد", async (x, row) => { row.remove(); await wipe(); go(f); }], ["زيدو في هذا", (x, row) => { row.remove(); T = total(); go(f); }, true]]);
+}
 const file = (id, f) => $(id).onchange = async e => { const l = [...e.target.files]; e.target.value = ""; if (l.length) await f(l); };
 file("fMain", pickMain); file("fAud", l => addSound(l[0], l[0].name)); file("fOver", async l => { if (!need()) return; const m = await addMedia(l[0], l[0].name).catch(() => null); if (!m?.img) return toast("التصويرة ما تحلّتش"); edit(() => { const o = { id: uid(), m: m.id, at: Math.min(T, Math.max(0, total() - 1)), d: 3, x: .5, y: .35, s: .45 }; P.over.push(o); sel = o.id; }); toast("حرّكها بصبعك على الفيديو"); });
 $("first").onclick = () => $("fMain").click(); $("fromApp").onclick = fromApp; $("play").onclick = () => playing ? stop() : start(); $("undo").onclick = () => step(undoS, redoS); $("redo").onclick = () => step(redoS, undoS);
-$("ratio").onclick = () => { if (busy) return; sel = null; show("ratio"); lanes(); }; $("export").onclick = exportAll; $("aiX").onclick = closeAi; $("aiForm").onsubmit = e => { e.preventDefault(); $("aiSay").blur(); ask($("aiSay").value); };
+$("ratio").onclick = () => { if (busy) return; sel = null; show("ratio"); lanes(); }; $("export").onclick = exportAll; 
 document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); }); addEventListener("resize", () => { follow(); ruler(); });
 addEventListener("keydown", e => { if (/INPUT|TEXTAREA/.test(e.target.tagName)) return; if (e.code === "Space") { e.preventDefault(); playing ? stop() : start(); } if (e.ctrlKey && e.key === "z") step(undoS, redoS); if (e.key === "Delete" && sel && !busy) { const f = find(sel); if (f) edit(() => { P[f.k].splice(f.i, 1); sel = null; }); } });
 (async () => {
   try { const p = await tx("kv", "readonly", s => s.get("project")), recs = await tx("media", "readonly", s => s.getAll()) || [], used = new Set(p ? [...p.clips, ...p.over, ...p.audio].map(x => x.m) : []);
     for (const r of recs) if (used.has(r.id)) await load(r).catch(() => {}); else tx("media", "readwrite", s => s.delete(r.id));    // what no project uses is let go
-    if (p) { P = { ...blank(), ...p }; for (const k of ["clips", "over", "audio"]) P[k] = P[k].filter(x => x.e || media.has(x.m)); } } catch {}
-  changed(); appDb.persist(); if (P.jobs.length) watch(); document.fonts?.ready.then(paint);
+    if (p) { P = { ...blank(), ...p }; for (const k of ["clips", "over", "audio"]) P[k] = P[k].filter(x => x.e || FX[x.fx] || media.has(x.m)); } } catch {}
+  changed(); appDb.persist(); fromHome().catch(() => {}); if (P.jobs.length) watch(); document.fonts?.ready.then(paint);
   const w = tg(); try { w?.ready(); w?.expand(); w?.disableVerticalSwipes?.(); w?.BackButton?.show(); w?.BackButton?.onClick(() => { location.href = "index.html"; }); } catch {}
   S.ensureId().then(ok => ok && S.check(20000)).catch(() => {});
 })();

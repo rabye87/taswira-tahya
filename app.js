@@ -3,7 +3,7 @@ import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 import { MOVES } from "./js/moves.js";
 
-const VERSION = "4.2";
+const VERSION = "4.3";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
@@ -67,6 +67,7 @@ const GROUPS = {
 };
 const groupOf = m => Object.keys(GROUPS).find(g => GROUPS[g].modes.includes(m)) || "photo";
 let group = "photo";
+let AG = null;                                          // 💬 4.3 the agent's popup (js/helper.js), once it is loaded
 const NEED_NAME = { img: "تصويرة", audio: "صوت", video: "فيديو", avatar: "الـ avatar" };
 // 3.0: one set of line icons (the sprite in index.html) instead of emoji in the app's own chrome
 const ico = (n, c = "") => `<svg class="ico${c ? " " + c : ""}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
@@ -221,6 +222,7 @@ function refresh() {
   const off = !navigator.onLine;
   $("go").disabled = missing.length > 0 || busy.fg;
   $("go").innerHTML = !M.remote ? ico("bolt") + " ابدا على التلفون" : off ? ico("clock") + " سجّلها، تتبعث كي ترجع الكونكسيون" : ico("spark") + " ابدا";
+  AG?.files(mode, missing);
   $("goHint").textContent = missing.length ? "ناقص: " + missing.map(k => k === "video" && M.vid ? M.vid : NEED_NAME[k]).join(" و ") : off && M.remote ? "توّا ما ثماش كونكسيون" : "";
 }
 
@@ -571,6 +573,7 @@ async function srvPollOnce() {
         await db.del("jobs", j.id); delete srvLive[j.id]; updateCount(); haptic("success");
         if (s.send_error && /unreachable/.test(s.send_error)) localStorage.setItem("server_tg", "0");
         if (!s.sent) { autoSave(rec); if (srvTg() && botReady(rec)) sendToBot(rec, { quiet: true }); }
+        AG?.done(M.name, () => openViewer(rec.id));
         toast(`✅ كمل «${M.name}» على سرفارك${s.sent ? " وبعثهولك Rabyebot في Telegram" : rec.remoteUrl ? " ⬇️ يتنزّل لتلفونك" : ""}. تلقاه في 🗂️`, () => openViewer(rec.id));
       } catch (e) { srvLive[j.id] = "⬇️ الفيديو حاضر في سرفارك، نجيبوه بعد شوية"; logErr("get-result", e?.name + " " + (e?.message || "")); }
     }
@@ -668,6 +671,7 @@ const thumbUrls = [];
 async function renderOutbox() {
   const jobs = (await db.all("jobs").catch(() => [])).filter(j => !(j.id === busy.fg && j.status === "running"));
   $("outbox").classList.toggle("hidden", !jobs.length);
+  if (AG) { const j = jobs.find(j => j.status === "server" || j.status === "running"); AG.sub(j ? `${MODES[j.mode].name}: ${(srvLive[j.id] || "يخدم").replace(/[^\p{L}\p{N}\s%.،:()]/gu, "").trim()}` : ""); }
   if (!jobs.length) return;
   $("outboxHint").textContent = navigator.onLine ? "" : "تتبعث وحدها كي ترجع الكونكسيون";
   $("jobs").innerHTML = "";
@@ -1043,10 +1047,9 @@ function teamUI() {                                    // the team is the owner'
   document.querySelector('#groups [data-g="sound"]')?.classList.toggle("hidden", !meNow().owner);
   if (!meNow().owner && mode === "voice") setMode("sync");
   $("openTeam").classList.toggle("hidden", !on);
-  $("chatBar").classList.toggle("hidden", !on); document.body.classList.toggle("has-chat", on);
   if (on && !teamUI.peeked) { teamUI.peeked = true; peekTeam(); }
 }
-// 3.4: what the engine changed on its own since he last looked: a badge on the chat bar, a card in the chat
+// 3.4: what the engine changed on its own since he last looked: a badge on the team's tab, a card in the chat
 const seenAt = () => +(localStorage.getItem("team_seen") || 0);
 function progNew(d) { return (d.progress || []).filter(e => e.t > seenAt()); }
 function renderProg(d, force) {
@@ -1069,23 +1072,29 @@ async function peekTeam() {                             // one quiet look when t
     if (r.ok) renderProg(await r.json(), false);
   } catch {}
 }
-// 3.4: the chat bar makes the work easier: short asks open the right tool at once, everything else goes to the team
-const INTENTS = [                                       // matched on the text without its vowel marks (حسّن = حسن)
-  { re: /^(حسن|4k|تلوين|لون|watermark|واترمارك|فسخ)/i, go: () => { setMode("enh"); toast("✨ حطّ التصويرة ولا الفيديو، واختار كيفاش، واضغط «ابدا»"); } },
-  { re: /^(كتابة|كتابه|اكتب|ترجمة|ترجمه|سوتيتر|موشن|motion|subtitle|caption)/i, go: () => { setMode("cap"); toast("✍️ حطّ الفيديو، اختار الشكل، واضغط «ابدا»"); } },
-  { re: /^(صوتي|بصوتي|voice)/i, go: () => { if (!meNow().owner) return toast("🎙️ «صوتي» لمولى التطبيق برك"); setMode("voice"); toast(meNow().voice ? "🎙️ حطّ أي صوت واضغط «ابدا»" : "🎙️ سجّل مرجع صوتك قبل، مرّة وحدة"); } },
-  { re: /^(avatar|أفاتار|افاتار|الافاتار|الأفاتار)/i, go: () => { setMode("avatar"); toast("🧑 الـ avatar متاعك: ابعث صوت برك وهو يحكي بيه"); } },
-  { re: /^(lip|ليب|فيديو يحكي|ركب الصوت|صوت جديد|فيديو بصوت)/i, go: () => { setMode("sync"); toast("👄 حطّ الفيديو والصوت واضغط «ابدا»"); } },
-  { re: /^(تصويرة تحكي|صورة تحكي|يحكي)$/i, go: () => { setMode("talk"); toast("🗣️ حطّ التصويرة والصوت واضغط «ابدا»"); } },
-  { re: /^(خدماتي|فيديوهاتي|فيديواتي|فيديوات|الفيديوهات)$/i, go: () => openHist() },
-];
 const PROG_RE = /^(شنو+ة?|شنية|اش|آش|وريني|قلي)?\s*(طور|تعلم|عملتو|زدتو|الجديد|جديد|التطور|التقدم)/i;
-const bare = t => t.replace(/[\u064B-\u0652\u0640]/g, "").replace(/[؟?!.،]+$/g, "").trim();
-function chatIntent(text) {
-  const t = bare(text);
-  if (t.length <= 30) for (const it of INTENTS) if (it.re.test(t)) { closeAll().then(it.go); haptic("success"); return true; }
-  if (t.length <= 40 && PROG_RE.test(t)) { openTeamSheet(true); return true; }
-  return false;
+// 💬 4.3 the agent in a popup, for everyone: what the page lends it. It is loaded once the page is up, so opening stays light
+async function agentUI() {
+  const H = await import("./js/helper.js");
+  const dock = $("dock"), lift = () => document.documentElement.style.setProperty("--fab", (dock.classList.contains("hidden") ? 0 : dock.offsetHeight) + 14 + "px"); new ResizeObserver(lift).observe(dock); new MutationObserver(lift).observe(dock, { attributes: true }); lift();
+  const lacks = () => MODES[mode].needs.filter(k => !files[k]).concat(mode === "avatar" && !AV.blob ? ["avatar"] : []), ago = t => Math.round((Date.now() - t) / 60000);
+  AG = H.start({
+    server: async () => { const S = await import("./js/server.js"); if (!(await S.ensureId())) throw new Error("السرفار ما جاوبش توّا"); return S; }, err: e => logErr("agent", e.message || e),
+    opened: v => { document.body.classList.toggle("ag-open", v); const t = tg(); if (!stack.length) v ? t?.BackButton?.show() : t?.BackButton?.hide(); },
+    state: async () => { const me = meNow(), jobs = await db.all("jobs").catch(() => []), res = await db.all("results").catch(() => []), v = files.video;
+      return { owner: !!me.owner, service_on_screen: mode, files: { photo: !!files.img, video: v ? /^image\//.test(v.type || "") ? "a photo" : true : false, audio: !!files.audio, avatar: !!AV.blob, own_voice_saved: !!me.voice }, connection: navigator.onLine, server: srvSync() ? "ready" : "not answering yet", left_today: me.left_today,
+        jobs: jobs.slice(0, 6).map(j => ({ what: MODES[j.mode]?.name, state: j.status, now: String(srvLive[j.id] || j.error || "").slice(0, 140), min_ago: ago(j.created) })), finished: res.slice(0, 6).map(r => ({ what: r.mode === "studio" ? "المونتاج" : MODES[r.mode]?.name, min_ago: ago(r.created) })) }; },
+    make: (m, o) => { if (!MODES[m] || OLD.includes(m) || (m === "voice" && !meNow().owner)) throw new Error("هذي ما عنديش"); if (o.move) setMove(o.move); if (o.secs) setMoveSec(o.secs > 4 ? 6 : 3); if (o.size) setSize(o.size); if (m === "enh" && o.look) setLook(o.look); if (o.style) setCStyle(o.style); if (m === "cap") { setCZoom(o.zoom ? "1" : "0"); if (o.title) $("capTitle").value = o.title; } setMode(m); return lacks(); },
+    need: k => { const b = (n, id, soft) => [n, () => $(id).click(), soft]; if (k !== "audio") return [k === "img" ? b("اختار التصويرة", "img") : k === "avatar" ? b("اختار الـ avatar", "avFile") : b(mode === "enh" ? "اختار التصويرة ولا الفيديو" : "اختار الفيديو", "vid")];
+      return [["سجّل صوتك", x => { $("recBtn").click(); clearInterval(x.t); x.t = setInterval(() => { const on = rec?.state === "recording"; x.textContent = on ? "وقّف التسجيل" : "سجّل صوتك"; if (!x.isConnected) clearInterval(x.t); }, 300); }], b("ملف صوت", "aud", true)]; },
+    go: () => $("go").click(),
+    open: w => { if (w === "studio") { location.href = "studio.html"; return; } AG.close(); if (w === "mine") openHist(); if (w === "settings") openSet(); if (w === "team") $("openTeam").click(); },
+    jobs: async () => (await db.all("jobs")).filter(j => j.status === "server" || j.status === "running").map(j => ({ name: MODES[j.mode]?.name, stop: async () => { if (j.status === "running") return busy.abort?.abort(); (await import("./js/server.js")).cancel(j.srvId); await db.del("jobs", j.id); delete srvLive[j.id]; renderOutbox(); } })),
+    retry: async () => { const j = (await db.all("jobs")).find(j => j.status === "failed" || j.status === "paused"); if (!j) return false; j.status = "queued"; j.error = null; await db.put("jobs", j); busy.fg = j.id; processQueue(); return true; },
+    team: async text => { const fd = new FormData(); fd.append("init_data", idData()); fd.append("text", text); const r = await fetch(botUrl() + "/team/chat", { method: "POST", body: fd }).catch(() => null); if (r?.ok) teamSent = Date.now(); else AG.log("", r?.status === 409 ? "الفريق يتناقش على حاجة أخرى توّا، عاود بعد دقيقة." : "ما وصلتش للفريق، عاود."); return !!r?.ok; },
+    studio: async (use, ask, shelf) => { let b = use === "file" ? files.video || files.img : null; if (use === "last" || (use === "file" && !b)) b = (await db.all("results").catch(() => [])).find(r => r.blob && (r.kind === "video" || r.kind === "image"))?.blob; if (b) await (await caches.open("taswira-pass")).put("/in", new Response(b, { headers: { "content-type": b.type || "video/mp4" } })); sessionStorage.setItem("studio_in", JSON.stringify({ file: !!b, ask, shelf })); location.href = "studio.html"; },
+  });
+  renderOutbox();
 }
 function closeAll() {
   return new Promise(res => {
@@ -1142,15 +1151,6 @@ $("openTeam").onclick = () => {
   if (!vaultOn()) { toast("🏗️ الفريق يخدم كي يكون التطبيق محلول من Rabyebot وسرفارك مركّب"); return; }
   openTeamSheet(false);
 };
-$("cbOpen").onclick = () => { haptic(); openTeamSheet(!$("cbNew").classList.contains("hidden")); };
-async function cbGo() {
-  const text = $("cbSay").value.trim();
-  if (!text) { $("cbOpen").click(); return; }
-  if (chatIntent(text)) { $("cbSay").value = ""; return; }
-  openTeamSheet(false); $("tSay").value = text; $("cbSay").value = ""; $("tSend").click();
-}
-$("cbSend").onclick = () => { haptic(); cbGo(); };
-$("cbSay").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); cbGo(); } });
 $("tChips").querySelectorAll("[data-q]").forEach(b => b.onclick = () => {
   haptic(); const q = b.dataset.q;
   if (q === "prog") { teamProg = true; teamSig = ""; loadTeam(); return; }
@@ -1160,7 +1160,7 @@ $("tChips").querySelectorAll("[data-q]").forEach(b => b.onclick = () => {
 });
 $("tSend").onclick = async () => {
   const text = $("tSay").value.trim(); if (!text) return;
-  if (chatIntent(text)) { $("tSay").value = ""; return; }
+  if (text.length <= 40 && PROG_RE.test(text)) { $("tSay").value = ""; teamProg = true; teamSig = ""; loadTeam(); return; }
   $("tSend").disabled = true; haptic();
   const fd = new FormData(); fd.append("init_data", idData()); fd.append("text", text);
   try {
@@ -1336,7 +1336,7 @@ function initTelegram() {
   t.ready(); t.expand();
   try { t.disableVerticalSwipes?.(); } catch {}
   try { t.setHeaderColor?.("bg_color"); t.setBackgroundColor?.("bg_color"); } catch {}
-  t.BackButton?.onClick(() => closeSheet());
+  t.BackButton?.onClick(() => stack.length ? closeSheet() : AG?.close());
   document.documentElement.classList.add("in-tg");
   // installing only works from a real browser, so offer to open it there
   $("installBar").querySelector("p").textContent = "باش تثبّتو على التلفون ويخدم حتى بلا كونكسيون، حلّو في Chrome واضغط «ثبّت».";
@@ -1381,7 +1381,7 @@ async function start() {
   for (const j of await db.all("jobs").catch(() => [])) if (j.status === "running") { j.status = "paused"; j.error = "⏸️ وقفت كي تسكّر التطبيق. اضغط 🔁 عاود باش تكمّل."; await db.put("jobs", j); }
   import("./js/learn.js").then(L => L.restore()).catch(() => {});
   import("./js/phonegpu.js").then(P => { if (P.crashedLastTime()) { logErr("phonegpu", "stopped while working (phone stuck or app closed); auto-use turned off"); toast("🎮 GPU التلفون وقف المرّة اللي فاتت، طفّيناه. تنجم تشعلو من ⚙️."); } }).catch(() => {});
-  updateCount(); renderOutbox(); setTimeout(srvPoll, 3000);
+  updateCount(); renderOutbox(); setTimeout(srvPoll, 3000); agentUI().catch(e => logErr("agent", e.message));
   connect();
   if (localStorage.getItem("guide_done") !== "1") setTimeout(openGuide, 600);
   // weak connection: try the waiting jobs again every 90 s while the app is open

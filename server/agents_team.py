@@ -52,7 +52,7 @@ def same(a, b):
 FAST = {"pick": None, "last": None}   # 3.7.3: the model + setting that answered quickly last time, and how it went
 
 
-def _gemini(parts, max_tokens=600, fast=False):
+def _gemini(parts, max_tokens=600, fast=False, wait=45):
     """fast: no (or minimal) thinking, so the answer comes in seconds (captions). Newer Gemini models refuse
     thinkingBudget and take thinkingLevel instead, so both are tried; what worked is remembered."""
     import lipsync_agent as AG
@@ -70,7 +70,7 @@ def _gemini(parts, max_tokens=600, fast=False):
         tries = [(m, None) for m in ([AG._gem["model"]] if AG._gem.get("model") else ["gemini-flash-latest", "gemini-2.5-flash"])]
     t0, notes, gone = time.time(), [], set()
     try:
-        with httpx.Client(timeout=45 if fast else 90) as client:
+        with httpx.Client(timeout=wait if fast else 90) as client:
             for model, think in tries:
                 if model in gone:
                     continue

@@ -8,6 +8,7 @@
 <link rel="icon" href="icons/favicon-64.png">
 <link rel="preload" href="fonts/Cairo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="studio.css">
+<link rel="stylesheet" href="chat.css">
 <script src="https://telegram.org/js/telegram-web-app.js" async></script>
 </head>
 <body>
@@ -33,12 +34,6 @@
   </section>
 </main>
 <div id="cursor" class="hide"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 1.800L10 19z"/></svg><span></span></div>
-<section id="ai" class="hide" aria-label="الـ agents">
-  <header><b>الـ agents يمنتجو</b><button class="ib" id="aiX" aria-label="سكّر"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
-  <div id="aiLog"></div>
-  <div id="aiChips"></div>
-  <form id="aiForm"><input id="aiSay" maxlength="400" enterkeyhint="send" autocomplete="off" placeholder="قلّهم شنوّة تحب"><button class="cta">ابعث</button></form>
-</section>
 <div id="toast" role="status"></div>
 <input type="file" id="fMain" accept="video/*,image/*" multiple hidden><input type="file" id="fAud" accept="audio/*,video/*" hidden><input type="file" id="fOver" accept="image/*" hidden>
 <script type="module" src="js/studio.js"></script>

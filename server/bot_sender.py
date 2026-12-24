@@ -58,7 +58,7 @@ except Exception as _e:  # noqa: BLE001
     print("huggingface_hub not loaded:", _e, flush=True)
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 ALLOWED_USERS = {int(x) for x in os.environ.get("ALLOWED_USERS", "").replace(" ", "").split(",") if x.isdigit()}
@@ -77,7 +77,7 @@ MAX_AGE = 24 * 3600                 # a long «أحلى نتيجة» job can fin
 PER_HOUR = 30                       # sends per person per hour
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-app.add_middleware(CORSMiddleware, allow_origins=[ALLOWED_ORIGIN], allow_methods=["POST", "GET", "DELETE"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=[ALLOWED_ORIGIN], allow_methods=["POST", "GET", "DELETE"], allow_headers=["*"], expose_headers=["X-Found"])
 recent = defaultdict(deque)
 
 
@@ -2545,7 +2545,7 @@ async def move_start(request: Request, init_data: str = Form(...), photo: Upload
 
 @app.post("/studio/plan")
 async def studio_plan(request: Request, init_data: str = Form(...), ask: str = Form(...), project: str = Form(...),
-                      times: str = Form("[]"), pics: Optional[list[UploadFile]] = File(None), sound: Optional[UploadFile] = File(None)):
+                      times: str = Form("[]"), who: str = Form(""), pics: Optional[list[UploadFile]] = File(None), sound: Optional[UploadFile] = File(None)):
     """🎬 the studio's agents (studio.py): what is on the timeline -> the edits to make."""
     import studio
     from starlette.concurrency import run_in_threadpool
@@ -2561,12 +2561,73 @@ async def studio_plan(request: Request, init_data: str = Form(...), ask: str = F
     snd = await sound.read(studio.MAX_SOUND + 1) if sound else b""
     if any(len(s) > studio.MAX_PIC or not is_image(s) for s in shots) or len(snd) > studio.MAX_SOUND or (snd and snd[:4] != b"RIFF"):
         raise HTTPException(413, "too big")
-    if not studio.allowed(uid, is_owner(uid)):
+    if not studio.allowed(uid, is_owner(uid), 300, 16 if who else 8):
         raise HTTPException(429, "too many today")
     try:
+        if (who == "ears" and snd) or (who == "eyes" and shots):          # 4.3 half the work each, at the same time
+            import agents_team
+            return await run_in_threadpool(studio.half, lambda parts, n: agents_team._gemini(parts, n, fast=True, wait=40), who, p, ask[:500], shots, ts, snd)
         return await run_in_threadpool(studio.plan, GEMINI_API, GEMINI_KEY, gemini_models, p, ask[:500], shots, ts, snd)
     except RuntimeError as e:
         raise HTTPException(502, "Gemini: " + str(e)[:80])
+
+
+@app.post("/agent")
+async def agent_now(request: Request, init_data: str = Form(...), place: str = Form("home"), text: str = Form(""), state: str = Form("{}"),
+                    hist: str = Form("[]"), voice: Optional[UploadFile] = File(None)):
+    """💬 4.3 the popup agent (helper.py): one line or a few spoken words -> a quick answer and what to do."""
+    import crew
+    import helper
+    import studio
+    from starlette.concurrency import run_in_threadpool
+    uid = check_request(request, init_data)
+    if not GEMINI_KEY:
+        raise HTTPException(503, "the agent needs Gemini")
+    text = text.strip()[:600]
+    try:
+        st = studio.read_project(state, empty=True) if place == "studio" else helper.read_state(state)
+        hs = json.loads(hist[:12_000]) if len(hist) <= 12_000 else []
+    except Exception:  # noqa: BLE001
+        raise HTTPException(422, "bad state")
+    snd = await voice.read(1_200_001) if voice else b""       # 30 s of 16 kHz mono
+    if len(snd) > 1_200_000 or (snd and snd[:4] != b"RIFF"):
+        raise HTTPException(413, "too big")
+    if not text and not snd:
+        raise HTTPException(422, "empty")
+    if not studio.allowed(("chat", uid), is_owner(uid), 500, 40):
+        raise HTTPException(429, "too many today")
+    try:
+        return await run_in_threadpool(helper.answer, lambda parts, n: crew.ask(parts, n, good=helper.good), "studio" if place == "studio" else "home",
+                                       text, st, hs if isinstance(hs, list) else [], snd, is_owner(uid))
+    except RuntimeError:
+        raise HTTPException(502, "Gemini did not answer")
+
+
+@app.post("/studio/find")
+async def studio_find(request: Request, init_data: str = Form(...), what: str = Form(...), q: str = Form(...), skip: str = Form("[]")):
+    """🔎 4.3 a free photo or video for the timeline (finder.py)."""
+    import agents_team
+    import finder
+    import studio
+    from starlette.concurrency import run_in_threadpool
+    uid = check_request(request, init_data)
+    q = re.sub(r"[^A-Za-z0-9 -]", " ", q).strip()[:60]
+    if what not in ("photo", "video") or not q:
+        raise HTTPException(422, "bad search")
+    if not studio.allowed(("find", uid), is_owner(uid), 150, 15):
+        raise HTTPException(429, "too many today")
+    try:
+        sk = [str(x) for x in json.loads(skip)][:50]
+    except Exception:  # noqa: BLE001
+        sk = []
+    gem = (lambda parts, n: agents_team._gemini(parts, n, fast=True, wait=10)) if GEMINI_KEY else None
+    try:
+        got = await run_in_threadpool(finder.find, what, q, sk, gem)
+    except RuntimeError as e:
+        raise HTTPException(502, "library: " + str(e)[:60])
+    if not got:
+        raise HTTPException(410, "nothing found")
+    return Response(got[0], media_type=got[1], headers={"X-Found": finder.header(got[2])})
 
 
 @app.post("/enhance")

@@ -79,3 +79,9 @@ export const fmtSec = s => {
   s = Math.max(0, Math.round(s));
   return s < 60 ? `${s} ث` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} د`;
 };
+
+export async function saveFile(blob, name) {     // into the phone: its own share sheet when it has one, else a download
+  const f = new File([blob], name, { type: blob.type });
+  if (navigator.canShare?.({ files: [f] }) && /Android|iPhone/.test(navigator.userAgent)) { try { await navigator.share({ files: [f] }); return; } catch (e) { if (e.name === "AbortError") return; } }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove();
+}

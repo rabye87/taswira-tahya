@@ -1,0 +1,101 @@
+"""⚡ 4.3 several quick agents on the same question at the same time; the first good answer is used and the others are let go.
+  · Gemini (the light one, no long thinking)
+  · Gemma: Google's open-weights model, free with the same key and with its own daily allowance, so the app still answers
+    when Gemini's is used up
+  · Qwen on this server (open_agent.py, Apache-2.0): only when neither answers, because it is slow on the free CPU
+Nothing here costs money or needs another account."""
+import json
+import re
+import threading
+import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait as wait_for
+
+import httpx
+
+pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="crew")
+S = {"gemma": None, "gemma_t": 0.0, "off": 0.0, "stats": {}}
+lock = threading.Lock()
+
+
+def _note(who, ok, sec):
+    with lock:
+        s = S["stats"].setdefault(who, {"won": 0, "ok": 0, "asked": 0, "sec": None})
+        s["asked"] += 1
+        if ok:
+            s["ok"] += 1
+            s["sec"] = round(sec if s["sec"] is None else s["sec"] * .7 + sec * .3, 2)
+
+
+def gemma_models(api, key) -> list:
+    """The open models this key may use, the quick ones first (mixture of experts, then by size); asked once a day."""
+    if S["gemma"] is not None and time.time() - S["gemma_t"] < 86400:
+        return S["gemma"]
+    names = []
+    try:
+        r = httpx.get(f"{api}?pageSize=200", headers={"x-goog-api-key": key}, timeout=10)
+        names = [m["name"].replace("models/", "") for m in r.json().get("models", []) if "gemma" in m.get("name", "") and "generateContent" in m.get("supportedGenerationMethods", [])]
+    except Exception:  # noqa: BLE001
+        pass
+
+    def rank(n):
+        gen, size = re.search(r"gemma-(\d+)", n), re.search(r"-(\d+)b", n)
+        b = int(size.group(1)) if size else 0
+        return (-(int(gen.group(1)) if gen else 0), b < 12, "a4b" not in n, b)     # the newest, big enough for Tunisian, the light mixture first
+    S["gemma"], S["gemma_t"] = sorted(names, key=rank)[:3], time.time()
+    return S["gemma"]
+
+
+def loads(t: str):
+    t = re.sub(r"<think>.*?</think>|<\|channel>.*?<channel\|>", "", t, flags=re.S)
+    d = json.loads(t[t.find("{"): t.rfind("}") + 1])
+    return d if isinstance(d, dict) else None
+
+
+def _gemma(parts, n, wait):
+    import lipsync_agent as AG
+    if time.time() < S["off"]:
+        return None
+    for m in gemma_models(AG.GEMINI_API, AG.GEMINI_KEY):
+        r = httpx.post(f"{AG.GEMINI_API}/{m}:generateContent", headers={"x-goog-api-key": AG.GEMINI_KEY}, timeout=wait,
+                       json={"contents": [{"role": "user", "parts": parts}], "generationConfig": {"temperature": 0.2, "maxOutputTokens": n}})
+        if r.status_code == 200:
+            return loads("".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought")))
+        if r.status_code == 429:
+            S["off"] = time.time() + 60
+    return None
+
+
+def ask(parts, n=1800, wait=12, good=lambda d: True):
+    """(answer, who, seconds); (None, "", s) when nobody answers. good(d): is it a usable answer?"""
+    import agents_team
+    t0, jobs = time.time(), {}
+
+    def run(who, f):
+        t = time.time()
+        try:
+            d = f()
+            ok = isinstance(d, dict) and bool(good(d))
+        except Exception:  # noqa: BLE001
+            d, ok = None, False
+        _note(who, ok, time.time() - t)
+        return d if ok else None
+    jobs[pool.submit(run, "Gemini", lambda: agents_team._gemini(parts, n, fast=True, wait=wait))] = "Gemini"
+    if all("text" in p for p in parts):                                     # it reads; the sound is for Gemini
+        jobs[pool.submit(run, "Gemma", lambda: _gemma(parts, n, wait))] = "Gemma"
+    left = set(jobs)
+    while left and time.time() - t0 < wait * 2:
+        done, left = wait_for(left, timeout=wait * 2, return_when=FIRST_COMPLETED)
+        for f in done:
+            if f.result() is not None:
+                S["stats"][jobs[f]]["won"] += 1
+                return f.result(), jobs[f], round(time.time() - t0, 1)
+    import open_agent as OA
+    if all("text" in p for p in parts):
+        if OA.ready():
+            d = OA.ask("You answer only JSON.", parts[-1]["text"][-6500:], max_tokens=300)
+            if isinstance(d, dict) and good(d):
+                _note("Qwen", True, time.time() - t0)
+                return d, "Qwen", round(time.time() - t0, 1)
+        else:
+            threading.Thread(target=OA.ensure, daemon=True).start()         # ready for next time
+    return None, "", round(time.time() - t0, 1)

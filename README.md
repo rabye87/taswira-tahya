@@ -11,6 +11,11 @@
 | ⚡ يحكي خفيف | تصويرة + صوت ← الفم والعينين والراس يتحرّكو مع الصوت | **التلفون، بلا إنترنت** |
 | 👄 يحكي فيديو | فيديو + صوت ← lip-sync | سرفارك |
 
+## 💬 الـ agent والمكتبة (4.3)
+- **الـ agent في popup:** زر أصفر في الصفحة الأولى وفي المونتاج. قلّو بالكتابة ولا بصوتك، يجاوب ويعمل الخدمة وحدو: «خلّيها ترقص»، «زيد مطر وصوت رعد»، «زيد تصويرة بحر»، «رجّع».
+- **المكتبة:** 1900+ صوت مجاني (CC0)، 22 مؤثر، موسيقى، ومهارات AI جاهزة. تسمع، تزيد للفيديو، ولا تنزّل في التلفون. وتنجّم تعلّمو مهارة متاعك.
+- **أسرع:** الأوامر الواضحة تتفهم في التلفون بلا AI. الباقي يتسابق عليه Gemini وGemma (مفتوح المصدر)، وواحد يسمع والآخر يتفرّج في نفس الوقت.
+
 تنحّاو في 4.2 على خاطر يلزمهم GPU: «يقلّد الوجه» و«3D».
 
 ## بلا كونكسيون
@@ -42,6 +47,9 @@ Telegram Mini App + installable PWA, no server, no build step (plain static file
 - `js/pipeline.js` + `js/quality.js`: "best result" chain. Input clean-up (face framing, exposure, voice high-pass/trim/level/best-window), on-device draft, several Spaces in turn, on-device scoring of each video (mouth-opening vs voice loudness correlation, face presence, face-shape similarity to the photo, sharpness, landmark jitter, mouth motion), LatentSync lip fix when lips score low, best score wins, other versions kept.
 - `js/lite.js`: on-device talking photo. BlazeFace + FaceMesh (Human) find the face; the mouth/jaw are warped by the voice loudness, plus blinks and slight head motion; recorded with `MediaRecorder`.
 - `js/media.js`, `js/db.js`: image resize, audio → 16 kHz WAV, thumbnails; IndexedDB storage.
+- `js/chat.js` (popup), `js/helper.js` (home page agent), `js/library.js` (orders understood on the phone, sound search), `js/shelf.js` (library screen), `js/effects.js` (22 canvas effects, same drawing for preview and export), `js/finder.js` (free photos/videos from Wikimedia Commons and Openverse, author and licence kept).
+- `library/`: `sounds.json` (index built by `build.py` from [Robj1925/free-sfx-library](https://github.com/Robj1925/free-sfx-library), CC0 / public domain; the sounds themselves are fetched one by one when played) and `skills.json` (ready recipes: steps run on the phone, or a request for the AI).
+- `server/helper.py`, `server/crew.py`, `server/finder.py`: the popup's brain, the race between the quick models, and the media search used when the phone's own search gets no answer.
 - `sw.js`, `manifest.webmanifest`, `icons/`: offline shell and install.
 - `lib/`, `fonts/`: bundled libraries and the Cairo font (see `lib/licenses/`).
 

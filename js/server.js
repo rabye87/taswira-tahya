@@ -107,13 +107,28 @@ export async function startMove(photo, { move = "", video = null, secs = 5, tg =
   return (await r.json()).id;
 }
 // 🎬 4.1 the studio's agents: the timeline (JSON), small pictures and the sound -> the edits to make
-export async function plan(ask, project, pics, times, sound, { signal } = {}) {
-  const fd = new FormData();
+export async function plan(ask, project, pics, times, sound, { signal, who = "" } = {}) {   // who: «ears» or «eyes», half the work each
+  const fd = new FormData(); if (who) fd.append("who", who);
   fd.append("init_data", initData()); fd.append("ask", ask); fd.append("project", JSON.stringify(project)); fd.append("times", JSON.stringify(times));
   pics.forEach((p, i) => fd.append("pics", p, i + ".jpg")); if (sound) fd.append("sound", sound, "sound.wav");
   const r = await fetch(base() + "/studio/plan", { method: "POST", body: fd, signal });
   if (!r.ok) throw Object.assign(new Error({ 404: "سرفارك قديم: ابعث /update لـ Rabyebot", 429: "كمّلت طلبات الـ agents متاع اليوم", 502: "Gemini ما جاوبش توّا، عاود بعد شوية", 503: "الـ agents يلزمهم Gemini في سرفارك" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status });
   return r.json();
+}
+// 💬 4.3 the popup agent: one line or a few spoken words -> { say, heard, do / ops, by, sec }
+export async function agent(place, text, state, hist, voice) {
+  const fd = new FormData(); for (const [k, v] of Object.entries({ init_data: initData(), place, text, state: JSON.stringify(state), hist: JSON.stringify(hist) })) fd.append(k, v); if (voice) fd.append("voice", voice, "voice.wav");
+  const r = await fetch(base() + "/agent", { method: "POST", body: fd, signal: AbortSignal.timeout(30000) });
+  if (!r.ok) throw Object.assign(new Error({ 404: "سرفارك قديم: ابعث /update لـ Rabyebot", 429: "كمّلت كلامك مع الـ agent اليوم", 502: "الـ agents ما جاوبوش توّا", 503: "الـ agent يلزمو Gemini في سرفارك" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status });
+  return r.json();
+}
+// 🔎 4.3 a free photo or video from the open libraries, with its author and licence
+export async function find(what, q, skip = []) {
+  const fd = new FormData(); for (const [k, v] of Object.entries({ init_data: initData(), what, q, skip: JSON.stringify(skip) })) fd.append(k, v);
+  const r = await fetch(base() + "/studio/find", { method: "POST", body: fd, signal: AbortSignal.timeout(120000) });
+  if (!r.ok) throw Object.assign(new Error({ 404: "سرفارك قديم: ابعث /update لـ Rabyebot", 410: "ما لقينا شي بلاش على هذا", 429: "كمّلت التلويج متاع اليوم", 502: "المكتبة ما جاوبتش توّا، عاود" }[r.status] || WHY[r.status] || "HTTP " + r.status), { status: r.status });
+  let about = {}; try { about = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(r.headers.get("X-Found")), c => c.charCodeAt(0)))); } catch {}
+  return { blob: await r.blob(), about };
 }
 export async function sendTg(video, caption) {
   const fd = new FormData(); fd.append("init_data", initData()); fd.append("video", video, "video.mp4"); fd.append("caption", caption);

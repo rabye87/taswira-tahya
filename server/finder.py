@@ -1,0 +1,136 @@
+"""🔎 4.3 «زيد تصويرة متاع ...»: looks for a free photo or video in the open libraries (Openverse, Wikimedia Commons; no key,
+no account), lets the quick agent choose by looking, and gives it to the studio with its author and licence.
+The phone asks the same libraries by itself first (js/finder.js); this is for when they don't answer it: hosting addresses are shared, so
+the libraries often say "too many requests" here. Only licences that allow using and changing it are asked for, and files come only from the libraries' own hosts."""
+import base64
+import html
+import json
+import re
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+import httpx
+
+UA = {"User-Agent": "media-finder/1.0"}
+HOSTS = ("api.openverse.org", "commons.wikimedia.org", "upload.wikimedia.org")
+OPENVERSE, COMMONS = "https://api.openverse.org/v1", "https://commons.wikimedia.org/w/api.php"
+MOST = 60_000_000
+FREE = re.compile(r"^(cc0|pdm|public domain|pd|cc by|by|cc-by|by-sa)", re.I)
+
+
+def _only(request):
+    if request.url.scheme != "https" or request.url.host not in HOSTS:
+        raise httpx.RequestError("host not allowed: " + str(request.url.host))
+
+
+def client():
+    return httpx.Client(headers=UA, timeout=20, follow_redirects=True, event_hooks={"request": [_only]})
+
+
+def _load(c, url, most=MOST, params=None) -> bytes:
+    with c.stream("GET", url, params=params) as r:
+        r.raise_for_status()
+        out = bytearray()
+        for b in r.iter_bytes():
+            out += b
+            if len(out) > most:
+                raise ValueError("too big")
+        return bytes(out)
+
+
+def _text(v):
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]*>", " ", str(v or "")))).strip()[:120]
+
+
+def openverse(c, q) -> list:
+    r = c.get(f"{OPENVERSE}/images/", params={"q": q, "page_size": 12, "license_type": "commercial,modification", "mature": "false"})
+    r.raise_for_status()
+    return [{"id": "ov:" + x["id"], "title": _text(x.get("title")), "by": _text(x.get("creator")), "license": f"{x.get('license', '')} {x.get('license_version') or ''}".strip().upper(),
+             "page": str(x.get("foreign_landing_url") or "")[:300], "small": f"{OPENVERSE}/images/{x['id']}/thumb/", "file": f"{OPENVERSE}/images/{x['id']}/thumb/",
+             "params": {"full_size": "true", "compressed": "false"}} for x in r.json().get("results", []) if re.fullmatch(r"[0-9a-f-]{36}", x.get("id", ""))]
+
+
+def commons(c, q, video) -> list:
+    prop, p = ("videoinfo", "vi") if video else ("imageinfo", "ii")
+    ask = lambda: c.get(COMMONS, params={"action": "query", "format": "json", "generator": "search", "gsrnamespace": 6, "gsrlimit": 16, "gsrsearch": f"filetype:{'video' if video else 'bitmap'} {q}",
+                               "prop": prop, p + "prop": "url|size|mime|extmetadata" + ("|derivatives" if video else ""), p + "urlwidth": 1280})      # one of the sizes they keep ready
+    r = ask()
+    if r.status_code == 429 and (r.headers.get("retry-after") or "").isdigit() and int(r.headers["retry-after"]) <= 8:     # they say how long to wait: once
+        time.sleep(int(r.headers["retry-after"]) + .5)
+        r = ask()
+    r.raise_for_status()
+    out = []
+    for x in sorted((r.json().get("query") or {}).get("pages", {}).values(), key=lambda v: v.get("index", 99)):
+        i = (x.get(prop) or [{}])[0]
+        m = {k: (v or {}).get("value") for k, v in (i.get("extmetadata") or {}).items()}
+        lic, url = _text(m.get("LicenseShortName")), i.get("url", "")
+        if not FREE.match(lic) or not url.startswith("https://upload.wikimedia.org/"):
+            continue
+        if video:
+            if not 1 <= float(i.get("duration") or 0) <= 180:
+                continue
+            d = sorted((v for v in i.get("derivatives", []) if str(v.get("src", "")).startswith("https://upload.wikimedia.org/") and 360 <= int(v.get("height") or 0) <= 1100 and "video" in v.get("type", "")),
+                       key=lambda v: abs(int(v["height"]) - 720))
+            url = d[0]["src"] if d else url
+        out.append({"id": f"cm:{x.get('pageid')}", "title": _text(x.get("title", "")[5:]), "by": _text(m.get("Artist")), "license": lic, "page": str(i.get("descriptionurl") or "")[:300],
+                    "small": (i.get("thumburl") or "").replace("/1280px-", "/500px-"), "file": url if video else i.get("thumburl") or url, "params": None})
+    return out
+
+
+def choose(c, got, q, gem):
+    """The quick agent looks at small pictures of up to 6 and says which one it is; without it, the library's own first."""
+    pics = []
+    for x in got[:6]:
+        try:
+            b = _load(c, x["small"], 3_000_000) if x["small"] else b""
+            if b[:3] == b"\xff\xd8\xff" or b[:4] == b"\x89PNG":
+                pics.append((x, b))
+        except Exception:  # noqa: BLE001
+            continue
+    if len(pics) < 2 or not gem:
+        return pics[0][0] if pics else got[0]
+    parts = [{"inline_data": {"mime_type": "image/png" if b[:1] == b"\x89" else "image/jpeg", "data": base64.b64encode(b).decode()}} for _, b in pics]
+    d = gem(parts + [{"text": f"photo picker: {len(pics)} pictures, numbered from 0 in order. Which one shows «{q}» best, clear, good looking, with no text or watermark? Answer JSON {{\"best\": number}}"}], 60)
+    n = (d or {}).get("best")
+    return pics[n][0] if isinstance(n, int) and 0 <= n < len(pics) else pics[0][0]
+
+
+def find(what: str, q: str, skip: list, gem=None):
+    """(bytes, mime, about) or None when nothing free was found"""
+    with client() as c:
+        got, why = [], None
+        for f in ([lambda: commons(c, q, True)] if what == "video" else [lambda: commons(c, q, False), lambda: openverse(c, q)]):
+            try:
+                got = [x for x in f() if x["id"] not in skip]
+            except Exception as e:  # noqa: BLE001
+                why = e
+            if got:
+                break
+        if not got:
+            if why:
+                raise RuntimeError(type(why).__name__)
+            return None
+        first = choose(c, got, q, gem)
+        for x in [first] + [g for g in got if g is not first][:3]:
+            try:
+                data = _load(c, x["file"], params=x["params"])
+                about = {k: x[k] for k in ("id", "title", "by", "license", "page")}
+                if what != "video":
+                    if data[:3] == b"\xff\xd8\xff" or data[:4] == b"\x89PNG" or data[8:12] == b"WEBP":
+                        return data, "image/png" if data[:1] == b"\x89" else "image/webp" if data[8:12] == b"WEBP" else "image/jpeg", about
+                    continue
+                with tempfile.TemporaryDirectory() as t:                   # 12 s at most, in the format every phone plays
+                    a, b = Path(t) / "in", Path(t) / "out.mp4"
+                    a.write_bytes(data)
+                    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(a), "-t", "12", "-vf", "scale='min(1280,iw)':-2,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                                    "-c:a", "aac", "-movflags", "+faststart", str(b)], check=True, timeout=120)
+                    return b.read_bytes(), "video/mp4", about
+            except Exception:  # noqa: BLE001
+                continue
+    return None
+
+
+def header(about: dict) -> str:
+    return base64.b64encode(json.dumps(about, ensure_ascii=False).encode()).decode()
