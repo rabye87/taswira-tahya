@@ -23,7 +23,8 @@ import numpy as np
 import engine as E
 
 API = os.environ.get("GEMINI_API", "https://generativelanguage.googleapis.com/v1beta/models")
-MODELS = ["gemini-flash-latest", "gemini-2.5-flash"]
+MODELS = ["gemini-flash-latest", "gemini-flash-lite-latest"]
+ASK = None                                    # the server puts its own way of asking here (server/gem.py: it knows which model answers today)
 MOST = 28                                     # gestures kept
 
 
@@ -94,27 +95,30 @@ class NoArms(ValueError):
 
 # ------------------------------------------------------------------ Gemini
 class Gemini:
-    def __init__(self, key):
-        self.key, self.good = key, None
+    def __init__(self, key, light=False):
+        self.key, self.good, self.light = key, None, light          # light: the lessons leave the better model's share to the person's own videos
 
     def ask(self, parts, temperature=0.4):
+        if ASK: return ASK(self.key, parts, temperature, self.light)
         body = json.dumps({"contents": [{"role": "user", "parts": parts}],
                            "generationConfig": {"responseMimeType": "application/json", "temperature": temperature}}).encode()
-        err = "no answer"
+        err, gone = "no answer", set()
         for wait in (0, 8, 25):
             time.sleep(wait)
-            for m in [self.good] if self.good else MODELS:
+            for m in sorted((m for m in MODELS if m not in gone), key=lambda m: m != self.good):
                 rq = urllib.request.Request(f"{API}/{m}:generateContent", body, {"content-type": "application/json", "x-goog-api-key": self.key})
                 try:
                     with urllib.request.urlopen(rq, timeout=180) as r: d = json.load(r)
                     t = "".join(p.get("text", "") for p in d["candidates"][0]["content"]["parts"] if not p.get("thought"))
-                    v = json.loads(re.sub(r"^```(?:json)?|```$", "", t.strip())); self.good = m
-                    if isinstance(v, dict): return v
+                    v = json.loads(re.sub(r"^```(?:json)?|```$", "", t.strip()))
+                    if isinstance(v, dict): self.good = m; return v
                     err = "not an object"
                 except urllib.error.HTTPError as e:
-                    err = f"HTTP {e.code}"
-                    if e.code in (400, 401, 403): raise RuntimeError("Gemini ما قبلش الطلب أو المفتاح: " + e.read().decode("utf-8", "ignore")[:200].replace(self.key, "***"))
+                    err, said = f"HTTP {e.code}", e.read().decode("utf-8", "ignore")
+                    if e.code in (400, 401, 403): raise RuntimeError("Gemini ما قبلش الطلب أو المفتاح: " + said[:200].replace(self.key, "***"))
+                    if e.code == 404 or "PerDay" in said: gone.add(m)            # no such model, or its share of the day is used up
                 except (KeyError, IndexError, ValueError, OSError) as e: err = type(e).__name__
+            if len(gone) == len(MODELS): break
         raise RuntimeError("Gemini ما جاوبش: " + err)
 
 
@@ -246,7 +250,7 @@ def step_alone(knobs, r):
 
 def lessons(photo, sound, path, key, rounds=4, secs=10, say=print, gem=None):
     """Learns on one photo and one voice, writes the memory after every round, returns the memory."""
-    mem = load(path); gem = gem or Gemini(key); r = random.Random(); tmp = tempfile.mkdtemp(prefix="motion-")
+    mem = load(path); gem = gem or Gemini(key, light=True); r = random.Random(); tmp = tempfile.mkdtemp(prefix="motion-")
     wav = os.path.join(tmp, "v.wav"); E.run("ffmpeg", "-v", "error", "-y", "-i", sound, "-t", secs, "-ac", 1, "-ar", E.RATE, wav)
     snd = E.hear(E.load_sound(wav)); pup = E.Puppet(photo, height=576)
     if not snd["beats"]: raise ValueError("ما سمعتش كلام في الصوت")

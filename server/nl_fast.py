@@ -14,7 +14,6 @@ usage: nl_fast.py timeline.mp4 voice.wav out.mp4
 """
 import json
 import os
-import subprocess
 import sys
 import time
 
@@ -27,6 +26,7 @@ sys.path.insert(0, HERE)
 import lipsync as L  # noqa: E402
 import nl_lp as lpx  # noqa: E402
 import nl_render as R  # noqa: E402
+from enc import Encoder  # noqa: E402
 
 fps = R.fps
 K_MAX = int(os.environ.get("NL_BANK_K", "24"))
@@ -335,9 +335,9 @@ def main(tl, voice, out, live=None, lmk=None):
     print(f"PLAN bank {k} shapes for {int(draw.sum())} talking frames of {n}, reference frame {kr}", flush=True)
     bank = Bank(ref, lm[kr], C, log=lambda m: print(m, flush=True), live=live, video=tl, lms=lm[:n])
     print(f"STEP bank {time.time() - t0:.0f}", flush=True)
-    enc = subprocess.Popen([FF, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(fps),
+    enc = Encoder([FF, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(fps),
                             "-i", "-", "-c:v", "libx264", "-threads", os.environ.get("NL_THREADS", "2"), "-preset", "fast", "-crf", "16",
-                            "-pix_fmt", "yuv420p", "-movflags", "+faststart", out], stdin=subprocess.PIPE)
+                            "-pix_fmt", "yuv420p", "-movflags", "+faststart", out])
     t1 = time.time()
     prev = None
     for kk in range(n):
@@ -349,7 +349,7 @@ def main(tl, voice, out, live=None, lmk=None):
             prev = f
         else:
             prev = None
-        enc.stdin.write(f.tobytes())
+        enc.write(f.tobytes())
         if live and kk % 3 == 0:            # the stages page: the video as it is made
             try:
                 sc = 640.0 / max(W, H)
@@ -365,8 +365,7 @@ def main(tl, voice, out, live=None, lmk=None):
                 pass
         if kk % 25 == 0:
             print(f"FRAME {kk} {n} {round(time.time() - t0)}", flush=True)
-    enc.stdin.close()
-    enc.wait()
+    enc.close()
     print(f"STEP frames {time.time() - t0:.0f} ({(time.time() - t1) / max(n, 1) * 1000:.0f} ms a frame)", flush=True)
     rep = {"frames": n, "talking": int(draw.sum()), "bank": k, "real": bank.real, "ref": kr, "seconds": round(time.time() - t0)}
     print("DONE", json.dumps(rep), flush=True)

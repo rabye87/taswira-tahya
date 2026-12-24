@@ -39,24 +39,39 @@ NEURAL = os.environ.get("NEURAL", "on").strip().lower() != "off"
 
 
 def cpu_engine(video, voice, out, tmp, quality="best", weight=None, progress=None, note=None, preview=None, live=None, talk=None,
-               tune=None):
+               tune=None, strict=False):
     """🖥️ The CPU engine. 2.23: first the neural engine in layers (neural_lipsync: hears the sounds, LivePortrait
     draws the lips, the real picture is put back layer by layer); the older CPU engine when the voice is too long for
-    it or it fails. weight 1.0 calm mouth .. 2.0 big mouth (1.5 normal). Returns "neural" or "cpu"."""
+    it or it fails. weight 1.0 calm mouth .. 2.0 big mouth (1.5 normal). Returns "neural" or "cpu".
+    5.9: when it fails it is tried once more, and the person is told when the older engine had to do it.
+    strict: only the neural engine will do (a lesson at rest compares it with itself)."""
+    why = "off"
     if NEURAL:
-        try:
-            import neural_lipsync as NL
-            if len(L.load_voice(voice)) / 16000.0 <= (NL.FAST_MAX_SEC if NL.FAST else NL.MAX_SEC) + 0.3:
-                NL.make(video, voice, out, os.path.join(tmp, "neural"), progress=progress, note=note,
-                        gain=None if weight is None else 1.35 * float(weight) / 1.5, on_preview=preview, live=live, talk=talk,
-                        tune=tune)
-                return "neural"
-        except Exception as e:  # noqa: BLE001
-            if "cancelled" in str(e):
-                raise                      # the owner stopped it: nothing else is started
-            print("[agent] neural engine failed, the older CPU engine takes over:", str(e)[:300], flush=True)
+        import neural_lipsync as NL
+        if len(L.load_voice(voice)) / 16000.0 <= (NL.FAST_MAX_SEC if NL.FAST else NL.MAX_SEC) + 0.3:
+            for go in ((1,) if strict else (1, 2)):
+                try:
+                    NL.make(video, voice, out, os.path.join(tmp, f"neural{go if go > 1 else ''}"), progress=progress, note=note,
+                            gain=None if weight is None else 1.35 * float(weight) / 1.5, on_preview=preview, live=live, talk=talk,
+                            tune=tune)
+                    return "neural"
+                except Exception as e:  # noqa: BLE001
+                    if strict or "cancelled" in str(e):
+                        raise              # the owner stopped it: nothing else is started
+                    why = "failed"
+                    print(f"[agent] neural engine failed ({go}):", str(e)[:600], flush=True)
+                    if go == 1 and note:
+                        note("🔁 المحرّك الجديد وقف في نصّ الثنيّة، نعاودو مرّة أخرى")
+                    preview = None         # the first seconds were already sent
+        else:
+            why = "long"
+    if strict:
+        raise RuntimeError("the neural engine can't do this one")
+    if note and why != "off":
+        note("🖥️ " + ("الصوت طويل على المحرّك الجديد" if why == "long" else "المحرّك الجديد ما كمّلش") + ": نكمّلو بالمحرّك القديم، والفم فيه أبسط")
     L.lipsync(video, voice, out, quality=quality, length="voice", weight=weight, progress=progress, tmp=tmp)
     return "cpu"
+
 
 def live_view(st, jid):
     """2.28: where the drawing shows its frames (the job's stages folder) and how the measurer talks on its page."""
@@ -71,7 +86,7 @@ def live_view(st, jid):
     return out
 
 
-LEARN = os.environ.get("LIPSYNC_LEARN", os.path.join(L.MODELS, "learned.json"))
+OLD_LEARN = os.path.join(L.MODELS, "learned.json")
 TRIES = max(1, min(4, int(os.environ.get("LIPSYNC_AGENT_TRIES", "3"))))
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GEMINI_API = os.environ.get("GEMINI_API", "https://generativelanguage.googleapis.com/v1beta/models")
@@ -132,9 +147,19 @@ def code_ready(face):
 
 
 # ------------------------------------------------------------------ memory
+def learn_file():
+    """What the agent knows about the videos it made and the owner's marks. 5.9: in the database, so it is copied with the rest;
+    beside the models, where it was, every new start of the Space began from nothing."""
+    p = os.environ.get("LIPSYNC_LEARN") or os.path.join(str(memory().folder), "global", "learned.json")
+    if not os.path.exists(p) and os.path.exists(OLD_LEARN) and not os.environ.get("LIPSYNC_LEARN"):
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        shutil.copy(OLD_LEARN, p)
+    return p
+
+
 def load():
     try:
-        with open(LEARN) as f:
+        with open(learn_file()) as f:
             d = json.load(f)
     except Exception:  # noqa: BLE001
         d = {}
@@ -152,11 +177,11 @@ def save(d):
                 d["jobs"].pop(k)
         for k in d["looks"]:
             d["looks"][k] = d["looks"][k][-30:]
-        os.makedirs(os.path.dirname(LEARN) or ".", exist_ok=True)
-        tmp = LEARN + ".part"
-        with open(tmp, "w") as f:
+        p = learn_file()
+        os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
+        with open(p + ".part", "w") as f:
             json.dump(d, f)
-        os.replace(tmp, LEARN)
+        os.replace(p + ".part", p)
 
 
 def look(d, engine, kind):
@@ -280,7 +305,6 @@ Choose ONE action: "accept" (looks real), "retake" (some frames broken: make it 
 handled at all, e.g. a drawing or a profile).
 Answer ONLY JSON: {"look":0-10,"identity":0-10,"artifacts":0-10,"action":"accept|retake|cpu",
 "note":"one short sentence in Tunisian Arabic, Arabic script"}"""
-_gem = {"model": None}
 
 
 def _jpg(img):
@@ -303,7 +327,6 @@ def frames_at(path, ks):
 def gemini_look(path, tl, x, fps):
     if not GEMINI_KEY:
         return {}
-    import httpx
     n = int(cv2.VideoCapture(path).get(cv2.CAP_PROP_FRAME_COUNT))
     e = L.voice_energy(x, fps, n)
     talk = np.argsort(-e)[: max(4, n // 5)]
@@ -311,26 +334,14 @@ def gemini_look(path, tl, x, fps):
     ntl = int(cv2.VideoCapture(tl).get(cv2.CAP_PROP_FRAME_COUNT)) or 1
     imgs = frames_at(tl, [min(int(ks[0]), ntl - 1)]) + frames_at(path, ks)
     parts = [{"text": PROMPT}] + [{"inline_data": {"mime_type": "image/jpeg", "data": _jpg(i)}} for i in imgs]
-    body = {"contents": [{"role": "user", "parts": parts}],
-            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 600, "responseMimeType": "application/json"}}
-    with httpx.Client(timeout=90) as client:
-        for model in ([_gem["model"]] if _gem["model"] else ["gemini-flash-latest", "gemini-2.5-flash"]):
-            try:
-                r = client.post(f"{GEMINI_API}/{model}:generateContent", headers={"x-goog-api-key": GEMINI_KEY}, json=body)
-                if r.status_code in (400, 401, 403):
-                    return {}
-                if r.status_code != 200:
-                    continue
-                t = "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"])
-                j = json.loads(t[t.find("{"): t.rfind("}") + 1])
-                _gem["model"] = model
-                act = j.get("action") if j.get("action") in ("accept", "retake", "cpu") else "accept"
-                return {"look": max(0.0, min(10.0, float(j.get("look", 5)))), "action": act,
-                        "note": str(j.get("note", ""))[:200]}
-            except Exception:  # noqa: BLE001
-                continue
-    _gem["model"] = None
-    return {}
+    try:
+        import gem
+        j = gem.ask(parts, 600, wait=90, total=150, k=GEMINI_KEY)
+        return {"look": max(0.0, min(10.0, float(j.get("look", 5)))), "note": str(j.get("note", ""))[:200],
+                "action": j.get("action") if j.get("action") in ("accept", "retake", "cpu") else "accept"}
+    except Exception as e:  # noqa: BLE001  nobody looked: the measures decide
+        print("[agent] Gemini did not look:", str(e)[:120], flush=True)
+        return {}
 
 
 # ------------------------------------------------------------------ the agent
@@ -467,6 +478,7 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
     tmp = os.path.abspath(tmp)
     os.makedirs(tmp, exist_ok=True)
     log, cands = [], []          # cands: [score, path, engine, measure, gemini]
+    kind_cpu, keys = "", []      # which CPU engine drew it, and which of its settings count
     offsets = {}                 # path -> how many frames the voice was moved
     retakes = {}                 # piece -> how many times it was made again
     x = L.load_voice(voice)
@@ -715,17 +727,17 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
         pc = os.path.join(tmp, "cpu.mp4")
         w_ = weight or d.get("cpu_weight")
         coach_plan, coach_env = None, None
-        try:                                    # 📈 3.9: this video tries one small step to beat the last score
+        try:                                    # 📈 3.9: the best settings known for this face (5.9: the tries are made at rest)
             import coach
-            coach_plan = coach.plan(memory(), fid or "all", jid, skip=("gain",) if w_ else ())
+            coach_plan = coach.plan(memory(), fid or "all", jid)
             coach_env = coach.env({k: v for k, v in coach_plan["knobs"].items() if not (w_ and k == "gain")})
-            log.append(f"coach: {coach_plan['trial']}")
         except Exception as e:  # noqa: BLE001
             log.append("coach plan failed: " + str(e)[:120])
         try:
             ce = cpu_engine(video, voice, pc, os.path.join(tmp, "cpu"), cpu_quality, w_, say, tell,
                             preview, **live_view(st, jid), tune=coach_env)
             log.append("cpu engine: " + ce)
+            kind_cpu, keys = ce, [k for k in (coach_env or {}).get("_keys", ()) if not (w_ and k == "gain")] if ce == "neural" else []
             mc = measure(pc, x, 25.0)
             glc = gemini_look(pc, ctx["tl"] if ctx else probe, x, 25.0)
             sc = final(mc, glc.get("look", c_look))
@@ -762,6 +774,7 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
                 raise
     best = max(cands, key=lambda c: c[0])
     s, path, eng, m, gl = best
+    old = eng == "cpu" and kind_cpu == "cpu"                       # the older engine had to do it: he is told
     if path != out:
         shutil.copy(path, out)
     engine = eng if eng in ("cpu", "code") else "gpu"
@@ -802,12 +815,14 @@ def make(jid, video, voice, out, tmp, progress=None, note=None, cpu_quality="bes
     save(d)
     words = "ممتاز" if s >= 8 else "باهي" if s >= 6.5 else "متوسّط"
     msg = gl.get("note") or (f"الفم مع الصوت: {words}" + {"gpu": "", "cpu": " · بالـ CPU", "code": " · بالمحرّك متاع الـ agent"}[engine])
+    if old:
+        msg += " · ⚠️ تعمل بالمحرّك القديم (الجديد ما كمّلش): عاود جرّب، الفم يطلع خير"
     st.timeline(playhead=0, done=True, engine=engine, score=s)
     st.set("final", "✅ الفيديو الأخير", msg, state="done", nums={"التقييم": f"{s}/10"},
            images=[st.img("final", thumb(out, min(dur / 2, 2.0)))])
     st.close()
     shutil.rmtree(os.path.join(tmp, "cpu"), ignore_errors=True)
-    return {"score": s, "note": msg, "tries": len(cands), "engine": engine, "kind": m.get("kind", kind),
+    return {"score": s, "note": msg, "tries": len(cands), "engine": engine, "kind": m.get("kind", kind), "old": old, "fid": fid, "keys": keys,
             "measure": _strip(m), "log": log, "fixes": [c[2] for c in cands],
             "gpu_calls": ctx["calls"] if ctx else 0, "gpu_s": round(ctx["gpu_s"]) if ctx else 0}
 
@@ -1092,32 +1107,24 @@ def understand(text=None, audio=None, mime="audio/ogg", dur=10.0, engine="gpu"):
     except Exception as e:  # noqa: BLE001
         print("[team] understand failed, the old way:", str(e)[:160], flush=True)
     if GEMINI_KEY:
-        import httpx
         parts = [{"text": UNDERSTAND.format(dur=dur, engine=engine) + (text or "(voice message attached)")}]
         if audio:
             parts.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(audio).decode()}})
-        body = {"contents": [{"role": "user", "parts": parts}],
-                "generationConfig": {"temperature": 0.2, "maxOutputTokens": 500, "responseMimeType": "application/json"}}
         try:
-            with httpx.Client(timeout=60) as client:
-                for model in ([_gem["model"]] if _gem["model"] else ["gemini-flash-latest", "gemini-2.5-flash"]):
-                    r = client.post(f"{GEMINI_API}/{model}:generateContent", headers={"x-goog-api-key": GEMINI_KEY}, json=body)
-                    if r.status_code != 200:
-                        continue
-                    t = "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"])
-                    j = json.loads(t[t.find("{"): t.rfind("}") + 1])
-                    acts = [a for a in j.get("actions", []) if isinstance(a, dict) and a.get("do") in ("shift", "redo", "cpu", "gpu")]
-                    for a in acts:
-                        if a["do"] == "shift":
-                            a["frames"] = max(-4, min(4, int(a.get("frames", 0))))
-                        if a["do"] == "redo":
-                            a["from"] = max(0.0, float(a.get("from", 0)))
-                            a["to"] = min(dur, float(a.get("to", dur)))
-                        if a["do"] == "cpu":
-                            a["weight"] = max(0.8, min(2.2, float(a.get("weight", 1.5))))
-                    rt = j.get("rating")
-                    return {"actions": acts, "rating": int(rt) if isinstance(rt, (int, float)) else None,
-                            "reply": str(j.get("reply", ""))[:400] or describe(acts)}
+            import gem
+            j = gem.ask(parts, 500, wait=60, total=100, k=GEMINI_KEY)
+            acts = [a for a in j.get("actions", []) if isinstance(a, dict) and a.get("do") in ("shift", "redo", "cpu", "gpu")]
+            for a in acts:
+                if a["do"] == "shift":
+                    a["frames"] = max(-4, min(4, int(a.get("frames", 0))))
+                if a["do"] == "redo":
+                    a["from"] = max(0.0, float(a.get("from", 0)))
+                    a["to"] = min(dur, float(a.get("to", dur)))
+                if a["do"] == "cpu":
+                    a["weight"] = max(0.8, min(2.2, float(a.get("weight", 1.5))))
+            rt = j.get("rating")
+            return {"actions": acts, "rating": int(rt) if isinstance(rt, (int, float)) else None,
+                    "reply": str(j.get("reply", ""))[:400] or describe(acts)}
         except Exception:  # noqa: BLE001
             pass
     if audio and not text:
@@ -1192,6 +1199,8 @@ def refine(jid, parent_tmp, acts, out, tmp, progress=None, note=None, cpu_qualit
     if c.get("engine") == "code" and c.get("fid"):
         try:
             learned = TUNE.from_words(memory(), memory().face(c["fid"]), said, acts)
+            if learned:
+                db_push([c["fid"]], "the owner's words")            # 5.9: said once, kept for good (it was gone after a restart)
         except Exception as e:  # noqa: BLE001
             print("[agent] self-tune not kept:", e, flush=True)
     if c.get("fid") and c.get("jid"):     # he asked for a fix: what that video taught the database counts less

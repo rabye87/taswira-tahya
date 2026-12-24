@@ -281,7 +281,7 @@ def make(video, voice, out, tmp, progress=None, note=None, dur=None, gain=None, 
     x = L.load_voice(voice)
     dur = min(dur or len(x) / 16000.0 + 0.25, FAST_MAX_SEC if FAST else MAX_SEC)
     wav = os.path.join(tmp, "voice.wav")
-    L.run([L.FF, "-v", "error", "-y", "-i", voice, "-t", f"{dur:.3f}", "-ac", "1", "-ar", "16000", wav])
+    L.run([L.FF, "-v", "error", "-y", "-i", voice, "-af", "apad", "-t", f"{dur:.3f}", "-ac", "1", "-ar", "16000", wav])   # as long as the picture
     say("prepare", 0.03)
     tl = L.build_timeline(video, dur, FPS, tmp)[0]
     log = []
@@ -344,9 +344,12 @@ def make(video, voice, out, tmp, progress=None, note=None, dur=None, gain=None, 
             say("render", 0.08 + 0.62 * k / max(n, 1), f"{k}/{n}" + (f" · ~{int(left // 60) + 1} min" if k >= 10 else ""))
     if FAST and not move:
         if tune is not None:
-            tune["_used"] = True                               # 3.9: the coach's step really ran
+            tune.update(_used=True, _keys=["gain", "fix", "steady", "bank"])     # 3.9: these settings really drew it
         return _fast(tl, wav, out, tmp, say, tell, chat, live, t0, n_total, dur,
                      tune={k: v for k, v in (tune or {}).items() if not k.startswith("_")}, gain=gain)
+    if tune is not None:                                       # 5.9: a still picture is drawn the slower way, which knows one of them
+        gain = gain or float(tune.get("GAIN") or 0) or None
+        tune.update(_used=True, _keys=["gain"])
     tell("🔤 نسمعو الحروف ونرسمو الفم بالطبقات" + (" · الصورة ثابتة: نزيدو حركة الراس والرمشة" if move else ""))
     _run([os.path.join(HERE, "nl_render.py"), tl, wav, p("render.mp4")], move, on_frame, log, gain,
          preview=int(PREVIEW_SEC * FPS) if on_preview else 0, live=os.path.join(live, "live") if live else None)

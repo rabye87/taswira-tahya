@@ -145,8 +145,10 @@ class Face:
         os.replace(tmp, os.path.join(self.folder, "bank.npz"))
         meta = dict(self.meta)
         meta["frames"] = len(self.crops)
-        with open(os.path.join(self.folder, "meta.json"), "w") as f:
+        tmp = os.path.join(self.folder, "meta.json.part")
+        with open(tmp, "w") as f:
             json.dump(meta, f, ensure_ascii=False)
+        os.replace(tmp, os.path.join(self.folder, "meta.json"))
         self.dirty = False
 
     @classmethod
@@ -238,60 +240,130 @@ class Face:
                 "agree": round(float(np.mean(ag[-6:])), 3) if ag else None, "jobs": len(self.meta.get("jobs", []))}
 
 
+# what goes to the copy beside the faces. team.json was missing: after every start the team had forgotten that it had already
+# made a change, and made the same one again; speed.json is what the drawing code learned about reusing a face's motion
+GLOBAL = (*(f"global/school/{i}.{e}" for i in range(3) for e in ("jpg", "wav")), "global/school/state.json", "index.json", "report.json",
+          *(f"global/{n}" for n in ("watch.npz", "watched.json", "changelog.json", "prefs.json", "coach.json", "school.json", "team.json", "learned.json", "speed.json", "motion.json",
+                                    "orders.json", "library.json", "avatar/avatar.bin", "avatar/kind.txt")))
+
+
 class DB:
     """The agent's database on disk (a folder), shared by all faces, with an optional copy on Hugging Face so it
     outlives a restart of the server."""
 
     def __init__(self, folder, repo=None, token=None):
         self.folder, self.repo, self.token = folder, repo, token
-        self.lock = threading.RLock()
+        self.lock, self.sending = threading.RLock(), threading.Lock()
         self.faces = {}
         self.remote = "off"
+        self.pulled, self.todo, self.fails, self.timer = False, set(), 0, None      # the copy was read; the faces still to send
         os.makedirs(os.path.join(folder, "faces"), exist_ok=True)
 
     # ---------------------------------------------------------- Hugging Face copy
-    def pull(self):
+    def pull(self, waits=(0, 3, 10, 25)):
         if not (self.repo and self.token):
             return False
+        for w in waits:                                   # Hugging Face may be waking up too: without the copy, all is forgotten
+            time.sleep(w)
+            try:
+                from huggingface_hub import HfApi, snapshot_download
+                api = HfApi(token=self.token)
+                api.create_repo(self.repo, repo_type="dataset", private=True, exist_ok=True)
+                fids, newer = self._unsent()
+                snapshot_download(self.repo, repo_type="dataset", local_dir=self.folder, token=self.token)
+                for rel, b in newer.items():              # an update starts the program again on the same disk: what was not sent yet stays
+                    p = os.path.join(self.folder, rel)
+                    os.makedirs(os.path.dirname(p), exist_ok=True)
+                    with open(p + ".part", "wb") as f:
+                        f.write(b)
+                    os.replace(p + ".part", p)
+                self.todo |= set(fids)
+                self.remote, self.pulled = "on", True
+                return True
+            except Exception as e:  # noqa: BLE001
+                self.remote = f"error: {type(e).__name__}"
+                log("pull failed", e)
+        return False
+
+    def _unsent(self):
+        """The faces, and every file that goes to the copy, that were changed here and never reached it."""
         try:
-            from huggingface_hub import HfApi, snapshot_download
-            api = HfApi(token=self.token)
-            api.create_repo(self.repo, repo_type="dataset", private=True, exist_ok=True)
-            snapshot_download(self.repo, repo_type="dataset", local_dir=self.folder, token=self.token)
-            self.remote = "on"
-            return True
-        except Exception as e:
-            self.remote = f"error: {type(e).__name__}"
-            log("pull failed", e)
-            return False
+            with open(os.path.join(self.folder, "unsent.json")) as f:
+                fids = [x for x in json.load(f) if isinstance(x, str)]
+        except (FileNotFoundError, ValueError, TypeError):
+            return [], {}
+        out = {}
+        for rel in (*GLOBAL, *(f"faces/{x}/{n}" for x in fids for n in ("bank.npz", "meta.json"))):
+            p = os.path.join(self.folder, rel)
+            if os.path.exists(p):
+                with open(p, "rb") as f:
+                    out[rel] = f.read()
+        return fids, out
+
+    def _mark(self, on):
+        p = os.path.join(self.folder, "unsent.json")
+        try:
+            if on:
+                with open(p + ".part", "w") as f:
+                    json.dump(sorted(self.todo), f)
+                os.replace(p + ".part", p)
+            elif os.path.exists(p):
+                os.remove(p)
+        except OSError as e:
+            log("mark", e)
 
     def push(self, fids, note="agent learned"):
-        if not (self.repo and self.token) or self.remote.startswith("error"):
+        """Sends what changed. 5.9: what could not be sent waits and goes with the next one, and is tried again by itself.
+        Before, one failure (two sendings at the same moment were enough) stopped every later one until the server started
+        again, and then all that was learned since was gone. A copy that was never read is never written over."""
+        if not (self.repo and self.token):
             return False
-        try:
-            from huggingface_hub import HfApi, CommitOperationAdd
-            api = HfApi(token=self.token)
-            ops = []
-            for fid in fids:
-                d = os.path.join(self.folder, "faces", fid)
-                for name in ("bank.npz", "meta.json"):
-                    p = os.path.join(d, name)
+        with self.lock:
+            self.todo |= set(fids)
+            self._mark(True)
+        with self.sending:                                # one at a time: two commits together refuse each other
+            if not self.pulled and (self.faces or not self.pull(waits=(0,))):
+                return False
+            with self.lock:
+                now = sorted(self.todo)
+            try:
+                from huggingface_hub import HfApi, CommitOperationAdd
+                api = HfApi(token=self.token)
+                ops = []
+                for fid in now:
+                    d = os.path.join(self.folder, "faces", fid)
+                    for name in ("bank.npz", "meta.json"):
+                        p = os.path.join(d, name)
+                        if os.path.exists(p):
+                            ops.append(CommitOperationAdd(f"faces/{fid}/{name}", p))
+                for rel in GLOBAL:
+                    p = os.path.join(self.folder, rel)
                     if os.path.exists(p):
-                        ops.append(CommitOperationAdd(f"faces/{fid}/{name}", p))
-            school = [f"global/school/{i}.{e}" for i in range(3) for e in ("jpg", "wav")] + ["global/school/state.json"]
-            for rel in (*school, "index.json", "global/watch.npz", "global/watched.json", "global/changelog.json", "report.json",
-                        "global/prefs.json", "global/coach.json", "global/motion.json", "global/orders.json", "global/library.json", "global/avatar/avatar.bin", "global/avatar/kind.txt"):   # 3.3 the owner's avatar
-                p = os.path.join(self.folder, rel)
-                if os.path.exists(p):
-                    ops.append(CommitOperationAdd(rel, p))
-            if ops:
-                api.create_commit(self.repo, ops, commit_message=note, repo_type="dataset")
-            self.remote = "on"
-            return True
-        except Exception as e:
-            self.remote = f"error: {type(e).__name__}"
-            log("push failed", e)
-            return False
+                        ops.append(CommitOperationAdd(rel, p))
+                if ops:
+                    api.create_commit(self.repo, ops, commit_message=note, repo_type="dataset")
+                with self.lock:
+                    self.todo -= set(now)
+                    self._mark(bool(self.todo))
+                    if self.timer is not None and self.timer is not threading.current_thread():
+                        self.timer.cancel()              # nothing waits any more
+                    self.timer = None
+                self.remote, self.fails = "on", 0
+                return True
+            except Exception as e:  # noqa: BLE001
+                self.remote, self.fails = f"error: {type(e).__name__}", self.fails + 1
+                log("push failed", e)
+                self.again(note)
+                return False
+
+    def again(self, note):
+        """The next try by itself: in half a minute, then later and later (at most every half hour)."""
+        with self.lock:
+            if self.timer is not None and self.timer.is_alive() and self.timer is not threading.current_thread():
+                return
+            self.timer = threading.Timer(min(1800, 30 * 2 ** min(self.fails, 6)), self.push, args=([], note))
+            self.timer.daemon = True
+            self.timer.start()
 
     # ---------------------------------------------------------- faces
     def index(self):

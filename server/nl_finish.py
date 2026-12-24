@@ -2,8 +2,10 @@
 each shot); the generator is kept only inside the open mouth (MediaPipe inner lips measured on the render); eyes always original.
 usage: neural_finish.py --base base.mp4 --render neural.mp4 --mp-base mp_base.npz --mp-render mp_neural.npz --fps 24
                         --cuts "0,29,..." --skip "a-b,..." --out final.mp4"""
-import argparse, subprocess, cv2, numpy as np
+import argparse, sys, cv2, numpy as np
 import os as _os
+sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from enc import Encoder
 FF = _os.environ.get("NL_FF", "ffmpeg")
 from scipy.ndimage import gaussian_filter1d
 ap = argparse.ArgumentParser()
@@ -34,7 +36,7 @@ cr, cs = frames(A.render), frames(A.base)
 cap = cv2.VideoCapture(A.base); H, W = int(cap.get(4)), int(cap.get(3))
 cmd = [FF, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-"]
 if A.audio: cmd += ["-i", A.audio, "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "192k", "-shortest"]
-enc = subprocess.Popen(cmd + ["-c:v", "libx264", "-preset", "slow", "-crf", "12", "-tune", "film", "-pix_fmt", _os.environ.get("NL_PIX", "yuv420p"), "-movflags", "+faststart", A.out], stdin=subprocess.PIPE)
+enc = Encoder(cmd + ["-c:v", "libx264", "-preset", "slow", "-crf", "12", "-tune", "film", "-pix_fmt", _os.environ.get("NL_PIX", "yuv420p"), "-movflags", "+faststart", A.out])
 OUTER = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185]
 def eye_open(l):
     return (np.linalg.norm(l[159] - l[145]) + np.linalg.norm(l[386] - l[374])) / (2 * np.linalg.norm(l[33] - l[263]) + 1e-6)
@@ -56,7 +58,7 @@ for a, b in zip(cuts[:-1], cuts[1:]):
     G = [next(cr) for _ in range(a, b)]; Sx = [next(cs) for _ in range(a, b)]
     act = [i for i in range(a, b) if not skip(i) and not np.isnan(MPS[i][0, 0]) and not np.isnan(MPG[i][0, 0])]
     if not act:
-        for f in G: enc.stdin.write(f.tobytes())
+        for f in G: enc.write(f.tobytes())
         continue
     pts = MPS[act][:, OVAL, :2].reshape(-1, 2); fw = np.median(np.linalg.norm(MPS[act, 454, :2] - MPS[act, 234, :2], axis=1))
     x0, y0 = np.floor(pts.min(0) - 0.45 * fw).astype(int); x1, y1 = np.ceil(pts.max(0) + 0.45 * fw).astype(int)
@@ -66,7 +68,7 @@ for a, b in zip(cuts[:-1], cuts[1:]):
     prev = None; prev_o = prev_s = None
     for i in range(a, b):
         Gf, Sf = G[i - a], Sx[i - a]
-        if i not in FL: enc.stdin.write(Gf.tobytes()); prev = None; continue
+        if i not in FL: enc.write(Gf.tobytes()); prev = None; continue
         g, s = Gf[y0:y1, x0:x1], Sf[y0:y1, x0:x1]; hh, ww = g.shape[:2]
         yy, xx = np.mgrid[0:hh, 0:ww].astype(np.float32); fl = FL[i]
         sw = cv2.remap(s, xx + fl[..., 0], yy + fl[..., 1], cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
@@ -136,8 +138,8 @@ for a, b in zip(cuts[:-1], cuts[1:]):
             if prev_o is not None and cheek.sum() > 50:
                 QA["flicker"].append(float(np.abs(o - prev_o)[cheek].mean() - np.abs(s.astype(np.float32) - prev_s)[cheek].mean()))
             prev_o, prev_s = o.copy(), s.astype(np.float32)
-        R = Gf.copy(); R[y0:y1, x0:x1] = np.clip(o, 0, 255).astype(np.uint8); enc.stdin.write(R.tobytes())
-enc.stdin.close(); enc.wait(); print("FINISH_DONE", A.out)
+        R = Gf.copy(); R[y0:y1, x0:x1] = np.clip(o, 0, 255).astype(np.uint8); enc.write(R.tobytes())
+enc.close(); print("FINISH_DONE", A.out)
 if A.qa:
     import json
     summ = {k: (round(float(np.median(v)), 3) if isinstance(v, list) and v else v) for k, v in QA.items()}

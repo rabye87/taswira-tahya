@@ -231,10 +231,7 @@ def measure_check(db, props, f):
             if vals and all((v >= hi if d > 0 else v <= lo) for v in vals):
                 said.append(f"❌ {name}: وصل للحد متاعو في الوجوه الكل، ما ينجمش يزيد.")
                 continue
-            if k in f["changed_today"]:
-                said.append(f"❌ {name}: {RE_DIR[k][0]} تبدّل في آخر 24 ساعة، نستنّاو نشوفو نتيجتو قبل تبديل آخر.")
-                continue
-            said.append(f"✅ {name}: داخل الحدود، يتجرّب بدرجة وحدة ويرجع وحدو كان تعطيه تقييم ضعيف.")
+            said.append(f"✅ {name}: داخل الحدود. يتجرّب وقت الراحة على نفس الفيديو مرّتين، ويقعد كان يطلع السكور أحسن.")
         elif p["kind"] == "build":
             txt = " ".join(str(p.get(x, "")) for x in ("title", "why", "how"))
             if PAID.search(txt):
@@ -616,7 +613,7 @@ def message(talk, props, head="🏗️ المقاولين تلاقاو:"):
         else:
             lines.append(f"\n🧱 اقتراح {p['n']}: {p['title']}\n{p['why']}\n{p['how']}")
     if any(p.get("state") == "auto" and p["kind"] == "setting" for p in props):
-        lines.append("\n⚡ طبّقناها وحدنا. ما عجبتكش؟ ابعث «❌ لا» مع النمرة.")
+        lines.append("\n⚡ نجرّبوها وحدنا وقت الراحة، ونخلّيوها كان تطلع أحسن. ما تحبّهاش؟ ابعث «❌ لا» مع النمرة.")
     if any(p["kind"] == "build" and p.get("state") == "waiting" for p in props):
         lines.append("\n🧱 هذي يلزمها كود جديد، تستنّى كلمتك: «✅ موافق» ولا «❌ لا» مع النمرة.")
     return "\n".join(lines)
@@ -640,16 +637,16 @@ def answer(db, text, on_video=None):
 
 
 def auto(db, props, on_video=None):
-    """4.2, his word (24 Dec): the team adds and changes by itself, without asking. Only new code waits for him. One
-    setting a day, so its effect can be measured (self_tune takes it back alone when the scores drop), and three videos
-    a day. «❌ لا N» takes a setting back. Returns the lines that say what was done."""
+    """4.2, his word (24 Dec): the team adds and changes by itself, without asking. Only new code waits for him. 5.9: a setting
+    is not changed on every face any more: it is tried at rest on the last video, against itself, and stays only when it scores
+    better (mouth_school.py). Three settings and three videos a day. «❌ لا N» takes a setting back. Returns what was done."""
     out = []
     for p in props:
         if p["kind"] not in ("setting", "video"):
             continue
         with _L:
             day = [q for q in load(db)["proposals"].values() if q["state"] == "auto" and q["kind"] == p["kind"] and time.time() - q.get("answered", 0) < 86400]
-        r = "" if len(day) >= (1 if p["kind"] == "setting" else 3) else decide(db, p["n"], True, on_video, alone=True)
+        r = "" if len(day) >= 3 else decide(db, p["n"], True, on_video, alone=True)
         ok = r.startswith("✅")
         with _L:
             d = load(db)
@@ -671,23 +668,17 @@ def decide(db, n, yes, on_video=None, alone=False):
         if p["state"] == "auto" and not yes and p["kind"] == "setting":      # he takes it back
             p["state"] = "no"
             save(db, d)
-            import self_tune
-            for fid in db.index():
-                self_tune.change(db, db.face(fid), p["key"], -p["direction"], f"رجّعت الاقتراح {n}", "team")
-            return f"↩️ رجّعنا {KNOBS[p['key']]} كيف ما كان قبل الاقتراح {n}."
+            return _take_back(db, n)
         if p["state"] != "waiting":
             return f"الاقتراح {p['n']} تجاوب عليه قبل."
         p["state"], p["answered"] = ("yes" if yes else "no"), time.time()
         save(db, d)
     reply = f"❌ باهي، الاقتراح {p['n']} ما يتطبّقش."
     if yes and p["kind"] == "setting":
-        import self_tune
-        moved = 0
-        for fid in db.index():
-            face = db.face(fid)
-            if self_tune.change(db, face, p["key"], p["direction"], "اقتراح المقاولين " + str(p["n"]) + (" طبّقوه وحدهم" if alone else " وافقت عليه"), "team"):
-                moved += 1
-        reply = f"✅ طبّقت الاقتراح {p['n']}: {KNOBS[p['key']]} {'أكثر' if p['direction'] > 0 else 'أقل'} على {moved} وجه. يتكتب في سجل التبديلات."
+        import mouth_school
+        mouth_school.wish(db, p["key"], p["direction"], "team", p["n"])
+        reply = (f"✅ الاقتراح {p['n']}: {KNOBS[p['key']]} {'أكثر' if p['direction'] > 0 else 'أقل'}. نجرّبوه وقت الراحة على آخر فيديو، نفس الفيديو "
+                 "مرّتين، ونخلّيوه كان يطلع السكور أحسن. النتيجة تلقاها في سجل التبديلات.")
     elif yes and p["kind"] == "video":
         try:
             r = on_video(p) if on_video else None
@@ -704,6 +695,29 @@ def decide(db, n, yes, on_video=None, alone=False):
                  "قلّو في Claude Duet «ابني اقتراح المقاولين " + str(p["n"]) + "».")
     _log_safe(db, "✅" if reply.startswith("✅") else "❌" if reply.startswith("❌") else "⚠️", reply[2:200])
     return reply
+
+
+def _take_back(db, n):
+    """«❌ لا N» on something the team did by itself: a try still waiting is dropped, one that was kept goes back."""
+    import coach
+    import mouth_school
+    import self_tune
+    if mouth_school.unwish(db, n):
+        return f"↩️ باهي، الاقتراح {n} ما نجرّبوهش."
+    e = next((e for e in reversed(mouth_school.load(db)["log"]) if e.get("n") == n and e.get("kept")), None)
+    if not e:
+        return f"↩️ الاقتراح {n} ما بدّل شي: كي تجرّب ما طلعش أحسن."
+    if e["engine"] == "cpu":
+        coach.settle(db, e["fid"], e["key"], e["before"])
+    else:
+        self_tune.settle(db, db.face(e["fid"]), e["key"], e["before"])
+    self_tune.write(db, {"kind": "face", "fid": e["fid"], "key": e["key"], "source": "undo", "text": f"↩️ {self_tune.face_name(e['fid'])}: رجّعت الاقتراح {n} كيف كان"})
+    try:
+        import lipsync_agent
+        lipsync_agent.db_push([e["fid"]], f"proposal {n} taken back")
+    except Exception as x:  # noqa: BLE001
+        print("[team] not sent:", str(x)[:120], flush=True)
+    return f"↩️ رجّعنا الإعداد كيف ما كان قبل الاقتراح {n}."
 
 
 def _ago(t):

@@ -8,7 +8,7 @@ import re
 import time
 from collections import defaultdict, deque
 
-import httpx
+import gem
 
 LOOKS = ("none", "warm", "cinema", "cool", "bw", "vivid")
 ZOOMS = ("none", "in", "out")
@@ -451,77 +451,13 @@ def _parts(pics, sound):
     return [{"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(p).decode()}} for p in pics] + ([{"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(sound).decode()}}] if sound else [])
 
 
-THINK, _best = ({"thinkingLevel": "low"}, {"thinkingBudget": 1024}, None), {}
+Full = gem.Out                  # every model is used up; .secs: how long until there is room again, None when it is for the day
 
 
-def _call(api, key, models, parts, temp=0.4, wait=75, patient=0) -> dict:
-    """5.4 one careful question answered in JSON, as quickly as it can be: a little thinking only (left alone, Gemini thinks for half a
-    minute), the model and the setting that worked are asked first the next time, and a busy model is left at once for the next one.
-    5.8 patient: when every model says «too many this minute», wait as long as it asks (at most so many seconds) and try once more"""
-    late = time.time() + patient
-    while True:
-        try:
-            return _once(api, key, models, parts, temp, wait)
-        except Full as e:
-            if e.secs is None or time.time() + e.secs > late:
-                raise
-            time.sleep(e.secs + .5)
-
-
-class Full(RuntimeError):
-    """every model is used up; secs: how long until there is room again, None when it is for the day"""
-    def __init__(self, secs=None):
-        super().__init__("HTTP 429" + (" for today" if secs is None else ""))
-        self.secs = secs
-
-
-def _room(r):
-    """what a 429 says: seconds to wait, or None when the day's share is gone"""
-    try:
-        d = r.json()["error"].get("details") or []
-        if any("PerDay" in str(v.get("quotaId", "")) for x in d for v in x.get("violations") or []):
-            return None
-        w = next((x["retryDelay"] for x in d if x.get("retryDelay")), "20s")
-        return min(65.0, max(1.0, float(str(w).rstrip("s"))))
-    except (KeyError, ValueError, TypeError, AttributeError):
-        return 20.0
-
-
-def _once(api, key, models, parts, temp, wait) -> dict:
-    why, end, full = "no model", time.time() + wait * 1.6, []
-    with httpx.Client(timeout=wait) as c:
-        names = models(c)[:4]
-        for m in ([_best["m"]] if _best.get("m") in names else []) + [m for m in names if m != _best.get("m")]:
-            for think in ([_best[m]] if m in _best else THINK):
-                if time.time() > end:
-                    raise RuntimeError(why)
-                try:
-                    r = c.post(f"{api}/{m}:generateContent", headers={"x-goog-api-key": key}, json={"contents": [{"role": "user", "parts": parts}], "generationConfig": {
-                        "responseMimeType": "application/json", "temperature": temp, **({"thinkingConfig": think} if think else {})}})
-                    if r.status_code == 400:                    # this model doesn't know this way of saying how long to think
-                        why = "HTTP 400"
-                        _best.pop(m, None)
-                        continue
-                    if r.status_code != 200:
-                        why = f"HTTP {r.status_code}"
-                        if r.status_code == 429:
-                            full.append(_room(r))
-                        break
-                    d = json.loads(re.sub(r"^```(?:json)?|```$", "", "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought")).strip()))
-                    if isinstance(d, dict):
-                        _best["m"], _best[m] = m, think
-                        return d
-                    why = "not an object"
-                except (KeyError, IndexError, ValueError, AttributeError, httpx.HTTPError) as e:
-                    why = type(e).__name__
-                break
-    if full and why == "HTTP 429":
-        raise Full(min((x for x in full if x is not None), default=None))
-    raise RuntimeError(why)
-
-
-def _json(api, key, models, parts, temp=0.4) -> dict:
-    return _call(api, key, models, parts, temp)
+def _call(key, parts, temp=0.4, wait=75, patient=0) -> dict:
+    """One careful question answered in JSON (gem.py knows which model answers today).
+    patient: when every model says «too many this minute», wait as long as it asks (at most so many seconds) and try once more"""
+    return gem.ask(parts, temp=temp, wait=wait, k=key, patient=patient)
 
 
 # ------------------------------------------------------------------ 📋 5.2 a long brief: understood whole, done in steps, then checked
@@ -564,7 +500,7 @@ def _listed(b) -> list:
     return out
 
 
-def big(api, key, models, who: str, project: dict, ask: str, pics: list, times: list, sound: bytes) -> dict:
+def big(key, who: str, project: dict, ask: str, pics: list, times: list, sound: bytes) -> dict:
     """who: «brief» reads everything and writes the checklist, «step» does one part of it, «review» looks at the result and repairs"""
     job = project.pop("brief", None)
     job, ask = job if isinstance(job, dict) else {}, ask.replace("»", "")
@@ -572,7 +508,7 @@ def big(api, key, models, who: str, project: dict, ask: str, pics: list, times: 
     line = lambda l: "; ".join(f"{i + 1}. {x['do']} ({x['step']})" for i, x in enumerate(l))  # noqa: E731
     if who == "brief":
         past = [re.sub(r"\s+", " ", str(x))[:160] for x in job.get("past") or []][:4] if isinstance(job.get("past"), list) else []
-        d = _json(api, key, models, _parts(pics, sound) + [{"text": BRIEF.format(times=times, project=pj, ask=ask, ops=ops_for(project), past=("Tastes of this client from earlier briefs (use them only where this brief says nothing): " + " | ".join(past) + "\n") if past else "")}], 0.2)
+        d = _call(key, _parts(pics, sound) + [{"text": BRIEF.format(times=times, project=pj, ask=ask, ops=ops_for(project), past=("Tastes of this client from earlier briefs (use them only where this brief says nothing): " + " | ".join(past) + "\n") if past else "")}], 0.2)
         f = d.get("facts") if isinstance(d.get("facts"), dict) else {}
         got = _listed(d.get("items"))
         if not got:
@@ -584,10 +520,10 @@ def big(api, key, models, who: str, project: dict, ask: str, pics: list, times: 
         mine = ", ".join(str(i + 1) for i, x in enumerate(items) if x["step"] == step)
         done = [x for x in job.get("done") or [] if x in STEPS] if isinstance(job.get("done"), list) else []
         q = PROMPT.format(ops=ops_for(project), times=times, project=pj, ask=f"step «{step}» of the brief below") + STEP.format(ask=ask, items=line(items), done=", ".join(done) or "none", step=step, mine=mine or "of this kind", me=", ".join(STEPS[step]))
-        d = _json(api, key, models, _parts(pics, sound) + [{"text": q}], 0.3)
+        d = _call(key, _parts(pics, sound) + [{"text": q}], 0.3)
         return {"say": str(d.get("say") or "")[:300], "ops": [o for o in clean(d.get("ops"), project) if o["op"] in STEPS[step]]}
     checks = [str(x)[:200] for x in job.get("checks") or []][:12] if isinstance(job.get("checks"), list) else []
-    d = _json(api, key, models, _parts(pics, sound) + [{"text": REVIEW.format(times=times, project=pj, ask=ask, items=line(items), checks="; ".join(checks) or "nothing wrong", ops=ops_for(project))}], 0.2)
+    d = _call(key, _parts(pics, sound) + [{"text": REVIEW.format(times=times, project=pj, ask=ask, items=line(items), checks="; ".join(checks) or "nothing wrong", ops=ops_for(project))}], 0.2)
     seen = {}
     for x in d.get("items") if isinstance(d.get("items"), list) else []:
         if isinstance(x, dict) and _has(x.get("n")) and 1 <= int(x["n"]) <= len(items) and isinstance(x.get("ok"), bool):
@@ -596,10 +532,10 @@ def big(api, key, models, who: str, project: dict, ask: str, pics: list, times: 
     return {"say": str(d.get("say") or "")[:400], "found": found, "items": [seen[i] for i in sorted(seen)], "ops": [o for o in clean(d.get("ops"), project) if o["op"] not in NEVER][:25]}
 
 
-def plan(api: str, key: str, models, project: dict, ask: str, pics: list, times: list, sound: bytes) -> dict:
+def plan(key: str, project: dict, ask: str, pics: list, times: list, sound: bytes) -> dict:
     parts = [{"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(p).decode()}} for p in pics]
     if sound:
         parts.append({"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(sound).decode()}})
     parts.append({"text": PROMPT.format(ops=ops_for(project), times=times, project=json.dumps(project, ensure_ascii=False), ask=ask.replace("»", ""))})
-    d = _call(api, key, models, parts)
+    d = _call(key, parts)
     return {"say": str(d.get("say", ""))[:300], "ops": clean(d.get("ops"), project)}

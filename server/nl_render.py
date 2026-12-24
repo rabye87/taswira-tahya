@@ -8,6 +8,7 @@ import os, sys, time, json, subprocess, numpy as np, cv2
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import nl_lp as lpx, lipsync as L, nl_phones
+from enc import Encoder
 from scipy.ndimage import gaussian_filter1d as g1
 from scipy.spatial.transform import Rotation as _Rot
 fps = 25.0
@@ -355,9 +356,8 @@ if __name__ == "__main__":
     np.savez(out + ".moves.npz", *mv)
     print("INFO", info, flush=True)
     def encoder(path):
-        return subprocess.Popen([FF, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(fps), "-i", "-",
-                                 "-c:v", "libx264", "-preset", "medium", "-crf", "12", "-pix_fmt", os.environ.get("NL_PIX", "yuv420p"), path],
-                                stdin=subprocess.PIPE)
+        return Encoder([FF, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(fps), "-i", "-",
+                                 "-c:v", "libx264", "-preset", "medium", "-crf", "12", "-pix_fmt", os.environ.get("NL_PIX", "yuv420p"), path])
     # 2.23.1 preview: the first PV frames go to their own file, so the owner can watch them while the rest is drawn
     PV = int(os.environ.get("NL_PREVIEW_N", "0") or 0)
     PV = PV if 0 < PV and n >= PV + 50 else 0
@@ -414,13 +414,13 @@ if __name__ == "__main__":
 
     def write(o, k):
         global enc
-        enc.stdin.write(o.tobytes())
+        enc.write(o.tobytes())
         if LIVE:
             live(o, k)
         if k and k % 50 == 0:
             print(f"STAT {k} {n} {round(time.time() - t0)} {RU['drawn']} {RU['fresh']} {made} {skipped}", flush=True)
         if PV and k == PV - 1:
-            enc.stdin.close(); enc.wait()
+            enc.close()
             print(f"PREVIEW_READY {PV}", flush=True)
             enc = encoder(out[:-4] + "_b.mp4")
         if k % 10 == 0: print(f"FRAME {k} {n} {round(time.time() - t0)}", flush=True)
@@ -449,7 +449,7 @@ if __name__ == "__main__":
         write(o, k); last, lastk = cur, k
     for kp_, fp_ in pend:
         write(draw_one(fp_, kp_)[0], kp_)
-    enc.stdin.close(); enc.wait()
+    enc.close()
     if PV:            # the two parts back into one (same settings: no re-encoding)
         lst = out + ".txt"
         with open(lst, "w") as f_:

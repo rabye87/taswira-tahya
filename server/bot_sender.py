@@ -436,7 +436,9 @@ def motion():
     p = str(next((d for d in (here / "motion", here.parent / "motion") if (d / "learn.py").exists()), here / "motion"))
     if p not in sys.path:
         sys.path.insert(0, p)
+    import gem
     import learn
+    learn.ASK = lambda key, parts, temp, light: gem.ask(parts, temp=temp, light=light, wait=180, total=420, k=key, patient=130)    # 5.9: whoever answers today
     return learn
 
 
@@ -569,7 +571,7 @@ def school_step(now=None):
     have = [i for i in range(3) if (school_dir() / f"{i}.jpg").exists() and (school_dir() / f"{i}.wav").exists()]
     if not have or not GEMINI_KEY or now < s["next"] or s["n"] >= SCHOOL_DAY or not server_idle():
         return None
-    i, wins = have[s["n"] % len(have)], 0
+    i, wins, later = have[s["n"] % len(have)], 0, None
     if not _hands_school.acquire(blocking=False):
         return None
     try:
@@ -586,16 +588,53 @@ def school_step(now=None):
             (school_dir() / f"{i}.{x}").unlink(missing_ok=True)
         gap = 60
     except Exception as e:  # noqa: BLE001
+        import gem
         print("[school] lesson failed:", str(e)[:200], flush=True)
-        gap = 3 * 3600                                             # Gemini's free minutes are out, or the photo has no arms
+        gap, later = 3 * 3600, gem.used_up(GEMINI_KEY) and gem.midnight() + 600     # used up: it is no lesson, it is taken when the free share is back
     finally:
         _hands_school.release()
     s = school_state()                                             # a new photo may have come meanwhile
+    if later:
+        school_state({**s, "next": later})
+        return None
     school_state({**s, "n": s["n"] + 1, "wins": s["wins"] + wins, "gap": gap, "next": time.time() + gap})
     if wins:
         import lipsync_agent as agent
         agent.db_push([], "hands school")
     return wins
+
+
+_mouth = {"school": None}
+
+
+def mouth_lessons():
+    if _mouth["school"] is None:
+        import mouth_school
+        _mouth["school"] = mouth_school.School()
+    return _mouth["school"]
+
+
+def mouth_step():
+    """🎓 5.9 A lesson of the mouth when nobody needs the server and the hands are not in class."""
+    if _mouth["school"] is None or not _hands_school.acquire(blocking=False):
+        return None
+    try:
+        import lipsync_agent as agent
+        line = mouth_lessons().step(agent, server_idle)
+    finally:
+        _hands_school.release()
+    if line:
+        print("[mouth]", line[:300], flush=True)
+    return line
+
+
+def share_news():
+    """Gemini's free share of the day is used up: the owner hears it once, with the hour when it comes back."""
+    import gem
+    t = gem.news()
+    if t:
+        for c in report_chats()[:1]:
+            tell(c, t)
 
 
 def school_loop():
@@ -607,7 +646,9 @@ def school_loop():
         pass
     while True:
         try:
-            school_step()
+            share_news()
+            if not mouth_step():
+                school_step()
         except Exception as e:  # noqa: BLE001
             print("[school]", str(e)[:160], flush=True)
         time.sleep(300)
@@ -668,12 +709,16 @@ def run_lipsync(job: dict) -> Path:
                           weight=job.get("weight") or mouth_pref(job["user"]))
         if is_owner(job["user"]) and not job.get("hands"):   # drawn hands come from a photo: its mouth teaches nothing
             learn_job_video(d / "video.in", job["id"])       # the agent learns only from the owner's own videos
+        if is_owner(job["user"]) and rep_.get("fid") and not rep_.get("old") and rep_.get("engine") in ("cpu", "code"):
+            mouth_lessons().made(rep_["fid"], rep_["engine"], str(d / "agent"), rep_.get("keys"))     # 5.9: a few seconds of it are a lesson, at rest
     job["qc"] = rep_
     job["review"] = {"score": rep_["score"], "note": rep_["note"], "tries": rep_.get("tries", 1)}
     if rep_.get("engine") == "cpu" and agent.gpu.available():
         job["caption"] = (job.get("caption") or "") + "\n🖥️ تعمل بالـ CPU (دقايق الـ GPU كملت ولا الـ CPU طلع أحسن)"
     if rep_.get("engine") == "code":
         job["caption"] = (job.get("caption") or "") + "\n🧩 تعمل بالمحرّك متاع الـ agent (تعلّمو من الخدمات اللي قبل)"
+    if rep_.get("old"):
+        job["caption"] = (job.get("caption") or "") + "\n⚠️ المحرّك الجديد ما كمّلش، تعمل بالقديم: الفم فيه أبسط. تنجّم تعاود تبعثو من بعد."
     job["caption"] = (job.get("caption") or "") + "\n💬 موش عاجبك حاجة؟ اكتبلي ولا قلّي بصوتك شنوّة نصلّح"
     last_lipsync[job["user"]] = job["id"]
     return out
@@ -1088,7 +1133,6 @@ GEMINI_API = os.environ.get("GEMINI_API", "https://generativelanguage.googleapis
 AGENT_TRIES = max(1, min(4, int(os.environ.get("AGENT_TRIES", "2"))))
 GOOD = 7.5                                            # out of 10: accepted
 learned = {"heads": deque(maxlen=20), "fixes": defaultdict(lambda: [0, 0.0])}  # accepted head motions; fix -> [n, gain]
-_gem = {"model": None}
 
 REVIEW_PROMPT = """You review a talking-photo video. Image 1 is the ORIGINAL photo; images 2-5 are frames of the video
 made from it, in order. Judge: identity (same person?), artifacts (warping, blur, melted teeth or eyes, flicker),
@@ -1128,33 +1172,6 @@ def frames_b64(video: Path, photo: Path, n: int = 4) -> list:
     return out
 
 
-_names = {"t": 0.0, "l": []}
-
-
-def gemini_models(client) -> list:
-    """5.4: asked once in six hours, not before each question"""
-    if _names["l"] and time.time() - _names["t"] < 21600:
-        return list(_names["l"])
-    l = gemini_names(client)
-    if len(l) > 2:
-        _names.update(t=time.time(), l=l)
-    return list(l)
-
-
-def gemini_names(client) -> list:
-    names = ["gemini-flash-latest", "gemini-2.5-flash"]
-    try:
-        r = client.get(f"{GEMINI_API}?pageSize=200", headers={"x-goog-api-key": GEMINI_KEY})
-        for m in r.json().get("models", []):
-            n = m.get("name", "").replace("models/", "")
-            if "flash" in n and not any(x in n for x in ("image", "tts", "audio", "live", "embed")) \
-                    and "generateContent" in m.get("supportedGenerationMethods", []) and n not in names:
-                names.append(n)
-    except Exception:  # noqa: BLE001
-        pass
-    return names
-
-
 def review(video: Path, photo: Path) -> dict:
     """The agent's look at one video. {} when it can't look (no key, no answer)."""
     if not GEMINI_KEY:
@@ -1164,28 +1181,15 @@ def review(video: Path, photo: Path) -> dict:
     except Exception as e:  # noqa: BLE001
         return {"error": "frames: " + type(e).__name__}
     parts = [{"text": REVIEW_PROMPT}] + [{"inline_data": {"mime_type": "image/jpeg", "data": b}} for b in imgs]
-    body = {"contents": [{"role": "user", "parts": parts}],
-            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 800, "responseMimeType": "application/json"}}
-    with httpx.Client(timeout=90) as client:
-        models = [_gem["model"]] if _gem["model"] else gemini_models(client)
-        for model in models:
-            try:
-                r = client.post(f"{GEMINI_API}/{model}:generateContent", headers={"x-goog-api-key": GEMINI_KEY}, json=body)
-                if r.status_code in (400, 401, 403):
-                    return {"error": f"gemini {r.status_code}"}  # the key itself is refused: don't try every model
-                if r.status_code != 200:
-                    continue
-                text = "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"])
-                text = text[text.find("{"): text.rfind("}") + 1]
-                j = json.loads(text)
-                _gem["model"] = model
-                act = j.get("action") if j.get("action") in ("accept", "calmer", "livelier", "retake") else "accept"
-                return {"score": max(0.0, min(10.0, float(j.get("score", 5)))), "action": act,
-                        "note": str(j.get("note", ""))[:200], "motion": j.get("motion"), "mouth": j.get("mouth")}
-            except Exception:  # noqa: BLE001
-                continue
-    _gem["model"] = None
-    return {"error": "gemini no answer"}
+    import gem
+    try:
+        j = gem.ask(parts, 800, wait=90, total=150, k=GEMINI_KEY)
+        return {"score": max(0.0, min(10.0, float(j.get("score", 5)))), "note": str(j.get("note", ""))[:200], "motion": j.get("motion"), "mouth": j.get("mouth"),
+                "action": j.get("action") if j.get("action") in ("accept", "calmer", "livelier", "retake") else "accept"}
+    except gem.Refused as e:
+        return {"error": f"gemini {str(e)[-3:]}"}                            # the key itself is refused
+    except Exception:  # noqa: BLE001
+        return {"error": "gemini no answer"}
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -2773,11 +2777,11 @@ async def studio_plan(request: Request, init_data: str = Form(...), ask: str = F
         raise HTTPException(429, "too many today")
     try:
         if who in ("brief", "step", "review"):                          # 5.2 a long brief: understood, done in steps, checked
-            return await run_in_threadpool(studio.big, GEMINI_API, GEMINI_KEY, gemini_models, who, p, ask[:6000], shots, ts, snd)
+            return await run_in_threadpool(studio.big, GEMINI_KEY, who, p, ask[:6000], shots, ts, snd)
         if (who == "ears" and snd) or (who == "eyes" and shots):          # 4.3 half the work each, at the same time
             import agents_team
             return await run_in_threadpool(studio.half, lambda parts, n: agents_team._gemini(parts, n, fast=True, wait=40), who, p, ask[:500], shots, ts, snd)
-        return await run_in_threadpool(studio.plan, GEMINI_API, GEMINI_KEY, gemini_models, p, ask[:500], shots, ts, snd)
+        return await run_in_threadpool(studio.plan, GEMINI_KEY, p, ask[:500], shots, ts, snd)
     except RuntimeError as e:
         raise HTTPException(502, "Gemini: " + str(e)[:80])
 
@@ -2804,7 +2808,7 @@ async def studio_remake(request: Request, init_data: str = Form(...), step: str 
     if not studio.allowed(("remake", uid), is_owner(uid), 300, 26):
         raise HTTPException(429, "too many today")
     try:
-        return await run_in_threadpool(remake.run, lambda parts, temp: studio._call(GEMINI_API, GEMINI_KEY, gemini_models, parts, temp, wait=60, patient=66), step, j, studio._parts(shots, snd), bool(snd))
+        return await run_in_threadpool(remake.run, lambda parts, temp: studio._call(GEMINI_KEY, parts, temp, wait=60, patient=66), step, j, studio._parts(shots, snd), bool(snd))
     except ValueError as e:
         raise HTTPException(422, str(e)[:60])
     except studio.Full as e:

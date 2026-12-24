@@ -12,7 +12,9 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait as wait
 
 import httpx
 
-web = httpx.Client(timeout=30, limits=httpx.Limits(max_keepalive_connections=8, keepalive_expiry=50), transport=httpx.HTTPTransport(retries=1))       # 5.4: one open line to Google instead of a new one for each question
+import gem
+
+web = gem.web       # 5.4: one open line to Google instead of a new one for each question
 pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="crew")
 S = {"gemma": None, "gemma_t": 0.0, "off": 0.0, "stats": {}}
 lock = threading.Lock()
@@ -69,21 +71,12 @@ def _gemma(parts, n, wait):
 def _strong(parts, n, wait):
     """The better Gemini, with a little thinking: slower by some seconds, far fewer mistakes."""
     import lipsync_agent as AG
-    tries = ([S["strong"]] if S.get("strong") else []) + [(m, t) for m in ("gemini-flash-latest", "gemini-2.5-flash") for t in ({"thinkingLevel": "low"}, {"thinkingBudget": 1024})
-                                                         if (m, t) != S.get("strong")]
-    end = time.time() + wait
-    for m, t in tries:
-        left = end - time.time()
-        if left < 2 or time.time() < S.get("strong_off", 0):
-            return None
-        r = web.post(f"{AG.GEMINI_API}/{m}:generateContent", headers={"x-goog-api-key": AG.GEMINI_KEY}, timeout=left,
-                       json={"contents": [{"role": "user", "parts": parts}], "generationConfig": {"temperature": 0.1, "maxOutputTokens": n + 1500, "responseMimeType": "application/json", "thinkingConfig": t}})
-        if r.status_code == 200:
-            S["strong"] = (m, t)
-            return loads("".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought")))
-        if r.status_code == 429 and m == "gemini-2.5-flash":
-            S["strong_off"] = time.time() + 60
-    return None
+    if not any("lite" not in m for m in gem.models(AG.GEMINI_KEY)):       # the better ones are used up: the light one is already asked beside this
+        return None
+    try:
+        return gem.ask(parts, n + 1500, temp=.1, wait=wait, total=wait, k=AG.GEMINI_KEY)
+    except RuntimeError:
+        return None
 
 
 def sure(parts, n=1800, wait=14, good=lambda d: True, same=lambda a, b: False, odd=lambda d: "", heavy=lambda d: False, soon=3.5):

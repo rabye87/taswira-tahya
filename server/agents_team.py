@@ -49,60 +49,27 @@ def same(a, b):
     return ka == kb
 
 
-FAST = {"pick": None, "last": None}   # 3.7.3: the model + setting that answered quickly last time, and how it went
+FAST = {"last": None}   # how the last quick question went
 
 
 def _gemini(parts, max_tokens=600, fast=False, wait=45):
-    """fast: no (or minimal) thinking, so the answer comes in seconds (captions). Newer Gemini models refuse
-    thinkingBudget and take thinkingLevel instead, so both are tried; what worked is remembered."""
+    """An answer (JSON) or None. fast: the light models first and no long thinking, so it comes in seconds (captions).
+    Which models answer today is gem.py's business: before, only two names were known here, and both said no."""
+    import gem
     import lipsync_agent as AG
     if not AG.GEMINI_KEY:
         return None
-    import httpx
-    gc = {"temperature": 0.2, "maxOutputTokens": max_tokens, "responseMimeType": "application/json"}
-    if fast:
-        tries = [FAST["pick"]] if FAST["pick"] else []
-        for model in ("gemini-flash-lite-latest", "gemini-flash-latest", "gemini-2.5-flash"):
-            for think in ({"thinkingBudget": 0}, {"thinkingLevel": "minimal"}, {"thinkingLevel": "low"}):
-                if (model, think) != FAST["pick"]:
-                    tries.append((model, think))
-    else:
-        tries = [(m, None) for m in ([AG._gem["model"]] if AG._gem.get("model") else ["gemini-flash-latest", "gemini-2.5-flash"])]
-    t0, notes, gone = time.time(), [], set()
+    t0 = time.time()
+
+    def note(model, sec):
+        FAST["last"] = {"ok": True, "sec": round(time.time() - t0, 1), "model": model}
+        print(f"gemini fast: {model} answered in {sec:.1f} s", flush=True)
     try:
-        with httpx.Client(timeout=wait if fast else 90) as client:
-            for model, think in tries:
-                if model in gone:
-                    continue
-                body = {"contents": [{"role": "user", "parts": parts}],
-                        "generationConfig": {**gc, **({"thinkingConfig": think} if think else {})}}
-                t1 = time.time()
-                try:
-                    r = client.post(f"{AG.GEMINI_API}/{model}:generateContent", headers={"x-goog-api-key": AG.GEMINI_KEY},
-                                    json=body)
-                except Exception as e:  # noqa: BLE001   (a timeout on one model: try the next)
-                    notes.append(f"{model} {type(e).__name__}")
-                    continue
-                if r.status_code != 200:
-                    notes.append(f"{model} {list(think or {})[:1]} {r.status_code}")
-                    if r.status_code in (401, 403):
-                        break
-                    if r.status_code == 404:          # no such model for this key: skip its other settings
-                        gone.add(model)
-                    continue
-                t = "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"])
-                out = json.loads(t[t.find("{"): t.rfind("}") + 1])
-                if fast:
-                    FAST["pick"] = (model, think)
-                    FAST["last"] = {"ok": True, "sec": round(time.time() - t0, 1), "model": model}
-                    print(f"gemini fast: {model} {think} answered in {time.time() - t1:.1f} s"
-                          + (f" (after: {', '.join(notes)})" if notes else ""), flush=True)
-                return out
-    except Exception as e:  # noqa: BLE001
-        notes.append(type(e).__name__)
-    if fast:
-        FAST["last"] = {"ok": False, "sec": round(time.time() - t0, 1)}
-        print("gemini fast: no answer in %.1f s: %s" % (time.time() - t0, ", ".join(notes)[:300]), flush=True)
+        return gem.ask(parts, max_tokens, light=fast, quick=fast, wait=wait if fast else 90, total=wait * 1.6 if fast else 150, k=AG.GEMINI_KEY, note=note if fast else None)
+    except Exception as e:  # noqa: BLE001  nobody answered: the others go on without it
+        if fast:
+            FAST["last"] = {"ok": False, "sec": round(time.time() - t0, 1)}
+        print("gemini: no answer in %.1f s: %s" % (time.time() - t0, str(e)[:200]), flush=True)
     return None
 
 

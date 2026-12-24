@@ -2,8 +2,10 @@
 to the shape wanted, warped onto it (triangles over the lips and the skin around them) and blended in. Sharp real lips
 and real teeth instead of the generator's soft ones.
 usage: mouth_bank.py finished.mp4 render_lmk.npz bank.mp4 bank_lmk.npz out.mp4 audio [qa.json]"""
-import sys, json, subprocess, cv2, numpy as np
+import sys, json, cv2, numpy as np
 import os as _os
+sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from enc import Encoder
 FF = _os.environ.get("NL_FF", "ffmpeg")
 from scipy.spatial import Delaunay
 fin, rl, bank, bl, out, audio = sys.argv[1:7]; qa = sys.argv[7] if len(sys.argv) > 7 else ""
@@ -48,15 +50,15 @@ def warp_tri(src, dst_img, s_pts, d_pts, acc, wacc):
         acc[y0:y1, x0:x1] = acc[y0:y1, x0:x1] * (1 - pm[..., None]) + pp * pm[..., None]
         wacc[y0:y1, x0:x1] = np.maximum(wacc[y0:y1, x0:x1], pm)
 cap = cv2.VideoCapture(fin); W, H = int(cap.get(3)), int(cap.get(4)); fps = cap.get(5) or 25
-enc = subprocess.Popen([FF, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(fps), "-i", "-",
+enc = Encoder([FF, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(fps), "-i", "-",
     "-i", audio, "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "slow", "-crf", "12", "-tune", "film", "-pix_fmt", _os.environ.get("NL_PIX", "yuv420p"),
-    "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", out], stdin=subprocess.PIPE)
+    "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", out])
 prev = None; k = 0; used = []; dists = []
 while True:
     ok, f = cap.read()
     if not ok: break
     if k >= len(G) or np.isnan(G[k, 0, 0]):
-        enc.stdin.write(f.tobytes()); k += 1; continue
+        enc.write(f.tobytes()); k += 1; continue
     lt = G[k]; d = np.linalg.norm(BD - desc(lt), axis=1)
     j = int(np.argmin(d))
     if prev is not None and prev + 1 < len(okb) and d[prev + 1] < d[j] * 1.12: j = prev + 1   # carry on the same real stretch
@@ -107,7 +109,7 @@ while True:
                 cur = lab[sel & (lab[..., 0] >= th_)].mean(0) if (sel & (lab[..., 0] >= th_)).any() else TEETH
                 lab += tooth[..., None] * (TEETH - cur)[None, None, :] * np.array([0.8, 1.0, 1.0])
                 o = cv2.cvtColor(np.clip(lab, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR).astype(np.float32)
-    enc.stdin.write(np.clip(o, 0, 255).astype(np.uint8).tobytes()); k += 1
-enc.stdin.close(); enc.wait()
+    enc.write(np.clip(o, 0, 255).astype(np.uint8).tobytes()); k += 1
+enc.close()
 print("BANK_DONE", out, "frames", k, "real mouths used", len(set(used)), "median shape distance", round(float(np.median(dists)), 3))
 if qa: json.dump({"used": used, "dist": dists}, open(qa, "w"))

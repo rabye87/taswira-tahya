@@ -13,6 +13,8 @@ import cv2
 import numpy as np
 import scipy.signal
 
+from enc import Encoder
+
 MODELS = os.environ.get("LIPSYNC_MODELS", os.path.join(os.path.expanduser("~"), ".cache", "taswira-lipsync"))
 _FF = "https://github.com/facefusion/facefusion-assets/releases/download/"
 # every file is checked against its SHA-256 before it is used (hashes taken from the reviewed downloads)
@@ -455,9 +457,9 @@ def lipsync(video, voice, out, quality="best", length="voice", weight=None, prog
         M = lower_face_mask()
         RING = ring_region()
         silent = os.path.join(tmp, "silent.mp4")
-        enc = subprocess.Popen([FF, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}",
+        enc = Encoder([FF, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}",
                                 "-r", f"{fps}", "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "16",
-                                "-pix_fmt", "yuv420p", silent], stdin=subprocess.PIPE)
+                                "-pix_fmt", "yuv420p", silent])
         w_arr = np.array([WEIGHT if weight is None else weight], np.float32)
         prev_face, prev_k = None, -9
         cutset = set(cuts)
@@ -466,7 +468,7 @@ def lipsync(video, voice, out, quality="best", length="voice", weight=None, prog
             if k >= n:
                 break
             if not ok[k]:
-                enc.stdin.write(img.tobytes())
+                enc.write(img.tobytes())
                 continue
             Mx = cv2.estimateAffinePartial2D(five(L[k]), FFHQ, method=cv2.LMEDS)[0]
             crop = cv2.warpAffine(img, Mx, (512, 512), borderMode=cv2.BORDER_REPLICATE, flags=cv2.INTER_AREA)
@@ -488,13 +490,12 @@ def lipsync(video, voice, out, quality="best", length="voice", weight=None, prog
             back = cv2.warpAffine(face, Mi, (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
             m = cv2.warpAffine(M, Mi, (W, H), flags=cv2.INTER_LINEAR)[..., None]
             o = img.astype(np.float32) * (1 - m) + back.astype(np.float32) * m
-            enc.stdin.write(np.clip(o + 0.5, 0, 255).astype(np.uint8).tobytes())
+            enc.write(np.clip(o + 0.5, 0, 255).astype(np.uint8).tobytes())
             done += 1
             if done % 10 == 0 or done == todo:
                 el = time.time() - t0
                 say("render", 0.12 + 0.8 * done / max(1, todo), f"{done}/{todo} eta {el / done * (todo - done):.0f}s")
-        enc.stdin.close()
-        enc.wait()
+        enc.close()
         say("mux", 0.94)
         af = "highpass=f=60,acompressor=threshold=-20dB:ratio=2.5:attack=5:release=80:makeup=2,loudnorm=I=-14:TP=-1.5:LRA=11"
         run([FF, "-v", "error", "-y", "-i", silent, "-i", voice, "-map", "0:v", "-map", "1:a", "-af", af,

@@ -6,10 +6,11 @@ What it may change (only settings, never code), per face, inside safe limits:
   sync   frames the mouth comes later (+) or earlier (-)   -3 .. 3   (one frame = 40 ms)
 
 Where a change comes from:
-  the owner's words on a fix ("ما يتحرّكش", "مفتوح برشا", "مضبّب", "يتأخّر" ...);
-  what the agent measures itself: two videos in a row where the mouth is late or early by the same amount;
-  the owner's rating then judges it: a good one keeps it, a bad one takes it back, and so does a drop in the
-  measured score over the next two videos.
+  the owner's words on a fix ("ما يتحرّكش", "مفتوح برشا", "مضبّب", "يتأخّر" ...): done at once, his word is the judge;
+  a lesson at rest (5.9, mouth_school.py): the same few seconds drawn twice, and only what scored better is kept here. The team's
+  ideas and a mouth that was late in two videos running go that way too: nobody changes a face without a measure any more.
+  The owner's rating judges what his words changed: a good one keeps it, a bad one takes it back, and so does a drop in the
+  measured score over the next videos.
 
 Every change goes into global/changelog.json in the agent's database (pushed to Hugging Face with it), written in
 Tunisian Arabic, so the owner sees it in the nightly report, in /brain and on the stages page.
@@ -22,6 +23,7 @@ DEFAULT = {"gain": 1.35, "sharp": 1.0, "sync": 0}
 LIMITS = {"gain": (0.9, 2.0), "sharp": (0.5, 1.6), "sync": (-3, 3)}
 STEP = {"gain": 0.1, "sharp": 0.15, "sync": 1}
 KEEP = 400                      # changelog entries kept
+SAY = {"gain": ("الفم يحلّ أكثر", "الفم أهدى"), "sharp": ("الشفايف أوضح", "الشفايف أنعم"), "sync": ("الفم أبطأ شويّة", "الفم أبكر شويّة")}
 
 BIGGER = ("ما يتحرك", "مايتحرك", "جامد", "ميت", "صغير", "ما يحلش", "مايحلش", "يحل شوية", "يحل شويا", "bouge pas",
           "حلّو اكثر", "حلو اكثر", "كبر الفم", "كبّر الفم")
@@ -170,6 +172,17 @@ def change(db, face, key, direction, why, source, join=False):
                       "text": _say(key, before, after, face.fid) + (f"، {why}" if why else "")})
 
 
+def settle(db, face, key, value):
+    """A lesson at rest proved this setting better for this face (mouth_school.py measured it, and writes the line)."""
+    lo, hi = LIMITS[key]
+    with db.lock:
+        meta = face.meta.setdefault("tune", {})
+        meta.update(get(face))
+        meta[key] = int(max(lo, min(hi, value))) if key == "sync" else round(float(max(lo, min(hi, value))), 2)
+        meta["v"] = int(meta.get("v", 0)) + 1
+        _save_meta(face)
+
+
 def _base(face):
     s = (face.meta.get("tune") or {}).get("scores") or []
     return round(sum(s[-3:]) / len(s[-3:]), 2) if s else None
@@ -228,7 +241,7 @@ def from_words(db, face, said, acts=()):
 
 def after_job(db, face, score, lag):
     """After each video the code engine made for this face: its own measure.
-    The mouth late or early by the same frames twice in a row -> it moves the timing itself.
+    The mouth late or early by the same frames twice in a row -> the next lesson at rest tries the timing (mouth_school.py).
     A change on trial whose next two videos measure clearly worse -> it takes it back."""
     out = []
     with db.lock:
@@ -252,13 +265,11 @@ def after_job(db, face, score, lag):
                 _save_meta(face)
     if len(lags) >= 2 and lags[-1] == lags[-2] and lags[-1] != 0:
         # measure(): lag < 0 means the mouth follows the voice late -> bring it earlier
-        e = change(db, face, "sync", 1 if lags[-1] > 0 else -1,
-                   "حسّيت بيها وحدي: الفم ما كانش ماشي مع الصوت في آخر زوز فيديوات", "measure")
-        if e:
-            with db.lock:
-                meta["lags"] = []
-                _save_meta(face)
-            out.append(e)
+        import mouth_school
+        mouth_school.wish(db, "sync", 1 if lags[-1] > 0 else -1, "measure")
+        with db.lock:
+            meta["lags"] = []
+            _save_meta(face)
     return out
 
 
