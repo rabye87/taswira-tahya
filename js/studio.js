@@ -219,7 +219,7 @@ function stop() { playing = false; for (const m of media.values()) m.el?.pause()
 // ------------------------------------------------------------------ the timeline on screen
 function lanes() {
   const all = Math.max(total(), ...P.audio.map(a => a.at + a.out - a.in), 0), st = starts();
-  $("lane").style.width = all * PX + "px"; $("tAll").textContent = fmt(total()); $("undo").disabled = !undoS.length; $("redo").disabled = !redoS.length;
+  $("lane").style.width = all * PX + "px"; $("tAll").textContent = fmt(total()); $("undo").disabled = !undoS.length; $("redo").disabled = !redoS.length; $("ridAll").disabled = ![P.clips, P.over, P.texts, P.audio, P.jobs].some(l => l.length);
   const put = (box, arr) => box.replaceChildren(...arr.map(({ x, s, l, label, paint }) => {
     const d = document.createElement("div"); d.className = "ck" + (sel === x.id ? " on" : ""); d.dataset.id = x.id; d.style.left = s * PX + "px"; d.style.width = Math.max(6, l * PX) + "px";
     if (paint) { const c = document.createElement("canvas"); c.width = Math.min(6000, Math.max(6, l * PX)); c.height = box.id === "trMain" ? 58 : 28; paint(c.getContext("2d"), c.width, c.height); d.append(c); }
@@ -485,7 +485,7 @@ async function swap(j, blob) {
 
 // ------------------------------------------------------------------ the agents: they move, and each edit is done in view
 const WHO = { motion: "الموشن", scene: "الموشن", wear: "المصوّر", copy: "المخرج", read: "الصوت", nudge: "الكاتب", cut: "المخرج", move: "المخرج", length: "المخرج", ratio: "المخرج", zoom: "المصوّر", trans: "المصوّر", look: "الألوان", speed: "المخرج", volume: "الصوت", text: "الكاتب", tool: "المخرج", music: "الصوت", sfx: "الصوت", beat: "الصوت", sticker: "الكاتب", captions: "الكاتب", bg: "المصوّر", track: "المصوّر", turn: "المصوّر", freeze: "المخرج", reverse: "المخرج", clean: "الصوت", voice: "الصوت", fx: "المؤثرات", find: "المكتبة", remove: "المخرج", skill: "المهارات", set: "المخرج", drop: "المخرج", adjust: "الألوان" };
-const CHIPS = [["برومت طويل", howBrief], "زيد موشن غرافيك", "زيد اهتزاز", "نحّي السكوت", "زيد موسيقى حماسية", "زيد مطر وصوت رعد", "اكتب الكلام على الفيديو", "منتجو فيديو محترف", "ألوان سينما"];
+const CHIPS = [["برومت طويل", howBrief], "زيد موشن غرافيك", "فسّخ كل شي", "زيد اهتزاز", "نحّي السكوت", "زيد موسيقى حماسية", "زيد مطر وصوت رعد", "اكتب الكلام على الفيديو", "منتجو فيديو محترف", "ألوان سينما"];
 const ag = popup({ host: $("stage"), title: "الـ agent متاع المونتاج", hint: "مثلاً: زيد مطر", hello: "قلّي شنوّة نزيد ولا نبدّل، نعملو توّا. مثلاً: «زيد اهتزاز»، «زيد صوت تصفيق»، «زيد تصويرة بحر».", chips: CHIPS, onSay: (t, v) => ask(t, v), onFiles: bring, onOpen: () => { if (P.clips.length && !busy) hear().catch(() => {}); } });
 const openAi = () => ag.open(), closeAi = () => ag.close(), log = (who, t, me) => ag.log(who, t, me);
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -527,7 +527,7 @@ async function ask(text, voice, again = false, ans = null) {
   text = (text || "").trim(); if (!text && !voice) return; if (busy) { if (!asking) return toast("نكمّل اللي في يدّي ومبعد"); ag.log("", "نكمّل هذي ومبعد نعملها."); next.push([text, voice, false, ans]); return; }
   if (text && !ans && isBrief(text, understand(text, describe(), names()))) return brief(text); if (text && !ans && !P.clips.length) await animationPage(text); stop(); openAi(); row1?.remove(); row1 = null;
   const mine = again ? {} : log("", text || "🎙️ ...", true); let tools = [], r = ans || (text && understand(text, describe(), names())) || null; const local = !!r, said = text, runs = r?.runs || [], full = ans?.full || text;
-  if (runs[0] === "wrong") return wrong(); if (runs[0] === "no") { lesson = { said: full, did: "" }; return log("", "باهي، ما بدّلت شي. قلّي بكلام آخر."); } const file = runs.find(k => PICK[k]); if (file) return $(PICK[file]).click(); if (runs[0] === "record") return record(); if (/^mg:/.test(runs[0])) { closeAi(); return addMotion(runs[0].slice(3)); } if (runs[0] === "pickBack") return pickBack([...P.clips], r.wear);
+  if (lastDid?.empty && (runs[0] === "undo" || runs[0] === "reset" || !P.clips.length && /^\s*(رج+[ّ]?ع|رد)/.test(text))) return wrong(); if (runs[0] === "empty") { ag.keep(full); return empty(); } if (runs[0] === "wrong") return wrong(); if (runs[0] === "no") { lesson = { said: full, did: "" }; return log("", "باهي، ما بدّلت شي. قلّي بكلام آخر."); } const file = runs.find(k => PICK[k]); if (file) return $(PICK[file]).click(); if (runs[0] === "record") return record(); if (/^mg:/.test(runs[0])) { closeAi(); return addMotion(runs[0].slice(3)); } if (runs[0] === "pickBack") return pickBack([...P.clips], r.wear);
   if (runs[0] === "library" || runs[0] === "libnew" || runs[0] === "libfx" || runs[0] === "libmusic") { closeAi(); return shelf({ library: "sound", libfx: "fx", libmusic: "music", libnew: "new" }[runs[0]]); }
   if (!P.clips.length && r && !r.ops && !r.look && !runs.length) return log("", r.say || r.ask); if (!P.clips.length && (r || !S.hasId())) { later = text; ag.log("", "حطّ فيديو ولا تصويرة قبل، ومبعد نعملها وحدي."); ag.buttons([["اختار فيديو ولا تصاور", () => $("fMain").click()]]); return; }
   if (r?.ask) { ag.keep(text); return which(r.ask, r.picks, text); }
@@ -565,8 +565,13 @@ function after(did, one, more) {
   if (!did) return; const l = []; if (one) l.push(["وحدة أخرى", () => another(one), true]); for (const [n, a] of more || []) l.push([n, () => { if (a.ops && undoS.length > (lastDid?.depth ?? 0)) while (undoS.length > lastDid.depth) step(undoS, redoS); ask(n, null, false, a); }, true]);
   l.push(["غالط، رجّعها", () => wrong(), true]); row1 = ag.buttons(l);
 }
+// 5.3 «فسّخ كل شي»: everything goes at once. The files stay until the studio is closed, so one tap brings it all back
+function empty() {
+  const jobs = P.jobs; later = ""; lesson = null; if (!P.clips.length && !P.over.length && !P.texts.length && !P.audio.length && !jobs.length) return log("", "ما ثمّا شي نفسّخوه، المونتاج فارغ.");
+  jobs.forEach(j => S.cancel(j.id)); mark(); lastDid = { empty: true, depth: undoS.length - 1, jobs: [] }; P = { ...blank(), ratio: P.ratio }; sel = panel = null; T = 0; changed(); log("", `فسّخت كل شي، المونتاج فارغ.${jobs.length ? " ووقّفت الخدمات اللي كانت تمشي." : ""}`); ag.keep("فسّخت كل شي", true); row1 = ag.buttons([["رجّع كل شي", () => wrong(), true], ["زيد فيديو ولا تصاور", () => $("fMain").click(), true]]);
+}
 function wrong() {
-  row1?.remove(); row1 = null; if (!lastDid) return log("", undoS.length ? "قلّي «رجّع» باش نرجّعو آخر حاجة، ولا قلّي شنوّة تحب بالضبط." : "سامحني. قلّي شنوّة تحب بالضبط.");
+  row1?.remove(); row1 = null; if (lastDid?.empty) { while (undoS.length > lastDid.depth && undoS.length) step(undoS, redoS); lastDid = null; return log("", "رجّعت كل شي كيف ما كان."); } if (!lastDid) return log("", undoS.length ? "قلّي «رجّع» باش نرجّعو آخر حاجة، ولا قلّي شنوّة تحب بالضبط." : "سامحني. قلّي شنوّة تحب بالضبط.");
   while (undoS.length > lastDid.depth && undoS.length) step(undoS, redoS); const mine = P.jobs.filter(j => !lastDid.jobs.includes(j.id)); mine.forEach(j => S.cancel(j.id)); P.jobs = P.jobs.filter(j => !mine.includes(j)); changed();
   (lastDid.designs || []).forEach(dropDesign); if (lastDid.brief) dropBrief(lastDid.text); lesson = { said: lastDid.text, did: lastDid.did }; teach({ ...lesson, meant: "" }); lastDid = null; log("", "سامحني، رجّعتها كيف ما كانت. قلّي بالضبط شنوّة كنت تحب، ونتعلّمها."); ag.keep("كانت غالطة، رجّعتها", true);
 }
@@ -797,6 +802,7 @@ async function fromHome() {
 const file = (id, f) => $(id).onchange = async e => { const l = [...e.target.files]; e.target.value = ""; if (l.length) await f(l); };
 file("fMain", pickMain); file("fAud", l => addSound(l[0], l[0].name)); file("fMus", async l => { if (!need()) return; const f = l[0], m = await addMedia(/^video/.test(f.type) ? new Blob([f], { type: "audio/mp4" }) : f, f.name).catch(() => null); if (!m) return toast("الملف ما تحلّش"); edit(() => { P.audio = P.audio.filter(a => !a.music); P.audio.push({ id: uid(), m: m.id, at: 0, in: 0, out: Math.min(m.dur, total()), vol: .55, music: true }); }); toast("ركّبنا الموسيقى متاعك"); }); file("fOver", async l => { if (!need()) return; const m = await addMedia(l[0], l[0].name).catch(() => null); if (!m?.img) return toast("التصويرة ما تحلّتش"); edit(() => { const o = { id: uid(), m: m.id, at: Math.min(T, Math.max(0, total() - 1)), d: 3, x: .5, y: .35, s: .45 }; P.over.push(o); sel = o.id; }); toast("حرّكها بصبعك على الفيديو"); });
 $("first").onclick = () => $("fMain").click(); $("fromApp").onclick = fromApp; $("play").onclick = () => playing ? stop() : start(); $("undo").onclick = () => step(undoS, redoS); $("redo").onclick = () => step(redoS, undoS);
+$("ridAll").onclick = () => { if (busy) return toast("نكمّل اللي في يدّي ومبعد"); if (P.jobs.length && Date.now() - sure > 4000) { sure = Date.now(); return toast("ثمّا خدمة تمشي وباش تتوقّف. عاود اضغط باش تأكّد."); } sure = 0; stop(); openAi(); row1?.remove(); row1 = null; empty(); };
 $("ratio").onclick = () => { if (busy) return; sel = null; show("ratio"); lanes(); }; $("export").onclick = exportAll; 
 document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); }); addEventListener("resize", () => { follow(); ruler(); });
 addEventListener("keydown", e => { if (/INPUT|TEXTAREA/.test(e.target.tagName)) return; if (e.code === "Space") { e.preventDefault(); playing ? stop() : start(); } if (e.ctrlKey && e.key === "z") step(undoS, redoS); if (e.key === "Delete" && sel && !busy) { const f = find(sel); if (f) edit(() => { P[f.k].splice(f.i, 1); sel = null; }); } });

@@ -10,6 +10,7 @@ export function order(text, loose = false) {
   if (/[؟?]\s*$/.test(text) || /(^| )(علاش|كيفاش|وقتاش|شنوه|شنيه|قداش|فين|هل)( |$)|(^| )ما ?\S+ش( |$)|(^| )(موش|مش|بلاش|مشوه|مشوهين|مشوهه|غالط|خايب)( |$)/.test(t)) return null;      // a question or a complaint is never an order
   if (/^(اهلا|سلام|عسلامه|صباح الخير|مسا الخير|salut|hello|bonjour)( .{0,8})?$/.test(t)) return yes("أهلا بيك! قلّي شنوّة نعملولك: تصويرة تحكي، فيديو صافي، كتابة، ولا مونتاج.");
   if (/^(خدماتي|فيديوهاتي|فيديواتي|وين (ال)?فيديو.*)$/.test(t)) return yes("هاهي خدماتك.", { do: "open", what: "mine" });
+  if (/^(نحب )?(ن|ت)?(فسخ|امسح|نحي|احذف|مسح|فرغ)(لي)? (كل شي|كل شيء|الكل|المشروع|المونتاج)( الكل)?$/.test(t)) return yes("«فسّخ كل شي» يخدم في المونتاج. نحلّهولك، وقولهالو غادي.", { do: "open", what: "studio" });
   if (/^(ال)?(اعدادات|settings|reglages)$/.test(t)) return yes("هاهي الإعدادات.", { do: "open", what: "settings" });
   if (/^(حل |افتح )?(ال)?مكتبه$/.test(t)) return yes("نحلّك المكتبة.", { do: "library" });
   if (/^(حل |افتح )?(ال)?(مونتاج|studio)$/.test(t)) return yes("نحلّك المونتاج.", { do: "open", what: "studio" });
