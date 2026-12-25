@@ -72,7 +72,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "6.11"                    # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "6.12"                    # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -303,14 +303,40 @@ async def ai_turn(request: Request, uid: int, name, most: int, guests: int) -> N
         await guard.seat(request, uid)
         if guard.take("ai", uid < 0, (place_of.get(uid) or ("",))[0]):
             raise HTTPException(429, "too many today")
-    studio.allowed(name, owner, most, guests)
+    if not studio.allowed(name, owner, most, guests):          # looked at again: others of the same second waited for their seat too
+        raise HTTPException(429, "too many today")
 
 
-def count_job(uid: int, now: float) -> None:
-    """One more video of this person: their own number of the day, and for the others the place's and everybody's (guard.py)."""
-    made[uid].append(now)
-    if not is_owner(uid):
-        guard.take("job", uid < 0, (place_of.get(uid) or ("",))[0])
+_door = threading.RLock()
+
+
+class Full(Exception):
+    """This person has no room for one more video now. why: "busy" or "day"."""
+
+    def __init__(self, why: str):
+        super().__init__("عندك فيديو يتعمل توّا. استنّى يكمل." if why == "busy" else "عملت برشا فيديوات اليوم. نكمّلو غدوة.")
+        self.why = why
+
+
+@app.exception_handler(Full)
+def no_room(request: Request, e: Full):
+    return JSONResponse({"detail": "two videos are already waiting" if e.why == "busy" else "too many videos today"}, status_code=429)
+
+
+def register(jid: str, job: dict) -> None:
+    """One more video of this person, written down and counted in one move: their own number of the day, and for the others the place's and
+    everybody's (guard.py). The room is looked at again here, one at a time: many requests of the same second don't pass together."""
+    uid = job["user"]
+    with _door:
+        why = limit_reason(uid)
+        if not why:
+            jobs[jid] = job
+            made[uid].append(job["created"])
+            if not is_owner(uid):
+                guard.take("job", uid < 0, (place_of.get(uid) or ("",))[0])
+    if why:
+        shutil.rmtree(job["dir"], ignore_errors=True)
+        raise Full(why)
 
 
 def check_request(request: Request, init_data: str) -> int:
@@ -383,6 +409,8 @@ async def send(request: Request, init_data: str = Form(...), video: UploadFile =
     sweep()
     if uid < 0 and len(data) + sum(j.get("bytes", 0) for j in jobs.values() if j.get("link") and j["user"] < 0) > LINKS_ROOM:
         raise HTTPException(507, "no room for more files now")
+    if any(len(q) >= most for q, most in qs):              # looked at again: others of the same second were being read too (from here on nothing waits)
+        raise HTTPException(429, "too many, try later")
     jid = secrets.token_urlsafe(12)
     d = WORK / jid
     d.mkdir()
@@ -464,6 +492,17 @@ def engine_ok() -> bool:
         except Exception:
             _engine["ok"] = False
     return _engine["ok"]
+
+
+def own_threads() -> None:
+    """6.12 The talking-photo engine asks onnxruntime for one set of threads for the whole program; from then on every other model here
+    (the lips, «حسّن», the ear of «كتابة») was refused until the server started again. It gets its own threads, like the others."""
+    try:
+        import ampixa_talkinghead.onnx_runtime as R
+        if not R._GLOBAL_POOL_SHARED:
+            R._GLOBAL_POOL_READY = True
+    except Exception as e:  # noqa: BLE001
+        print("[engine] threads:", type(e).__name__, flush=True)
 
 
 def files_in(d: Path, *files) -> None:
@@ -867,12 +906,11 @@ def create_enh_job(uid: int, data: bytes, photo: bool, size="4k", look="natural"
     d = WORK / jid
     files_in(d, ("photo.in", data, MD.PHOTO, 0) if photo else ("video.in", data, MD.VIDEO, LONGEST))
     now = time.time()
-    jobs[jid] = {"user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now, "seed": 1, "head": None,
+    register(jid, {"user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now, "seed": 1, "head": None,
                  "tg": bool(tg), "caption": caption[:1000], "chat": chat, "status_msg": None, "id": jid, "kind": "enhance",
                  "photo": photo, "size": size if size in ("4k", "2k", "hd", "orig") else "4k", "wm": wm,
                  "look": look if look in ("natural", "cinema", "warm") else "natural", "parent": parent,
-                 "log": ["📥 وصلت التصويرة" if photo else "📥 وصل الفيديو"]}
-    count_job(uid, now)
+                 "log": ["📥 وصلت التصويرة" if photo else "📥 وصل الفيديو"]})
     todo.put(jid)
     return jid
 
@@ -962,12 +1000,11 @@ def create_cap_job(uid: int, data: bytes, style="tiktok", zoom=False, title="", 
     d = WORK / jid
     files_in(d, ("video.in", data, MD.VIDEO, LONGEST))
     now = time.time()
-    jobs[jid] = {"user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now, "seed": 1, "head": None,
+    register(jid, {"user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now, "seed": 1, "head": None,
                  "tg": bool(tg), "caption": caption[:1000], "chat": chat, "status_msg": None, "id": jid, "kind": "captions",
                  "style": style if style in ("tiktok", "clean", "box") else "tiktok", "zoom": bool(zoom),
                  "title": (title or "")[:60], "lines": lines, "segs": segs, "parent": parent,
-                 "log": ["📥 وصل الفيديو" if lines is None else "✍️ وصلت الكتابة المصلّحة"]}
-    count_job(uid, now)
+                 "log": ["📥 وصل الفيديو" if lines is None else "✍️ وصلت الكتابة المصلّحة"]})
     last_cap[uid] = jid
     todo.put(jid)
     return jid
@@ -1058,10 +1095,9 @@ def create_voice_job(uid: int, data: bytes, tg=False, chat=None, caption="") -> 
     d = WORK / jid
     files_in(d, ("media.in", data, MD.VOICE, LONGEST))
     now = time.time()
-    jobs[jid] = {"user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now, "seed": 1, "head": None,
+    register(jid, {"user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now, "seed": 1, "head": None,
                  "tg": bool(tg), "caption": caption[:1000], "chat": chat, "status_msg": None, "id": jid, "kind": "voice",
-                 "log": ["📥 وصل"]}
-    count_job(uid, now)
+                 "log": ["📥 وصل"]})
     todo.put(jid)
     return jid
 
@@ -1148,6 +1184,7 @@ GPU_SECONDS = int(os.environ.get("GPU_SECONDS", "90"))
 
 
 def _speak(photo: str, wav: str, out: str, head: float, seed: int, renderer: str) -> str:
+    own_threads()
     from ampixa_talkinghead import Avatar
     Avatar(photo, renderer=renderer).speak(wav, out, head_motion=head, gestures="auto", seed=seed)
     return out
@@ -1217,6 +1254,7 @@ def render(job: dict):
         if job.get("cancel"):
             raise RuntimeError("cancelled")
     # 2. this server's CPU (slow, no limit), counting frames for the progress
+    own_threads()
     from ampixa_talkinghead import Avatar
 
     class Counted(Avatar):
@@ -1470,6 +1508,7 @@ def _look(rgb):
     import mediapipe as mp
     import numpy as np
     if _eye["fl"] is None:
+        own_threads()
         from ampixa_talkinghead.detector import FaceLandmarks
         _eye["fl"] = FaceLandmarks()
     res = _eye["fl"].landmarker.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb)))
@@ -1954,7 +1993,7 @@ def news_loop():
             if updates.changed(files) and at != told:
                 told = at
                 for o in OWNER_IDS:
-                    outbox.append({"method": "sendMessage", "params": {"chat_id": o, "text": "🔄 فمّا نسخة جديدة للسرفار. اضغط الزرّ لوطى ويتحدّث وحدو (دقيقتين).",
+                    outbox.append({"method": "sendMessage", "params": {"chat_id": o, "text": f"🔄 فمّا نسخة جديدة للسرفار (رقمها {at[:10]}). اضغط الزرّ لوطى ويتحدّث وحدو (دقيقتين).",
                                                                        "reply_markup": {"keyboard": [[{"text": NEWER}]], "resize_keyboard": True, "one_time_keyboard": True}}})
         except Exception as e:  # noqa: BLE001
             print("[news]", type(e).__name__, flush=True)
@@ -2632,12 +2671,11 @@ def create_fix_job(uid: int, cid: int, parent: dict, acts_: list, said: str) -> 
     d = WORK / jid
     d.mkdir()
     now = time.time()
-    jobs[jid] = {"user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now, "seed": 1, "head": None,
+    register(jid, {"user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now, "seed": 1, "head": None,
                  "tg": True, "caption": "✅ 👄 يحكي فيديو · 🔧 نسخة مصلّحة · تصويرة تحيا", "chat": cid, "status_msg": None,
                  "id": jid, "kind": "lipsync_fix", "parent": parent["id"], "parent_dir": parent["dir"], "acts": acts_,
-                 "said": said[:300], "log": ["💬 وصل كلامك"]}
+                 "said": said[:300], "log": ["💬 وصل كلامك"]})
     parent["finished"] = now + 3 * 3600            # keep the video it fixes as long as the fix needs it
-    count_job(uid, now)
     todo.put(jid)
     return jid
 
@@ -3562,20 +3600,21 @@ def enhance_ok() -> bool:
 def limit_reason(uid: int) -> str:
     """Why this person can't start a video now ('' = they can). 3.2: the owner has room; everyone else shares the free
     CPU fairly: one at a time, a few a day, and guests a few a day per place too (a new pass doesn't give more)."""
-    lim = limits(uid)
-    if sum(1 for j in list(jobs.values()) if j["user"] == uid and j["state"] in ("queued", "working")) >= lim["busy"]:
-        return "busy"
-    q = made[uid]
-    now = time.time()
-    while q and now - q[0] > 86400:
-        q.popleft()
-    if len(q) >= lim["day"]:
-        return "day"
-    if not is_owner(uid):
-        if guard.days.full(guard.wants("job", uid < 0, (place_of.get(uid) or ("",))[0])):
-            return "day"
-        if sum(1 for j in list(jobs.values()) if not is_owner(j["user"]) and j["state"] in ("queued", "working")) >= guard.QUEUE:
+    lim, now = limits(uid), time.time()
+    with _door:
+        on = [j["user"] for j in list(jobs.values()) if j["state"] in ("queued", "working") and not j.get("cancel")]
+        if on.count(uid) >= lim["busy"]:
             return "busy"
+        q = made[uid]
+        while q and now - q[0] > 86400:
+            q.popleft()
+        if len(q) >= lim["day"]:
+            return "day"
+        if not is_owner(uid):
+            if guard.days.full(guard.wants("job", uid < 0, (place_of.get(uid) or ("",))[0])):
+                return "day"
+            if sum(1 for u in on if not is_owner(u)) >= guard.QUEUE:
+                return "busy"
     return ""
 
 
@@ -3586,11 +3625,10 @@ def create_job(uid: int, img: bytes, aud: bytes, seed=1, head=None, tg=False, ca
     files_in(d, ("video.in", img, MD.VIDEO, LONGEST) if kind == "lipsync" and not hands else ("photo.in", img, MD.PHOTO, 0),
              *([("voice.in", aud, MD.VOICE, LONGEST)] if aud or kind != "move" else []), *([("motion.in", driver, MD.VIDEO, LONGEST)] if driver else []))
     now = time.time()
-    jobs[jid] = {"move": move, "secs": secs, "user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now,
+    register(jid, {"move": move, "secs": secs, "user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now,
                  "seed": max(0, min(10**6, int(seed))), "head": None if head is None else max(0.0, min(1.5, float(head))),
                  "tg": bool(tg), "caption": caption[:1000], "chat": chat, "status_msg": status_msg, "id": jid,
-                 "kind": kind, "hands": hands, "log": ["📥 وصل الفيديو والصوت" if kind == "lipsync" and not hands else "📥 وصلت التصويرة" if kind == "move" else "📥 وصلت التصويرة والصوت"]}
-    count_job(uid, now)
+                 "kind": kind, "hands": hands, "log": ["📥 وصل الفيديو والصوت" if kind == "lipsync" and not hands else "📥 وصلت التصويرة" if kind == "move" else "📥 وصلت التصويرة والصوت"]})
     todo.put(jid)
     return jid
 
@@ -3710,7 +3748,8 @@ def L_ffmpeg() -> str:
 
 
 def keep_video(job: dict):
-    if os.environ.get("VAULT", "on").strip().lower() == "off" or not job.get("out"):
+    """Only the owner's own: whoever calls this, another person's video never goes into the owner's dataset."""
+    if os.environ.get("VAULT", "on").strip().lower() == "off" or not job.get("out") or not is_owner(job.get("user")):
         return
 
     def go():
@@ -4595,6 +4634,8 @@ async def hook_file(request: Request, kind: str, uid: int, chat: int, ok: int = 
     data = await request.body() if ok else b""
     try:
         await run_in_threadpool(on_file, uid, chat, kind, data[:MAX_IN + 1], acts)
+    except Full as e:
+        say(acts, chat, "⏳ " + str(e))
     except MD.Bad as e:
         bot_state["note"] = "file refused: " + str(e)
         say(acts, chat, "⚠️ الملف هذا ما ينجّمش يتقرا (خاسر ولا موش من النوع اللي نخدمو بيه). ابعث تصويرة jpg/png، فيديو mp4/mov، ولا صوت mp3/m4a/ogg/wav.")

@@ -79,7 +79,7 @@ export async function check(timeoutMs = 60000, strict = false) {      // strict:
 
 const LATE = "السرفار يلزمو آخر نسخة", old = r => { if (r.status === 404 || r.status === 405) setTimeout(() => dispatchEvent(new Event("server-old"))); };
 // 5.8 the edition that this app needs; an older server still does all the rest
-const NEED = "6.11", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
+const NEED = "6.12", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
 export const late = (than = NEED) => localStorage.getItem("server_ed") != null && num(localStorage.getItem("server_ed")) < num(than);
 export const chat = () => { const u = "https://t.me/humanorbit360_bot?text=" + encodeURIComponent("/update"), w = window.Telegram?.WebApp; if (tgData() && w?.openTelegramLink) w.openTelegramLink(u); else window.open(u, "_blank") || (location.href = u); };
 // the owner's tap: "asked" (it restarts), "busy", "off" (no answer), "chat" (a server that can't be asked yet: its message is ready in the bot)

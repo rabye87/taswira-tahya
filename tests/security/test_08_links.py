@@ -77,12 +77,16 @@ def test_no_way_out_of_the_folder(B, api, name):
 
 def test_others_videos_are_not_kept_for_the_owner(B, api, monkeypatch):
     kept = []
-    monkeypatch.setattr(B, "keep_video", lambda j: kept.append(j["id"]))
+    import vault
+    monkeypatch.setenv("VAULT", "on")
+    monkeypatch.setattr(vault, "keep", lambda j: kept.append(j["id"]))
     monkeypatch.setitem(B.bot_state, "seen", time.time())
     v = lambda: {"video": ("v.mp4", b"\0\0\0\x18ftypisom" + b"\0" * 3000)}  # noqa: E731
     for who in (signed(ALICE), "guest:" + api.post("/guest").json()["token"]):
         assert api.post("/send", data={"init_data": who, "caption": "x", "link": "1"}, files=v()).status_code == 200
     time.sleep(.2)
+    B.keep_video(B.jobs[job(B, ALICE)])                                  # whoever calls it
+    time.sleep(.1)
     assert not kept
     assert api.post("/send", data={"init_data": signed(OWNER), "caption": "x"}, files=v()).status_code == 200
     time.sleep(.3)

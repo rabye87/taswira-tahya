@@ -70,6 +70,49 @@ def test_all_guests_together(api, monkeypatch):
     assert got.count(200) == 15
 
 
+def one_more(B, uid) -> bool:
+    d = B.WORK / __import__("secrets").token_urlsafe(12)
+    d.mkdir(parents=True)
+    try:
+        B.register(d.name, {"user": uid, "state": "done", "created": __import__("time").time(), "dir": str(d)})
+        return True
+    except B.Full:
+        assert not d.exists()                                              # nothing of a refused one stays
+        return False
+
+
+def test_many_requests_of_the_same_moment(B, monkeypatch, tmp_path):
+    """twelve at once, through the real door: looked at and counted in one move, so only the person's one place is given"""
+    import asyncio
+
+    import httpx
+    from conftest import ALICE, PIC, TONE, make, signed
+    pic, snd = make(tmp_path, "p.jpg", *PIC, "-frames:v", "1").read_bytes(), make(tmp_path, "v.mp3", *TONE).read_bytes()
+    monkeypatch.setattr(B, "engine_ok", lambda: True)
+    monkeypatch.setattr(B.todo, "put", lambda *_: None)                    # nothing is drawn: they stay waiting
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=B.app, client=("10.0.0.5", 4000)), base_url="http://t") as c:
+            return await asyncio.gather(*[c.post("/render", data={"init_data": signed(ALICE), "consent": "1"}, files={"photo": ("p.jpg", pic), "voice": ("v.mp3", snd)}) for _ in range(12)])
+    got = [r.status_code for r in asyncio.run(go())]
+    assert got.count(200) == 1 and got.count(429) == 11, got
+    assert len(B.jobs) == 1 and len(B.made[ALICE]) == 1
+    assert sum(1 for d in B.WORK.iterdir() if (d / "photo.in").exists()) == 1
+
+
+def test_many_files_of_the_same_moment(B, api):
+    import asyncio
+
+    import httpx
+    who, big = "guest:" + api.post("/guest", headers={"X-Forwarded-For": "8.8.8.8"}).json()["token"], b"\0\0\0\x18ftypisom" + b"\0" * 2_000_000      # over 1 MB: read from the disk, others get in between
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=B.app, client=("10.0.0.5", 4000)), base_url="http://t") as c:
+            return await asyncio.gather(*[c.post("/send", data={"init_data": who, "link": "1"}, headers={"X-Forwarded-For": "8.8.8.8"}, files={"video": ("v.mp4", big + bytes([i]))}) for i in range(B.LINKS[0] + 8)])
+    got = [r.status_code for r in asyncio.run(go())]
+    assert got.count(200) == B.LINKS[0] and got.count(429) == 8, got
+
+
 def test_videos_of_guests_per_place_and_together(B, api, monkeypatch):
     def guest(ip):
         t = api.post("/guest", headers={"X-Forwarded-For": ip}).json()["token"]
@@ -79,16 +122,12 @@ def test_videos_of_guests_per_place_and_together(B, api, monkeypatch):
     done = 0
     for i in range(12):                                                    # one place, a new pass each time
         u = guest("8.8.4.4")
-        if not B.limit_reason(u):
-            B.count_job(u, __import__("time").time())
-            done += 1
+        done += one_more(B, u)
     assert done == guard.LIMITS["guest-job:place"]
     monkeypatch.setitem(guard.LIMITS, "guest-job", done + 2)
     for i in range(6):
         u = guest(f"{30 + i}.8.4.4")
-        if not B.limit_reason(u):
-            B.count_job(u, __import__("time").time())
-            done += 1
+        done += one_more(B, u)
     assert done == guard.LIMITS["guest-job"]
 
 

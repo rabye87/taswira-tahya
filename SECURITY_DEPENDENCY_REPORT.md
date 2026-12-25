@@ -1,0 +1,49 @@
+# Dependency report: version 6.12 (2026-12-25)
+
+Tool: `pip-audit` 2.10.1 (PyPI advisory database). Checked: everything a Space of Gradio 6.34.0 on Python 3.12 gets from
+`server/requirements.txt` (109 packages, resolved and installed in an environment of its own), the packages the server installs while it
+runs (`server/pkgs.py`), and the optional GPU Space (`gpu_space/requirements.txt`).
+
+| Set | Before (6.11) | Now (6.12) |
+|---|---|---|
+| `server/requirements.txt` on the Space | most lines with no version or only a minimum: each build could bring something else | 26 exact versions; 1 known advisory (Pillow, below) |
+| `server/Dockerfile` | fastapi 0.115.12, python-multipart 0.0.20 and the starlette they bring: 7 + 6 advisories; image named by a moving tag; server file taken from the branch `main` | the same exact versions as the Space, the image named by its digest, files from one checked commit |
+| Installed while running (whisper, piper, llama, openvino, torch, brotli, Arabic shaping) | `pip install` by name, newest version, no check | exact version **and** SHA-256, `--require-hashes --no-deps --only-binary`: 0 known advisories |
+| Optional GPU Space | no versions; what it resolved to had 98 advisories (torch 2.7.1, pillow 12.3.0, filelock 4.1.0…) | exact versions on Python 3.12; 3 left (below) |
+
+## The web stack
+
+| Package | Old Dockerfile | Now |
+|---|---|---|
+| fastapi | 0.115.12 | 0.168.5 |
+| starlette | (whatever fastapi 0.115 allowed) | 1.11.2 |
+| python-multipart | 0.0.20 | 0.0.37 |
+| uvicorn | 0.34.2 | 0.58.0 |
+| httpx | 0.28.1 | 0.29.0 |
+
+These are the versions that Gradio 6.34.0 itself accepts (`pip install --dry-run` of the whole list with `gradio[oauth,mcp]==6.34.0`, `spaces` and
+`websockets` finds no conflict). The whole server was run and tested with them.
+
+## Known advisories that stay
+
+| Package | Advisory | Why it stays | What limits it |
+|---|---|---|---|
+| pillow 13.0.0 (Space and GPU Space) | CVE-2026-137940, in `ImageMath` | no fixed version exists yet | `ImageMath` is used neither by our code nor by any installed package (searched) |
+| torch 2.10.0 (GPU Space only) | PYSEC-2026-139, PYSEC-2025-194 | fixed in 2.13.0, which ZeroGPU did not offer when this was written | that Space is optional and off by default; it opens only its own checked models. Raise it when ZeroGPU offers a newer one |
+
+## Models (not packages, checked the same way)
+`server/weights.py` names every Hugging Face model by full commit and every file by SHA-256: OpenVoice V2, faster-whisper-small, Qwen 2.5 1.5B, Gemma 2 2B,
+LCM Dreamshaper (OpenVINO), the picture-safety model. The lip-sync models (`lipsync.py`, `neural_lipsync.py`, `motion/`) already had, or now have, the same.
+
+## What was not possible to check here
+- `torch-2.15.0+cpu` comes from `download.pytorch.org`, which this workspace could not reach. Its SHA-256 was taken from the public `uv.lock` of docling-serve. pip
+  refuses any other file, so a wrong number could only turn «صوتي» off. The voice conversion itself was run with torch 2.15.0 from conda-forge.
+- The build of the Docker image (no Docker here) and of the GPU Space (no ZeroGPU here).
+
+## Doing it again
+```
+python -m venv v && v/bin/pip install pip-audit "gradio[oauth,mcp]==6.34.0" -r server/requirements.txt
+v/bin/pip-audit --local
+```
+Do it once a month, and before each release that touches a requirements file. A new version of a package in `server/pkgs.py` needs its new SHA-256
+(from `https://pypi.org/pypi/<name>/<version>/json`).

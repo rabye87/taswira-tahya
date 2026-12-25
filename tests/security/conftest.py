@@ -91,3 +91,8 @@ def make(tmp, name, *args):
 
 TONE = ("-f", "lavfi", "-i", "sine=440:d=1")
 PIC = ("-f", "lavfi", "-i", "testsrc=s=160x160:d=1:r=10")
+
+
+def pytest_sessionfinish(session, exitstatus):
+    import shutil
+    shutil.rmtree(_home, ignore_errors=True)

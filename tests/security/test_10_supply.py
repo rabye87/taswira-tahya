@@ -72,6 +72,19 @@ def test_pickles_are_not_opened_blindly():
         assert not re.search(r"\bpickle\.loads?\(|\bcloudpickle\b|\bjoblib\.load\(|yaml\.load\(|allow_pickle=True", t), f.name
 
 
+def test_a_checkpoint_that_runs_a_command(tmp_path):
+    """what weights_only=True is for (needs torch, which the server only brings for «صوتي»)"""
+    torch = pytest.importorskip("torch")
+
+    class Evil:
+        def __reduce__(self):
+            return os.system, (f"touch {tmp_path}/ran",)
+    torch.save({"model": Evil()}, tmp_path / "x.pth")
+    with pytest.raises(Exception):
+        torch.load(tmp_path / "x.pth", weights_only=True)
+    assert not (tmp_path / "ran").exists()
+
+
 # ------------------------------------------------------------------ packages
 def test_packages_brought_while_running_are_exact(monkeypatch):
     import pkgs
@@ -222,6 +235,31 @@ def test_an_approved_one_that_is_damaged_falls_back(app, tmp_path, monkeypatch):
     h = app.publish(new, FILES, change={"motion/engine.py": b"evil"})
     approve(app, tmp_path, monkeypatch, new, h, A)
     assert app.choose() == (A, A)
+
+
+def test_the_tap_in_the_bot_and_the_start_agree(app, tmp_path, monkeypatch):
+    """the whole way: updates.py (the running server) looks at the last commit, checks its files and signs; app.py (the next start) accepts just that"""
+    import updates
+    new, seen = "b" * 40, []
+    app.publish(A, FILES)
+    h = app.publish(new, {**FILES, "server/bot_sender.py": b"two"})
+    monkeypatch.setattr(updates, "HERE", tmp_path)
+    monkeypatch.setattr(updates, "_get", lambda u, most=0: seen.append(u) or (f"003f{new} refs/heads/main\n0000".encode() if "info/refs" in u else app.web[u.split("taswira-tahya/")[1] if app.RAW not in app.web and u.split("taswira-tahya/")[1] in app.web else u]))
+    monkeypatch.setenv("BOT_TOKEN", TOKEN)
+    monkeypatch.setenv("SERVER_BASE", A)
+    monkeypatch.setenv("SERVER_COMMIT", A)
+    n = updates.latest()
+    assert n == new and updates.check(n) == h
+    updates.approve(n, h, tmp_path / "copy")
+    assert app.choose() == (new, A) and (tmp_path / "copy" / "global" / "update.json").exists()
+    app.publish(new, {**FILES, "server/bot_sender.py": b"three"}, change={"server/bot_sender.py": b"evil"})
+    with pytest.raises(ValueError):
+        updates.check(new)
+    for bad in ("main", "b" * 39, ""):
+        with pytest.raises(ValueError):
+            updates.read(bad)
+        with pytest.raises(ValueError):
+            updates.approve(bad, h)
 
 
 def test_only_the_owner_approves(api, B, monkeypatch):

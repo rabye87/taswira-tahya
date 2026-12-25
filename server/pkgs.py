@@ -11,6 +11,7 @@ import threading
 
 _H = " --hash=sha256:"
 _LLAMA = "https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.25/llama_cpp_python-0.3.25-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+_TORCH = "https://download.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl"
 PINS = {
     "whisper": (["faster-whisper==1.2.1" + _H + "79a66ad50688c0b794dd501dc340a736992a6342f7f95e5811be60b5224a26a7",
                  "ctranslate2==4.9.4" + _H + "8bd37fe8d5146685c38b3f09f9d01d4f061096383b3a9f44a7fb8a07d1c78d6c" + _H + "79c4756b2b1f53826bdbe869cf2d8747b2a65013ead20e5cb1457e8288cf902e",
@@ -24,6 +25,12 @@ PINS = {
     "brotli": (["brotli==1.2.1" + _H + "4b9dd0173ca5e01d1eb307d3c184fe8c09bdc168ede560889b1018d216d38c61" + _H + "264fd5b200f6f6170cb551a4b9fcaabf8aa846ddaefe72db4d5f49f9d3743df9"], ()),
     "llama": (["llama-cpp-python @ " + _LLAMA + _H + "84ff8713213fd942f2f4bef9ecec206c36fc8302293b71d08e7ba2f9f4a216b2",
                "diskcache==5.6.4" + _H + "b7e1a5b62f7a3846abce2e809251c681af45e53f6b1f2ef30d354026cdafb622"], ()),
+    # torch for the processor only (the one on PyPI brings two gigabytes for graphics cards); its SHA-256 is the one in docling-serve's public uv.lock
+    "torch": (["torch @ " + _TORCH + _H + "0955c7e3446326293f48af18fad67872fa31dee5a36a87690eb9e5be8b465be3",
+               "sympy==1.14.0" + _H + "e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5",
+               "mpmath==1.3.0" + _H + "a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c",
+               "networkx==3.7" + _H + "e3fd2c13a7814cee3746340d8d7f8598a67f16a58bf47fb7f8793fab6efca1b0",
+               "setuptools==84.2.1" + _H + "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2"], ()),
 }
 _lock = threading.Lock()
 

@@ -43,6 +43,27 @@ def test_other_sites_are_refused(api):
     assert r.status_code == 200 and r.headers["access-control-allow-origin"] == "https://rabye87.github.io"
 
 
+HOOKS = [("post", "/hook/update"), ("post", "/hook/file?kind=photo&uid=7&chat=7"), ("post", "/hook/ack"), ("get", "/hook/outbox"), ("post", "/hook/setup")]
+
+
+@pytest.mark.parametrize("how,path", HOOKS)
+def test_only_our_bridge_brings_messages(api, B, how, path):
+    """the doors that Telegram's messages come through: a key made from the bot's token, compared whole"""
+    k = B.hook_key()
+    for bad in ("", "x", k[:-1], k[:-1] + ("0" if k[-1] != "0" else "1"), k.upper() + " ", TOKEN):
+        assert getattr(api, how)(path, headers={"X-Hook-Key": bad}).status_code == 403
+    assert getattr(api, how)(path).status_code == 403
+    assert not B.jobs
+
+
+def test_a_message_that_says_it_is_the_owner(api, B):
+    """without the bridge's key, a message in the owner's name does nothing"""
+    r = api.post("/hook/update", json={"update_id": 1, "message": {"from": {"id": 7}, "chat": {"id": 7, "type": "private"}, "text": "/logout"}})
+    assert r.status_code == 403
+    import sessions
+    assert not sessions.S["since"]
+
+
 def test_the_token_is_never_said(api, B):
     """no public answer has the bot's key or a part of it"""
     for r in (api.get("/"), api.get("/me", headers={"X-Init-Data": signed(7)}), api.post("/guest"), api.get("/nothing"), api.get("/me")):

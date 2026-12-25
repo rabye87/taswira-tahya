@@ -10,8 +10,9 @@ One Space does three jobs:
 ## Set it up once
 1. huggingface.co → New → Space. Name `taswira-bot`, SDK **Gradio** → Blank. Hardware: **CPU basic** (free; on a
    free account, new Gradio Spaces start on ZeroGPU and switching to CPU basic needs PRO).
-2. Upload `app.py`, `bot_sender.py`, `requirements.txt` and `packages.txt` from this folder. The first build takes a few
-   minutes (it installs the engine); the engine's model files download once in the background after it starts.
+2. Upload `app.py`, `requirements.txt` and `packages.txt` from this folder. The first build takes a few minutes (it installs
+   the engine). `app.py` then brings the rest of the server itself, from the one commit written in it, each file checked
+   (see 🔄 Updating); the model files download once in the background after it starts.
 3. Settings → Variables and secrets → New secret `BOT_TOKEN` = Rabyebot's token from @BotFather.
    Optional variable `ALLOWED_USERS` = your Telegram user id, so only you can use it.
    👁️📏 Two agents need no key and are on by default (`TEAM=off` stops them): the eye (Google's MediaPipe face model,
@@ -30,14 +31,21 @@ One Space does three jobs:
    done). Without the bridge the app still gets each video: it downloads to the phone when you open the app.
 
 A free Space sleeps after 48 hours with no use; the next request wakes it (about a minute).
-(`Dockerfile` is the same server for a paid Docker Space.)
+(`Dockerfile` is the same server for a Docker Space: put `app.py` and `requirements.txt` next to it.)
+All the variables, moving to 6.12 and going back: [`SECURITY_DEPLOYMENT_GUIDE.md`](../SECURITY_DEPLOYMENT_GUIDE.md).
 
 ## Safety
 - The bot token stays in the Space secret; the app never sees it.
-- Every request must carry Telegram's signed Mini App data for this bot: only people who open the app in Rabyebot
-  can use the server, each video goes only to the person who made it, and nobody can see another person's videos.
-- Limits: one video at a time, two waiting per person, 20 a day per person, 15 MB per file, voice cut at 12 s
-  (variable `MAX_AUDIO_SEC`). Finished videos are deleted from the server after six hours.
+- Every request carries Telegram's signed Mini App data, a signed guest pass (the app outside Telegram), or a session of the
+  owner's browser (`/app` in the bot gives a link that works once; `/logout` closes them all). A person only sees their own videos.
+- Links to a video end by themselves (12 hours for a download, at most 7 days for the stages page) and can't be changed.
+- Limits per person, per place (IP address, as our own proxies report it) and for all guests together, for videos and for the free AI:
+  `guard.py` says them. Finished videos of others than the owner are deleted from the server about six hours after they are done;
+  only the owner's own are kept, in the owner's private dataset.
+- What is sent is looked at before ffmpeg opens it (`media.py`); models and packages only at the reviewed version and SHA-256
+  (`weights.py`, `pkgs.py`); the agent's browser runs behind walls or not at all (`surf.py`, `cage.py`, `way.py`).
+- With `GEMINI_API_KEY`, words, small pictures and sound go to Google's Gemini. On its free tier Google may use them to improve its
+  products: don't send anything secret. Without the key nothing goes there.
 - `ENGINE=off` (variable) turns the video engine off and keeps the bot.
 
 The engine is [Ampixa talkinghead](https://github.com/Ampixa/talkinghead) (Apache-2.0), pinned to the reviewed commit,
@@ -147,5 +155,10 @@ and the `libegl1 libgles2` packages already in `packages.txt`).
   teaches its gestures too.
 
 ### 🔄 Updating
-- `app.py` reads `server/files.json` on `main` at every start (commit + SHA-256 of each file). After committing a server change:
-  `python3 server/pin.py`, commit `files.json`, push. The owner then sends `/update` to the bot. `app.py` itself needn't change.
+- `app.py` never runs what the branch `main` holds at the moment. It runs one commit: the one written in it (`PINNED`), or in the
+  variables `SERVER_COMMIT` and `SERVER_MANIFEST_SHA256`, or a newer one that the owner approved with `/update` in the bot (the
+  approval is signed with the bot's key and names the commit and the SHA-256 of its list). Every file is checked before any is
+  put in place; one that differs and nothing starts.
+- A release: `python3 server/csp.py` → commit → `python3 server/pin.py` → commit `files.json` → `python3 server/pin.py --release` →
+  commit → push. The bot tells the owner that a new version waits, with its number; `/update` approves it.
+  `app.py` and `requirements.txt` on the Space are only changed by hand.
