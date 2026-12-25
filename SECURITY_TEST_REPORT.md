@@ -8,7 +8,7 @@ used, nothing was deleted anywhere.
 pip install -r server/requirements.txt pytest        # and ffmpeg
 python -m pytest tests/security -q                   # SURF_DIR=<folder with the agent's Chromium> adds the test with a real browser
 ```
-**231 passed, 1 skipped.** The skipped one needs torch; it was run apart, with torch 2.15.0, and passed.
+**231 passed, 1 skipped.** The skipped one needs torch; it was run apart, with the official torch 2.15.0, and passed.
 
 | Asked for | File | Among what is tried |
 |---|---|---|
@@ -49,7 +49,7 @@ python -m pytest tests/security -q                   # SURF_DIR=<folder with the
 | Owner's link, locked keys, video page (15 checks) | pass |
 | The app of 6.11 with the new server; the new app with a 6.11 server | guest, captions and download work in both |
 | Real engines on this machine: talking photo, lips on a video, hands, movement, captions, 4K | each made its file, one after the other in the same server |
-| Voice | the real OpenVoice file opened with `weights_only=True`; a voice was converted and its words heard back right |
+| Voice | torch brought and checked by the server's own installer; the real OpenVoice file opened with `weights_only=True`; a voice was converted and its words heard back right |
 
 ## 5. Tools
 | Tool | Result |
@@ -60,4 +60,4 @@ python -m pytest tests/security -q                   # SURF_DIR=<folder with the
 | `node --check`, `py_compile` | all files |
 
 ## 6. Not tested
-The real Space (its proxies, which wall its browser gets), the Docker image, the GPU Space, the torch file from pytorch.org, real iPhones, and an attack by an outside person.
+The real Space (its proxies, which wall its browser gets), the Docker image, the GPU Space, real iPhones, and an attack by an outside person.

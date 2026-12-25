@@ -82,7 +82,7 @@ sd = torch.load(ckpt, map_location="cpu", weights_only=True)
 6. **Old items**: videos that others sent before 6.12 may already be in the owner's private dataset `taswira-videos`. Nothing was deleted: that is the owner's to decide.
 7. **Gemini's free tier**: Google may use what is sent to improve its products. The app says it now. A paid key changes that; no key turns it off.
 8. **Pillow CVE-2026-137940** has no fixed version yet; the part concerned is not used. Two torch advisories in the optional GPU Space.
-9. **Not tried**: the Docker image, the GPU Space on real hardware, the CPU torch file from pytorch.org (the same version from conda-forge was).
+9. **Not tried**: the Docker image and the GPU Space on real hardware.
 10. The Cloudflare bridge compares Telegram's secret with `!==`. Measuring that over the internet is not realistic; it was left so that nothing has to be pasted again.
 
 ## 5. Assessment

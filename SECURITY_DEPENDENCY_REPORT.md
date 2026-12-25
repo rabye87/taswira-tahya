@@ -36,9 +36,11 @@ These are the versions that Gradio 6.34.0 itself accepts (`pip install --dry-run
 LCM Dreamshaper (OpenVINO), the picture-safety model. The lip-sync models (`lipsync.py`, `neural_lipsync.py`, `motion/`) already had, or now have, the same.
 
 ## What was not possible to check here
-- `torch-2.15.0+cpu` comes from `download.pytorch.org`, which this workspace could not reach. Its SHA-256 was taken from the public `uv.lock` of docling-serve. pip
-  refuses any other file, so a wrong number could only turn «صوتي» off. The voice conversion itself was run with torch 2.15.0 from conda-forge.
 - The build of the Docker image (no Docker here) and of the GPU Space (no ZeroGPU here).
+
+## The file of torch
+`torch-2.15.0+cpu` comes from `download.pytorch.org`. Its SHA-256 was first taken from the public `uv.lock` of docling-serve, then compared with the file itself (209,530,490 bytes):
+the same. The server's own installer brought it with `--require-hashes`, and a voice was converted with it.
 
 ## Doing it again
 ```
