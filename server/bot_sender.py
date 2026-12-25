@@ -68,7 +68,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "6.4"                     # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "6.5"                     # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -2982,6 +2982,108 @@ async def agent_lesson(request: Request, init_data: str = Form(...), said: str =
     if not is_owner(uid):
         return {"kept": 0}
     return {"kept": await run_in_threadpool(helper.remember, said, did, meant)}
+
+
+# ------------------------------------------------------------------ 🏋️ 6.5 the training ground (gym.py)
+_gym = {"hand": None, "told": ""}
+
+
+def gym_quiet(since=240) -> bool:
+    """nobody waits for the server and nobody has asked the agents for some minutes"""
+    import studio
+    return server_idle() and time.time() - studio.last["t"] > since
+
+
+def gym_say(r: dict):
+    """What was learned is told in the bot once a day; a thing that the owner asked for, at once."""
+    import gym
+    d, t = gym.load(), time.strftime("%Y-%m-%d", time.gmtime())
+    for w in d["want"]:
+        if w["state"] in ("done", "hard") and not w.get("told"):
+            w["told"] = True
+            for c in report_chats()[:1]:
+                tell(c, f"🏋️ ساحة التدريب: تعلّم يرسم «{w['name']}» وتتحرّك. تلقاها في المونتاج، في «موشن»." if w["state"] == "done" else f"🏋️ ساحة التدريب: «{w['name']}» صعيبة عليه، جرّبها 3 مرّات وما طلعتش باهية. قلّو على حاجة أبسط.")
+            gym.save()
+    if d.get("told") != t and d["days"]:
+        d["told"], y = t, d["days"][-1]
+        new = [x["t"] for x in d["log"] if x["ok"] and time.time() - x["at"] < 90000]
+        gym.save()
+        if new:
+            was = "" if round(y["exam"] * 100) == round(gym.exam()[0] * 100) else f" (كان {round(y['exam'] * 100)}%)"
+            for c in report_chats()[:1]:
+                tell(c, f"🏋️ ساحة التدريب: المستوى {gym.level()} من 10، الامتحان {round(gym.exam()[0] * 100)}%{was}.\nاللي تعلّمو:\n" + "\n".join("• " + x for x in new[:6]))
+
+
+def gym_loop():
+    time.sleep(500)
+    while True:
+        wait = 150
+        try:
+            import gym
+            if gym_quiet():
+                r = gym.step(lambda: not gym_quiet())
+                gym_say(r)
+                wait = 1800 if r.get("why") == "share" else 90
+        except Exception as e:  # noqa: BLE001
+            print("[gym]", str(e)[:200], flush=True)
+            wait = 900
+        time.sleep(wait)
+
+
+def gym_hand(sort):
+    """The owner's tap: one lesson now, also when the app was used a moment ago."""
+    import gym
+    began = time.time()
+    try:
+        import studio
+        for _ in range(1 if sort else 4):                              # an order that was right teaches nothing: up to four lessons for one tap
+            r = gym.step(lambda: not server_idle() or studio.last["t"] > began, hand=True, sort=sort)
+            if r.get("say") or r.get("why"):
+                break
+    except Exception as e:  # noqa: BLE001
+        print("[gym]", str(e)[:200], flush=True)
+        r = {"say": "", "why": "error"}
+    _gym["hand"] = {"at": int(time.time()), "say": r.get("say") or ("" if r.get("why") else "تدرّب: ما تعلّمش حاجة جديدة المرّة هذي" if not sort else "الرسمة ما طلعتش باهية، يعاودها وحدو"), "why": r.get("why") or ""}
+    try:
+        gym_say(r)
+    except Exception as e:  # noqa: BLE001
+        print("[gym]", str(e)[:200], flush=True)
+
+
+if GEMINI_KEY and os.environ.get("GYM", "on").lower() != "off":
+    threading.Thread(target=gym_loop, daemon=True).start()
+
+
+@app.get("/gym")
+def gym_view(request: Request, since: int = -1, x_init_data: str = Header("")):
+    """The drawings it knows, for everybody; the level, the marks and what was learned, for the owner."""
+    import gym
+    uid = check_request(request, x_init_data)
+    return {**gym.view(is_owner(uid), since), **({"hand": _gym["hand"]} if is_owner(uid) else {})}
+
+
+@app.post("/gym")
+async def gym_do(request: Request, init_data: str = Form(...), act: str = Form(...), text: str = Form("")):
+    import gym
+    from starlette.concurrency import run_in_threadpool
+    if not is_owner(check_request(request, init_data)):
+        raise HTTPException(403, "only the owner")
+    if act == "drop":
+        return {"ok": await run_in_threadpool(gym.drop, text[:120])}
+    if not GEMINI_KEY:
+        raise HTTPException(503, "the agent needs Gemini")
+    if act == "want":
+        r = await run_in_threadpool(gym.want, text)
+        if not r["ok"]:
+            return r
+    elif act not in ("train", "draw"):
+        raise HTTPException(422, "what?")
+    else:
+        r = {"ok": True, "say": ""}
+    if not gym._class.locked():
+        _gym["hand"] = None
+        threading.Thread(target=gym_hand, args=("draw" if act != "train" else None,), daemon=True).start()
+    return r
 
 
 @app.post("/studio/find")

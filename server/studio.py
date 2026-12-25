@@ -9,6 +9,7 @@ import time
 from collections import defaultdict, deque
 
 import gem
+import gym
 
 LOOKS = ("none", "warm", "cinema", "cool", "bw", "vivid")
 ZOOMS = ("none", "in", "out")
@@ -28,6 +29,7 @@ FX = ("shake", "pulse", "flash", "glitch", "vhs", "film", "rain", "lightning", "
 FIND = ("sound", "music", "photo", "video")
 MAX_PICS, MAX_PIC, MAX_SOUND, MAX_PROJECT = 16, 120_000, 3_000_000, 24_000
 used: dict = defaultdict(deque)
+last = {"t": 0.0}                                       # when somebody last asked the agents: the training ground waits then
 
 OPS = """{"op":"cut","a":s,"b":s} removes that stretch | {"op":"text","t":s,"d":s,"text":"...","pos":"top|mid|low","style":"bold|gold|box|neon","anim":"pop|words|type|none"} (words: each word lights up as it is said, best for captions of 2 to 6 words)
 | {"op":"music","kind":"calm|hype|trap|cinema|darb"} (one piece under everything, it goes down under speech by itself; darb = darbouka) | {"op":"beat"} (clips end on its beat)
@@ -175,7 +177,7 @@ back = behind the person. A real photo of something is «find» | {"op":"move_st
 
 
 def ops_for(project) -> str:
-    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "") + (OPS_47 if project.get("v", 0) >= 47 else "") + (OPS_48 if project.get("v", 0) >= 48 else "") + (OPS_49 if project.get("v", 0) >= 49 else "") + (OPS_50 if project.get("v", 0) >= 50 else "") + (OPS_51 if project.get("v", 0) >= 51 else "") + (OPS_52 if project.get("v", 0) >= 52 else "") + (OPS_54 if project.get("v", 0) >= 54 else "")        # an older page doesn't know them
+    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "") + (OPS_47 if project.get("v", 0) >= 47 else "") + (OPS_48 if project.get("v", 0) >= 48 else "") + (OPS_49 if project.get("v", 0) >= 49 else "") + (OPS_50 if project.get("v", 0) >= 50 else "") + (OPS_51 if project.get("v", 0) >= 51 else "") + (OPS_52 if project.get("v", 0) >= 52 else "") + (OPS_54 if project.get("v", 0) >= 54 else "") + (gym.by_heart() if project.get("v", 0) >= 65 else "")        # an older page doesn't know them
 
 
 def _n(v, lo, hi):
@@ -226,7 +228,10 @@ def clean(ops, project) -> list:
                 for n, lo, hi in (("x", 0.05, 0.95), ("y", 0.05, 0.95), ("s", 0.4, 1.8)):
                     if _has(o.get(n)):
                         r[n] = _n(o[n], lo, hi)
-                if m == "free":
+                heart = gym.known(o.get("name")) if m == "free" and project.get("v", 0) >= 65 and not motion_ok(o.get("layers")) else None
+                if heart:                                             # 6.5 a drawing from the training ground, put in as it was learned
+                    r.update(heart, known=True)
+                elif m == "free":
                     r["layers"], r["name"] = motion_ok(o.get("layers")), re.sub(r"\s+", " ", str(o.get("name") or "")).strip()[:30] or "تصميم"
                     if not r["layers"]:
                         continue
@@ -424,6 +429,7 @@ def read_project(text: str, empty: bool = False) -> dict:
 
 def allowed(uid, owner: bool, most: int = 200, guests: int = 8) -> bool:
     q, now = used[uid], time.time()
+    last["t"] = now
     while q and now - q[0] > 86400:
         q.popleft()
     if len(q) >= (most if owner else guests):

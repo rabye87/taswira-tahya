@@ -3,7 +3,7 @@ import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 import { MOVES } from "./js/moves.js";
 
-const VERSION = "6.4";
+const VERSION = "6.5";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
@@ -1240,6 +1240,7 @@ addEventListener("popstate", () => {
   if (id === "viewSheet") $("vMedia").replaceChildren();
   if (id === "srvSheet") $("kMedia").replaceChildren();
   if (id === "histSheet") clearTimeout(mineT);
+  if (id === "gymSheet") { gymEnd?.(); gymEnd = null; $("gymBox").replaceChildren(); }
   if (id === "teamSheet") clearTimeout(teamT);
   if (id === "setSheet") teamUI();
   if (id === "guideSheet") localStorage.setItem("guide_done", "1");   // 3.8.1: shown once; a face job asks for the tick itself
@@ -1353,7 +1354,7 @@ async function connect() {
     if (!(await S.ensureId())) return;
     await S.check(60000);
     const me = await S.me();
-    teamUI(); limitsUI(me); refresh(); import("./js/renew.js").then(R => S.late() && R.offer()).catch(() => {});
+    teamUI(); gymUI(); limitsUI(me); refresh(); import("./js/renew.js").then(R => S.late() && R.offer()).catch(() => {});
     const M = MODES[mode]; if (M.vid) $("vidLbl").innerHTML = `${ico("film")} ${M.vid} <span class="muted">${vidHint(mode)}</span>`;
   } catch (e) { logErr("connect", e?.message || e); }
 }
@@ -1395,5 +1396,10 @@ const TS = () => import("./js/taste.js"), things = n => n === 1 ? "حاجة" : n
 async function renderLearnt() { const T = await TS(); await T.wake(); const n = T.count(); $("toLearn").classList.toggle("hidden", !n); $("learnN").textContent = things(n); $("sLearnN").textContent = n ? things(n) : "مازال"; $("learnClear").classList.toggle("hidden", !n); }
 $("toLearn").onclick = $("sMine").onclick = async () => { haptic(); await (await TS()).show($("learnList"), renderLearnt); openSheet("learnSheet"); };
 $("learnClear").onclick = async () => { if (!(await ask("ننساو كل شي تعلّمناه عليك؟ ما يرجعش."))) return; const T = await TS(); await T.clear(); await T.show($("learnList"), renderLearnt); renderLearnt(); toast("نسينا الكل"); };
+// 6.5 the training ground (js/gym.js): the owner's
+let gymEnd = null; const gymTold = j => { if (j.level) { localStorage.setItem("gym_level", j.level); $("gymN").textContent = `المستوى ${j.level}`; } };
+function gymUI() { $("toGym").classList.toggle("hidden", !meNow().owner); const l = localStorage.getItem("gym_level"); $("gymN").textContent = l ? `المستوى ${l}` : ""; }
+$("toGym").onclick = async () => { haptic(); openSheet("gymSheet"); gymEnd?.(); const [G, S] = await Promise.all([import("./js/gym.js"), import("./js/server.js")]); gymEnd = G.sheet($("gymBox"), S, toast, ask, gymTold); };
+gymUI();
 renderProjects(); renderLearnt(); addEventListener("pageshow", e => { if (e.persisted) { renderProjects(); renderLearnt(); } });
 window.appReady?.();

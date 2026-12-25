@@ -256,10 +256,14 @@ def good(d) -> bool:
     return bool(str(d.get("say") or "").strip() or d.get("do") or d.get("ops") or d.get("prompt") or d.get("team"))
 
 
-def answer(gem, place: str, text: str, state: dict, hist: list, voice: bytes, owner: bool, sure=None) -> dict:
-    """gem(parts, max_tokens) -> (dict or None, who answered, seconds); sure(parts, max_tokens, same, odd, heavy) -> the same + does it fit the order"""
+def answer(gem, place: str, text: str, state: dict, hist: list, voice: bytes, owner: bool, sure=None, book=None) -> dict:
+    """gem(parts, max_tokens) -> (dict or None, who answered, seconds); sure(parts, max_tokens, same, odd, heavy) -> the same + does it fit the order.
+    book: 6.5 the lessons of the training ground, only given by the training itself (gym.py), which tries them out"""
     learned = taught(state, owner)
     v = state.get("v") if isinstance(state.get("v"), int) else 0
+    if place != "home" and v >= 64:
+        import gym
+        learned += gym.told(text, owner) if book is None else book
     state["memory"] = [str(x)[:160] for x in state.get("memory") or [] if isinstance(x, str)][:24] if isinstance(state.get("memory"), list) else []
     soon = patience(text, voice, v)
     talk = json.dumps([{"who": "agent" if h.get("a") else "person", "text": str(h.get("t", ""))[:300]} for h in hist[-16:] if isinstance(h, dict)],

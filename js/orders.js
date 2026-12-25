@@ -6,6 +6,7 @@ import { MUSIC } from "./sounds.js";
 import { AR, bare, direct, names, plain } from "./library.js";
 import { sight } from "./sights.js";
 import { sense } from "./sense.js";
+import { moved } from "./gym.js";
 
 // ------------------------------------------------------------------ words
 const LATIN = {};
@@ -107,7 +108,7 @@ function word(w, i) {                            // one written word -> the word
 
 // ------------------------------------------------------------------ what was learned from the person's corrections
 // «that was wrong» without saying what was meant only counts for this version of the app: a newer one may do it right
-export const EDITION = "6.4"; export const lessons = () => { try { return JSON.parse(localStorage.getItem("orders_learned") || "[]").filter(x => x.meant || x.v === EDITION); } catch { return []; } };
+export const EDITION = "6.5"; export const lessons = () => { try { return JSON.parse(localStorage.getItem("orders_learned") || "[]").filter(x => x.meant || x.v === EDITION); } catch { return []; } };
 export const teach = l => { const k = plain(l.said); if (k) try { localStorage.setItem("orders_learned", JSON.stringify([{ ...l, k, v: EDITION }, ...lessons().filter(x => x.k !== k)].slice(0, 60))); } catch {} };
 
 // ------------------------------------------------------------------ the order
@@ -133,6 +134,7 @@ function made(text, k, st) {
   return { ops: Array.from({ length: n }, () => ({ op: "draw", text: q.slice(0, 300), as, ...(as === "over" && { t: now }) })), say: "" };
 }
 export function understand(text, st, more = [], loose = false, deep = 0) {
+  if (!deep && !lessons().some(x => x.k === plain(text))) { const r = moved(text, st, () => understand(text, st, more, loose, 1)); if (r) return r; }      /* 6.5 the drawings it knows (js/gym.js) */
   { const r = rid(plain(text), st) || made(text, plain(text), st); if (r) return r; }
   const said = plain(text); text = tidy(text); const k = plain(text), l = !deep && lessons().find(x => x.k === said || x.k === k); if (l) { if (l.meant) return understand(l.meant, st, more, loose, 1); const r = understand(text, st, more, loose, 1); return r?.ops?.length && r.ops.every(o => /^(captions|clean|auto|read)$/.test(o.op)) ? r : null; }   // a badly heard word doesn't mean that the captions weren't wanted
         // said before and corrected: what was meant; without a correction, never the same thing again

@@ -134,10 +134,10 @@ export function layer(g, W, H, S, l, u, d) {
   else if (l.k === "heart") { const z = w / 2.4; g.beginPath(); g.moveTo(0, z * .9); g.bezierCurveTo(-z * 1.5, -z * .2, -z * .7, -z * 1.2, 0, -z * .35); g.bezierCurveTo(z * .7, -z * 1.2, z * 1.5, -z * .2, 0, z * .9); paint(w * 3.4); }
   g.restore();
 }
-// o = { mg, at, d, x, y, s, text... } on the timeline; t = now
+// o = { mg, at, d, x, y, s, text... } on the timeline; t = now. sq: 6.5 a drawing made in a square page (js/gym.js): it keeps its form in every format
 export function motion(g, W, H, o, t) {
   const u = t - o.at, k = clamp((o.d - u) / .4), S = Math.min(W, H), c = hex(o.color) || ACCENT; if (u < 0 || u >= o.d) return; g.save(); g.filter = "none";
-  try { if (o.mg === "free") { const s = o.s ?? 1; g.translate(W * (o.x ?? .5), H * (o.y ?? .5)); g.scale(s, s); g.translate(-W / 2, -H / 2); for (const l of o.layers || []) layer(g, W, H, S, l, u, o.d); } else if (MG[o.mg]) { if (!MG[o.mg].full) { g.translate(W * (o.x ?? MG[o.mg].x), H * (o.y ?? MG[o.mg].y)); g.scale(o.s ?? 1, o.s ?? 1); } DRAW[o.mg](g, W, H, o, u, k, S, c, o.d); } } finally { g.restore(); }
+  try { if (o.mg === "free") { const s = o.s ?? 1; g.translate(W * (o.x ?? .5), H * (o.y ?? .5)); g.scale(s, s); g.translate(-W / 2, -H / 2); if (o.sq) { g.translate((W - S) / 2, (H - S) / 2); for (const l of o.layers || []) layer(g, S, S, S, l, u, o.d); } else for (const l of o.layers || []) layer(g, W, H, S, l, u, o.d); } else if (MG[o.mg]) { if (!MG[o.mg].full) { g.translate(W * (o.x ?? MG[o.mg].x), H * (o.y ?? MG[o.mg].y)); g.scale(o.s ?? 1, o.s ?? 1); } DRAW[o.mg](g, W, H, o, u, k, S, c, o.d); } } finally { g.restore(); }
 }
 // ---------------------------------------------------------------- a page that moves by itself, for a video made only of drawing
 export const WALLS = { night: ["ليلي", "#0f1424", "#26315c", "#6d5dfc", "#ffb52e"], sun: ["غروب", "#3a1230", "#c2403c", "#ff9a3d", "#ffe08a"], sea: ["بحر", "#06283d", "#0f6a8b", "#2fd3c9", "#fff3c9"], rose: ["وردي", "#3b1236", "#a02c6e", "#ff7eb6", "#ffd9a8"], paper: ["ورقة", "#f4efe4", "#e6dcc8", "#ff7a4d", "#2b4c7e"], leaf: ["أخضر", "#07261d", "#0f5c43", "#46c98b", "#ffe08a"] };
