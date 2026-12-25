@@ -68,7 +68,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "6.0"                     # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "6.2"                     # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -76,6 +76,8 @@ def is_owner(uid) -> bool:
 MAX_BYTES = 50 * 1024 * 1024        # Telegram bots can send videos up to 50 MB
 MAX_AGE = 24 * 3600                 # a long «أحلى نتيجة» job can finish hours after the app was opened
 PER_HOUR = 30                       # sends per person per hour
+LINKS = (6, 15)                     # 6.2 outside Telegram: files an hour from one phone, and from one place
+LINKS_ROOM = 3 * 1024 ** 3          # and all of them together, as long as they are kept
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[ALLOWED_ORIGIN], allow_methods=["POST", "GET", "DELETE"], allow_headers=["*"], expose_headers=["X-Found"])
@@ -271,44 +273,54 @@ def file_kind(b: bytes) -> str:
 
 
 @app.post("/send")
-async def send(request: Request, init_data: str = Form(...), video: UploadFile = File(...), caption: str = Form("")):
+async def send(request: Request, init_data: str = Form(...), video: UploadFile = File(...), caption: str = Form(""), link: str = Form("")):
+    """Keeps a finished file for six hours: it goes to the person's chat, and its address is lent to the phone.
+    6.2 link="1": only the address, for another device. No chat and no copy in the dataset, so it works outside Telegram too."""
     uid = check_request(request, init_data)
-    if uid < 0:
+    only = link == "1"
+    if uid < 0 and not only:
         raise HTTPException(403, "Telegram only: open the app from Rabyebot to get videos in the chat")
-    q = recent[uid]
     now = time.time()
-    while q and now - q[0] > 3600:
-        q.popleft()
-    if len(q) >= PER_HOUR:
-        raise HTTPException(429, "too many, try later")
+    qs = [(recent[uid], PER_HOUR)] if uid > 0 else [(recent[uid], LINKS[0]), (recent["place:" + client_ip(request)], LINKS[1])]
+    for q, most in qs:
+        while q and now - q[0] > 3600:
+            q.popleft()
+        if len(q) >= most:
+            raise HTTPException(429, "too many, try later")
     data = await video.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise HTTPException(413, "video over 50 MB")
     kind = file_kind(data)                      # 5.9: pictures and sounds too: Telegram's window can't save what the app made
     if not kind:
         raise HTTPException(415, "not a video, a picture or a sound")
+    if uid < 0 and kind not in (".mp4", ".webm"):
+        raise HTTPException(415, "not a video")
     # 3.3.1: the app could ask twice for the same video (two checks at once); the chat gets it once
     digest = hashlib.sha256(data).hexdigest()
     for k, o in list(_sent_same.items()):
         if now - o[1] > 900:
             _sent_same.pop(k, None)
-    seen = _sent_same.get((uid, digest))
-    if seen:
-        return {"ok": True, "queued": True, "id": seen[0], "again": True}
+    seen = _sent_same.get((uid, digest, only))
+    if seen and seen[0] in jobs:
+        return {"ok": True, "queued": not only, "id": seen[0], "again": True, "dl": f"/dl/{seen[0]}/{dl_sig(seen[0])}"}
     sweep()
+    if uid < 0 and len(data) + sum(j.get("bytes", 0) for j in jobs.values() if j.get("link") and j["user"] < 0) > LINKS_ROOM:
+        raise HTTPException(507, "no room for more files now")
     jid = secrets.token_urlsafe(12)
     d = WORK / jid
     d.mkdir()
     out = d / ("out" + kind)
     out.write_bytes(data)
     jobs[jid] = {"id": jid, "user": uid, "chat": uid, "state": "done", "progress": 1.0, "dir": str(d), "out": str(out),
-                 "created": now, "finished": now, "tg": True, "caption": caption[:1000], "upload": True}
-    if kind in (".mp4", ".webm"):
+                 "created": now, "finished": now, "tg": not only, "caption": caption[:1000], "upload": True,
+                 **({"link": True, "hidden": True, "bytes": len(data)} if only else {})}
+    if kind in (".mp4", ".webm") and not only:
         keep_video(jobs[jid])
-    sent = queue_video(jobs[jid])            # 5.9: without the bridge the phone can still download it from here
-    q.append(now)
-    _sent_same[(uid, digest)] = (jid, now)
-    return {"ok": True, "queued": sent, "id": jid}
+    sent = not only and queue_video(jobs[jid])            # 5.9: without the bridge the phone can still download it from here
+    for q, _ in qs:
+        q.append(now)
+    _sent_same[(uid, digest, only)] = (jid, now)
+    return {"ok": True, "queued": sent, "id": jid, "dl": f"/dl/{jid}/{dl_sig(jid)}"}
 
 
 
@@ -3191,6 +3203,8 @@ def download(jid: str, sig: str):
     j = jobs.get(jid)
     if not BOT_TOKEN or not j or j["state"] != "done" or not hmac.compare_digest(sig, dl_sig(jid)):
         raise HTTPException(404, "no such video")
+    if j.get("link") and time.time() - j["finished"] > KEEP_S:      # to the hour, also when nobody came to tidy up
+        raise HTTPException(404, "this address has ended")
     ext = Path(j["out"]).suffix
     return FileResponse(j["out"], media_type=FILES_OUT.get(ext, "video/mp4"), headers={"Access-Control-Allow-Origin": "https://web.telegram.org"}, filename={".jpg": "taswira-4k.jpg", ".m4a": "taswira-sawti.m4a"}.get(ext, "taswira" + (ext or ".mp4")))
 

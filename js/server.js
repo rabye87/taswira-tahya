@@ -68,7 +68,7 @@ export async function check(timeoutMs = 60000, strict = false) {      // strict:
 
 const LATE = "السرفار يلزمو آخر نسخة", old = r => { if (r.status === 404 || r.status === 405) setTimeout(() => dispatchEvent(new Event("server-old"))); };
 // 5.8 the edition that this app needs; an older server still does all the rest
-const NEED = "6.0", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
+const NEED = "6.2", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
 export const late = () => localStorage.getItem("server_ed") != null && num(localStorage.getItem("server_ed")) < num(NEED);
 export const chat = () => { const u = "https://t.me/humanorbit360_bot?text=" + encodeURIComponent("/update"), w = window.Telegram?.WebApp; if (tgData() && w?.openTelegramLink) w.openTelegramLink(u); else window.open(u, "_blank") || (location.href = u); };
 // the owner's tap: "asked" (it restarts), "busy", "off" (no answer), "chat" (a server that can't be asked yet: its message is ready in the bot)
@@ -197,10 +197,14 @@ export async function find(what, q, skip = []) {
   return { blob: await r.blob(), about };
 }
 // 5.9 on: how much of it has gone up (0 to 1). -> { id }: the server keeps it six hours, and Telegram can download it from there (js/give.js)
-export async function sendTg(video, caption, on = null) {
-  const fd = new FormData(); fd.append("init_data", initData()); fd.append("video", video, "file." + ((video.type || "video/mp4").split("/")[1] || "mp4").replace("jpeg", "jpg")); fd.append("caption", caption);
+// 6.2 link: only the address, not the chat, so outside Telegram too -> { id, dl }
+export async function sendTg(video, caption, on = null, link = false, again = false) {
+  if (link && !(await ensureId())) throw new Error(navigator.onLine ? "السرفار ما جاوبش" : "ما ثماش كونكسيون");
+  const pass = localStorage.getItem("guest"), fd = new FormData(); if (link) fd.append("link", "1"); fd.append("init_data", initData()); fd.append("video", video, "file." + ((video.type || "video/mp4").split("/")[1] || "mp4").replace("jpeg", "jpg")); fd.append("caption", caption);
   const [st, body] = await new Promise((ok, no) => { const x = new XMLHttpRequest(); let quiet = 0; const alive = ms => { clearTimeout(quiet); quiet = setTimeout(() => { x.abort(); no(new Error("الكونكسيون وقفت في الوسط")); }, ms); }; x.open("POST", base() + "/send"); alive(60000); x.upload.onprogress = e => { alive(e.loaded < e.total ? 60000 : 150000); if (e.lengthComputable) on?.(e.loaded / e.total); }; x.onloadend = () => clearTimeout(quiet); x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} ok([x.status, j]); }; x.onerror = () => no(new Error("ما ثماش كونكسيون")); x.send(fd); });
-  if (st < 200 || st > 299) throw Object.assign(new Error({ 413: "الفيديو فوق 50 MB", 403: "هذي تخدم كان كي تحلّ التطبيق من Rabyebot", 415: "السرفار يلزمو آخر نسخة باش يبعث الملف هذا: ابعث /update لـ Rabyebot", 429: "برشا فيديوات في ساعة، استنّى شويّة", 503: "الجسر بين السرفار وTelegram ما يخدمش توّا" }[st] || WHY[st] || "HTTP " + st), { status: st });
+  if (st === 401 && link && !again && !tgData() && !localStorage.getItem("owner_key") && pass) { if (localStorage.getItem("guest") === pass) localStorage.removeItem("guest"); return sendTg(video, caption, on, link, true); }
+  if (link && st === 403) { setTimeout(() => dispatchEvent(new Event("server-old"))); throw Object.assign(new Error(LATE + ". صاحب التطبيق يبعث \u2066/update\u2069 لـ Rabyebot"), { status: st }); }
+  if (st < 200 || st > 299) throw Object.assign(new Error({ 413: "الفيديو فوق 50 MB", 507: "السرفار معبّي توّا، عاود بعد ساعة", 403: "هذي تخدم كان كي تحلّ التطبيق من Rabyebot", 415: "السرفار يلزمو آخر نسخة باش يبعث الملف هذا: ابعث /update لـ Rabyebot", 429: "برشا فيديوات في ساعة، استنّى شويّة", 503: "الجسر بين السرفار وTelegram ما يخدمش توّا" }[st] || WHY[st] || "HTTP " + st), { status: st });
   return body;
 }
 // ✨ 3.1 «حسّن»: one photo or one video, made up to 4K on the server (graded, the face and the compression fixed)
