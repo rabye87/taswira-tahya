@@ -1,6 +1,9 @@
 // 📋 5.2 a long brief: the agent reads all of it, writes a checklist, works step by step (cut, sound, picture, words), then looks at the result,
 // repairs it, and says honestly what is there and what isn't. What it learned of the person's taste helps with the next brief.
-const STEPS = { cut: "القصّ والترتيب", sound: "الصوت والموسيقى", picture: "الصورة والألوان", words: "الكتابة والموشن" };
+// 6.4 after the cut (it moves all the times) the others work at the same moment, each on their own part, and what they give is laid down together
+const STEPS = { cut: "القصّ والترتيب", sound: "الصوت والموسيقى", picture: "الصورة والألوان", words: "الكتابة والموشن" }, WHO = { cut: "المونتير", sound: "متاع الصوت", picture: "المصوّر", words: "الكاتب" };
+// what the one who understood the order gives to the team -> a job for runBrief
+export const teamJob = (text, l, say) => ({ text, title: "الفريق", team: true, say, items: ["cut", "sound", "picture", "words"].flatMap(s => l.filter(x => x.step === s)), facts: {}, style: "", cannot: [], done: [] });
 const KEY = "studio_briefs"; export const briefs = () => { try { return JSON.parse(localStorage.getItem(KEY) || "[]"); } catch { return []; } };
 export const keepBrief = b => { try { localStorage.setItem(KEY, JSON.stringify([b, ...briefs().filter(x => x.text !== b.text)].slice(0, 12))); } catch {} };
 export const dropBrief = text => { try { localStorage.setItem(KEY, JSON.stringify(briefs().filter(x => x.text !== text))); } catch {} };
@@ -36,13 +39,15 @@ export async function runBrief(c, text, b = null) {
     ag.log("المخرج", "نقرا البرومت كلمة بكلمة، ونتفرّج ونسمع. ناخو وقتي..."); ag.wait(true); const past = briefs().map(x => x.style).filter(Boolean).slice(0, 4), r = await stage("brief", { past }); ag.wait(false);
     if (!r.items?.length) throw Object.assign(new Error("السرفار يلزمو آخر نسخة"), { status: 404 });
     b = { text, title: r.title, items: r.items, facts: r.facts, style: r.style, cannot: r.cannot || [], done: [] }; c.P().brief = b; log("", r.say || "فهمت."); ag.keep(r.say, true); if (b.cannot.length) log("", "هذي ما نجّمهاش: " + b.cannot.join(" · "));
-  } else log("", `نكمّلو «${b.title || "البرومت"}» منين وقفنا.`);
-  const h = document.createElement("b"); h.textContent = b.title || "الخطّة"; box.append(h); b.items.forEach((x, i) => row(i, x.do)); ag.put(box);
-  const todo = Object.keys(STEPS).filter(s => b.items.some(x => x.step === s) && !b.done.includes(s)); let n = 0;
-  for (const s of todo) {
-    ag.log("المخرج", `الخطوة ${++n} من ${todo.length + 1}: ${STEPS[s]}...`); b.items.forEach((x, i) => x.step === s && mark(i, "now")); ag.wait(true);
-    if (s === "cut" && b.facts?.ratio) c.ratio(b.facts.ratio); const r = await stage("step", { step: s }); ag.wait(false); if (r.ops?.length) await c.apply(r.ops); if (s === "cut" || s === "sound") c.fit();
-    b.done.push(s); b.items.forEach((x, i) => x.step === s && mark(i, r.ops?.length ? "ok" : "")); c.save();
+  } else if (b.team && !b.done.length && !b.begun) { b.begun = true; c.P().brief = b; log("", b.say || "فهمتك. نقسّم الخدمة على الفريق."); ag.keep(b.say || "بعثت الخدمة للفريق", true); }
+  else log("", `نكمّلو «${b.title || "البرومت"}» منين وقفنا.`);
+  const h = document.createElement("b"); h.textContent = b.title || "الخطّة"; box.append(h); b.items.forEach((x, i) => row(i, `${WHO[x.step]}: ${x.do}`)); ag.put(box);
+  const todo = Object.keys(STEPS).filter(s => b.items.some(x => x.step === s) && !b.done.includes(s));
+  if (b.facts?.ratio && !b.done.length) c.ratio(b.facts.ratio);
+  for (const g of [todo.filter(s => s === "cut"), todo.filter(s => s !== "cut")]) {
+    if (!g.length) continue; ag.log(g.length > 1 ? "الفريق" : WHO[g[0]], g.length > 1 ? `${g.map(s => WHO[s]).join("، ")} يخدمو في نفس الوقت...` : `${STEPS[g[0]]}...`); b.items.forEach((x, i) => g.includes(x.step) && mark(i, "now")); ag.wait(true);
+    const l = await Promise.all(g.map((s, i) => wait(i * 250).then(() => stage("step", { step: s })).then(r => { b.items.forEach((x, k) => x.step === s && mark(k, r.ops?.length ? "ok" : "")); return { s, r }; }, e => { b.items.forEach((x, k) => x.step === s && mark(k, "no")); return { s, e }; }))); ag.wait(false);
+    const good = l.filter(x => x.r), ops = good.flatMap(x => x.r.ops || []); if (ops.length) await c.apply(ops); if (g.some(s => s === "cut" || s === "sound")) c.fit(); b.done.push(...good.map(x => x.s)); c.save(); const bad = l.find(x => x.e); if (bad) throw bad.e;
   }
   // the review: looks at what came out, repairs, and looks once more when something was repaired
   let last = null, fixed = 0; for (let i = 0; i < 2; i++) {
@@ -51,5 +56,5 @@ export async function runBrief(c, text, b = null) {
   }
   c.fit(); const left = checks(c.P(), c.total, b.facts).filter(x => /secs|ratio|captions|music|gap/.test(x.k)), no = b.items.filter(x => x.ok === false), yes = b.items.length - no.length; b.end = true; c.save(); ag.put(box);
   const say = [no.length || left.length ? `كملت. عملت ${yes} من ${b.items.length}.` : `كملت، وراجعت: ${b.items.length} على ${b.items.length}.`, no.length && "ناقص: " + no.map(x => x.do + (x.why ? ` (${x.why})` : "")).join(" · "), left.length && left.map(x => x.ar).join(" · ")].filter(Boolean).join(" ");
-  keepBrief({ text, title: b.title, style: b.style, at: Date.now() }); return { say, ok: !no.length && !left.length };
+  if (!b.team) keepBrief({ text, title: b.title, style: b.style, at: Date.now() }); return { say, ok: !no.length && !left.length };
 }

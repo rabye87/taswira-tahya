@@ -68,7 +68,7 @@ export async function check(timeoutMs = 60000, strict = false) {      // strict:
 
 const LATE = "السرفار يلزمو آخر نسخة", old = r => { if (r.status === 404 || r.status === 405) setTimeout(() => dispatchEvent(new Event("server-old"))); };
 // 5.8 the edition that this app needs; an older server still does all the rest
-const NEED = "6.2", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
+const NEED = "6.4", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
 export const late = () => localStorage.getItem("server_ed") != null && num(localStorage.getItem("server_ed")) < num(NEED);
 export const chat = () => { const u = "https://t.me/humanorbit360_bot?text=" + encodeURIComponent("/update"), w = window.Telegram?.WebApp; if (tgData() && w?.openTelegramLink) w.openTelegramLink(u); else window.open(u, "_blank") || (location.href = u); };
 // the owner's tap: "asked" (it restarts), "busy", "off" (no answer), "chat" (a server that can't be asked yet: its message is ready in the bot)
@@ -162,9 +162,14 @@ export async function say(text, speed = 1) {
   const r = await ask("/studio/say", { text, speed }, 170000);
   if (!r.ok) throw await wrong(r, { 400: "ما ثمّا حتى كلمة تتقرا", 429: "كمّلت القراية متاع اليوم، عاود غدوة", 502: "الصوت مازال يتحضّر، عاود بعد دقيقة" }); return r.blob();
 }
+// 👀 6.4 one file is watched once by the server -> { about, mood, shots, said, best, weak }, in seconds of the file
+export async function see(pics, times, dur, sound, signal) {
+  const fd = new FormData(); fd.append("init_data", initData()); fd.append("dur", String(dur)); fd.append("times", JSON.stringify(times)); pics.forEach((p, i) => fd.append("pics", p, i + ".jpg")); if (sound) fd.append("sound", sound, "sound.wav"); const out = AbortSignal.timeout(45000);
+  const r = await fetch(base() + "/studio/see", { method: "POST", body: fd, signal: signal && AbortSignal.any ? AbortSignal.any([signal, out]) : out }); if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status }); return r.json();
+}
 // 💬 4.3 the popup agent: one line or a few spoken words -> { say, heard, do / ops, by, sec }
 export async function agent(place, text, state, hist, voice, signal) {
-  const r = await ask("/agent", { place, text, state: JSON.stringify(state), hist: JSON.stringify(hist), voice: voice || null }, 30000, signal && AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(30000)]) : undefined);
+  const r = await ask("/agent", { place, text, state: JSON.stringify(state), hist: JSON.stringify(hist), voice: voice || null }, 48000, signal && AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(48000)]) : undefined);
   if (!r.ok) throw await wrong(r, { 429: "كمّلت كلامك مع المساعد اليوم", 502: "المساعد ما جاوبش توّا", 503: "المساعد يلزمو Gemini في سرفارك" });
   return r.json();
 }

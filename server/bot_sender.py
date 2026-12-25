@@ -68,7 +68,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "6.2"                     # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "6.4"                     # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -2794,6 +2794,32 @@ async def studio_plan(request: Request, init_data: str = Form(...), ask: str = F
             import agents_team
             return await run_in_threadpool(studio.half, lambda parts, n: agents_team._gemini(parts, n, fast=True, wait=40), who, p, ask[:500], shots, ts, snd)
         return await run_in_threadpool(studio.plan, GEMINI_KEY, p, ask[:500], shots, ts, snd)
+    except RuntimeError as e:
+        raise HTTPException(502, "Gemini: " + str(e)[:80])
+
+
+@app.post("/studio/see")
+async def studio_see(request: Request, init_data: str = Form(...), dur: float = Form(0), times: str = Form("[]"), pics: list[UploadFile] = File(...), sound: Optional[UploadFile] = File(None)):
+    """👀 6.4 one file of the timeline is watched once -> what is in it, for the agent that talks (kept on the phone only)"""
+    import studio
+    from starlette.concurrency import run_in_threadpool
+    uid = check_request(request, init_data)
+    if not GEMINI_KEY:
+        raise HTTPException(503, "the agents need Gemini")
+    try:
+        ts = [round(studio._n(t, 0, 3600), 1) for t in json.loads(times)][:12]
+    except Exception:  # noqa: BLE001
+        raise HTTPException(422, "bad times")
+    shots = [await f.read(studio.MAX_PIC + 1) for f in pics[:12]]
+    snd = await sound.read(studio.MAX_SOUND + 1) if sound else b""
+    if not shots or any(len(s) > studio.MAX_PIC or not is_image(s) for s in shots) or len(snd) > studio.MAX_SOUND or (snd and snd[:4] != b"RIFF"):
+        raise HTTPException(413, "too big")
+    if not studio.allowed(("see", uid), is_owner(uid), 150, 10):
+        raise HTTPException(429, "too many today")
+    try:
+        return await run_in_threadpool(studio.see, GEMINI_KEY, shots, ts, snd, studio._n(dur, 0, 3600))
+    except studio.Full as e:
+        raise HTTPException(503, "Gemini is used up for today" if e.secs is None else "Gemini is busy")
     except RuntimeError as e:
         raise HTTPException(502, "Gemini: " + str(e)[:80])
 

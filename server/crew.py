@@ -86,6 +86,7 @@ def sure(parts, n=1800, wait=14, good=lambda d: True, same=lambda a, b: False, o
     -> (answer, who, seconds, does everything fit?)"""
     import agents_team
     t0, got, jobs = time.time(), {}, {}
+    wait = max(wait, soon * 1.8)
 
     def run(who, f):
         t = time.time()

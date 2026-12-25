@@ -68,3 +68,7 @@ body #ai.two{max-height:calc(100dvh - var(--kb,0px) - 74px)}#ai.two #aiChips{dis
 #fin .fi-k{grid-column:1/-1}#fin .fi-k>span{display:grid;gap:3px;text-align:start}#fin .fi-k small{font-weight:400;font-size:13px;line-height:1.45;color:var(--agd)}#fin .fi-k.no small{color:var(--bad,#ff8a80)}#fin .fi-l{grid-column:1/-1;display:grid;gap:10px;padding:14px;border:1px solid var(--agl);border-radius:15px}#fin .fi-l a{direction:ltr;text-align:left;overflow-wrap:anywhere;color:var(--acc);font-size:15px;line-height:1.5;user-select:all;-webkit-user-select:all}#fin .fi-l p{font-size:14px;color:var(--agd)}
 #fin .fi-c{width:100%;max-width:520px;display:grid;gap:10px;flex:none}#fin .fi-c:empty{display:none}#fin .fi-c>p{color:var(--agd);font-size:14px}#fin .fi-w{display:flex;gap:9px}#fin .fi-r{display:flex;gap:10px;flex-wrap:wrap}#fin .fi-r button{flex:1;min-height:46px}#fin .brief{background:var(--ag)}#fin .fi-f{width:100%;max-width:520px;display:grid;gap:10px;flex:none}
 @media (min-width:760px) and (min-height:560px){#fin video{max-height:66dvh}}@media (prefers-reduced-motion:reduce){#fin{animation:none}#fin i{animation-duration:3s!important}}
+/* 6.4 a prompt the agent wrote: read, changed, done */
+.ag-p{align-self:stretch;margin:2px 0}
+.ag-p textarea{display:block;width:100%;box-sizing:border-box;max-height:38vh;resize:none;overflow-y:auto;border:0;border-radius:14px;padding:12px 14px;background:#0c0c0d;color:#ececec;font:inherit;font-size:14px;line-height:1.75;direction:rtl;text-align:right;outline:none}
+.ag-p textarea:focus{box-shadow:0 0 0 1.5px #f2b33d}

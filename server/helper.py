@@ -34,7 +34,7 @@ The studio: a CapCut-like editor in the app (cut, music, texts, stickers, effect
 Right now in the app (JSON): {state}
 The talk so far: {hist}
 {who}
-Answer JSON {{{heard}{say}, "do": [0 to 2 actions]}}. Actions:
+Answer JSON {{{heard}{write}{say}, "do": [0 to 2 actions]}}. Actions:
 {{"do":"make","mode":one of the services,"opts":{{...}}}} starts it with the files already chosen; when a file is missing the app shows
 the buttons to add it and starts alone right after, so still return the action and say what is missing |
 {{"do":"studio","use":"last|file|none","ask":"what the agents there must do, in the person's words"}} for any editing: cutting, music, joining,
@@ -49,7 +49,7 @@ Say only what is true from the services and the JSON: never say something is fin
 started unless the JSON shows it (say you are starting it). If the app can't do what is asked, say so plainly and name the closest thing it can do."""
 
 EDIT = """You are the video editor that lives in a popup of a phone editor like CapCut. Your edits are done at once, so they must be exactly what was asked.
-You do NOT see the pictures or hear the sound now: only this project (JSON; cursor = where the person is on the timeline; silences were measured, null = not yet, then look: ears): {state}
+{sight} (JSON; cursor = where the person is on the timeline; silences were measured, null = not yet, then look: ears): {state}
 The talk so far: {hist}
 {who}
 If it can't be done well without watching or listening ({cap}"make it professional", choosing the best moments, judging
@@ -59,14 +59,31 @@ or "eyes" (only the picture matters) or "both" (each does its half) or "whole" (
 Read every word of the order. The verb decides: زيد / حط = add, نحّي / فسّخ = take away, نقّص / هبّط = lower or shorter (never take away), علّي / كبّر = louder or bigger, بدّل / غيّر = change what is there,
 خلّي = set to; and which thing: الكتابة = the texts, الكلام = the speech, الصوت = the sound of the video, الموسيقى = the music, المقطع = one clip. Don't add anything that was not named, don't take away what was
 not named. If a word can't be understood or the order has two really different meanings, don't guess: "pick" with 2 or 3 readings and "ops":[]. If it can't be done with the ops below, say so plainly,
-name the closest thing, and "ops":[].{learned}
+name the closest thing, and "ops":[].{wise}{learned}
 {mind}
 All times are seconds on the timeline as it is now; when no moment is said, effects and sounds go at the cursor, and rain, snow, film, bars and such last the
 whole video. "زيد ..." means add it now: take it from the effects, else find it in the libraries. "كبّر الصوت" is volume, "طوّل" is length for a picture. Never invent words to write on the video.
-Answer JSON {{{heard}{order}{parts}{say}, "look":"no", "pick":[only when unsure: {{"name":"2 to 5 words in Tunisian","ops":[...]}}], "ops":[at most 30 of:
+Answer JSON {{{heard}{order}{parts}{write}{say}, "look":"no", "pick":[only when unsure: {{"name":"2 to 5 words in Tunisian","ops":[...]}}], "ops":[at most 30 of:
 {ops}]}} A question gets an answer and no edits. Never claim an edit that is not in ops.
 To take back the last edit add "act":"undo"; to make the finished video add "act":"export" (only when asked). When there are no clips yet, say to
 add a video or pictures first."""
+
+
+# 6.4 the editor knows the video (studio.see watched it once), decides when the order is a wish, and writes a prompt when it is asked for one
+BLIND = "You do NOT see the pictures or hear the sound now: only this project"
+SIGHT = """A colleague watched the videos once for you: "seen" in the JSON tells, in seconds of the timeline, what is in the picture (shots) and what is said (said), the strong moments (best) and the poor ones (weak). It may be missing: then look when it matters.
+You don't see the pictures at this moment. The project"""
+WISE = """
+There are two kinds of orders. Exact ones name a thing, a place or a number: what is above is for them, do that and no more. Wishes are about the result («خلّي البداية أقوى», «يشدّ الناس», «ما يملّش», «حزين», «كيف الإشهار»): there you are
+the editor and you decide, from "seen" (which moment begins, what is cut, where the camera comes closer, which music), for this video and not a recipe, and "say" tells what is done and why. A wish is never answered by a question alone. One small wish: 3 to 8 ops of your own.
+You lead a team, and each of them sees the pictures, hears the sound and is the best at one thing: cut (what stays, order, length, speed, format), sound (music, voice, noises, volume), picture (colours, camera, effects, background, clothes, transitions), words (captions, titles, motion graphics); a reviewer
+checks them at the end. A wish about the whole video, or an order with several things of two kinds or more, goes to them: "team" with one clear task for each one who is needed, and "ops":[] and "look":"no". Never send them one plain thing that you can do now.
+In an order to write, the words that say where and how («تحت», «فوق», «في الوسط», «كبير», «بالأحمر», «كلمة كلمة», «اسم المحل متاعي») are instructions, never words to put on the video.
+«هذا», «الراجل», «كي يطيح», «وقت اللي يضحك», «اللقطة متاع البحر» are found in "seen": use its time. A question about the video is answered from "seen".
+When they say that you are not clever or didn't understand: no long excuse. Read "done" and the talk again, say in a few words what you got wrong and repair it now with ops; when nothing was done yet, ask one precise question."""
+TEAM = """"team": [only when the work is for the team, 2 to 6: {"who":"cut|sound|picture|words","do":"the task for that one, complete by itself: what, where, when (seconds), the exact texts and numbers of the person; at most 30 words, Tunisian Arabic"}], """
+WRITE = """"prompt": "only when they ask you for a prompt (برومت), an idea, a script or a plan of a video: the whole text, ready to be given back to you as an order: Tunisian Arabic, several lines, the length, the format, the style and colours, the music, then scene after scene with its seconds, every text to write
+in «», what moves and how, and at the end what must not go wrong; 900 to 2500 characters; as hard as they ask; only what these tools can do (cut, music, sounds, effects, transitions, written and moving titles, counters, charts, lists, things drawn from shapes, moving pages); when there is a video in the project it is made for that video. Else an empty string", """
 
 
 # 5.5 the talk is one conversation, not single lines
@@ -132,6 +149,8 @@ def odd(text: str, d: dict, state: dict) -> str:
     raw = d.get("ops") or []
     ops = studio.clean(raw, state)
     yes = [x for x in parts_of(d) if x["ok"]]
+    if team_of(d):
+        return ""
     if len(yes) > 1 and (d.get("look") or "no") == "no" and not d.get("pick") and len(ops) + bool(d.get("act")) + bool(d.get("remember")) < len(yes):
         return f"the order has {len(yes)} things that you call done, and there are ops for only {len(ops)} of them: give the ops of every one."
     if raw and not ops and not d.get("pick"):
@@ -149,13 +168,19 @@ def odd(text: str, d: dict, state: dict) -> str:
     if add and not drop and not less and ks & {"remove", "drop"} and not re.search(r"بدل|بدّل|غير|غيّر|خل|رجع|رجّع|منتج|محترف", text):
         return "the order only adds, and the answer takes something away."
     words = len(text.split())
-    if words <= 4 and len(ops) > 3 + 2 * len(state["clips"]) and not re.search(r"منتج|محترف|اكتب|سكوت|سكات", text):
+    if words <= 4 and len(ops) > 3 + 2 * len(state["clips"]) and not (len(ops) <= 10 and WISH.search(text)) and not re.search(r"منتج|محترف|اكتب|سكوت|سكات", text):
         return f"the order is one small thing, and the answer makes {len(ops)} edits."
     if re.search(r"مطر|ثلج|نار|دخان", text) and "fx" in ks and add:
         want = {k for w, k in (("مطر", "rain"), ("ثلج", "snow"), ("نار", "fire"), ("دخان", "smoke")) if w in text and not re.search("صوت[^،,.]{0,12}" + w, text)}
         if want - {o.get("kind") for o in ops if o["op"] == "fx"}:
             return f"missing the effect {', '.join(sorted(want))}."
     return ""
+
+
+def team_of(d: dict) -> list:
+    """6.4 what the one who understood gives to each of the others"""
+    out = [{"step": x["who"], "do": re.sub(r"\s+", " ", str(x.get("do") or "")).strip()[:240]} for x in (d.get("team") if isinstance(d.get("team"), list) else []) if isinstance(x, dict) and x.get("who") in studio.STEPS and str(x.get("do") or "").strip()][:6]
+    return out if len(out) > 1 else []
 
 
 def parts_of(d: dict) -> list:
@@ -170,10 +195,16 @@ def parts_of(d: dict) -> list:
 AGAIN = re.compile(r"(^|[\s،,])(لا|موش|مش|مازال\S*|أكثر|اكثر|أقل|اقل|كيما|كيف|قبل|زادة|هاذي|هذي|هاكي|هاك|الأولى|الثانية)([\s،,]|$)|^\S{2,7}(ها|هم)(\s|$)|\S\s.*\sو\S{2,}\s")
 
 
+WISH = re.compile(r"أقوى|اقوى|يشدّ?|يملّ?|يهبّ?ل|طاقة|حماس|حزين|فرحان|باهي|أحسن|احسن|كيف ال|كيما|إشهار|اشهار|احترافي|محترف|برومت|prompt")
+
+
 def patience(text: str, voice: bytes, v: int) -> float:
     """5.5 seconds before the quick model's answer alone is enough: a plain short order hardly waits; one with several things, one that leans on
     what was said before, or a spoken one gets the better model's reading."""
-    return 3.5 if v < 55 or not (voice or len(text) > 45 or len(text.split()) > 7 or AGAIN.search(text)) else 8.0
+    hard = bool(voice or len(text) > 45 or len(text.split()) > 7 or AGAIN.search(text))
+    if v >= 64:                      # 6.4: the plain orders are done on the phone, so what comes here deserves the better reading
+        return 11.0 if hard or WISH.search(text) else 6.0
+    return 8.0 if hard and v >= 55 else 3.5
 
 
 def same(a: dict, b: dict, state: dict) -> bool:
@@ -222,7 +253,7 @@ def taught(state: dict, owner: bool) -> str:
 
 
 def good(d) -> bool:
-    return bool(str(d.get("say") or "").strip() or d.get("do") or d.get("ops"))
+    return bool(str(d.get("say") or "").strip() or d.get("do") or d.get("ops") or d.get("prompt") or d.get("team"))
 
 
 def answer(gem, place: str, text: str, state: dict, hist: list, voice: bytes, owner: bool, sure=None) -> dict:
@@ -238,12 +269,13 @@ def answer(gem, place: str, text: str, state: dict, hist: list, voice: bytes, ow
     cap = "" if (state.get("v") or 0) >= 46 else "captions of what is said, "          # 4.6: captions are an edit of their own
     kw = {"cap": cap, "state": json.dumps(state, ensure_ascii=False), "hist": talk, "who": who, "say": (KEEP if v >= 55 else "") + SAY,
           "heard": '"heard": the exact words you heard, Arabic letters, ' if voice else "", "learned": learned, "mind": MIND + (MIND_EDIT if place != "home" else "") if v >= 55 else "", "parts": PARTS if v >= 55 else "",
+          "sight": SIGHT if state.get("seen") else BLIND, "wise": WISE if v >= 64 else "", "write": ((TEAM if place != "home" else "") + WRITE) if v >= 64 else "",
           "order": '"order": what the person wants, word by word, in plain English, '}
     q = HOME.format(modes=json.dumps(MODES, ensure_ascii=False), **kw) if place == "home" else EDIT.format(ops=studio.ops_for(state), **kw)
     parts = [{"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(voice).decode()}}] if voice else []
     fits = True
     if sure and place == "home":
-        d, by, sec, fits = sure(parts + [{"text": q}], 1800, lambda a, b: bool(a.get("do")) and clean_home(a.get("do"), owner) == clean_home(b.get("do"), owner),
+        d, by, sec, fits = sure(parts + [{"text": q}], 1800 if v < 64 else 4000, lambda a, b: bool(a.get("do")) and clean_home(a.get("do"), owner) == clean_home(b.get("do"), owner),
                                 lambda x: "it is a question, so it gets an answer and no work is started." if ASKS.search(text or str(x.get("heard") or "")) and any(k["do"] in ("make", "studio") for k in clean_home(x.get("do"), owner)) else "", lambda x: False, soon)
         if d and not fits:
             d = {**d, "do": []}
@@ -255,6 +287,8 @@ def answer(gem, place: str, text: str, state: dict, hist: list, voice: bytes, ow
     if not isinstance(d, dict):
         raise RuntimeError("no answer")
     r = {"say": re.sub(r"\s+", " ", str(d.get("say") or "")).strip()[:400], "heard": str(d.get("heard") or "").strip()[:400] if voice else "", "by": by, "sec": sec}
+    if v >= 64 and len(str(d.get("prompt") or "").strip()) > 80:
+        r["prompt"] = re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t]+", " ", str(d["prompt"]).replace("\\n", "\n"))).strip()[:4000]
     if v >= 55 and str(d.get("remember") or "").strip():
         r["remember"] = re.sub(r"\s+", " ", str(d["remember"])).strip()[:160]
     if place == "home":
@@ -267,6 +301,8 @@ def answer(gem, place: str, text: str, state: dict, hist: list, voice: bytes, ow
     if len(pick) > 1:
         r["pick"] = pick[:3]
         d = {**d, "ops": [], "look": ""}
+    if v >= 64 and state["clips"] and team_of(d) and not r.get("pick"):
+        return {**r, "team": team_of(d), "look": "", "ops": [], "act": ""}
     if not fits and not r.get("pick"):
         r["sure"] = False
         if d.get("ops") and state["clips"] and not studio.clean(d.get("ops"), state):

@@ -460,6 +460,26 @@ def _call(key, parts, temp=0.4, wait=75, patient=0) -> dict:
     return gem.ask(parts, temp=temp, wait=wait, k=key, patient=patient)
 
 
+# ------------------------------------------------------------------ 👀 6.4 a video is watched once, and the agent that talks knows it from then on
+SEE = """You watch one {what} for a video editor who can't see it: pictures of it in order (at {times} s; it lasts {dur} s){snd}. Write down what an editor needs. Answer JSON:
+{{"about": "one plain English sentence: what it is, who or what is in it, where", "shots": [at most 14, in order, a new one when something changes: {{"t": seconds, "see": "at most 14 words, English: who does what, how close, what is wrong if something is (dark, blurred, shaking, empty)"}}],
+"said": [at most 20, in order: {{"t": seconds, "text": "the words really said, in their language, Arabic letters for Tunisian"}}], "best": [up to 3 numbers: the seconds of the strongest moments], "weak": [up to 3: {{"a": s, "b": s, "why": "a few words"}}], "mood": "2 or 3 English words"}}
+Only what is really there. Say what a person does and wears, never who it is, and guess nothing about them. Nothing said, or no sound: "said": []."""
+
+
+def see(key, pics: list, times: list, sound: bytes, dur: float) -> dict:
+    d = gem.ask(_parts(pics, sound) + [{"text": SEE.format(what="video" if dur else "picture", times=times, dur=round(dur, 1), snd=", and its sound" if sound else "")}], 2600, temp=.1, light=True, quick=True, wait=25, total=32, k=key)
+    line, top = lambda v, n: re.sub(r"\s+", " ", str(v or "")).strip()[:n], max(dur, .1)  # noqa: E731
+    at = lambda v: round(_n(v, 0, top), 1)  # noqa: E731
+    rows = lambda k, f, n, most: [{"t": at(x["t"]), f: line(x.get(f), n)} for x in (d.get(k) if isinstance(d.get(k), list) else []) if isinstance(x, dict) and _has(x.get("t")) and line(x.get(f), n)][:most]  # noqa: E731
+    out = {"about": line(d.get("about"), 220), "mood": line(d.get("mood"), 40), "shots": sorted(rows("shots", "see", 120, 14), key=lambda x: x["t"]), "said": sorted(rows("said", "text", 160, 20), key=lambda x: x["t"]) if sound else [],
+           "best": [at(x) for x in (d.get("best") if isinstance(d.get("best"), list) else []) if _has(x)][:3],
+           "weak": [{"a": at(x["a"]), "b": at(x["b"]), "why": line(x.get("why"), 50)} for x in (d.get("weak") if isinstance(d.get("weak"), list) else []) if isinstance(x, dict) and _has(x.get("a")) and _has(x.get("b")) and x["b"] > x["a"]][:3]}
+    if not out["about"] and not out["shots"]:
+        raise RuntimeError("nothing seen")
+    return out
+
+
 # ------------------------------------------------------------------ 📋 5.2 a long brief: understood whole, done in steps, then checked
 STEPS = {"cut": ("cut", "move", "speed", "length", "copy", "freeze", "reverse", "turn", "ratio", "drop", "scene", "find"), "sound": ("clean", "voice", "music", "beat", "volume", "sfx", "read", "find", "drop", "set"),
          "picture": ("bg", "wear", "track", "adjust", "look", "zoom", "trans", "fx", "find", "draw", "sticker", "drop", "set"), "words": ("captions", "text", "motion", "move_style", "nudge", "set", "drop", "remove")}

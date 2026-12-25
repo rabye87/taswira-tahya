@@ -5,6 +5,7 @@ import { FX } from "./effects.js";
 import { MUSIC } from "./sounds.js";
 import { AR, bare, direct, names, plain } from "./library.js";
 import { sight } from "./sights.js";
+import { sense } from "./sense.js";
 
 // ------------------------------------------------------------------ words
 const LATIN = {};
@@ -106,7 +107,7 @@ function word(w, i) {                            // one written word -> the word
 
 // ------------------------------------------------------------------ what was learned from the person's corrections
 // «that was wrong» without saying what was meant only counts for this version of the app: a newer one may do it right
-export const EDITION = "6.3"; export const lessons = () => { try { return JSON.parse(localStorage.getItem("orders_learned") || "[]").filter(x => x.meant || x.v === EDITION); } catch { return []; } };
+export const EDITION = "6.4"; export const lessons = () => { try { return JSON.parse(localStorage.getItem("orders_learned") || "[]").filter(x => x.meant || x.v === EDITION); } catch { return []; } };
 export const teach = l => { const k = plain(l.said); if (k) try { localStorage.setItem("orders_learned", JSON.stringify([{ ...l, k, v: EDITION }, ...lessons().filter(x => x.k !== k)].slice(0, 60))); } catch {} };
 
 // ------------------------------------------------------------------ the order
@@ -135,6 +136,7 @@ export function understand(text, st, more = [], loose = false, deep = 0) {
   { const r = rid(plain(text), st) || made(text, plain(text), st); if (r) return r; }
   const said = plain(text); text = tidy(text); const k = plain(text), l = !deep && lessons().find(x => x.k === said || x.k === k); if (l) { if (l.meant) return understand(l.meant, st, more, loose, 1); const r = understand(text, st, more, loose, 1); return r?.ops?.length && r.ops.every(o => /^(captions|clean|auto|read)$/.test(o.op)) ? r : null; }   // a badly heard word doesn't mean that the captions weren't wanted
         // said before and corrected: what was meant; without a correction, never the same thing again
+  if (deep < 3) { const again = Object.assign(t => understand(t, st, more, loose, deep + 1), { plain }), r = sense(text, k, st, again, w => !!behindOf(w)); if (r) return r.ai ? null : r; }      /* 6.4 js/sense.js */
   if (/^(لا |لالا )?(غالط|غلط|غالطه|موش هكا|مش هكا|موش هذا|موش هذي|موش هكه|ماهوش هكا|ما هوش هكا)$/.test(k)) return { runs: ["wrong"] };
   const SAYS = "(?:نقول|يقول|تقول|نقولو|يقولو|نحكي|يحكي|تحكي|نحكيو|يحكيو|يتقال|يتحكي|قلت|قال|حكيت|حكي)(?:ه|ها|فيه|و)?"; { const m = k.match(new RegExp(`^(?:عاود )?(?:اكتب|اكتبلي|اكتبو|كتب|سجل)(?:لي)? (?:(?:ال)?(?:كلام|حكي|كل|كلمات) )?(?:اللي|الي|شنوه|شنوا|شنيا|اش|كل ما|كل شي|ما)(?: (?:قاعد|قاعده|كل|انا|هو|هي))* ${SAYS}(?: (?:فيه|توا|الكل|في الفيديو|بال?\\S+))*$`)); if (m || /^(عاود )?(اكتب|اكتبلي) (كلامي|كلامو|كلامها|كلامهم)$|^عاود (اكتب |ل)?(ال)?(كتابه|كلام|سوتيتر)$/.test(k)) return { ops: [{ op: "captions", to: LG[` ${k} `.match(LANG)?.[1]] || "" }], say: "" }; }
   if (/^(ال)?(كلام|كتابه|كلمات|سوتيتر)( (المكتوب|المكتوبه|مكتوب|مكتوبه))? (غالط|غالطه|غلط|بالمقلوب|مقلوب|مقلوبه|موش صحيح|موش صحيحه|مش صحيح|مش صحيحه)$/.test(k) && st.texts.length) return st.texts.some(x => x.cap) ? { ask: "كيفاش نصلّحوه؟", picks: [["نعاودو نسمعو ونكتبو", { ops: [{ op: "captions", to: "" }], say: "" }], ["نصلّح بيدي", { runs: ["lines"], say: "" }]] } : { ask: "كيفاش نصلّحوه؟", picks: [["نسمعو ونكتبو من جديد", { ops: [{ op: "captions", to: "" }], say: "" }], ["نبدّل الكلام بيدي", { runs: ["words"] }]] };

@@ -3,6 +3,7 @@
 import { popup } from "./chat.js";
 import { plain } from "./library.js";
 import * as Mem from "./memory.js";
+import { TRIED, asksPrompt, sheet } from "./sense.js";
 
 const MOVE_W = [["dance", /رقص|شطح/], ["clap", /صفق|تصفيق/], ["wave", /سلم|يوشر|باي/], ["gest", /يشرح/], ["near", /قرب|زوم/], ["far", /بعد الكاميرا|تبعد/], ["side", /جنب/], ["turn", /يدور|راسو/]];
 // words -> { say, do }. loose: nobody to ask, so any sign will do; else only short and plain orders
@@ -31,7 +32,7 @@ export function order(text, loose = false) {
 // app: what the page lends (app.js): state(), make(mode, opts) -> what is missing, need, go, open, cancel, retry, team, studio, server()
 export function start(app) {
   const ag = popup({ title: "المساعد", hint: "قلّي شنوّة تحب", hello: "أهلا! قلّي شنوّة تحب، بالكتابة ولا بصوتك، ونعملها توّا.", onSay: ask,
-    chips: ["خلّي تصويرتي ترقص", "تصويرة تحكي بصوتي", "صفّيلي فيديو 2K", "اكتب الكلام على فيديو", "منتجلي آخر فيديو", ["المكتبة", () => act({ do: "library" })], ["وين وصلت الخدمة؟", () => ask("وين وصلت الخدمة؟")]], onOpen: () => { app.server().catch(() => {}); app.opened(true); }, onClose: () => app.opened(false) });
+    chips: ["اعطيني برومت", "خلّي تصويرتي ترقص", "تصويرة تحكي بصوتي", "صفّيلي فيديو 2K", "اكتب الكلام على فيديو", "منتجلي آخر فيديو", ["المكتبة", () => act({ do: "library" })], ["وين وصلت الخدمة؟", () => ask("وين وصلت الخدمة؟")]], onOpen: () => { app.server().catch(() => {}); app.opened(true); }, onClose: () => app.opened(false) });
   let busy = false, want = null, row = null;
   async function ask(text, voice) {
     text = (text || "").trim(); if (busy || (!text && !voice)) return; ag.open(); const mine = ag.log("", text || "🎙️ ...", true); if (text.length > 170 || text.split("\n").filter(l => l.trim().length > 3).length > 3) { ag.log("", "هذا برومت كامل: نحلّو الاستوديو ونخدموه غادي."); return app.studio("none", text); }
@@ -41,11 +42,12 @@ export function start(app) {
     let r = text && order(text);
     if (!r) {
       busy = true; ag.wait(true);
-      try { const S = await app.server(); r = await S.agent("home", text, { ...await app.state(), v: 55, memory: Mem.told() }, ag.talk, voice); if (r.remember) { const f = Mem.add(r.remember); if (f) setTimeout(() => Mem.saved(ag, f), 50); } }
+      try { const S = await app.server(); r = await S.agent("home", text, { ...await app.state(), v: 64, memory: Mem.told() }, ag.talk, voice); if (r.remember) { const f = Mem.add(r.remember); if (f) setTimeout(() => Mem.saved(ag, f), 50); } }
       catch (e) { app.err(e); r = text && order(text, true); r = r ? { ...r } : { say: `${navigator.onLine ? e.message && !/fetch|abort|timed/i.test(e.message) ? e.message : "السرفار ما جاوبش توّا" : "ما ثماش كونكسيون"}. قلّي بكلام قصير، مثلاً: «خلّيها ترقص»، «صفّي 2K»، «منتجلي آخر فيديو».`, do: [] }; }
       busy = false; ag.wait(false); if (r.heard) mine.textContent = text = r.heard;
     }
-    ag.keep(text); if (r.say) { ag.log("", r.say); ag.keep(r.say, true); } if (r.by && r.sec) ag.log("", `${r.by} · ${r.sec} ث`).className = "by";
+    if (!r.prompt && asksPrompt(plain(text))) r = { say: "ما نجّمتش نكتب واحد جديد توّا. هاو واحد مجرّب، تنجّم تبدّل فيه.", prompt: TRIED };
+    ag.keep(text); if (r.say) { ag.log("", r.say); ag.keep(r.say, true); } if (r.prompt) sheet(ag, r.prompt, v => app.studio("none", v)); if (r.by && r.sec) ag.log("", `${r.by} · ${r.sec} ث`).className = "by";
     for (const a of r.do || []) try { await act(a, text); } catch (e) { ag.log("", "ما نجّمتش: " + (e.message || e)); }
   }
   async function act(a, said = "") {
