@@ -46,7 +46,6 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import parse_qsl
 
-import httpx
 
 # huggingface_hub loads its parts lazily, and two threads loading them at once break it (circular import). The
 # server's threads (models, agent database, kept videos) all use it, so it is loaded once here, before any starts.
@@ -293,7 +292,7 @@ def wrong_origin(request: Request) -> None:
         raise HTTPException(403, "wrong origin")
 
 
-def ai_turn(request: Request, uid: int, name, most: int, guests: int) -> None:
+async def ai_turn(request: Request, uid: int, name, most: int, guests: int) -> None:
     """6.12 One question to the AI: the person's own number of the day; for the others also a free seat (given back when the answer is sent),
     their place's number and everybody's together."""
     import studio
@@ -301,7 +300,7 @@ def ai_turn(request: Request, uid: int, name, most: int, guests: int) -> None:
     if studio.full(name, most if owner else guests):
         raise HTTPException(429, "too many today")
     if not owner:
-        guard.seat(request)
+        await guard.seat(request, uid)
         if guard.take("ai", uid < 0, (place_of.get(uid) or ("",))[0]):
             raise HTTPException(429, "too many today")
     studio.allowed(name, owner, most, guests)
@@ -2984,7 +2983,7 @@ async def studio_plan(request: Request, init_data: str = Form(...), ask: str = F
     snd = await sound.read(studio.MAX_SOUND + 1) if sound else b""
     if any(len(s) > studio.MAX_PIC or not is_image(s) for s in shots) or len(snd) > studio.MAX_SOUND or (snd and snd[:4] != b"RIFF"):
         raise HTTPException(413, "too big")
-    ai_turn(request, uid, uid, 300, 16 if who else 8)
+    await ai_turn(request, uid, uid, 300, 16 if who else 8)
     try:
         if who == "film":                                               # 🎬 6.11 one sentence: the script of a whole video
             import agents_team
@@ -3015,7 +3014,7 @@ async def studio_see(request: Request, init_data: str = Form(...), dur: float = 
     snd = await sound.read(studio.MAX_SOUND + 1) if sound else b""
     if not shots or any(len(s) > studio.MAX_PIC or not is_image(s) for s in shots) or len(snd) > studio.MAX_SOUND or (snd and snd[:4] != b"RIFF"):
         raise HTTPException(413, "too big")
-    ai_turn(request, uid, ("see", uid), 150, 10)
+    await ai_turn(request, uid, ("see", uid), 150, 10)
     try:
         return await run_in_threadpool(studio.see, GEMINI_KEY, shots, ts, snd, studio._n(dur, 0, 3600))
     except studio.Full as e:
@@ -3043,7 +3042,7 @@ async def studio_remake(request: Request, init_data: str = Form(...), step: str 
     snd = await sound.read(studio.MAX_SOUND + 1) if sound else b""
     if any(len(s) > remake.MAX_SHEET or not is_image(s) for s in shots) or len(snd) > studio.MAX_SOUND or (snd and snd[:4] != b"RIFF"):
         raise HTTPException(413, "too big")
-    ai_turn(request, uid, ("remake", uid), 300, 26)
+    await ai_turn(request, uid, ("remake", uid), 300, 26)
     try:
         return await run_in_threadpool(remake.run, lambda parts, temp: studio._call(GEMINI_KEY, parts, temp, wait=60, patient=66), step, j, studio._parts(shots, snd), bool(snd))
     except ValueError as e:
@@ -3059,14 +3058,13 @@ async def draw_now(request: Request, init_data: str = Form(...), text: str = For
     """🎨 5.4 a picture from words (draw.py), made on this CPU -> the job's id"""
     import crew
     import draw
-    import studio
     from starlette.concurrency import run_in_threadpool
     uid = check_request(request, init_data)
     if not GEMINI_KEY:
         raise HTTPException(503, "the painter needs Gemini to read the words")
     if not 2 <= len(text.strip()) <= 600:
         raise HTTPException(422, "say what to draw")
-    ai_turn(request, uid, ("draw", uid), 200, 12)
+    await ai_turn(request, uid, ("draw", uid), 200, 12)
     try:
         en = await run_in_threadpool(draw.describe, lambda parts, n: crew.ask(parts, n, good=lambda d: d.get("ok") is False or bool(d.get("en"))), text, ratio)
         return {"id": draw.start(uid, en, ratio)}
@@ -3106,7 +3104,7 @@ async def studio_words(request: Request, init_data: str = Form(...), to: str = F
     snd = await sound.read(studio.MAX_SOUND + 1)
     if len(snd) > studio.MAX_SOUND or snd[:4] != b"RIFF":
         raise HTTPException(413, "too big")
-    ai_turn(request, uid, ("words", uid), 200, 12)
+    await ai_turn(request, uid, ("words", uid), 200, 12)
 
     def go():
         with tempfile.TemporaryDirectory() as t:
@@ -3123,10 +3121,9 @@ async def studio_words(request: Request, init_data: str = Form(...), to: str = F
 async def studio_say(request: Request, init_data: str = Form(...), text: str = Form(...), speed: float = Form(1.0)):
     """🗣️ 4.9 a written line read aloud (reader.py) -> a wav; no key needed"""
     import reader
-    import studio
     from starlette.concurrency import run_in_threadpool
     uid = check_request(request, init_data)
-    ai_turn(request, uid, ("say", uid), 400, 40)
+    await ai_turn(request, uid, ("say", uid), 400, 40)
     try:
         snd = await run_in_threadpool(reader.say, text[:reader.MOST], speed if 0.6 <= speed <= 1.6 else 1.0)
     except ValueError:
@@ -3159,7 +3156,7 @@ async def agent_now(request: Request, init_data: str = Form(...), place: str = F
         raise HTTPException(413, "too big")
     if not text and not snd:
         raise HTTPException(422, "empty")
-    ai_turn(request, uid, ("chat", uid), 500, 40)
+    await ai_turn(request, uid, ("chat", uid), 500, 40)
     try:
         return await run_in_threadpool(helper.answer, lambda parts, n: crew.ask(parts, n, good=helper.good), "studio" if place == "studio" else "home",
                                        text, st, hs if isinstance(hs, list) else [], snd, is_owner(uid),
@@ -3404,14 +3401,15 @@ async def studio_find(request: Request, init_data: str = Form(...), what: str = 
     """🔎 4.3 a free photo or video for the timeline (finder.py)."""
     import agents_team
     import finder
-    import studio
     from starlette.concurrency import run_in_threadpool
     uid = check_request(request, init_data)
-    gem = (lambda parts, n: agents_team._gemini(parts, n, fast=True, wait=10)) if GEMINI_KEY else None
-    q = re.sub(r"[^A-Za-z0-9 -]", " ", await run_in_threadpool(finder.english, q, gem)).strip()[:60]
-    if what not in ("photo", "video") or not q:
+    if what not in ("photo", "video") or not q.strip():
         raise HTTPException(422, "bad search")
-    ai_turn(request, uid, ("find", uid), 150, 15)
+    await ai_turn(request, uid, ("find", uid), 150, 15)                      # before anything is asked: the words themselves may go to Gemini
+    gem = (lambda parts, n: agents_team._gemini(parts, n, fast=True, wait=10)) if GEMINI_KEY else None
+    q = re.sub(r"[^A-Za-z0-9 -]", " ", await run_in_threadpool(finder.english, q[:300], gem)).strip()[:60]
+    if not q:
+        raise HTTPException(422, "bad search")
     try:
         sk = [str(x) for x in json.loads(skip)][:50]
     except Exception:  # noqa: BLE001

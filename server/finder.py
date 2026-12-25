@@ -6,7 +6,6 @@ import base64
 import html
 import json
 import re
-import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -171,6 +170,7 @@ def take(url: str):
     """The picture, video or sound that an address of the owner's gives: the file itself, or the main one of a page. (bytes, mime, about), None when there is
     nothing of the kind. PermissionError: a site that doesn't let its files be taken. Only the open internet, never something inside this server's network."""
     import surf
+    import way
     if SHUT.search(urlsplit(url.strip()).hostname or ""):
         raise PermissionError(url[:80])
     url = surf.address(url)
@@ -181,7 +181,7 @@ def take(url: str):
         if r.url.scheme not in ("http", "https") or not surf.public(r.url.host):
             raise httpx.RequestError("host not allowed")
     page = url
-    with httpx.Client(headers=UA, timeout=25, follow_redirects=True, event_hooks={"request": [only]}, **({"proxy": surf.PROXY} if surf.PROXY else {})) as c:
+    with httpx.Client(headers=UA, timeout=25, follow_redirects=True, event_hooks={"request": [only]}, proxy=way.out(), trust_env=False) as c:
         for again in (True, False):
             b = _load(c, url)
             m = kind(b)

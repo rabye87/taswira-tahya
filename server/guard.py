@@ -123,7 +123,7 @@ LIMITS = {"guest-pass": _int("GUEST_PASSES_DAY", 300), "guest-pass:place": 12, "
           "guest-ai": _int("GUEST_AI_DAY", 300), "guest-ai:place": 60, "guest-ai:unknown": 120,
           "public-ai": _int("PUBLIC_AI_DAY", 600)}
 QUEUE = _int("PUBLIC_QUEUE", 8)               # videos of other people waiting or being made at the same time
-AI_AT_ONCE = _int("PUBLIC_AI_AT_ONCE", 3)      # answers for other people being made at the same time
+AI_AT_ONCE = _int("PUBLIC_AI_AT_ONCE", 6)      # answers for other people being made at the same time; one person's agents ask together: four of them at most
 FILES_AT_ONCE = _int("UPLOADS_MB", 600) * 1024 * 1024
 
 
@@ -191,16 +191,34 @@ def take(what: str, guest: bool, where: str) -> str:
     return days.take(wants(what, guest, where))
 
 
-_ai, _ai_lock = [0], threading.Lock()
+_ai, _ai_lock = defaultdict(int), threading.Lock()                # who -> seats taken now; "" is all of them together
 
 
-def seat(request) -> None:
-    """One answer of the AI for somebody else than the owner: they share a few seats. Given back by the Gate, when this request is over."""
-    with _ai_lock:
-        if _ai[0] >= AI_AT_ONCE:
+async def seat(request, who, wait=25.0) -> None:
+    """One answer of the AI for somebody else than the owner: they share a few seats, and wait a little for one. Given back by the Gate, when this
+    request is over."""
+    end = time.monotonic() + wait
+    while True:
+        with _ai_lock:
+            if _ai[""] < AI_AT_ONCE and _ai[who] < min(4, AI_AT_ONCE):
+                _ai[""] += 1
+                _ai[who] += 1
+                request.scope.setdefault("seats", []).append(who)
+                return
+            if not _ai[who]:
+                _ai.pop(who)
+        if time.monotonic() > end:
             raise HTTPException(429, "many people are asking now, try again in a minute")
-        _ai[0] += 1
-    request.scope["seats"] = request.scope.get("seats", 0) + 1
+        await asyncio.sleep(.25)
+
+
+def rise(scope) -> None:
+    with _ai_lock:
+        for who in scope.pop("seats", []):
+            for k in ("", who):
+                _ai[k] -= 1
+            if _ai[who] <= 0:
+                _ai.pop(who)
 
 
 class Often:
@@ -304,8 +322,7 @@ class Gate:
         finally:
             with _fly_lock:
                 _flying[0] -= got
-            with _ai_lock:
-                _ai[0] -= scope.get("seats", 0)
+            rise(scope)
 
     @staticmethod
     def heads(scope, send):

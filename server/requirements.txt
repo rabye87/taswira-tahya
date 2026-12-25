@@ -1,3 +1,29 @@
-# fastapi, uvicorn, httpx and python-multipart come with the Space's Gradio
+# 6.12 Exact versions: the same server every time it is built. They are the ones that this Space's Gradio (6.34.0, Python 3.12) brings, checked with
+# pip-audit on 2026-12-25 (SECURITY_DEPENDENCY_REPORT.md). To change one: change it here, run pip-audit and the tests, then paste this file in the Space.
+fastapi==0.168.5
+starlette==1.11.2
+python-multipart==0.0.37
+uvicorn==0.58.0
+h11==0.16.0
+anyio==4.16.0
+httpx==0.29.0
+pydantic==2.12.5
+jinja2==3.1.6
+requests==2.34.2
+certifi==2026.11.20
+huggingface-hub==2.8.0
+pillow==13.0.0
+# the video engine: Ampixa talkinghead (Apache-2.0) at the reviewed commit, and what it works with
 ampixa-talkinghead @ git+https://github.com/Ampixa/talkinghead.git@7200e67e3522fb4875bd64d3024d58872ad36445
-onnx>=1.16    # 2.27: cuts the LivePortrait generator in two (motion / drawing) so the motion is reused
+numpy==2.5.5
+scipy==1.18.1
+onnx==1.24.0
+onnxruntime==1.32.0
+opencv-python==4.14.0.94
+opencv-contrib-python==4.14.0.94
+mediapipe==1.5.0
+librosa==1.0.1
+soundfile==0.14.0
+imageio==2.39.0
+imageio-ffmpeg==0.8.2
+protobuf==7.37.1

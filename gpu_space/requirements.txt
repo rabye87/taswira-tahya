@@ -1,5 +1,9 @@
-onnx
-onnx2torch
-opencv-python-headless
-numpy
-torch
+# 6.12 Exact versions, for Python 3.12: write «python_version: "3.12"» in the Space's README.md (with 3.10 the newest Pillow and filelock can't be
+# installed, and the old ones have known holes). Checked with pip-audit (SECURITY_DEPENDENCY_REPORT.md). Not tried on the real ZeroGPU Space.
+onnx==1.24.0
+onnx2torch==1.5.15
+opencv-python-headless==5.1.0.95
+numpy==2.5.5
+torch==2.10.0
+pillow==13.0.0
+filelock==4.7.0

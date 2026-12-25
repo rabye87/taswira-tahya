@@ -11,6 +11,7 @@ import hashlib
 import math
 import os
 import subprocess
+import threading
 import urllib.request
 
 import cv2
@@ -50,6 +51,17 @@ GESTURES = {
     "offer": {"secs": 1.2, "stroke": 0.5, "keys": [[0, {}], [0.25, {"sh": -2, "el": -10}], [0.5, {"sh": 9, "el": 30, "wr": 18, "nod": 2}], [1, {}]]},
     "double": {"secs": 1.4, "stroke": 0.35, "keys": [[0, {}], [0.2, {"sh": 7, "el": 32, "wr": 8}], [0.35, {"sh": 5, "el": 20, "wr": -8}], [0.5, {"sh": 7, "el": 31, "wr": 8}], [0.65, {"sh": 5, "el": 21, "wr": -6}], [1, {}]]},
 }
+
+
+def limit(p, most=int(os.environ.get("RENDER_MAX_SEC", "14400"))):
+    """An ffmpeg that is fed picture by picture is stopped when its time is over (the drawing got stuck)."""
+    def look():
+        try:
+            p.wait(timeout=most)
+        except subprocess.TimeoutExpired:
+            p.kill()
+    threading.Thread(target=look, daemon=True).start()
+    return p
 
 
 def run(*a):
@@ -402,9 +414,9 @@ def whole(pup, c, gem, say=print):
 def render(pup, c, sound, out, height=None, watch=None):
     c = pup.fit(c); n = len(c["head"]); W, H = pup.W, pup.H
     vf = ["-vf", f"scale=-2:{height}"] if height and height < H else []
-    p = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", *SAFE, "-i", str(sound),
+    p = limit(subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", *SAFE, "-i", str(sound),
                           "-map", "0:v", "-map", "1:a", *vf, "-t", f"{n / FPS:.3f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p",
-                          "-c:a", "aac", "-movflags", "+faststart", str(out)], stdin=subprocess.PIPE)
+                          "-c:a", "aac", "-movflags", "+faststart", str(out)], stdin=subprocess.PIPE))
     try:
         for i in range(n):
             f = pup.frame(c, i); p.stdin.write(f.tobytes())

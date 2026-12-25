@@ -3,15 +3,22 @@ import { wants, SUGGEST } from "./js/maker.js";
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 import { MOVES } from "./js/moves.js";
+import * as keys from "./js/keys.js";
 
 const VERSION = "6.11";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
-// 3.3: the owner's own pass (from /app in Rabyebot) arrives in the address's #k=…, is kept, and the address is cleaned
-(() => { const m = location.hash.match(/[#&]k=(\d+\.[0-9a-f]{40})/); if (m) { localStorage.setItem("owner_key", m[1]); history.replaceState(null, "", location.pathname + location.search); } })();
-const idData = () => tg()?.initData || (localStorage.getItem("owner_key") ? "owner:" + localStorage.getItem("owner_key") : "")
-  || (localStorage.getItem("guest") ? "guest:" + localStorage.getItem("guest") : "");
+// 3.3: the owner's own pass (from /app in Rabyebot) arrives in the address's #k=…, and the address is cleaned at once
+// 6.12: what arrives is a word that works once and a few minutes: it is changed for a session that ends by itself (a server from before gives the pass itself)
+(() => {
+  const m = location.hash.match(/[#&]k=([\w.-]{20,120})/); if (!m) return; history.replaceState(null, "", location.pathname + location.search);
+  if (/^\d+\.[0-9a-f]{40}$/.test(m[1])) { keys.set("owner_key", m[1]); return; } if (!m[1].startsWith("c.")) return;
+  setTimeout(() => toast("🔑 نحلّو في الباب متاعك..."), 0);
+  import("./js/server.js").then(S => S.ownerOpen(m[1].slice(2))).then(ok => { if (ok) location.reload(); else toast("🔑 الرابط هذا تستعمل قبل ولا فات وقتو. ابعث /app لـ Rabyebot يعطيك واحد جديد"); }).catch(e => { logErr("owner", e.message); toast("🔑 السرفار ما جاوبش. ابعث /app لـ Rabyebot وعاود بعد دقيقة"); });
+})();
+const idData = () => tg()?.initData || (keys.get("owner_key") ? "owner:" + keys.get("owner_key") : "")
+  || (keys.get("guest") ? "guest:" + keys.get("guest") : "");
 const hasId = () => !!idData();
 const meNow = () => { try { return JSON.parse(localStorage.getItem("me") || "null") || {}; } catch { return {}; } };
 const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return;
@@ -21,7 +28,7 @@ const haptic = (t = "light") => { const h = tg()?.HapticFeedback; if (!h) return
 function logErr(where, msg) {
   try {
     const l = JSON.parse(localStorage.getItem("errlog") || "[]");
-    l.unshift({ t: new Date().toISOString().slice(0, 19).replace("T", " "), v: VERSION, where, msg: String(msg || "").slice(0, 400),
+    l.unshift({ t: new Date().toISOString().slice(0, 19).replace("T", " "), v: VERSION, where, msg: String(msg || "").replace(/\b(AIza|hf_)[\w-]{8,}|\b\d{5,}[.:][\w-]{30,}|([#&?](?:k|t|hash|key|token)=)[^&\s]+/g, "$1$2…").slice(0, 400),
       ua: navigator.userAgent.replace(/\s+/g, " ").slice(0, 120), tg: !!(window.Telegram?.WebApp?.platform && window.Telegram.WebApp.platform !== "unknown") });
     localStorage.setItem("errlog", JSON.stringify(l.slice(0, 25)));
   } catch {}
@@ -195,7 +202,7 @@ function setMode(m) {
   if (!files.video) { const t = $("pickVid").querySelector("span:last-child"); if (t) t.textContent = m === "enh" ? "اضغط واختار تصويرة ولا فيديو" : "اضغط واختار فيديو"; }
   if (m !== "enh" && files.video && /^image\//.test(files.video.type || "")) { files.video = null; $("pickVid").classList.remove("has"); $("pickVid").innerHTML = `<span class="ic">${ico("plus")}</span><span>اضغط واختار فيديو</span>`; }
   $("tokHintTxt").textContent = tokHintText;
-  $("tokHint").classList.toggle("hidden", true || m === "enh" || m === "cap" || m === "voice" || m === "avatar" || !!localStorage.getItem("hf_token"));
+  $("tokHint").classList.toggle("hidden", true || m === "enh" || m === "cap" || m === "voice" || m === "avatar" || !!keys.get("hf_token"));
   $("vidLbl").innerHTML = M.vid ? `${ico("film")} ${M.vid} <span class="muted">${vidHint(m)}</span>` : "";
   $("imgLbl").innerHTML = m === "3d" ? `${ico("image")} تصويرة حاجة <span class="muted">حاجة وحدها، خلفية بسيطة</span>`
     : m === "move" ? `${ico("image")} التصويرة <span class="muted">شخص ولا منظر</span>`
@@ -539,7 +546,7 @@ async function srvPollOnce() {
   for (const j of mine) {
     let s;
     try { s = await S.status(j.srvId); } catch (e) { srvLive[j.id] = "🖥️ سرفارك ما جاوبش توّا، نعاودو نسألو بعد شوية"; continue; }
-    if (s.watch && !j.watch && /^\/watch\/[\w-]+\/[0-9a-f]+$/.test(s.watch)) { j.watch = botUrl() + s.watch; await db.put("jobs", j); renderOutbox(); }
+    if (s.watch && !j.watch && /^\/watch\/[\w-]+\/[0-9a-f]+$/.test(s.watch)) { j.watch = botUrl() + s.watch + (/^[0-9a-f]{16,128}$/.test(s.watch_key || "") ? "#t=" + s.watch_key : ""); await db.put("jobs", j); renderOutbox(); }
     if (s.state === "queued") srvLive[j.id] = s.ahead ? `في الصف، ${s.ahead} قبلك` : "نحضّرو...";
     else if (s.state === "working") {
       const p = Math.min(.99, s.progress || 0), left = p > .06 && s.seconds > 20 ? s.seconds * (1 - p) / p : 0; srvPart[j.id] = p;
@@ -591,8 +598,9 @@ function liveTick() { if (!liveTimer) liveTimer = setTimeout(() => { liveTimer =
 const BOT_MAX = 50 * 1024 * 1024;
 // 3.2: the app's own server is built in (anyone can use it, no setup); a different one can still be set in ⚙️
 const DEFAULT_BOT = "https://rabye-taswira-bot.hf.space";
-const botUrl = () => ((localStorage.getItem("bot_url") || "").trim() || DEFAULT_BOT).replace(/\/+$/, "");
-const okUrl = u => /^https:\/\//.test(u) || /^http:\/\/localhost(:\d+)?$/.test(u); // localhost only for testing
+// 6.12 a server is a Hugging Face Space and nothing else: who the person is goes with every request to it (localhost only when the page itself is there: tests)
+const okUrl = u => /^https:\/\/[a-z0-9][a-z0-9-]*\.hf\.space$/.test(u) || (location.hostname === "localhost" && /^http:\/\/localhost(:\d+)?$/.test(u));
+const botUrl = () => { const u = (localStorage.getItem("bot_url") || "").trim().replace(/\/+$/, ""); return okUrl(u) ? u : DEFAULT_BOT; };
 const botOn = () => localStorage.getItem("bot_on") === "1" && okUrl(botUrl());
 function botReady(rec) { return !!(botUrl() && tg()?.initData && rec?.blob && rec.kind === "video" && rec.blob.size <= BOT_MAX); }
 async function sendToBot(rec, { quiet = false } = {}) {
@@ -625,7 +633,7 @@ async function sendToBot(rec, { quiet = false } = {}) {
 }
 $("botUrl").value = localStorage.getItem("bot_url") || "";
 $("botOn").checked = localStorage.getItem("bot_on") === "1";
-$("botUrl").onchange = () => { const v = $("botUrl").value.trim(); if (v && !okUrl(v)) { toast("📨 الرابط لازم يبدا بـ https://"); return; } localStorage.setItem("bot_url", v); toast("📨 تسجّل"); };
+$("botUrl").onchange = () => { const v = $("botUrl").value.trim(); if (v && !okUrl(v.replace(/\/+$/, ""))) { toast("📨 الرابط لازم يكون كيما هكّا: https://...hf.space"); return; } localStorage.setItem("bot_url", v); toast("📨 تسجّل"); };
 $("srvLight").checked = localStorage.getItem("srv_light") !== "0";
 $("srvLight").onchange = () => { localStorage.setItem("srv_light", $("srvLight").checked ? "1" : "0"); haptic(); };
 $("botOn").onchange = () => { localStorage.setItem("bot_on", $("botOn").checked ? "1" : "0"); haptic(); };
@@ -982,11 +990,9 @@ $("kDel").onclick = async () => {
   if (!r || !r.ok) { toast("⚠️ ما تفسخش، عاود"); return; }
   keptOpen = null; renderMine.sig = ""; closeSheet(); toast("🗑️ تفسخ"); setTimeout(() => loadMine(), 400);
 };
-// Rabyebot's «📂 خدماتي» button opens the app straight on this list (and tells it where the server is the first time)
+// Rabyebot's «📂 خدماتي» button opens the app straight on this list (6.12 an address can no longer tell the app which server to use)
 (() => {
   const q = new URLSearchParams(location.search);
-  const srv = (q.get("srv") || "").replace(/\/+$/, "");
-  if (srv && !localStorage.getItem("bot_url") && /^https:\/\/[a-z0-9-]+\.hf\.space$/.test(srv)) { localStorage.setItem("bot_url", srv); $("botUrl").value = srv; }
   if (q.get("open") === "mine") setTimeout(() => openHist("srv"), 300);
 })();
 
@@ -995,7 +1001,7 @@ $("kDel").onclick = async () => {
 // made or added; they talk it over here, live; what they decide they do themselves; only new code waits for his «✅ موافق».
 const TWHO = { owner: "👤 انت", director: "🎬 المخرج", open: "🧠 المساعد المفتوح", gemini: "🤖 Gemini", measurer: "📏 القيّاس", team: "🤝 الفريق" };
 const TST = { auto: "⚡ طبّقوه وحدهم", skip: "⏭️ موش توّا", waiting: "⏳ يستنّى كلمتك", yes: "✅ وافقت", no: "❌ رفضت" };
-const tesc = x => String(x ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const tesc = x => String(x ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 let teamT = null, teamSig = "", teamSent = 0;
 function teamUI() {                                    // the team is the owner's
   const on = vaultOn() && !!meNow().owner;
@@ -1075,10 +1081,10 @@ function renderTeam(d) {
   $("tMeet").disabled = !!d.busy;
   $("tNext").textContent = d.next_meeting ? "🟢 يتلاقاو وحدهم كل شويّة ويتعلّمو من الفيديوات. الجلسة الجاية: "
     + (d.next_meeting * 1000 <= Date.now() ? "كي يرتاح السرفار" : new Date(d.next_meeting * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })) : "";
-  $("tProps").innerHTML = (d.proposals || []).map(p => `<div class="prop ${p.state}"><b>${ico(p.kind === "setting" ? "gear" : p.kind === "video" ? "film" : "cube")} اقتراح ${p.n}: ${tesc(p.label)}</b>` +
+  $("tProps").innerHTML = (d.proposals || []).map(p => `<div class="prop ${String(p.state).replace(/\W/g, "")}"><b>${ico(p.kind === "setting" ? "gear" : p.kind === "video" ? "film" : "cube")} اقتراح ${+p.n || 0}: ${tesc(p.label)}</b>` +
     (p.why ? `<div class="why">${tesc(p.why)}</div>` : "") + (p.how ? `<div class="why">${tesc(p.how)}</div>` : "") +
-    (p.state === "waiting" ? `<div class="row"><button class="btn sm" data-n="${p.n}" data-y="1">${ico("check")} موافق</button><button class="btn sm ghost" data-n="${p.n}" data-y="0">${ico("x")} لا</button></div>`
-      : `<div class="why">${TST[p.state] || ""}</div>` + (p.state === "auto" && p.kind === "setting" ? `<div class="row"><button class="btn sm ghost" data-n="${p.n}" data-y="0">رجّع كيف ما كان</button></div>` : "")) + `</div>`).join("");
+    (p.state === "waiting" ? `<div class="row"><button class="btn sm" data-n="${+p.n || 0}" data-y="1">${ico("check")} موافق</button><button class="btn sm ghost" data-n="${+p.n || 0}" data-y="0">${ico("x")} لا</button></div>`
+      : `<div class="why">${TST[p.state] || ""}</div>` + (p.state === "auto" && p.kind === "setting" ? `<div class="row"><button class="btn sm ghost" data-n="${+p.n || 0}" data-y="0">رجّع كيف ما كان</button></div>` : "")) + `</div>`).join("");
   $("tProps").querySelectorAll("button").forEach(b => b.onclick = () => teamAnswer(b.dataset.n, b.dataset.y, b));
   renderProg(d, teamProg); markSeen(d);
 }
@@ -1136,10 +1142,10 @@ $("tMeet").onclick = async () => {
 teamUI();
 
 // ---------------- settings ----------------
-$("tok").value = localStorage.getItem("hf_token") || "";
-$("gkey").value = localStorage.getItem("gemini_key") || "";
-$("gkey").onchange = () => { localStorage.setItem("gemini_key", $("gkey").value.trim()); localStorage.removeItem("gemini_model"); toast("🤖 مفتاح Gemini تسجّل"); };
-$("tok").onchange = () => { localStorage.setItem("hf_token", $("tok").value.trim()); toast("🔑 تسجّل"); setMode(mode); };
+$("tok").value = keys.get("hf_token");
+$("gkey").value = keys.get("gemini_key");
+$("gkey").onchange = () => { keys.set("gemini_key", $("gkey").value); localStorage.removeItem("gemini_model"); toast("🤖 مفتاح Gemini تسجّل"); };
+$("tok").onchange = () => { keys.set("hf_token", $("tok").value); toast("🔑 تسجّل"); setMode(mode); };
 $("tokHintBtn").onclick = () => { haptic(); openSet().then(() => setTimeout(() => $("tok").focus(), 300)); };
 function showErrs() {
   const l = JSON.parse(localStorage.getItem("errlog") || "[]");

@@ -3,6 +3,8 @@
 // (free key from AI Studio) or a vision model on Hugging Face's Inference Providers (needs credit).
 // Without any key, or if every brain refuses, rules based on the phone's own measurements take its place.
 
+import * as keys from "./keys.js";
+
 const ROUTER = "https://router.huggingface.co/v1/chat/completions";
 // tried in order; Hugging Face changes which models are served, so more than one
 export const VLM_MODELS = ["deepseek-ai/DeepSeek-V4-Flash-Vision-Exp", "meta-models/Muse-Glimmer-30B", "Qwen/Qwen2.5-VL-7B-Instruct",
@@ -32,7 +34,7 @@ async function listGemini(key, signal) {
       .map(m => m.name.replace(/^models\//, ""));
   } catch { return []; }
 }
-export const geminiKey = () => (localStorage.getItem("gemini_key") || "").trim();
+export const geminiKey = () => keys.get("gemini_key");
 export const hasBrain = token => !!(geminiKey() || token);
 export const BRAINS = { auto: "تلقائي (الأحسن اللي يخدم)", gemini: "Google Gemini (بلاش)", "deepseek-ai/DeepSeek-V4-Flash-Vision-Exp": "DeepSeek V4 Flash Vision",
   "meta-models/Muse-Glimmer-30B": "Muse Glimmer (Meta)", "Qwen/Qwen2.5-VL-7B-Instruct": "Qwen 2.5 VL", "zai-org/GLM-4.5V": "GLM-4.5V" };

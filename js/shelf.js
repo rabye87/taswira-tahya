@@ -1,5 +1,5 @@
 // 📚 4.3 the library's screen: sounds, effects, music and the AI's skills. Hear it, add it to the video, or save it on the phone.
-import { CATS, sounds, look4, grab, skills, learn, forget, news, refresh, drop, total } from "./library.js";
+import { CATS, sounds, look4, grab, skills, learn, forget, news, latest, refresh, drop, total } from "./library.js";
 import { base_, isOwner, libraryAdd, configured } from "./server.js";
 import { MUSIC, SFX, music, sfx } from "./sounds.js";
 import { FX, effect } from "./effects.js";
@@ -60,7 +60,7 @@ async function fresh(L, mineNow) {
 }
 const KIND = { sound: "صوت", photo: "تصويرة", video: "فيديو" }, FROM = { auto: "جات وحدها", me: "انت زدتها", found: "لقيناها لفيديو متاعك" };
 function piece(x, own) {
-  const get = async () => { const r = await fetch(base_() + x.url, { signal: AbortSignal.timeout(60000) }); if (!r.ok) throw new Error("ما تحلّتش، عاود"); return r.blob(); };
+  const get = async () => { const ask = () => fetch(base_() + x.url, { signal: AbortSignal.timeout(60000) }); let r = await ask(); if (!r.ok) { const u = await latest(x.id); if (u && u !== x.url) { x.url = u; r = await ask(); } } if (!r.ok) throw new Error("ما تحلّتش، عاود"); return r.blob(); };
   const r = row({ name: x.name, note: `${KIND[x.kind]}${x.dur ? ` · ${x.dur < 10 ? x.dur.toFixed(1) : Math.round(x.dur)} ث` : ""} · ${FROM[x.by] || ""}`, make: x.kind === "sound" ? () => grab({ path: "new/" + x.id + ".mp3", urls: [x.url] }) : get, file: `${x.name}.${{ sound: "mp3", photo: "jpg", video: "mp4" }[x.kind]}`, s: { cat: x.cat }, put: x.kind === "sound" ? null : b => o.media(b, x.name, x) });
   if (x.kind !== "sound") { const p = r.querySelector(".pl"), v = el(x.kind === "photo" ? "img" : "video", "th"); if (x.kind === "photo") { v.loading = "lazy"; v.alt = ""; } else { v.muted = true; v.playsInline = true; v.preload = "metadata"; v.onclick = () => v.paused ? v.play() : v.pause(); } v.src = base_() + x.url; p.replaceWith(v); }
   if (own) { const b = el("button", "ib", svg("del")); b.setAttribute("aria-label", "نحّي " + x.name); let sure = 0; b.onclick = async () => { if (Date.now() - sure > 4000) { sure = Date.now(); return tell(`اضغط مرّة أخرى باش ننحّيو «${x.name}»`); } b.classList.add("wt"); if (await drop(x.id).catch(() => false)) r.remove(); else { b.classList.remove("wt"); tell("ما تنحّاتش، عاود"); } }; r.append(b); }

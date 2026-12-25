@@ -4,7 +4,7 @@ rounding from the sound; how far the lips move per sound was learned from 13 rea
 opens as wide as this person opens it when they talk (calibrated on their own video); blinks (and, for still pictures,
 head motion) learned from real speakers (nl_moves.npz).
 usage: nl_render.py timeline.mp4 voice.wav out.mp4     (env: NL_DIR models, MOVE=1 for a still picture)"""
-import os, sys, time, json, subprocess, numpy as np, cv2
+import os, sys, time, json, numpy as np, cv2
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import media

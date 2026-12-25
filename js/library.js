@@ -56,6 +56,8 @@ export async function refresh(now) {
   try { const d = await (await server()).library(); if (d?.items) { try { localStorage.setItem("library_new", JSON.stringify(d)); } catch {} if (list) join(d); grown = d; } } catch {} return grown;
 }
 export const news = () => grown;
+// 6.12 the addresses of the server's files end after a week: the new one of a thing, when the kept one is too old
+export const latest = async (id, src = "") => { await refresh(true); return grown?.items?.find(x => x.id === id || (src && x.src === src))?.url || ""; };
 export function look4(q, cat = "") {              // the best first; words said here or in English
   const want = plain(q).split(" ").filter(w => w && !/^(صوت|اصوات|sound|sfx|effect|موثر|موثرات|متاع|في|the|of|a)$/.test(w)).map(w => { const b = bare(w); return new Map([...(AR[b] || []).map((e, i) => [e, Math.min(i, 2) * .4]), ...[...(/^[a-z]+$/.test(w) ? [w, w.replace(/s$/, ""), w + "s"] : []), ...(AR[b] ? [] : Object.keys(AR).filter(k => b.length > 3 && (k.startsWith(b) || b.startsWith(k) && k.length > 3)).flatMap(k => AR[k]))].map(e => [e, 0]), ["=" + b, 0]]); });      // the word's first meaning counts most
   const all = list.filter(s => !cat || s.cat === cat); if (!want.length) return q.trim() ? [] : all;
@@ -65,6 +67,7 @@ const got = new Map(), TYPE = { ogg: "audio/ogg", mp3: "audio/mpeg", jpg: "image
 export async function grab(s) {                  // the file itself, once
   if (got.has(s.path)) return got.get(s.path); let why;
   for (const u of s.urls) try { const r = await fetch(u.startsWith("/") ? (await server()).base_() + u : u, { signal: AbortSignal.timeout(25000) }); if (!r.ok) throw new Error("HTTP " + r.status); const b = await r.blob(), f = new Blob([b], { type: TYPE[s.path.split(".").pop()] || "audio/wav" }); got.set(s.path, f); if (got.size > 30) got.delete(got.keys().next().value); return f; } catch (e) { why = e; }
+  const at = s.urls.find(u => u.startsWith("/")); if (at) { const u = await latest(s.id || /^new\/([\w-]+)\./.exec(s.path)?.[1], s.path); if (u && !s.urls.includes(u)) { s.urls.splice(s.urls.indexOf(at), 1, u); return grab({ ...s, urls: [u] }); } }
   throw new Error(navigator.onLine ? "الصوت ما تنزّلش: " + (why?.message || "") : "ما ثماش كونكسيون");
 }
 export async function pick(q, music, skip = []) {  // «زيد صوت ...»: the best one, another one when asked again

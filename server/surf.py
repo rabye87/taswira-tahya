@@ -5,14 +5,16 @@ installed). It opens a page, reads it, presses, writes in a search box, and take
   · It is driven through a pipe: no port is open, nobody else can talk to it.
   · It is closed by itself when nobody needs it, and starts clean every time: no accounts, no cookies kept.
   · What it opens is somebody else's page, so it is kept away from everything here: it starts with an empty environment (no keys),
-    this program's own memory is closed to it, addresses inside the server's network are refused (also when a page asks for them),
+    this program's own memory is closed to it, its only way out refuses addresses inside the server's network (way.py),
     nothing is downloaded, and passwords and bank cards are never typed.
+  · 6.12 It only runs behind walls: Chromium's own sandbox, or, where the machine doesn't allow that one, a cage made by the kernel
+    (cage.py), tried before it is trusted. Without either there is no browser: pages are read as text (Plain), and state() says so.
+    SURF_ALLOW_UNSANDBOXED=1 is the owner's own decision to run it without walls; nothing here ever decides that by itself.
 Only the owner's agent uses it (mate.py)."""
 import base64
 import fcntl
 import hashlib
 import io
-import ipaddress
 import json
 import os
 import re
@@ -25,6 +27,8 @@ import tempfile
 import threading
 import time
 import urllib.request
+
+import way
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -32,10 +36,10 @@ from urllib.parse import urlsplit
 PACK = "https://registry.npmjs.org/@sparticuz/chromium/-/chromium-158.0.1.tgz"
 SHA = "7501f4d7659320a25c86568246c2ca87f5517860fb4af0e165d67c2e940fb84e"
 HOME = Path(os.environ.get("SURF_DIR") or Path.home() / ".cache" / "taswira-surf")
-PROXY = os.environ.get("SURF_PROXY", "")                    # only where the way out is a proxy (tests)
-LOCAL = os.environ.get("SURF_LOCAL") == "1"                 # only for the tests: pages of this very machine
+LOCAL = way.LOCAL                                           # only for the tests: pages of this very machine
+OPEN = os.environ.get("SURF_ALLOW_UNSANDBOXED") == "1"      # the owner's own decision, never the program's
 W, H, IDLE = 412, 800, 150
-S = {"state": "off", "why": "", "sandbox": None}
+S = {"state": "off", "why": "", "sandbox": None, "walls": None, "again": 0}
 _L, _hosts = threading.RLock(), {}
 
 
@@ -110,24 +114,15 @@ def close_memory():
 
 # ------------------------------------------------------------------ where it may go
 def public(host: str) -> bool:
-    """Is it an address of the open internet, and not something inside this server's own network?"""
+    """Is it an address of the open internet, and not something inside this server's own network? A first look, for a clear answer to people:
+    what really decides is way.py, at the moment of the connection."""
     host = (host or "").strip("[]").rstrip(".").lower()
     if not host:
-        return False
-    if LOCAL and host in ("127.0.0.1", "localhost"):
-        return True
-    if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".lan", ".home", ".corp")):
         return False
     t, ok = _hosts.get(host, (0, False))
     if time.time() - t < 300:
         return ok
-    try:
-        ok = ipaddress.ip_address(host).is_global
-    except ValueError:
-        try:
-            ok = "." in host and all(ipaddress.ip_address(a[4][0].split("%")[0]).is_global for a in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM))
-        except (OSError, UnicodeError):
-            ok = bool(PROXY) and "." in host
+    ok = bool(way.names(host)) or bool(way.OUT) and "." in host and not re.fullmatch(r"[\d.]+|.*:.*", host) and not way._resolves(host)
     if len(_hosts) > 2000:
         _hosts.clear()
     _hosts[host] = (time.time(), ok)
@@ -176,6 +171,51 @@ SECRET = re.compile(r"passw|mot de passe|كلمة ?(ال)?(سر|مرور)|cvv|cv
 RISK = re.compile(r"\b(buy|pay|purchase|order now|place order|checkout|subscribe|sign ?up|register|send|submit|post|publish|delete|remove|confirm|donate|book now|acheter|payer|commander|s'inscrire|envoyer|publier|supprimer|valider|confirmer|réserver)\b|اشتر|شراء|ادفع|دفع|اطلب|أطلب|ارسل|إرسال|أرسل|انشر|نشر|احذف|حذف|تأكيد|سج[ّ]?ل|اشترك|احجز", re.I)
 
 
+# ------------------------------------------------------------------ the walls
+class NoWalls(Lost):
+    """No way to close it in on this machine: then it doesn't run at all."""
+
+
+def cage(folder, port, fds=(), more=()):
+    """How a program is started in the kernel's cage: it reads itself, its fonts and the system's libraries, writes only in its folder."""
+    return [str(Path(__file__).resolve().parent / "cage.py"), json.dumps({"port": port, "fds": list(fds), "write": [str(folder), "/dev/null", "/dev/zero", "/dev/full"],
+            "read": [str(HOME), "/usr", "/lib", "/lib64", "/bin", "/etc/fonts", "/etc/ld.so.cache", "/etc/localtime", "/dev/urandom", "/dev/random", "/proc", "/sys/devices/system/cpu", *more]})]
+
+
+TRY = """import os, socket, sys
+said = []
+def no(name, f):
+    try:
+        f()
+        said.append(name)
+    except OSError:
+        pass
+key, port, inside = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+no("reads a file outside", lambda: open(key).read())
+no("writes outside", lambda: open(key + "2", "w"))
+no("lists the folder outside", lambda: os.listdir(os.path.dirname(key)))
+no("reads the memory of the program that started it", lambda: open(f"/proc/{os.getppid()}/environ").read())
+no("connects to another port", lambda: socket.create_connection(("127.0.0.1", inside), 3))
+no("sends UDP", lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
+no("listens", lambda: socket.create_server(("127.0.0.1", 0)))
+no("signals the program that started it", lambda: os.kill(os.getppid(), 0))
+open(os.environ["TMPDIR"] + "/w", "w").write("x")
+socket.create_connection(("127.0.0.1", port), 5).close()
+print("walls:" + ";".join(said))"""
+
+
+def caged():
+    """Tries the cage with a small program that does what the browser must not be able to do. Raises when one of these works."""
+    with tempfile.TemporaryDirectory(prefix="surf-") as d, tempfile.TemporaryDirectory(prefix="surf-") as out, socket.create_server(("127.0.0.1", 0)) as other:
+        (Path(out) / "key").write_text("x")
+        os.chmod(out, 0o755)
+        r = subprocess.run([sys.executable, "-I", "-S", *cage(d, way.port(), more=[sys.base_prefix, sys.prefix]), sys.executable, "-I", "-S", "-c", TRY, out + "/key", str(way.port()), str(other.getsockname()[1])],
+                           env={"PATH": "/usr/bin:/bin", "TMPDIR": d, "HOME": d}, cwd=d, capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+    said = next((l[6:] for l in r.stdout.splitlines() if l.startswith("walls:")), None)
+    if said != "":
+        raise NoWalls("the cage lets out: " + said if said else "no cage: " + (r.stderr.strip().splitlines() or [f"code {r.returncode}"])[-1][:120])
+
+
 # ------------------------------------------------------------------ the browser itself
 class Browser:
     def __init__(self):
@@ -186,18 +226,22 @@ class Browser:
         self.n, self.wait, self.lock, self.dead, self.ear = 0, {}, threading.Lock(), "", None
         self.pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="surf")
         self.used, self.loads, self.last, self.busy = time.time(), 0, None, 0
-        for sandbox in ((True, False) if S["sandbox"] is None else (S["sandbox"],)):
+        for walls in ([S["walls"]] if S["walls"] else ["own", "cage"] + ["none"] * OPEN):
             try:
-                self._go(sandbox)
-                S.update(state="open", why="", sandbox=sandbox)
+                if walls == "cage":
+                    caged()                    # tried with a small program first: a cage that lets something out is not used
+                self._go(walls)
+                S.update(state="open", why="", walls=walls, sandbox=walls != "none")
+                if walls == "none":
+                    print("[surf] WARNING: SURF_ALLOW_UNSANDBOXED=1, the browser runs without walls", flush=True)
                 return
             except Exception as e:  # noqa: BLE001
                 self._kill()
-                S.update(state="failed", why=f"{type(e).__name__}: {str(e)[:120]}")
+                S.update(state="failed", why=f"{walls}: {type(e).__name__}: {str(e)[:120]}")
         self.close()
-        raise Lost(S["why"])
+        raise (Lost if S["walls"] else NoWalls)(S["why"])
 
-    def _go(self, sandbox: bool):
+    def _go(self, walls: str):
         a, self.w = os.pipe()                  # what we say
         self.r, c = os.pipe()                  # what it answers
         r, w = (fcntl.fcntl(x, fcntl.F_DUPFD_CLOEXEC, 20) for x in (a, c))      # far from 3 and 4, where the browser looks for them
@@ -206,13 +250,14 @@ class Browser:
         args = ["--headless", "--remote-debugging-pipe", f"--user-data-dir={self.dir}/p", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--disable-breakpad",
                 "--disable-dev-shm-usage", "--disable-gpu", "--disable-webgl", "--disable-background-networking", "--disable-component-update", "--disable-domain-reliability", "--no-pings", "--mute-audio",
                 "--disk-cache-size=33554432", "--disable-file-system", "--disable-notifications", "--password-store=basic", "--use-mock-keychain", "--renderer-process-limit=3", "--font-render-hinting=none",
-                "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--force-webrtc-ip-handling-policy", "--host-resolver-rules=" + ("" if LOCAL else "MAP localhost ~NOTFOUND"), f"--window-size={W},{H}", "--lang=ar"]
-        if PROXY:
-            args.append("--proxy-server=" + PROXY)
-        if not sandbox:
-            args += ["--no-sandbox", "--no-zygote", "--js-flags=--jitless"]      # no walls of its own here: then the pages' scripts only get the slow, safe way to run
+                "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--force-webrtc-ip-handling-policy", "--disable-quic", f"--window-size={W},{H}", "--lang=ar",
+                # everything goes out by way.py, this machine's own addresses too (without the last one Chromium goes to them directly); it looks no name up itself
+                "--proxy-server=" + way.out(), "--proxy-bypass-list=<-loopback>", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"]
+        if walls != "own":
+            args += ["--no-sandbox", "--no-zygote", "--js-flags=--jitless"]      # no walls of its own here: the cage around all of it instead, and the pages' scripts only get the slow, safe way to run
         env = {"PATH": "/usr/bin:/bin", "HOME": self.dir, "TMPDIR": self.dir, "LANG": "C.UTF-8", "LD_LIBRARY_PATH": f"{HOME}/sys/lib", "FONTCONFIG_FILE": f"{HOME}/fonts/fonts.conf"}
-        self.p = subprocess.Popen([sys.executable, "-I", "-S", "-c", f"import os, sys; os.dup2({r}, 3); os.dup2({w}, 4); os.close({r}); os.close({w}); os.execv(sys.argv[1], sys.argv[1:])", str(HOME / "chromium"), *args, "about:blank"],
+        start = cage(self.dir, way.port(), [r, w]) if walls == "cage" else ["-c", f"import os, sys; os.dup2({r}, 3); os.dup2({w}, 4); os.close({r}); os.close({w}); os.execv(sys.argv[1], sys.argv[1:])"]
+        self.p = subprocess.Popen([sys.executable, "-I", "-S", *start, str(HOME / "chromium"), *args, "about:blank"],
                                   env=env, cwd=self.dir, pass_fds=(r, w), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(self.dir + "/err", "wb"), start_new_session=True)
         os.close(r)
         os.close(w)
@@ -467,8 +512,8 @@ class Plain:
 
     def __init__(self):
         import httpx
-        self.last, self.past = None, []
-        self.c = httpx.Client(headers={"User-Agent": "media-finder/1.0", "Accept-Language": "ar,fr;q=0.8,en;q=0.6"}, timeout=20, follow_redirects=True, event_hooks={"request": [self._only]}, **({"proxy": PROXY} if PROXY else {}))
+        self.last, self.past, self.used = None, [], time.time()
+        self.c = httpx.Client(headers={"User-Agent": "media-finder/1.0", "Accept-Language": "ar,fr;q=0.8,en;q=0.6"}, timeout=20, follow_redirects=True, event_hooks={"request": [self._only]}, proxy=way.out(), trust_env=False)
 
     def _only(self, r):
         if r.url.scheme not in ("http", "https") or not public(r.url.host):
@@ -555,14 +600,15 @@ class Plain:
         return []
 
     def close(self):
+        self.dead = "closed"
         self.c.close()
 
 
 _B = {"b": None}
 
 
-def use() -> Browser:
-    """The one browser, opened when it is needed; a new one when the last one stopped."""
+def use():
+    """The one browser, opened when it is needed; a new one when the last one stopped. Where it can't be closed in: the plain reader."""
     with _L:
         b = _B["b"]
         if b and not b.dead:
@@ -570,7 +616,15 @@ def use() -> Browser:
             return b
         if b:
             b.close()
-        _B["b"] = Browser()
+        if time.time() < S["again"]:
+            _B["b"] = Plain()
+        else:
+            try:
+                _B["b"] = Browser()
+            except NoWalls as e:
+                print("[surf] no walls for a browser here, pages are read as text:", e, flush=True)
+                S.update(state="plain", sandbox=False, again=time.time() + 6 * 3600)
+                _B["b"] = Plain()
         threading.Thread(target=_rest, args=(_B["b"],), daemon=True).start()
         return _B["b"]
 
@@ -582,8 +636,8 @@ def _rest(b):
         b.close()
         if _B["b"] is b:
             _B["b"] = None
-            S.update(state="ready")
+            S.update(state="plain" if getattr(b, "plain", False) else "ready")
 
 
 def state() -> dict:
-    return {"browser": "open" if _B["b"] and not _B["b"].dead else "ready" if ready() else S["state"], **({"why": S["why"]} if S["why"] else {}), "sandbox": S["sandbox"]}
+    return {"browser": "text only" if S["state"] == "plain" else "open" if _B["b"] and not _B["b"].dead else "ready" if ready() else S["state"], **({"why": S["why"]} if S["why"] else {}), "sandbox": S["sandbox"], "walls": S["walls"] or ("plain" if S["state"] == "plain" else "")}

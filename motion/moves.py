@@ -66,9 +66,9 @@ def curves(kind, secs, pup, seed=1):
 
 def _write(path, W, H, frames, n, sound=None, watch=None):
     snd = [*E.SAFE, "-i", str(sound)] if sound else ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono"]
-    p = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(E.FPS), "-i", "-", *snd,
+    p = E.limit(subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(E.FPS), "-i", "-", *snd,
                           "-map", "0:v", "-map", "1:a?", "-t", f"{n / E.FPS:.3f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
-                          "-c:a", "aac", "-movflags", "+faststart", str(path)], stdin=subprocess.PIPE)
+                          "-c:a", "aac", "-movflags", "+faststart", str(path)], stdin=subprocess.PIPE))
     try:
         for i, f in enumerate(frames):
             p.stdin.write(f.tobytes())

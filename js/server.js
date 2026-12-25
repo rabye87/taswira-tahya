@@ -2,13 +2,16 @@
 // when the free GPU is used up. Slower (minutes), but no daily limit, and the phone does nothing heavy meanwhile.
 // Every request carries Telegram's signed Mini App data: the server only works for the person who opened the app.
 // 3.2: the app's own server is built in, so nobody has to set anything up
+import * as keys from "./keys.js";
+
 export const DEFAULT_BOT = "https://rabye-taswira-bot.hf.space";
-const base = () => ((localStorage.getItem("bot_url") || "").trim() || DEFAULT_BOT).replace(/\/+$/, "");
-const okUrl = u => /^https:\/\//.test(u) || /^http:\/\/localhost(:\d+)?$/.test(u);
+// 6.12 a server is a Hugging Face Space and nothing else: who the person is goes with every request to it (localhost only when the page itself is there: tests)
+const okUrl = u => /^https:\/\/[a-z0-9][a-z0-9-]*\.hf\.space$/.test(u) || (location.hostname === "localhost" && /^http:\/\/localhost(:\d+)?$/.test(u));
+const base = () => { const u = (localStorage.getItem("bot_url") || "").trim().replace(/\/+$/, ""); return okUrl(u) ? u : DEFAULT_BOT; };
 const tgData = () => window.Telegram?.WebApp?.platform && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp.initData || "" : "";
 // inside Telegram: Telegram's signed data. Anywhere else: the server's guest pass for this phone (no account, no name)
-const initData = () => tgData() || (localStorage.getItem("owner_key") ? "owner:" + localStorage.getItem("owner_key") : "")
-  || (localStorage.getItem("guest") ? "guest:" + localStorage.getItem("guest") : "")
+const initData = () => tgData() || (keys.get("owner_key") ? "owner:" + keys.get("owner_key") : "")
+  || (keys.get("guest") ? "guest:" + keys.get("guest") : "")
   || (location.hostname === "localhost" ? localStorage.getItem("dev_init_data") || "" : ""); // tests only
 let asking = null;                                // several calls at the start wait for the same pass
 export async function ensureId() {
@@ -18,7 +21,7 @@ export async function ensureId() {
       if (i) await new Promise(r => setTimeout(r, 1500 * i));
       try {
         const r = await fetch(base() + "/guest", { method: "POST", signal: AbortSignal.timeout(60000) }); if (r.status === 429 || r.status === 403) return false;
-        const { token } = r.ok ? await r.json() : {}; if (token) { localStorage.setItem("guest", token); return true; }
+        const { token } = r.ok ? await r.json() : {}; if (token) { await keys.set("guest", token); return true; }
       } catch (e) { if (e.name === "TimeoutError") return false; }
     }
     return false;
@@ -29,15 +32,23 @@ async function ask(path, fields, ms, signal) {
   if (!(await ensureId())) throw new Error(navigator.onLine ? "السرفار ما جاوبش" : "ما ثماش كونكسيون");
   const send = () => { const fd = new FormData(); fd.append("init_data", initData()); for (const [k, v] of Object.entries(fields)) v != null && v !== undefined && (v instanceof Blob ? fd.append(k, v, k + ".wav") : fd.append(k, v)); return fetch(base() + path, { method: "POST", body: fd, signal: signal || AbortSignal.timeout(ms) }); };
   const go = async () => { try { return await send(); } catch (e) { if (e.name === "TimeoutError") throw new Error("السرفار طوّل برشا، عاود بعد شوية"); if (e.name === "AbortError") throw e; await sleep(2000, signal); try { return await send(); } catch (x) { throw x.name === "AbortError" ? x : new Error(x.name === "TimeoutError" ? "السرفار طوّل برشا، عاود بعد شوية" : "ما ثماش كونكسيون"); } } };
-  const pass = localStorage.getItem("guest"); let r = await go(); if (r.status === 401 && !tgData() && !localStorage.getItem("owner_key") && pass) { if (localStorage.getItem("guest") === pass) localStorage.removeItem("guest"); if (await ensureId()) r = await go(); } return r;
+  const pass = keys.get("guest"); let r = await go(); if (r.status === 401 && !tgData() && !keys.get("owner_key") && pass) { keys.drop("guest", pass); if (await ensureId()) r = await go(); } return r;
 }
 export const hasId = () => !!initData();
+// 6.12 the word of the owner's link, once, for a session of this phone. A server that is waking up gets some time; false: the word was used or is too old
+export async function ownerOpen(code) {
+  for (let i = 0; ; i++) {
+    let r = null; try { const fd = new FormData(); fd.append("code", code); r = await fetch(base() + "/owner/session", { method: "POST", body: fd, signal: AbortSignal.timeout(60000) }); } catch (e) { if (i > 3) throw e; }
+    if (r?.ok) { const { token } = await r.json(); if (!/^\d+\.[\w-]{20,100}$/.test(token || "")) return false; await keys.set("owner_key", token); return true; }
+    if (r && r.status < 500) return false; if (i > 3) throw new Error("HTTP " + (r?.status || 0)); await new Promise(r => setTimeout(r, 4000 * (i + 1)));
+  }
+}
 // who am I to the server (the owner sees the team; everyone sees how many are left today)
 export async function me() {
   try {
     const r = await fetch(base() + "/me", { headers: { "X-Init-Data": initData() }, cache: "no-store", signal: AbortSignal.timeout(30000) });
-    if (r.status === 401 && localStorage.getItem("owner_key") && !tgData()) { localStorage.removeItem("owner_key"); return null; }
-    if (r.status === 401 && localStorage.getItem("guest")) { localStorage.removeItem("guest"); return null; }
+    if (r.status === 401 && keys.get("owner_key") && !tgData()) { keys.drop("owner_key"); return null; }
+    if (r.status === 401 && keys.get("guest")) { keys.drop("guest"); return null; }
     if (!r.ok) return null;
     const j = await r.json(); localStorage.setItem("me", JSON.stringify(j)); return j;
   } catch { return null; }
@@ -86,6 +97,7 @@ const again = () => { try { const [h, m] = new Intl.DateTimeFormat("en-GB", { ti
 // what went wrong, in the person's words. say: { 502: "…" } for this service
 async function wrong(r, say = {}) {
   old(r); const d = String((await r.json().catch(() => ({}))).detail || ""), day = r.status >= 500 && /for today/.test(d);
+  if (r.status === 429 && /many people/.test(d)) return Object.assign(new Error("برشا ناس يسألو توّا، عاود بعد دقيقة"), { status: 429 });
   return Object.assign(new Error(day ? `حصّة Gemini البلاش كمّلت اليوم، ترجع${again()}` : r.status >= 500 && /is busy|HTTP 429/.test(d) ? "Gemini عندو برشا خدمة توّا، عاود بعد دقيقة" : say[r.status] || (r.status === 404 ? LATE : WHY[r.status]) || "HTTP " + r.status), { status: r.status, day });
 }
 
@@ -222,9 +234,9 @@ export async function take(u) {
 // 6.2 link: only the address, not the chat, so outside Telegram too -> { id, dl }
 export async function sendTg(video, caption, on = null, link = false, again = false) {
   if (link && !(await ensureId())) throw new Error(navigator.onLine ? "السرفار ما جاوبش" : "ما ثماش كونكسيون");
-  const pass = localStorage.getItem("guest"), fd = new FormData(); if (link) fd.append("link", "1"); fd.append("init_data", initData()); fd.append("video", video, "file." + ((video.type || "video/mp4").split("/")[1] || "mp4").replace("jpeg", "jpg")); fd.append("caption", caption);
+  const pass = keys.get("guest"), fd = new FormData(); if (link) fd.append("link", "1"); fd.append("init_data", initData()); fd.append("video", video, "file." + ((video.type || "video/mp4").split("/")[1] || "mp4").replace("jpeg", "jpg")); fd.append("caption", caption);
   const [st, body] = await new Promise((ok, no) => { const x = new XMLHttpRequest(); let quiet = 0; const alive = ms => { clearTimeout(quiet); quiet = setTimeout(() => { x.abort(); no(new Error("الكونكسيون وقفت في الوسط")); }, ms); }; x.open("POST", base() + "/send"); alive(60000); x.upload.onprogress = e => { alive(e.loaded < e.total ? 60000 : 150000); if (e.lengthComputable) on?.(e.loaded / e.total); }; x.onloadend = () => clearTimeout(quiet); x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} ok([x.status, j]); }; x.onerror = () => no(new Error("ما ثماش كونكسيون")); x.send(fd); });
-  if (st === 401 && link && !again && !tgData() && !localStorage.getItem("owner_key") && pass) { if (localStorage.getItem("guest") === pass) localStorage.removeItem("guest"); return sendTg(video, caption, on, link, true); }
+  if (st === 401 && link && !again && !tgData() && !keys.get("owner_key") && pass) { keys.drop("guest", pass); return sendTg(video, caption, on, link, true); }
   if (link && st === 403) { setTimeout(() => dispatchEvent(new Event("server-old"))); throw Object.assign(new Error(LATE + ". صاحب التطبيق يبعث \u2066/update\u2069 لـ Rabyebot"), { status: st }); }
   if (st < 200 || st > 299) throw Object.assign(new Error({ 413: "الفيديو فوق 50 MB", 507: "السرفار معبّي توّا، عاود بعد ساعة", 403: "هذي تخدم كان كي تحلّ التطبيق من Rabyebot", 415: "السرفار يلزمو آخر نسخة باش يبعث الملف هذا: ابعث /update لـ Rabyebot", 429: "برشا فيديوات في ساعة، استنّى شويّة", 503: "الجسر بين السرفار وTelegram ما يخدمش توّا" }[st] || WHY[st] || "HTTP " + st), { status: st });
   return body;

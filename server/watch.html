@@ -152,14 +152,26 @@ background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding
     </div>
   </div>
 </main>
-<div id="zoom" onclick="this.style.display='none'"><img id="zimg" alt=""></div>
+<div id="zoom"><img id="zimg" alt=""></div>
 <script>
 const base = location.pathname.replace(/\/$/, "");
 const icon = {done: "✓", fix: "🔧", warn: "⚠️", now: ""};
 let last = "", shownVideo = false;
-function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c])); }
+// 6.12 the link alone shows the video. The team's box also needs the owner's key: it comes after the # (a server never gets that part, so it
+// isn't in any log), is taken off the address at once, and is kept for this tab only
+const KEY = (() => {
+  const m = /[#&]t=([0-9a-f]{16,128})(?:&|$)/.exec(location.hash); let k = m ? m[1] : "";
+  if (location.hash) history.replaceState(null, "", location.pathname);
+  try { if (k) sessionStorage.setItem("t:" + base, k); else k = sessionStorage.getItem("t:" + base) || ""; } catch (e) {}
+  return k;
+})();
+const mine = o => ({cache: "no-store", ...o, headers: {"X-Team-Key": KEY}});
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c])); }
+const word = s => String(s ?? "").replace(/[^\w-]/g, "");          // a name of a state, as a class
 function img(n) { return `${base}/img/${encodeURIComponent(n)}`; }
 function zoom(src) { document.getElementById("zimg").src = src; document.getElementById("zoom").style.display = "flex"; }
+document.getElementById("zoom").onclick = e => { e.currentTarget.style.display = "none"; };
+document.getElementById("cards").onclick = e => { const i = e.target.closest("img"); if (i) zoom(i.src); };
 
 function drawWave(t) {
   const c = document.getElementById("wave"), r = c.getBoundingClientRect(), dpr = devicePixelRatio || 1;
@@ -218,8 +230,8 @@ function render(s) {
   let ch = "";
   for (const it of s.items || []) {
     const nums = Object.entries(it.nums || {}).map(([k, v]) => `<span>${esc(k)}: <b>${esc(v)}</b></span>`).join("");
-    const ims = (it.images || []).map(n => `<img src="${img(n)}" onclick="zoom(this.src)" alt="">`).join("");
-    ch += `<div class="card ${it.state}"><div class="ic">${icon[it.state] ?? ""}</div><div class="body">` +
+    const ims = (it.images || []).map(n => `<img src="${img(n)}" alt="">`).join("");
+    ch += `<div class="card ${word(it.state)}"><div class="ic">${icon[it.state] ?? ""}</div><div class="body">` +
       `<div class="ti">${esc(it.title)}</div>${it.text ? `<div class="tx">${esc(it.text)}</div>` : ""}` +
       (nums ? `<div class="nums">${nums}</div>` : "") + (ims ? `<div class="imgs">${ims}</div>` : "") + `</div></div>`;
   }
@@ -390,18 +402,19 @@ function renderTeam(d) {
     "⏳ يستنّاو الفيديو يوفى باش ما يبطّوهش، ومبعد يكمّلو الحديث" :
     d.thinking ? `⏳ ${d.thinking} يخمّم… (${d.thinking_s} ثانية)` : "⏳ الفريق قاعد يتناقش…";
   document.getElementById("send").disabled = !!d.busy;
-  document.getElementById("props").innerHTML = (d.proposals || []).map(p => `<div class="prop ${p.state}">` +
-    `<b>${p.kind === "setting" ? "⚙️" : p.kind === "video" ? "🎬" : "🧱"} اقتراح ${p.n}: ${esc(p.label)}</b>` +
+  document.getElementById("props").innerHTML = (d.proposals || []).map(p => `<div class="prop ${word(p.state)}">` +
+    `<b>${p.kind === "setting" ? "⚙️" : p.kind === "video" ? "🎬" : "🧱"} اقتراح ${+p.n || 0}: ${esc(p.label)}</b>` +
     (p.why ? `<div class="why">${esc(p.why)}</div>` : "") + (p.how ? `<div class="why">${esc(p.how)}</div>` : "") +
-    (p.state === "waiting" ? `<div class="row"><button class="btn" data-n="${p.n}" data-y="1">✅ موافق</button>` +
-      `<button class="btn ghost" data-n="${p.n}" data-y="0">❌ لا</button></div>` : `<div class="why">${ST[p.state] || ""}</div>`) + `</div>`).join("");
+    (p.state === "waiting" ? `<div class="row"><button class="btn" data-n="${+p.n || 0}" data-y="1">✅ موافق</button>` +
+      `<button class="btn ghost" data-n="${+p.n || 0}" data-y="0">❌ لا</button></div>` : `<div class="why">${ST[p.state] || ""}</div>`) + `</div>`).join("");
   document.querySelectorAll("#props button").forEach(b => b.onclick = () => answer(b.dataset.n, b.dataset.y, b));
 }
 async function teamTick() {
   clearTimeout(teamT);
+  if (!KEY) { document.getElementById("team").style.display = "none"; return; }          // not the owner: no team box
   let d = null;
   try {
-    const r = await fetch(base + "/team", {cache: "no-store"});
+    const r = await fetch(base + "/team", mine());
     if (r.status === 404 || r.status === 403) { document.getElementById("team").style.display = "none"; return; }   // 3.8.1: not the owner's job: no team box
     if (r.ok) { d = await r.json(); const k = JSON.stringify(d); if (k !== teamLast) { teamLast = k; renderTeam(d); } }
   } catch (e) {}
@@ -411,7 +424,7 @@ async function answer(n, y, b) {
   b.disabled = true;
   const fd = new FormData(); fd.append("n", n); fd.append("yes", y);
   try {
-    const r = await fetch(base + "/team/answer", {method: "POST", body: fd}), j = await r.json();
+    const r = await fetch(base + "/team/answer", mine({method: "POST", body: fd})), j = await r.json();
     document.getElementById("typing").textContent = j.reply || "";
   } catch (e) { b.disabled = false; }
   teamLast = ""; teamTick();
@@ -422,7 +435,7 @@ document.getElementById("send").onclick = async () => {
   const b = document.getElementById("send"); b.disabled = true;
   const fd = new FormData(); fd.append("text", text);
   try {
-    const r = await fetch(base + "/team", {method: "POST", body: fd});
+    const r = await fetch(base + "/team", mine({method: "POST", body: fd}));
     if (r.ok) { t.value = ""; sentAt = Date.now(); document.getElementById("typing").textContent = "⏳ وصل كلامك، الفريق بدا يتناقش…"; }
     else document.getElementById("typing").textContent = r.status === 409 ? "⏳ الفريق يتناقش على حاجة أخرى، عاود بعد دقيقة." : "⚠️ ما وصلش، عاود.";
   } catch (e) { document.getElementById("typing").textContent = "⚠️ ما وصلش، عاود."; }

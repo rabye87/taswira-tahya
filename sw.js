@@ -8,7 +8,7 @@ const PRECACHE = [
   "js/media.js", "js/moves.js", "js/db.js", "js/remote.js", "js/lite.js", "js/quality.js", "js/pipeline.js", "js/agent.js", "js/learn.js",
   "fonts/Cairo.woff2",
   "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/apple-touch-icon.png", "icons/favicon-64.png",
-  "js/phonegpu.js", "js/server.js", "lib/gradio-client.js",
+  "js/phonegpu.js", "js/server.js", "js/keys.js", "lib/gradio-client.js",
   "studio.html", "studio.css", "js/studio.js", "js/sounds.js",
   "chat.css", "js/chat.js", "js/helper.js", "js/maker.js", "js/scripts.js", "js/direct.js", "js/slate.js", "js/ideas.js", "js/places.js", "js/mate.js", "js/bring.js", "js/library.js", "js/words.js", "js/orders.js", "js/sense.js", "js/captions.js", "js/person.js", "js/voice.js", "js/effects.js", "js/motion.js", "js/brief.js", "js/memory.js", "js/follow.js", "js/hear.js", "js/clause.js", "js/pip.js", "js/duo.js", "js/pass.js", "js/tiles.js", "js/ink.js", "js/looks.js", "js/mould.js", "js/pace.js", "js/arrange.js", "js/film.js", "js/films.js", "js/filmdesk.js", "js/give.js", "js/ready.js", "js/copy.js", "js/entrances.js", "js/review.js", "js/shelf.js", "js/finder.js", "js/eye.js", "js/say.js", "js/fit.js", "js/sights.js", "js/renew.js", "js/projects.js", "js/taste.js", "js/gym.js", "server/drawings.json", "js/letters.js", "js/lines.js", "js/remix.js", "js/remixdesk.js", "js/retouch.js", "js/read.js", "js/readwork.js", "library/sounds.json", "library/more.json", "library/skills.json",
 ];
