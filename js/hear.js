@@ -2,6 +2,7 @@
 // what it means («طيح», «هبط», «نقص» are one thing; a slip in the writing is forgiven), and the row of meanings says what to do. The AI is only for what is left.
 //   first(): what the strict rules would take the wrong way.  later(): what they don't know.  guess(): nobody understood, so the person gets things to tap, never a wall.
 import { duo, piece } from "./duo.js";
+import { moulds, named } from "./looks.js";
 import { plain } from "./library.js";
 import { HUES, hue } from "./memory.js";
 import { parse } from "./clause.js";
@@ -69,7 +70,7 @@ const setAll = (l, o, why) => l.map(x => ({ op: "set", id: x.id, ...(typeof o ==
 // ---------------------------------------------------------------- what the strict rules take the wrong way
 export function first(text, st, foc, u) {
   const { k, g } = row(text), t = text.trim(), quoted = /[«"“]/.test(t);
-  if (!quoted && !/^(?:اكتب|كتب|حط كتابه|زيد كتابه)/.test(k)) { const r = duo(plain(text), st, foc) || piece(text, plain(text), st, u); if (r) return r; }
+  if (!quoted && !/^(?:اكتب|كتب|حط كتابه|زيد كتابه)/.test(k)) { const r = moulds(plain(text)) || duo(plain(text), st, foc) || named(plain(text), st, foc, words) || piece(text, plain(text), st, u); if (r) return r; }
   if (/^(?:حط|زيد|اعمل)(?:لي)? (?:ال)?(?:كتابه|كلام|نص|عنوان) (?:فوق|علي|في) (?:ال)?(?:فيديو|تصويره|شاشه)$/.test(k)) return { runs: ["text"], say: "اكتب الكلام اللي تحبّو، يظهر فوق الفيديو." };
   if (/^(?:حط|زيد|ركب)(?:لي)? (?:ال)?(?:موسيقي|غنايه|موزيك) (?:فوق|علي|مع) (?:ال)?(?:فيديو|تصويره|تصاور|شاشه)$/.test(k)) return music(st).length ? { say: "الموسيقى تمشي مع الفيديو من قبل. تحبّ وحدة أخرى؟ قلّي «بدّل الموسيقى»." } : u("زيد موسيقى");
   if (/^(?:قص|قسم|اقسم)(?:لي)? (?:ال)?(?:فيديو|مقطع) (?:في|من|علي) (?:ال)?(?:وسط|نص|نصين|زوز)$/.test(k)) { const h = st.dur / 2; if (/قسم/.test(k) && /زوز|نصين/.test(k)) return { runs: [`at:${h}`, "split"], say: "قصّيتو في الوسط، ولّاو زوز مقاطع." }; return { ask: "كيفاه تحبّ القصّة؟", picks: [["نقسمو على زوز مقاطع", { runs: [`at:${h}`, "split"], say: "قصّيتو في الوسط، ولّاو زوز مقاطع." }], ["نحّي الجزء اللي في الوسط", { ops: [{ op: "cut", a: st.dur / 3, b: st.dur * 2 / 3, why: "قصّينا" }], say: "نحّيت الثلث اللي في الوسط." }]] }; }

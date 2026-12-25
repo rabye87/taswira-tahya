@@ -21,7 +21,7 @@
   function wait(r) { look().then(function (ok) { var s = Date.now() - t0; if (ok) return go(true); if (s > 30000 || s > 5000 && !r.installing && !r.waiting) return go(false); if (s > 9000) say("الكونكسيون ثقيلة شويّة، مازلنا نهبّطو في النسخة الجديدة..."); setTimeout(wait, 350, r); }).catch(function () { go(false); }); }
   setTimeout(function () { if (!over && !p.textContent) say("نحدّثو التطبيق، ثواني برك..."); }, 300);
   look().then(function (ok) { return ok ? go(true) : W.getRegistration().then(function (r) { return r.update().then(function () { wait(r); }); }); }).catch(function () { go(false); });
-})("6.7");
+})("6.8");
 </script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>تصويرة تحيا</title>
@@ -39,7 +39,7 @@
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
     <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></symbol>
-    <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z"/></symbol><symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></symbol>
     <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></symbol>
     <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></symbol>
     <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.4 3-5.5 6-5.5s5.4 2.1 6 5.5"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 14.6c2.3.3 4 2 4.5 4.6"/></symbol>
@@ -87,7 +87,7 @@
     <section class="hero" id="hero">
       <button class="big" id="toCopy"><svg class="ico" aria-hidden="true"><use href="#i-copy"/></svg><span><b>قلّد فيديو</b><small>حطّ فيديو عجبك، وبدّل كلامو وتصاورو وصوتو</small></span></button>
       <input type="file" id="copyFile" accept="video/*" hidden>
-      <div class="two"><a class="studio-in" href="studio.html#new"><svg class="ico" aria-hidden="true"><use href="#i-film"/></svg><b>مونتاج جديد</b></a><a href="studio.html#films" id="toFilms"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg><b>أفلام جاهزة</b></a></div>
+      <div class="two"><a class="studio-in" href="studio.html#new"><svg class="ico" aria-hidden="true"><use href="#i-film"/></svg><b>مونتاج جديد</b></a><a href="studio.html#moulds" id="toMoulds"><svg class="ico" aria-hidden="true"><use href="#i-grid"/></svg><b>قوالب</b></a><a href="studio.html#films" id="toFilms"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg><b>أفلام جاهزة</b></a></div>
     </section>
     <section class="hidden" id="outbox"><h2 id="outboxT">يخدمو توّا</h2><div class="card" id="jobs"></div><p class="small muted" id="outboxHint"></p></section>
     <section class="hidden" id="myProj"><h2>مشاريعي</h2><div class="projs" id="projs"></div></section>

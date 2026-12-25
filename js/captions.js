@@ -17,13 +17,14 @@ function turn(x, n, t) {
   if (x.w?.length === n) { let k = -1; x.w.forEach((w, i) => { if (t - x.at >= w[0] - .04) k = i; }); return Math.max(0, k); }
   const l = x.text.split(" ").map(w => w.length + 1), all = l.reduce((a, b) => a + b, 0); let s = clamp((t - x.at) / (x.d * .9), 0, .999) * all; for (let i = 0; i < l.length; i++) { if ((s -= l[i]) < 0) return i; } return l.length - 1;
 }
+import * as Ink from "./ink.js";
 export function drawText(g, W, H, x, t) {
   const an = x.anim || "pop", k = an === "none" ? 1 : clamp((t - x.at) / .18, 0, 1), pop = an !== "pop" ? 1 : .8 + .2 * (1 - (1 - k) ** 3), text = x.text.trim() || " ", dir = dirOf(text), all = text.split(" ");
-  let size = Math.min(W, H) * .075 * (x.size || 1); const font = () => { g.font = `800 ${size}px Cairo, sans-serif`; };
+  let size = Math.min(W, H) * .075 * (x.size || 1); const font = () => Ink.font(g, x, size), wordy = an === "drop" || an === "wave";
   g.save(); g.direction = dir; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round"; font();
   const long = Math.max(...all.map(w => g.measureText(w).width)); if (long > W * .9) { size *= W * .9 / long; font(); }        // one word wider than the picture
   const cur = an === "words" || an === "one" ? turn({ ...x, text }, all.length, t) : -1, lh = size * 1.4;
-  const y = H * ({ top: .15, mid: .5, low: .8 }[x.pos] ?? .8); g.translate(W * (x.px ?? .5), x.py != null ? x.py * H : y); g.scale(pop, pop); g.globalAlpha = Math.min(1, k * 2);
+  const y = H * ({ top: .15, mid: .5, low: .8 }[x.pos] ?? .8); g.translate(W * (x.px ?? .5), x.py != null ? x.py * H : y); if (x.style === "comic" || x.style === "tape") g.rotate(x.style === "comic" ? -.055 : -.03); g.scale(pop, pop); g.globalAlpha = Math.min(1, k * 2); Ink.comes(g, an, t - x.at, x.at + x.d - t, size); const full = g.globalAlpha;
   const col = x.color || "", edge = col === "#151515" ? "rgba(255,255,255,.92)" : "rgba(0,0,0,.85)", ink = (w, cx, cy, fill) => { g.lineWidth = size * .2; g.strokeStyle = edge; g.strokeText(w, cx, cy); g.fillStyle = fill; g.fillText(w, cx, cy); };
   if (an === "one") {                                      // one big word at a time
     const w = all[cur], from = x.w?.length === all.length ? x.w[cur][0] + x.at : x.at, p = clamp((t - from) / .12, 0, 1); size *= 1.7; font(); const ww = g.measureText(w).width; if (ww > W * .88) { size *= W * .88 / ww; font(); }
@@ -34,11 +35,11 @@ export function drawText(g, W, H, x, t) {
   let n = 0, left = an === "type" ? Math.ceil(text.length * clamp((t - x.at) / (x.d * .85), 0, 1)) : Infinity;
   if (cur >= 0 && x.style === "box") { const w = Math.max(...lines.map(l => g.measureText(l.join(" ")).width)) + size, h = lines.length * lh + size * .3; g.fillStyle = "rgba(14,14,16,.72)"; g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, size * .4); g.fill(); }
   lines.forEach((ws, i) => {
-    const yy = (i - (lines.length - 1) / 2) * lh;
-    if (cur >= 0) {
+    const y0 = (i - (lines.length - 1) / 2) * lh, yy = y0;
+    if (cur >= 0 || wordy) {
       const sp = g.measureText(" ").width * 1.15, wd = ws.map(w => g.measureText(w).width), n0 = n; n += ws.length; let lx = -(wd.reduce((a, b) => a + b, 0) + sp * (ws.length - 1)) / 2;
       for (const q of visual(ws, dir)) {
-        const on = n0 + q === cur, w = ws[q], cx = lx + wd[q] / 2; lx += wd[q] + sp;
+        const on = n0 + q === cur, w = ws[q], cx = lx + wd[q] / 2; lx += wd[q] + sp; let yy = y0; if (wordy) { const m = Ink.word(an, n0 + q, all.length, t - x.at, x.d, size); yy += m.y; g.globalAlpha = full * m.a; } if (Ink.write(g, x.style, w, cx, yy, size, lh, col, { on, part: true })) continue;
         if (x.style === "box") { g.fillStyle = on ? "#f2b33d" : col || "#fff"; g.fillText(w, cx, yy); }
         else if (x.style === "clean") { g.shadowColor = "rgba(0,0,0,.9)"; g.shadowBlur = size * .3; g.globalAlpha *= on || !col ? 1 : .72; g.fillStyle = on ? col || "#fff" : col || "rgba(255,255,255,.72)"; g.fillText(w, cx, yy); g.shadowBlur = 0; g.globalAlpha = Math.min(1, k * 2); }
         else if (x.style === "neon") { g.shadowColor = on ? "#ff4fd8" : col || "#38e8ff"; g.shadowBlur = size * (on ? .8 : .45); g.fillStyle = on ? "#ffe3f8" : "#e9fdff"; g.fillText(w, cx, yy); g.fillText(w, cx, yy); g.shadowBlur = 0; }
@@ -48,7 +49,7 @@ export function drawText(g, W, H, x, t) {
       }
       return;
     }
-    let l = ws.join(" "); if (left !== Infinity) { const m = l.length; l = l.slice(0, Math.max(0, left)); left -= m + 1; } if (!l) return;
+    let l = ws.join(" "); if (left !== Infinity) { const m = l.length; l = l.slice(0, Math.max(0, left)); left -= m + 1; } if (!l) return; if (Ink.write(g, x.style, l, 0, yy, size, lh, col)) return;
     if (x.style === "box") { const w = g.measureText(l).width + size * .8; g.fillStyle = x.box || col || "#f2b33d"; g.beginPath(); g.roundRect(-w / 2, yy - lh * .47, w, lh * .94, size * .25); g.fill(); g.fillStyle = x.box ? col || (pale(x.box) ? "#15171c" : "#fff") : "#1c1200"; g.fillText(l, 0, yy); return; }      // x.box: the box has a colour of its own (a copied caption)
     if (x.style === "neon") { g.shadowColor = col || "#38e8ff"; g.shadowBlur = size * .5; g.fillStyle = "#e9fdff"; g.fillText(l, 0, yy); g.fillText(l, 0, yy); g.shadowBlur = 0; return; }
     if (x.style === "clean") { g.shadowColor = "rgba(0,0,0,.9)"; g.shadowBlur = size * .3; g.fillStyle = col || "#fff"; g.fillText(l, 0, yy); g.shadowBlur = 0; return; }
