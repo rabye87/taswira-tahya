@@ -56,7 +56,12 @@ try:
                                  hf_hub_download, snapshot_download)
 except Exception as _e:  # noqa: BLE001
     print("huggingface_hub not loaded:", _e, flush=True)
+import guard
+import sessions
+import updates
+import media as MD                                     # 6.12: what a sent file really is, and every ffmpeg command
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
@@ -80,8 +85,14 @@ LINKS = (6, 15)                     # 6.2 outside Telegram: files an hour from o
 LINKS_ROOM = 3 * 1024 ** 3          # and all of them together, as long as they are kept
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(guard.Gate)                # 6.12: sizes and headers; inside the next one, so that its refusals can be read by the app
 app.add_middleware(CORSMiddleware, allow_origins=[ALLOWED_ORIGIN], allow_methods=["POST", "GET", "DELETE"], allow_headers=["*"], expose_headers=["X-Found"])
 recent = defaultdict(deque)
+
+
+def same(a: str, b: str) -> bool:
+    """Two secrets compared in the same time whatever they are (other letters too)."""
+    return hmac.compare_digest(str(a).encode("utf-8", "replace"), str(b).encode("utf-8", "replace"))
 
 
 def check_init_data(init_data: str) -> dict:
@@ -93,16 +104,19 @@ def check_init_data(init_data: str) -> dict:
     check = "\n".join(f"{k}={v}" for k, v in sorted(pairs.items()))
     secret = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
     want = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(want, got):
+    if not same(want, got):
         raise HTTPException(401, "bad signature")
-    if time.time() - int(pairs.get("auth_date", "0") or 0) > MAX_AGE:
+    at = pairs.get("auth_date", "")
+    if not at.isdigit() or not -300 < time.time() - int(at) <= MAX_AGE:
         raise HTTPException(401, "expired, open the app again")
     try:
         user = json.loads(pairs.get("user", "{}"))
     except ValueError:
         raise HTTPException(401, "no user")
-    if not isinstance(user.get("id"), int):
+    if not isinstance(user, dict) or not isinstance(user.get("id"), int) or isinstance(user["id"], bool) or user["id"] <= 0:
         raise HTTPException(401, "no user")
+    if is_owner(user["id"]) and sessions.too_old(int(at)):
+        raise HTTPException(401, "expired, open the app again")
     return user
 
 
@@ -165,7 +179,7 @@ def surf_state() -> dict:
 
 
 def owner_state() -> dict:
-    return {"surf": surf_state(), "db": db_state(), "watch": watch_state(), "vault": vault_state(), "note": bot_state["note"]}
+    return {"gate": {"proxies": guard.net["hops"], "how": guard.net["how"], "seen": guard.net["seen"]}, "running": updates.running()[:10], "surf": surf_state(), "db": db_state(), "watch": watch_state(), "vault": vault_state(), "note": bot_state["note"]}
 
 
 def _guest_key() -> bytes:
@@ -176,51 +190,78 @@ def guest_token(gid: str) -> str:
     return gid + "." + hmac.new(_guest_key(), gid.encode(), hashlib.sha256).hexdigest()[:32]
 
 
-def owner_pass(oid: int) -> str:
-    """3.3: the owner's own pass for the app in any browser (outside Telegram): sent only to his Telegram chat."""
-    k = hashlib.sha256(b"taswira-owner:" + BOT_TOKEN.encode()).digest()
-    return f"{oid}." + hmac.new(k, str(oid).encode(), hashlib.sha256).hexdigest()[:40]
-
-
 def owner_uid(tok: str) -> int:
-    oid, _, _ = (tok or "").partition(".")
-    if oid.isdigit() and int(oid) in OWNER_IDS and hmac.compare_digest(tok, owner_pass(int(oid))):
-        return int(oid)
-    raise HTTPException(401, "bad owner pass")
+    """6.12: the owner's app in a browser: a session that ends and can be closed (sessions.py), not a key for ever."""
+    uid = sessions.who(tok)
+    if uid == "wait":
+        raise HTTPException(503, "the server is waking up, try again in a minute")
+    if is_owner(uid):
+        return uid
+    raise HTTPException(401, "this session is over, send /app to the bot")
+
+
+@app.post("/owner/session")
+def owner_session(request: Request, code: str = Form(...)):
+    """The word of the «/app» link, once, for a session."""
+    wrong_origin(request)
+    if not BOT_TOKEN:
+        raise HTTPException(503, "BOT_TOKEN secret is not set")
+    if tries.full("code", 60, 600):
+        raise HTTPException(429, "too many tries, wait a few minutes")
+    s = sessions.open_with(code)
+    if not s or not is_owner(sessions.who(s["token"])):
+        tries.add("code")
+        raise HTTPException(401 if sessions.S["ready"] else 503, "this link was used or is too old, send /app to the bot")
+    return s
+
+
+@app.delete("/owner/session")
+def owner_session_end(request: Request, x_init_data: str = Header("")):
+    check_request(request, x_init_data)
+    return {"ok": x_init_data.startswith("owner:") and sessions.close(x_init_data[6:])}
+
+
+def sessions_start():
+    """The open sessions are in the private memory. On the same disk they are there at once; on a new machine, after the copy came down."""
+    if FAKE_RENDER and not os.environ.get("OWNER_SESSIONS"):
+        return sessions.load(WORK / "owner.json")
+    import lipsync
+    import lipsync_agent as agent
+    here = Path(lipsync.MODELS) / "agentdb" / "global" / "owner.json"
+    if here.exists():
+        sessions.load(here, lambda: agent.db_push([], "owner sessions"))
+    sessions.load(Path(agent.memory().folder) / "global" / "owner.json", lambda: agent.db_push([], "owner sessions"))
 
 
 def guest_uid(tok: str) -> int:
     """A person using the app outside Telegram: a signed random id the server gave that phone. Negative numbers, so it
     can never be taken for a Telegram account (the owner's or anyone's)."""
     gid, _, sig = (tok or "").partition(".")
-    if not re.fullmatch(r"[A-Za-z0-9_-]{16,40}", gid) or not hmac.compare_digest(sig, guest_token(gid).partition(".")[2]):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{16,40}", gid) or not same(sig, guest_token(gid).partition(".")[2]):
         raise HTTPException(401, "bad guest pass")
     return -(int(hashlib.sha256(gid.encode()).hexdigest()[:13], 16) + 1)
 
 
-def client_ip(request: Request) -> str:
-    return (request.headers.get("x-forwarded-for") or "").split(",")[0].strip() or (request.client.host if request.client else "")
+place_of: dict = {}                                   # guest -> (the place it last worked from, when): limits per place too (guard.py)
+tries = guard.Often()
 
 
-guest_made = defaultdict(deque)                         # IP -> when guest passes were given (a phone, not a crowd)
-ip_of: dict = {}                                      # guest uid -> the IP it last worked from (limits per place too)
+@app.get("/net/{word}")
+def net_probe(word: str, request: Request):
+    """The server's own call to itself, through the front door: it learns how many proxies write in X-Forwarded-For (guard.py)."""
+    if not guard.heard(word, guard.forwarded(request)):
+        raise HTTPException(404, "not here")
+    return {"ok": True}
 
 
 @app.post("/guest")
 def guest_new(request: Request):
     """3.2: a pass for the app outside Telegram, made once per phone; no name, no number, nothing stored about it."""
-    origin = request.headers.get("origin")
-    if origin and origin != ALLOWED_ORIGIN:
-        raise HTTPException(403, "wrong origin")
+    wrong_origin(request)
     if not BOT_TOKEN or not PUBLIC:
         raise HTTPException(503, "the app is not open to everyone on this server")
-    ip, now = client_ip(request), time.time()
-    q = guest_made[ip]
-    while q and now - q[0] > 86400:
-        q.popleft()
-    if len(q) >= 12:
+    if guard.take("pass", True, guard.place(request)):
         raise HTTPException(429, "too many new passes from here today")
-    q.append(now)
     return {"token": guest_token(secrets.token_urlsafe(18))}
 
 
@@ -246,12 +287,37 @@ def limits(uid) -> dict:
     return {"day": 6, "busy": 1, "lipsync_sec": 15.0, "enh_sec": 10.0}
 
 
-def check_request(request: Request, init_data: str) -> int:
-    """Same gate for every route: right origin, then the bot's signed Mini App data (Telegram) or the server's own
-    signed guest pass (the app in any browser), then an allowed person."""
+def wrong_origin(request: Request) -> None:
     origin = request.headers.get("origin")
     if origin and origin != ALLOWED_ORIGIN:
         raise HTTPException(403, "wrong origin")
+
+
+def ai_turn(request: Request, uid: int, name, most: int, guests: int) -> None:
+    """6.12 One question to the AI: the person's own number of the day; for the others also a free seat (given back when the answer is sent),
+    their place's number and everybody's together."""
+    import studio
+    owner = is_owner(uid)
+    if studio.full(name, most if owner else guests):
+        raise HTTPException(429, "too many today")
+    if not owner:
+        guard.seat(request)
+        if guard.take("ai", uid < 0, (place_of.get(uid) or ("",))[0]):
+            raise HTTPException(429, "too many today")
+    studio.allowed(name, owner, most, guests)
+
+
+def count_job(uid: int, now: float) -> None:
+    """One more video of this person: their own number of the day, and for the others the place's and everybody's (guard.py)."""
+    made[uid].append(now)
+    if not is_owner(uid):
+        guard.take("job", uid < 0, (place_of.get(uid) or ("",))[0])
+
+
+def check_request(request: Request, init_data: str) -> int:
+    """Same gate for every route: right origin, then the bot's signed Mini App data (Telegram) or the server's own
+    signed guest pass (the app in any browser), then an allowed person."""
+    wrong_origin(request)
     if not BOT_TOKEN:
         raise HTTPException(503, "BOT_TOKEN secret is not set")
     if (init_data or "").startswith("owner:"):
@@ -260,7 +326,7 @@ def check_request(request: Request, init_data: str) -> int:
         if not PUBLIC or ALLOWED_USERS:
             raise HTTPException(403, "not allowed")
         uid = guest_uid(init_data[6:])
-        ip_of[uid] = client_ip(request)
+        place_of[uid] = (guard.place(request), time.time())
         return uid
     uid = check_init_data(init_data)["id"]
     if ALLOWED_USERS and uid not in ALLOWED_USERS:
@@ -293,7 +359,7 @@ async def send(request: Request, init_data: str = Form(...), video: UploadFile =
     if uid < 0 and not only:
         raise HTTPException(403, "Telegram only: open the app from Rabyebot to get videos in the chat")
     now = time.time()
-    qs = [(recent[uid], PER_HOUR)] if uid > 0 else [(recent[uid], LINKS[0]), (recent["place:" + client_ip(request)], LINKS[1])]
+    qs = [(recent[uid], PER_HOUR)] if uid > 0 else [(recent[uid], LINKS[0]), (recent["place:" + (guard.place(request) or "unknown")], LINKS[1])]
     for q, most in qs:
         while q and now - q[0] > 3600:
             q.popleft()
@@ -326,7 +392,7 @@ async def send(request: Request, init_data: str = Form(...), video: UploadFile =
     jobs[jid] = {"id": jid, "user": uid, "chat": uid, "state": "done", "progress": 1.0, "dir": str(d), "out": str(out),
                  "created": now, "finished": now, "tg": not only, "caption": caption[:1000], "upload": True,
                  **({"link": True, "hidden": True, "bytes": len(data)} if only else {})}
-    if kind in (".mp4", ".webm") and not only:
+    if kind in (".mp4", ".webm") and not only and is_owner(uid):         # 6.12: only the owner's own videos are kept in the owner's private list
         keep_video(jobs[jid])
     sent = not only and queue_video(jobs[jid])            # 5.9: without the bridge the phone can still download it from here
     for q, _ in qs:
@@ -362,7 +428,8 @@ print("cpus:", os.cpu_count(), "machine,", _OA.cpus(), "for this server", flush=
 KEEP_S = 6 * 3600                                     # finished videos are deleted after six hours
 PER_DAY = 20                                          # videos per person per day
 WORK = Path(tempfile.gettempdir()) / "taswira-engine"
-WORK.mkdir(exist_ok=True)
+WORK.mkdir(mode=0o700, exist_ok=True)
+guard.keep_in(WORK)
 
 jobs: dict = {}
 
@@ -400,6 +467,27 @@ def engine_ok() -> bool:
     return _engine["ok"]
 
 
+def files_in(d: Path, *files) -> None:
+    """6.12 What was sent, on the disk for one job, each file looked at before any work: (name, bytes, what it may be, its longest seconds).
+    One that is not what it should be: nothing stays, and MD.Bad says why."""
+    d.mkdir(mode=0o700)
+    try:
+        for name, data, group, most in files:
+            (d / name).write_bytes(data)
+            MD.check(d / name, group, most)
+    except Exception:
+        shutil.rmtree(d, ignore_errors=True)
+        raise
+
+
+@app.exception_handler(MD.Bad)
+def bad_file(request: Request, e: MD.Bad):
+    return JSONResponse({"detail": str(e)}, status_code=e.code)
+
+
+LONGEST = 1800.0                                      # no video or voice of half an hour is worked on here (each tool then takes its own first seconds)
+
+
 def lipsync_ok() -> bool:
     """«👄 يحكي فيديو»: LatentSync on the owner's HF GPU minutes (HF_TOKEN), else the CPU engine (onnxruntime,
     mediapipe, opencv, scipy; no GPU, no daily limit), which also takes over when the GPU minutes run out."""
@@ -435,7 +523,7 @@ def media_seconds(path: Path) -> float:
     try:
         import re
         import lipsync
-        t = subprocess.run([lipsync.FF, "-hide_banner", "-i", str(path)], capture_output=True, text=True, timeout=30).stderr
+        t = MD.run([lipsync.FF, "-hide_banner", "-i", str(path)], capture_output=True, text=True, timeout=30).stderr
         m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", t)
         return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0.0
     except Exception:  # noqa: BLE001
@@ -574,7 +662,7 @@ def school_keep(photo: Path, voice: Path):
         return
     s, d = school_state(), school_dir()
     i, k = int(s["at"]) % 3, min(1.0, 900 / max(im.shape[:2]))
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(voice), "-t", "9", "-ac", "1", "-ar", "16000", str(d / "new.wav")],
+    MD.run(["ffmpeg", "-v", "error", "-y", "-i", str(voice), "-t", "9", "-ac", "1", "-ar", "16000", str(d / "new.wav")],
                    check=True, stdin=subprocess.DEVNULL, timeout=60)
     cv2.imwrite(str(d / "new.jpg"), cv2.resize(im, None, fx=k, fy=k, interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 90])
     os.replace(d / "new.wav", d / f"{i}.wav")
@@ -724,7 +812,7 @@ def run_lipsync(job: dict) -> Path:
             job["caption"] = (job.get("caption") or "") + f"\n✂️ الصوت طويل: خذينا أول {int(most)} ثانية"
             if most < LIPSYNC_SEC:                       # 3.2: everyone but the owner: shorter, so the free CPU is shared
                 cut = d / "voice_cut.wav"
-                subprocess.run([L_ffmpeg(), "-v", "error", "-y", "-i", str(voice), "-t", f"{most:.2f}", "-ac", "1",
+                MD.run([L_ffmpeg(), "-v", "error", "-y", "-i", str(voice), "-t", f"{most:.2f}", "-ac", "1",
                                 "-ar", "16000", str(cut)], check=True, timeout=120)
                 voice = cut
         rep_ = agent.make(job["id"], str(d / "video.in"), str(voice), str(out), str(d / "agent"), progress=progress,
@@ -778,15 +866,14 @@ def create_enh_job(uid: int, data: bytes, photo: bool, size="4k", look="natural"
     """✨ 3.1 «حسّن»: a photo or a video, up to 4K, graded, the face and the compression fixed."""
     jid = secrets.token_urlsafe(12)
     d = WORK / jid
-    d.mkdir()
-    (d / ("photo.in" if photo else "video.in")).write_bytes(data)
+    files_in(d, ("photo.in", data, MD.PHOTO, 0) if photo else ("video.in", data, MD.VIDEO, LONGEST))
     now = time.time()
     jobs[jid] = {"user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now, "seed": 1, "head": None,
                  "tg": bool(tg), "caption": caption[:1000], "chat": chat, "status_msg": None, "id": jid, "kind": "enhance",
                  "photo": photo, "size": size if size in ("4k", "2k", "hd", "orig") else "4k", "wm": wm,
                  "look": look if look in ("natural", "cinema", "warm") else "natural", "parent": parent,
                  "log": ["📥 وصلت التصويرة" if photo else "📥 وصل الفيديو"]}
-    made[uid].append(now)
+    count_job(uid, now)
     todo.put(jid)
     return jid
 
@@ -874,15 +961,14 @@ def create_cap_job(uid: int, data: bytes, style="tiktok", zoom=False, title="", 
                    lines=None, segs=None, parent=None) -> str:
     jid = secrets.token_urlsafe(12)
     d = WORK / jid
-    d.mkdir()
-    (d / "video.in").write_bytes(data)
+    files_in(d, ("video.in", data, MD.VIDEO, LONGEST))
     now = time.time()
     jobs[jid] = {"user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now, "seed": 1, "head": None,
                  "tg": bool(tg), "caption": caption[:1000], "chat": chat, "status_msg": None, "id": jid, "kind": "captions",
                  "style": style if style in ("tiktok", "clean", "box") else "tiktok", "zoom": bool(zoom),
                  "title": (title or "")[:60], "lines": lines, "segs": segs, "parent": parent,
                  "log": ["📥 وصل الفيديو" if lines is None else "✍️ وصلت الكتابة المصلّحة"]}
-    made[uid].append(now)
+    count_job(uid, now)
     last_cap[uid] = jid
     todo.put(jid)
     return jid
@@ -971,13 +1057,12 @@ def to_my_voice(job: dict):
 def create_voice_job(uid: int, data: bytes, tg=False, chat=None, caption="") -> str:
     jid = secrets.token_urlsafe(12)
     d = WORK / jid
-    d.mkdir()
-    (d / "media.in").write_bytes(data)
+    files_in(d, ("media.in", data, MD.VOICE, LONGEST))
     now = time.time()
     jobs[jid] = {"user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now, "seed": 1, "head": None,
                  "tg": bool(tg), "caption": caption[:1000], "chat": chat, "status_msg": None, "id": jid, "kind": "voice",
                  "log": ["📥 وصل"]}
-    made[uid].append(now)
+    count_job(uid, now)
     todo.put(jid)
     return jid
 
@@ -993,7 +1078,7 @@ def run_voice(job: dict) -> Path:
     if media_seconds(src) > 60.5:
         job["caption"] = (job.get("caption") or "") + "\n✂️ طويل: حوّلنا أول دقيقة"
         L_cut = d / "cut.wav"
-        subprocess.run([L_ffmpeg(), "-v", "error", "-y", "-i", str(src), "-vn", "-t", "60", str(L_cut)], check=True, timeout=300)
+        MD.run([L_ffmpeg(), "-v", "error", "-y", "-i", str(src), "-vn", "-t", "60", str(L_cut)], check=True, timeout=300)
         src = L_cut
     step(job, "🎙️ نحوّلو الصوت لصوتك")
     st.set("voice", "🎙️ نحوّلو الصوت لصوتك", "OpenVoice (مفتوح المصدر): نفس الكلام ونفس الإيقاع، بلون صوتك انت")
@@ -1006,12 +1091,12 @@ def run_voice(job: dict) -> Path:
     r = VC.convert(src, wav, voice_ref(job["user"]), progress=prog)
     if job.get("video_in"):                               # a video: the same picture, his voice in place of the sound
         out = d / "out.mp4"
-        subprocess.run([L_ffmpeg(), "-v", "error", "-y", "-i", str(d / "media.in"), "-i", str(wav), "-map", "0:v:0", "-map", "1:a:0",
+        MD.run([L_ffmpeg(), "-v", "error", "-y", "-i", str(d / "media.in"), "-i", str(wav), "-map", "0:v:0", "-map", "1:a:0",
                         "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(out)],
                        check=True, timeout=600)
     else:
         out = d / "out.m4a"
-        subprocess.run([L_ffmpeg(), "-v", "error", "-y", "-i", str(wav), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+        MD.run([L_ffmpeg(), "-v", "error", "-y", "-i", str(wav), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
                         str(out)], check=True, timeout=600)
     st.set("done", "🎙️ حاضر بصوتك", f"{r['dur']} ث صوت · {r['sec']} ث خدمة", state="done")
     st.close()
@@ -1020,12 +1105,20 @@ def run_voice(job: dict) -> Path:
 
 
 def watch_sig(jid: str) -> str:
-    return dl_sig("watch:" + jid)
+    """6.12: these links end by themselves, a week at most (guard.sign); the app gets a new one each time it asks."""
+    return guard.sign("watch", jid)
+
+
+def talk_key(jid: str, uid) -> str:
+    """6.12 The watch link only shows. Talking to the team there is the owner's: it needs this second word, which only the owner's chat and
+    app get, in the part of the address after # (never sent to a server; the page takes it off the address)."""
+    return guard.sign("team", jid) if is_owner(uid) else ""
 
 
 def watch_url(jid: str) -> str:
     host = os.environ.get("SPACE_HOST", "").strip()           # Hugging Face sets it: <owner>-<space>.hf.space
-    return f"https://{host}/watch/{jid}/{watch_sig(jid)}" if host and BOT_TOKEN else ""
+    key = talk_key(jid, (jobs.get(jid) or {}).get("user"))
+    return f"https://{host}/watch/{jid}/{watch_sig(jid)}" + ("#t=" + key if key else "") if host and BOT_TOKEN else ""
 
 
 def watch_button(jid: str):
@@ -1088,7 +1181,7 @@ def render(job: dict):
     d = Path(job["dir"])
     wav = d / "voice.wav"
     # any voice format -> 16 kHz mono wav, cut to the longest length the server takes
-    subprocess.run([ffmpeg(), "-loglevel", "error", "-y", "-i", str(d / "voice.in"), "-t", str(MAX_AUDIO_SEC),
+    MD.run([ffmpeg(), "-loglevel", "error", "-y", "-i", str(d / "voice.in"), "-t", str(MAX_AUDIO_SEC),
                     "-ac", "1", "-ar", "16000", str(wav)], check=True, capture_output=True, timeout=120)
     out = d / f"out{job.get('try', 1)}.mp4"
     tries = job.get("tries", 1)
@@ -1173,10 +1266,10 @@ def frames_b64(video: Path, photo: Path, n: int = 4) -> list:
     d = video.parent / f"frames_{video.stem}"
     d.mkdir(exist_ok=True)
     out = []
-    subprocess.run([ffmpeg(), "-loglevel", "error", "-y", "-i", str(photo), "-vf", "scale=384:-2", str(d / "p.jpg")],
+    MD.run([ffmpeg(), "-loglevel", "error", "-y", "-i", str(photo), "-vf", "scale=384:-2", str(d / "p.jpg")],
                    check=True, capture_output=True, timeout=60)
     out.append(base64.b64encode((d / "p.jpg").read_bytes()).decode())
-    probe = subprocess.run([ffmpeg(), "-i", str(video)], capture_output=True, text=True, timeout=60).stderr
+    probe = MD.run([ffmpeg(), "-i", str(video)], capture_output=True, text=True, timeout=60).stderr
     dur = 4.0
     for line in probe.splitlines():
         if "Duration:" in line:
@@ -1188,7 +1281,7 @@ def frames_b64(video: Path, photo: Path, n: int = 4) -> list:
     for i in range(n):
         t = dur * (i + 0.5) / n
         f = d / f"f{i}.jpg"
-        subprocess.run([ffmpeg(), "-loglevel", "error", "-y", "-ss", f"{t:.2f}", "-i", str(video), "-frames:v", "1",
+        MD.run([ffmpeg(), "-loglevel", "error", "-y", "-ss", f"{t:.2f}", "-i", str(video), "-frames:v", "1",
                         "-vf", "scale=384:-2", str(f)], check=True, capture_output=True, timeout=60)
         if f.exists():
             out.append(base64.b64encode(f.read_bytes()).decode())
@@ -1253,7 +1346,7 @@ def _frames(video: Path, most: int = 180, width: int = 320):
 def _voice(video: Path, times):
     """How loud the voice is at each frame time (0..1), or None when the video has no voice."""
     import numpy as np
-    raw = subprocess.run([ffmpeg(), "-loglevel", "error", "-i", str(video), "-vn", "-af", "aresample=async=1:first_pts=0",
+    raw = MD.run([ffmpeg(), "-loglevel", "error", "-i", str(video), "-vn", "-af", "aresample=async=1:first_pts=0",
                           "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], capture_output=True, timeout=60).stdout
     a = np.frombuffer(raw, np.int16).astype(np.float32) / 32768.0
     if a.size < 16000 * 0.5:
@@ -1712,7 +1805,7 @@ def send_preview(job: dict, path: str):
     if not bridge_ok():
         return
     outbox.append({"method": "sendVideo", "params": {
-        "chat_id": job.get("chat") or job["user"], "video": f"/pv/{job['id']}/{dl_sig('pv:' + job['id'])}",
+        "chat_id": job.get("chat") or job["user"], "video": f"/pv/{job['id']}/{guard.sign('pv', job['id'])}",
         "supports_streaming": True,
         "caption": "👀 معاينة: أول ثواني من الفيديو، بالطبقات الكل. الباقي قاعد يترسم.\n"
                    "عجبك؟ ✅ كمّل. الفم صغير ولا كبير؟ 🔁 يعاود من اللول بفم أكبر ولا أصغر. ⛔ وقّف.",
@@ -1723,7 +1816,7 @@ def send_preview(job: dict, path: str):
 @app.get("/pv/{jid}/{sig}")
 def preview_file(jid: str, sig: str):
     j = jobs.get(jid)
-    if not BOT_TOKEN or not j or not j.get("preview") or not hmac.compare_digest(sig, dl_sig("pv:" + jid)) \
+    if not BOT_TOKEN or not j or not j.get("preview") or not guard.signed("pv", jid, sig) \
             or not Path(j["preview"]).exists():
         raise HTTPException(404, "no such preview")
     return FileResponse(j["preview"], media_type="video/mp4", filename="maaina.mp4")
@@ -1800,8 +1893,36 @@ if LIPSYNC and os.environ.get("HANDS_SCHOOL", "on").lower() != "off":
 threading.Thread(target=prefetch, daemon=True).start()
 
 
+def take_update() -> str:
+    """6.12 The owner's tap: the last published commit is named by its number, all its files are brought and checked, then it is approved
+    (updates.py), and app.py runs that one. '' when all is well, else what to tell. With an older app.py in the Space: as before."""
+    if not updates.pinned():
+        return ""
+    try:
+        new = updates.latest()
+        want = updates.check(new)
+        folder = None
+        if os.environ.get("HF_TOKEN", "").strip():
+            try:
+                import lipsync_agent as agent
+                folder = agent.memory().folder
+            except Exception as e:  # noqa: BLE001
+                print("[update] no private copy of the approval:", type(e).__name__, flush=True)
+        updates.approve(new, want, folder)
+        if folder:
+            agent.memory().push([], "the owner approved an update")
+        return ""
+    except Exception as e:  # noqa: BLE001
+        print("[update] refused:", type(e).__name__, str(e)[:160], flush=True)
+        return "⚠️ النسخة الجديدة ما تثبّتناش منها، ما بدّلنا شي: السرفار يكمّل بالنسخة متاعو. عاود جرّب بعد شويّة."
+
+
+OLD_DOOR = ("🔐 حاجة وحدة تتعمل مرّة برك، باش التحديثات تولّي مضمونة: بدّل ملف app.py في الـ Space بالملف الجديد. "
+            "الخطوات مكتوبين في SECURITY_DEPLOYMENT_GUIDE.md.")
+
+
 def restart():
-    """Runs the Space's app.py again from the start: it brings the latest checked files from GitHub."""
+    """Runs the Space's app.py again from the start: it runs the one version that was approved (or pinned), each file checked."""
     import sys
     if (Path(__file__).resolve().parent / "app.py").exists():
         os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve().parent / "app.py")])
@@ -1817,21 +1938,22 @@ def owner_update(request: Request, init_data: str = Form(...)):
         raise HTTPException(403, "only the owner")
     if not server_idle():
         raise HTTPException(409, "a video is being made")
+    why = take_update()
+    if why:
+        raise HTTPException(502, "the new version could not be checked, nothing was changed")
     threading.Timer(2, restart).start()
     return {"ok": True}
 
 
 def news_loop():
     """5.8 when newer files are published, the owner is told once in the bot, with the button that takes them. The server never changes its own code alone."""
-    here = Path(__file__).resolve().parent
     told = ""
     while True:
         time.sleep(1500)
         try:
-            m = json.loads(httpx.get("https://raw.githubusercontent.com/rabye87/taswira-tahya/main/server/files.json", timeout=30).text)
-            new = [n for n, sha in m["files"].items() if not (here / n.removeprefix("server/")).exists() or hashlib.sha256((here / n.removeprefix("server/")).read_bytes()).hexdigest() != sha]
-            if new and m["commit"] != told:
-                told = m["commit"]
+            _, at, files = updates.read(updates.latest())
+            if updates.changed(files) and at != told:
+                told = at
                 for o in OWNER_IDS:
                     outbox.append({"method": "sendMessage", "params": {"chat_id": o, "text": "🔄 فمّا نسخة جديدة للسرفار. اضغط الزرّ لوطى ويتحدّث وحدو (دقيقتين).",
                                                                        "reply_markup": {"keyboard": [[{"text": NEWER}]], "resize_keyboard": True, "one_time_keyboard": True}}})
@@ -1959,13 +2081,13 @@ def report_chats():
 def report_link(path: Path) -> str:
     name = path.name
     report_files[name] = str(path)
-    return f"/dl/r/{name}/{dl_sig('report:' + name)}"
+    return f"/dl/r/{name}/{guard.sign('report', name)}"
 
 
 @app.get("/dl/r/{name}/{sig}")
 def report_file(name: str, sig: str):
     p = report_files.get(name)
-    if not BOT_TOKEN or not p or not hmac.compare_digest(sig, dl_sig("report:" + name)) or not Path(p).exists():
+    if not BOT_TOKEN or not p or not guard.signed("report", name, sig) or not Path(p).exists():
         raise HTTPException(404, "no such file")
     return FileResponse(p, media_type="image/png" if name.endswith(".png") else "application/zip", filename=name)
 
@@ -2204,14 +2326,14 @@ if os.environ.get("LIBRARY", "on") != "off" and LIPSYNC:
 @app.get("/library")
 def library(request: Request, x_init_data: str = Header("")):
     import shelf
-    return shelf.listing(is_owner(check_request(request, x_init_data)), lambda i: dl_sig("lib:" + i))
+    return shelf.listing(is_owner(check_request(request, x_init_data)), lambda i: guard.sign("lib", i))
 
 
 @app.get("/library/f/{name}/{sig}")
 def library_file(name: str, sig: str):
     import shelf
     i, _, ext = name.partition(".")
-    if not BOT_TOKEN or not shelf.ID.fullmatch(i) or ext not in shelf.KINDS or not hmac.compare_digest(sig, dl_sig("lib:" + i)) or i not in shelf.read()["items"]:
+    if not BOT_TOKEN or not shelf.ID.fullmatch(i) or ext not in shelf.KINDS or not guard.signed("lib", i, sig) or i not in shelf.read()["items"]:
         raise HTTPException(404, "no such file")
     p = shelf.local(i, ext)
     if not p:
@@ -2379,6 +2501,59 @@ def sweep():
             jobs.pop(jid, None)
 
 
+def drop(jid: str) -> None:
+    """The files of one job, off this disk now; unless a fix that is still being made reads them (sweep comes back)."""
+    j = jobs.get(jid)
+    if j and j["state"] in ("done", "failed") and not any(o.get("parent_dir") == j["dir"] and o["state"] in ("queued", "working") for o in list(jobs.values())):
+        shutil.rmtree(j["dir"], ignore_errors=True)
+        jobs.pop(jid, None)
+
+
+def tidy(now=None) -> int:
+    """6.12 What people sent goes by itself, whether somebody comes or not: every five minutes (tidy_loop). Finished work after six hours, what
+    was deleted by its person at once, folders that a restart left behind after six hours, another person's avatar after a week without use.
+    The owner's own avatar and kept videos are in the owner's private dataset: not touched here."""
+    now, n = now or time.time(), 0
+    sweep()
+    for jid, j in list(jobs.items()):
+        if j.get("gone"):
+            drop(jid)
+    mine = {Path(j["dir"]).name for j in list(jobs.values())}
+
+    def last(d: Path) -> float:
+        try:
+            return max([d.stat().st_mtime] + [f.stat().st_mtime for f in d.iterdir()])
+        except OSError:
+            return now
+    for d, most in [(d, KEEP_S) for d in WORK.iterdir() if re.fullmatch(r"[A-Za-z0-9_-]{16}", d.name) and d.name not in mine] + \
+                   [(d, 7 * 86400) for d in ((WORK / "avatars").iterdir() if (WORK / "avatars").exists() else [])]:
+        if d.is_dir() and not d.is_symlink() and now - last(d) > most:
+            shutil.rmtree(d, ignore_errors=True)
+            n += 1
+    for t, age in ((recent, 3600), (made, 86400)):
+        guard.forget(t, age)
+    studio = sys.modules.get("studio")
+    if studio:
+        guard.forget(studio.used, 86400)
+    for t, age, when in ((pending, KEEP_S, lambda v: v["t"]), (copies, KEEP_S, lambda v: v[1]), (wanted, 900, lambda v: v), (place_of, 86400, lambda v: v[1])):
+        for k, v in list(t.items()):
+            if now - when(v) > age:
+                t.pop(k, None)
+    return n
+
+
+def tidy_loop():
+    while True:
+        time.sleep(300)
+        try:
+            tidy()
+        except Exception as e:  # noqa: BLE001
+            print("[tidy]", type(e).__name__, str(e)[:120], flush=True)
+
+
+threading.Thread(target=tidy_loop, daemon=True).start()
+
+
 def own(jid: str, uid: int) -> dict:
     j = jobs.get(jid)
     if not j or j["user"] != uid:
@@ -2404,7 +2579,7 @@ async def render_start(request: Request, init_data: str = Form(...), photo: Uplo
         raise HTTPException(413, "file over 15 MB")
     if not (img[:3] == b"\xff\xd8\xff" or img[:8] == b"\x89PNG\r\n\x1a\n" or (img[:4] == b"RIFF" and img[8:12] == b"WEBP")):
         raise HTTPException(415, "the photo must be jpg, png or webp")
-    jid = create_job(uid, img, aud, seed=seed, head=head, tg=bool(tg) and uid > 0, caption=caption)
+    jid = await run_in_threadpool(create_job, uid, img, aud, seed=seed, head=head, tg=bool(tg) and uid > 0, caption=caption)
     want_my_voice(jid, uid, myvoice)
     return {"id": jid}
 
@@ -2463,7 +2638,7 @@ def create_fix_job(uid: int, cid: int, parent: dict, acts_: list, said: str) -> 
                  "id": jid, "kind": "lipsync_fix", "parent": parent["id"], "parent_dir": parent["dir"], "acts": acts_,
                  "said": said[:300], "log": ["💬 وصل كلامك"]}
     parent["finished"] = now + 3 * 3600            # keep the video it fixes as long as the fix needs it
-    made[uid].append(now)
+    count_job(uid, now)
     todo.put(jid)
     return jid
 
@@ -2503,21 +2678,31 @@ GONE_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf
 </body></html>"""
 
 
+ENDED_PAGE = GONE_PAGE.replace("المراحل متاع الفيديو هذا ما عادش موجودين", "الرابط هذا وفى").replace("الفيديو تعمل قبل ما السرفار يتجدّد، والمراحل متاعو ما تحفظوش وقتها.", "كل رابط يعيش أسبوع بالكثير، باش ما يقعدش محلول ديما.").replace(
+    "الفيديو روحو مازال في الشات مع Rabyebot. الفيديوات الجديدة المراحل متاعهم يقعدو حتى بعد التجديد.", "حلّ التطبيق، «خدماتي»: الفيديو متاعك تلقاه غادي. وتلقاه في الشات مع Rabyebot زادة.")
+
+
+def watched(jid: str, sig: str) -> dict:
+    """The video of a watch link that is whole and still in its time."""
+    j = (jobs.get(jid) or kept_job(jid)) if BOT_TOKEN and guard.signed("watch", jid, sig) else None
+    if not j:
+        raise HTTPException(404, "no such video")
+    return j
+
+
 @app.get("/watch/{jid}/{sig}")
 def watch_page(jid: str, sig: str):
-    if not BOT_TOKEN or not hmac.compare_digest(sig, watch_sig(jid)):
-        raise HTTPException(404, "no such video")
+    nonce = secrets.token_urlsafe(18)
+    if not BOT_TOKEN or not guard.signed("watch", jid, sig):
+        return HTMLResponse(ENDED_PAGE, status_code=404, headers=guard.page_rules(nonce))
     if jid not in jobs and not kept_job(jid):
-        return HTMLResponse(GONE_PAGE, status_code=404, headers={"Cache-Control": "no-store"})
-    return HTMLResponse((Path(__file__).parent / "watch.html").read_text(encoding="utf-8"),
-                        headers={"Cache-Control": "no-store"})
+        return HTMLResponse(GONE_PAGE, status_code=404, headers=guard.page_rules(nonce))
+    return HTMLResponse((Path(__file__).parent / "watch.html").read_text(encoding="utf-8").replace("<script>", f'<script nonce="{nonce}">', 1), headers=guard.page_rules(nonce))
 
 
 @app.get("/watch/{jid}/{sig}/stages.json")
 def watch_stages(jid: str, sig: str):
-    j = jobs.get(jid) or (kept_job(jid) if hmac.compare_digest(sig, watch_sig(jid)) else None)
-    if not BOT_TOKEN or not j or not hmac.compare_digest(sig, watch_sig(jid)):
-        raise HTTPException(404, "no such video")
+    j = watched(jid, sig)
     try:
         st = json.loads((Path(j["dir"]) / "stages" / "stages.json").read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001
@@ -2534,8 +2719,8 @@ def watch_stages(jid: str, sig: str):
 
 @app.get("/watch/{jid}/{sig}/live/{k}.jpg")
 def watch_live(jid: str, sig: str, k: int):
-    j = jobs.get(jid) or (kept_job(jid) if hmac.compare_digest(sig, watch_sig(jid)) else None)
-    if not BOT_TOKEN or not j or not hmac.compare_digest(sig, watch_sig(jid)) or not 0 <= k < 100000:
+    j = watched(jid, sig)
+    if not 0 <= k < 100000:
         raise HTTPException(404, "no such picture")
     f = Path(j["dir"]) / "stages" / "live" / f"{k:05d}.jpg"
     if not f.exists():
@@ -2545,8 +2730,8 @@ def watch_live(jid: str, sig: str, k: int):
 
 @app.get("/watch/{jid}/{sig}/img/{name}")
 def watch_img(jid: str, sig: str, name: str):
-    j = jobs.get(jid) or (kept_job(jid) if hmac.compare_digest(sig, watch_sig(jid)) else None)
-    if not BOT_TOKEN or not j or not hmac.compare_digest(sig, watch_sig(jid)) or not re.fullmatch(r"[a-z0-9_]{1,40}\.jpg", name):
+    j = watched(jid, sig)
+    if not re.fullmatch(r"[a-z0-9_]{1,40}\.jpg", name):
         raise HTTPException(404, "no such picture")
     f = Path(j["dir"]) / "stages" / name
     if not f.exists():
@@ -2556,8 +2741,8 @@ def watch_img(jid: str, sig: str, name: str):
 
 @app.get("/watch/{jid}/{sig}/video")
 def watch_video(jid: str, sig: str):
-    j = jobs.get(jid) or (kept_job(jid) if hmac.compare_digest(sig, watch_sig(jid)) else None)
-    if not BOT_TOKEN or not j or j["state"] != "done" or not j.get("out") or not hmac.compare_digest(sig, watch_sig(jid)):
+    j = watched(jid, sig)
+    if j["state"] != "done" or not j.get("out"):
         raise HTTPException(404, "no such video")
     return FileResponse(j["out"], media_type="video/mp4")
 
@@ -2684,31 +2869,30 @@ def team_chat_answer(request: Request, init_data: str = Form(...), n: int = Form
     return team_answer(uid, n, yes)
 
 
-def watch_job(jid: str, sig: str) -> dict:
-    j = jobs.get(jid) or (kept_job(jid) if BOT_TOKEN and hmac.compare_digest(sig, watch_sig(jid)) else None)
-    if not BOT_TOKEN or not j or not hmac.compare_digest(sig, watch_sig(jid)):
-        raise HTTPException(404, "no such video")
+def watch_job(jid: str, sig: str, key: str) -> dict:
+    """6.12 The team of a watch page: the link alone shows the video; to read and answer the team, the owner's own word (talk_key) is needed too."""
+    j = watched(jid, sig)
+    if not is_owner(j["user"]) or not guard.signed("team", jid, key):
+        raise HTTPException(403, "this part is the owner's")
     return j
 
 
 @app.get("/watch/{jid}/{sig}/team")
-def watch_team_get(jid: str, sig: str):
-    owner_only(watch_job(jid, sig)["user"])
+def watch_team_get(jid: str, sig: str, x_team_key: str = Header("")):
+    watch_job(jid, sig, x_team_key)
     return team_view(jid)
 
 
 @app.post("/watch/{jid}/{sig}/team")
-def watch_team_post(jid: str, sig: str, text: str = Form(...)):
-    j = watch_job(jid, sig)
-    owner_only(j["user"])
+def watch_team_post(jid: str, sig: str, text: str = Form(...), x_team_key: str = Header("")):
+    j = watch_job(jid, sig, x_team_key)
     team_start(j["user"], text, video_facts(j) if j.get("out") else {"jid": jid, "dur": 10.0})
     return {"ok": True}
 
 
 @app.post("/watch/{jid}/{sig}/team/answer")
-def watch_team_answer(jid: str, sig: str, n: int = Form(...), yes: int = Form(...)):
-    j = watch_job(jid, sig)
-    owner_only(j["user"])
+def watch_team_answer(jid: str, sig: str, n: int = Form(...), yes: int = Form(...), x_team_key: str = Header("")):
+    j = watch_job(jid, sig, x_team_key)
     return team_answer(j["user"], n, yes)
 
 
@@ -2730,7 +2914,7 @@ async def lipsync_start(request: Request, init_data: str = Form(...), video: Upl
         raise HTTPException(413, "video over 40 MB or voice over 15 MB")
     if not is_video(vid):
         raise HTTPException(415, "the video must be mp4, mov or webm")
-    jid = create_job(uid, vid, aud, tg=bool(tg) and uid > 0, caption=caption, kind="lipsync")
+    jid = await run_in_threadpool(create_job, uid, vid, aud, tg=bool(tg) and uid > 0, caption=caption, kind="lipsync")
     want_my_voice(jid, uid, myvoice)
     return {"id": jid}
 
@@ -2752,7 +2936,7 @@ async def hands_start(request: Request, init_data: str = Form(...), photo: Uploa
         raise HTTPException(413, "photo or voice over 15 MB")
     if not is_image(img):
         raise HTTPException(415, "the photo must be jpg or png")
-    return {"id": create_job(uid, img, aud, tg=bool(tg) and uid > 0, caption=caption, kind="lipsync", hands=True)}
+    return {"id": await run_in_threadpool(create_job, uid, img, aud, tg=bool(tg) and uid > 0, caption=caption, kind="lipsync", hands=True)}
 
 
 @app.post("/move")
@@ -2778,7 +2962,7 @@ async def move_start(request: Request, init_data: str = Form(...), photo: Upload
         raise HTTPException(415, "the photo must be jpg or png")
     if vid and not is_video(vid):
         raise HTTPException(415, "the video must be mp4, mov or webm")
-    return {"id": create_job(uid, img, b"", tg=bool(tg) and uid > 0, caption=caption, kind="move", move=move, driver=vid,
+    return {"id": await run_in_threadpool(create_job, uid, img, b"", tg=bool(tg) and uid > 0, caption=caption, kind="move", move=move, driver=vid,
                              secs=secs if 2 <= secs <= 30 else 5)}
 
 
@@ -2800,8 +2984,7 @@ async def studio_plan(request: Request, init_data: str = Form(...), ask: str = F
     snd = await sound.read(studio.MAX_SOUND + 1) if sound else b""
     if any(len(s) > studio.MAX_PIC or not is_image(s) for s in shots) or len(snd) > studio.MAX_SOUND or (snd and snd[:4] != b"RIFF"):
         raise HTTPException(413, "too big")
-    if not studio.allowed(uid, is_owner(uid), 300, 16 if who else 8):
-        raise HTTPException(429, "too many today")
+    ai_turn(request, uid, uid, 300, 16 if who else 8)
     try:
         if who == "film":                                               # 🎬 6.11 one sentence: the script of a whole video
             import agents_team
@@ -2832,8 +3015,7 @@ async def studio_see(request: Request, init_data: str = Form(...), dur: float = 
     snd = await sound.read(studio.MAX_SOUND + 1) if sound else b""
     if not shots or any(len(s) > studio.MAX_PIC or not is_image(s) for s in shots) or len(snd) > studio.MAX_SOUND or (snd and snd[:4] != b"RIFF"):
         raise HTTPException(413, "too big")
-    if not studio.allowed(("see", uid), is_owner(uid), 150, 10):
-        raise HTTPException(429, "too many today")
+    ai_turn(request, uid, ("see", uid), 150, 10)
     try:
         return await run_in_threadpool(studio.see, GEMINI_KEY, shots, ts, snd, studio._n(dur, 0, 3600))
     except studio.Full as e:
@@ -2861,8 +3043,7 @@ async def studio_remake(request: Request, init_data: str = Form(...), step: str 
     snd = await sound.read(studio.MAX_SOUND + 1) if sound else b""
     if any(len(s) > remake.MAX_SHEET or not is_image(s) for s in shots) or len(snd) > studio.MAX_SOUND or (snd and snd[:4] != b"RIFF"):
         raise HTTPException(413, "too big")
-    if not studio.allowed(("remake", uid), is_owner(uid), 300, 26):
-        raise HTTPException(429, "too many today")
+    ai_turn(request, uid, ("remake", uid), 300, 26)
     try:
         return await run_in_threadpool(remake.run, lambda parts, temp: studio._call(GEMINI_KEY, parts, temp, wait=60, patient=66), step, j, studio._parts(shots, snd), bool(snd))
     except ValueError as e:
@@ -2885,8 +3066,7 @@ async def draw_now(request: Request, init_data: str = Form(...), text: str = For
         raise HTTPException(503, "the painter needs Gemini to read the words")
     if not 2 <= len(text.strip()) <= 600:
         raise HTTPException(422, "say what to draw")
-    if not studio.allowed(("draw", uid), is_owner(uid), 200, 12):
-        raise HTTPException(429, "too many today")
+    ai_turn(request, uid, ("draw", uid), 200, 12)
     try:
         en = await run_in_threadpool(draw.describe, lambda parts, n: crew.ask(parts, n, good=lambda d: d.get("ok") is False or bool(d.get("en"))), text, ratio)
         return {"id": draw.start(uid, en, ratio)}
@@ -2926,8 +3106,7 @@ async def studio_words(request: Request, init_data: str = Form(...), to: str = F
     snd = await sound.read(studio.MAX_SOUND + 1)
     if len(snd) > studio.MAX_SOUND or snd[:4] != b"RIFF":
         raise HTTPException(413, "too big")
-    if not studio.allowed(("words", uid), is_owner(uid), 200, 12):
-        raise HTTPException(429, "too many today")
+    ai_turn(request, uid, ("words", uid), 200, 12)
 
     def go():
         with tempfile.TemporaryDirectory() as t:
@@ -2947,8 +3126,7 @@ async def studio_say(request: Request, init_data: str = Form(...), text: str = F
     import studio
     from starlette.concurrency import run_in_threadpool
     uid = check_request(request, init_data)
-    if not studio.allowed(("say", uid), is_owner(uid), 400, 40):
-        raise HTTPException(429, "too many today")
+    ai_turn(request, uid, ("say", uid), 400, 40)
     try:
         snd = await run_in_threadpool(reader.say, text[:reader.MOST], speed if 0.6 <= speed <= 1.6 else 1.0)
     except ValueError:
@@ -2981,8 +3159,7 @@ async def agent_now(request: Request, init_data: str = Form(...), place: str = F
         raise HTTPException(413, "too big")
     if not text and not snd:
         raise HTTPException(422, "empty")
-    if not studio.allowed(("chat", uid), is_owner(uid), 500, 40):
-        raise HTTPException(429, "too many today")
+    ai_turn(request, uid, ("chat", uid), 500, 40)
     try:
         return await run_in_threadpool(helper.answer, lambda parts, n: crew.ask(parts, n, good=helper.good), "studio" if place == "studio" else "home",
                                        text, st, hs if isinstance(hs, list) else [], snd, is_owner(uid),
@@ -3234,8 +3411,7 @@ async def studio_find(request: Request, init_data: str = Form(...), what: str = 
     q = re.sub(r"[^A-Za-z0-9 -]", " ", await run_in_threadpool(finder.english, q, gem)).strip()[:60]
     if what not in ("photo", "video") or not q:
         raise HTTPException(422, "bad search")
-    if not studio.allowed(("find", uid), is_owner(uid), 150, 15):
-        raise HTTPException(429, "too many today")
+    ai_turn(request, uid, ("find", uid), 150, 15)
     try:
         sk = [str(x) for x in json.loads(skip)][:50]
     except Exception:  # noqa: BLE001
@@ -3270,7 +3446,7 @@ async def enhance_start(request: Request, init_data: str = Form(...), media: Upl
     photo = is_image(data)
     if not photo and not is_video(data):
         raise HTTPException(415, "a jpg/png photo or an mp4/mov/webm video")
-    return {"id": create_enh_job(uid, data, photo, size=size, look=look, tg=bool(tg) and uid > 0, caption=caption,
+    return {"id": await run_in_threadpool(create_enh_job, uid, data, photo, size=size, look=look, tg=bool(tg) and uid > 0, caption=caption,
                                  wm=None if photo else wm)}
 
 
@@ -3290,7 +3466,7 @@ async def captions_start(request: Request, init_data: str = Form(...), media: Up
         raise HTTPException(413, "over 40 MB")
     if not is_video(data):
         raise HTTPException(415, "an mp4/mov/webm video")
-    return {"id": create_cap_job(uid, data, style=style, zoom=bool(zoom), title=title, tg=bool(tg) and uid > 0,
+    return {"id": await run_in_threadpool(create_cap_job, uid, data, style=style, zoom=bool(zoom), title=title, tg=bool(tg) and uid > 0,
                                  chat=uid if tg and uid > 0 else None, caption=caption)}
 
 
@@ -3327,11 +3503,16 @@ async def voice_ref_set(request: Request, init_data: str = Form(...), media: Upl
     data = await media.read(MAX_IN + 1)
     if len(data) > MAX_IN or len(data) < 2000:
         raise HTTPException(413, "the recording must be under 15 MB")
-    (_av_dir(uid) / "voice_ref.in").write_bytes(data)
-    sec = media_seconds(_av_dir(uid) / "voice_ref.in")
-    if sec and sec < 5:
-        (_av_dir(uid) / "voice_ref.in").unlink(missing_ok=True)
-        raise HTTPException(422, "too short: at least 10 seconds")
+    new = _av_dir(uid) / "voice_ref.new"                  # 6.12: looked at first; a bad file no longer takes the good one's place
+    try:
+        new.write_bytes(data)
+        await run_in_threadpool(MD.check, new, MD.VOICE, LONGEST)
+        sec = media_seconds(new)
+        if sec and sec < 5:
+            raise HTTPException(422, "too short: at least 10 seconds")
+        os.replace(new, _av_dir(uid) / "voice_ref.in")
+    finally:
+        new.unlink(missing_ok=True)
     try:
         import lipsync_agent as agent
         agent.db_push([], "voice reference saved")
@@ -3355,7 +3536,7 @@ async def voice_start(request: Request, init_data: str = Form(...), media: Uploa
     data = await media.read(MAX_VIDEO + 1)
     if len(data) > MAX_VIDEO:
         raise HTTPException(413, "over 40 MB")
-    return {"id": create_voice_job(uid, data, tg=bool(tg), chat=uid if tg else None, caption=caption)}
+    return {"id": await run_in_threadpool(create_voice_job, uid, data, tg=bool(tg), chat=uid if tg else None, caption=caption)}
 
 
 CONSENT_KEY = "✅ الوجه متاعي ولا عندي الإذن"
@@ -3384,7 +3565,7 @@ def limit_reason(uid: int) -> str:
     """Why this person can't start a video now ('' = they can). 3.2: the owner has room; everyone else shares the free
     CPU fairly: one at a time, a few a day, and guests a few a day per place too (a new pass doesn't give more)."""
     lim = limits(uid)
-    if sum(1 for j in jobs.values() if j["user"] == uid and j["state"] in ("queued", "working")) >= lim["busy"]:
+    if sum(1 for j in list(jobs.values()) if j["user"] == uid and j["state"] in ("queued", "working")) >= lim["busy"]:
         return "busy"
     q = made[uid]
     now = time.time()
@@ -3392,11 +3573,11 @@ def limit_reason(uid: int) -> str:
         q.popleft()
     if len(q) >= lim["day"]:
         return "day"
-    if uid < 0 and ip_of.get(uid):
-        ip = ip_of[uid]
-        n = sum(1 for g, i in ip_of.items() if i == ip for t in made[g] if now - t < 86400)
-        if n >= 8:
+    if not is_owner(uid):
+        if guard.days.full(guard.wants("job", uid < 0, (place_of.get(uid) or ("",))[0])):
             return "day"
+        if sum(1 for j in list(jobs.values()) if not is_owner(j["user"]) and j["state"] in ("queued", "working")) >= guard.QUEUE:
+            return "busy"
     return ""
 
 
@@ -3404,18 +3585,14 @@ def create_job(uid: int, img: bytes, aud: bytes, seed=1, head=None, tg=False, ca
                kind="talk", hands=False, move=None, driver=None, secs=5) -> str:
     jid = secrets.token_urlsafe(12)
     d = WORK / jid
-    d.mkdir()
-    (d / ("video.in" if kind == "lipsync" and not hands else "photo.in")).write_bytes(img)
-    if aud:
-        (d / "voice.in").write_bytes(aud)
-    if driver:
-        (d / "motion.in").write_bytes(driver)
+    files_in(d, ("video.in", img, MD.VIDEO, LONGEST) if kind == "lipsync" and not hands else ("photo.in", img, MD.PHOTO, 0),
+             *([("voice.in", aud, MD.VOICE, LONGEST)] if aud or kind != "move" else []), *([("motion.in", driver, MD.VIDEO, LONGEST)] if driver else []))
     now = time.time()
     jobs[jid] = {"move": move, "secs": secs, "user": uid, "state": "queued", "progress": 0.0, "dir": str(d), "created": now,
                  "seed": max(0, min(10**6, int(seed))), "head": None if head is None else max(0.0, min(1.5, float(head))),
                  "tg": bool(tg), "caption": caption[:1000], "chat": chat, "status_msg": status_msg, "id": jid,
                  "kind": kind, "hands": hands, "log": ["📥 وصل الفيديو والصوت" if kind == "lipsync" and not hands else "📥 وصلت التصويرة" if kind == "move" else "📥 وصلت التصويرة والصوت"]}
-    made[uid].append(now)
+    count_job(uid, now)
     todo.put(jid)
     return jid
 
@@ -3451,21 +3628,20 @@ def render_status(jid: str, request: Request, x_init_data: str = Header("")):
             "tries": j.get("tries", 1), "dl": f"/dl/{jid}/{dl_sig(jid)}" if j["state"] == "done" else None,
             "watch": f"/watch/{jid}/{watch_sig(jid)}" if str(j.get("kind", "")).startswith("lipsync") or j.get("kind") == "move"
             or (j.get("kind") == "enhance" and not j.get("photo")) or j.get("kind") == "captions" else None,
-            "caps": j.get("caps") if j.get("kind") == "captions" else None,
+            "watch_key": talk_key(jid, uid) or None, "caps": j.get("caps") if j.get("kind") == "captions" else None,
             "now": j.get("now"), "steps": list(j.get("log") or [])[-8:]}
 
 
 def dl_sig(jid: str) -> str:
     """A link the phone's Telegram can download the video from without the app's headers (Telegram.WebApp.downloadFile).
-    Unguessable, made from the bot key; it works as long as the server keeps the video (six hours)."""
-    key = hashlib.sha256(b"taswira-dl:" + BOT_TOKEN.encode()).digest()
-    return hmac.new(key, jid.encode(), hashlib.sha256).hexdigest()[:32]
+    Unguessable, made from the bot key; it ends by itself (guard.py), and the video itself goes after six hours."""
+    return guard.sign("dl", jid)
 
 
 @app.api_route("/dl/{jid}/{sig}", methods=["GET", "HEAD"])      # 5.9: Telegram may ask first what it is
 def download(jid: str, sig: str):
     j = jobs.get(jid)
-    if not BOT_TOKEN or not j or j["state"] != "done" or not hmac.compare_digest(sig, dl_sig(jid)):
+    if not BOT_TOKEN or not j or j["state"] != "done" or not guard.signed("dl", jid, sig):
         raise HTTPException(404, "no such video")
     if j.get("link") and time.time() - j["finished"] > KEEP_S:      # to the hour, also when nobody came to tidy up
         raise HTTPException(404, "this address has ended")
@@ -3519,7 +3695,7 @@ def mark_ai(job: dict):
         tmp = out.with_name("marked.mp4")
         vf = (f"drawtext=fontfile='{font}':text='AI':fontcolor=white@0.85:fontsize=h/22:box=1:boxcolor=black@0.35:"
               "boxborderw=8:x=w*0.04:y=h-th-h*0.04")
-        subprocess.run([L_ffmpeg(), "-v", "error", "-y", "-i", str(out), "-vf", vf, "-c:v", "libx264", "-preset", "veryfast",
+        MD.run([L_ffmpeg(), "-v", "error", "-y", "-i", str(out), "-vf", vf, "-c:v", "libx264", "-preset", "veryfast",
                         "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "copy", "-metadata", "comment=AI-generated with Taswira Tahya",
                         "-movflags", "+faststart", str(tmp)], check=True, timeout=900)
         os.replace(tmp, out)
@@ -3561,8 +3737,22 @@ def start_vault():
 threading.Thread(target=start_vault, daemon=True).start()
 
 
+def gate_start():
+    """6.12 The owner's open sessions come back, and the server learns how many proxies stand before it (guard.py)."""
+    try:
+        sessions_start()
+    except Exception as e:  # noqa: BLE001
+        print("[sessions] not read:", type(e).__name__, str(e)[:100], flush=True)
+        sessions.load(WORK / "owner.json")
+    if os.environ.get("SPACE_HOST", "").strip() and not FAKE_RENDER:
+        guard.probe(os.environ["SPACE_HOST"].strip())
+
+
+threading.Thread(target=gate_start, daemon=True).start()
+
+
 def vault_sig(uid: int, jid: str) -> str:
-    return dl_sig(f"vault:{uid}:{jid}")
+    return guard.sign("vault", f"{uid}:{jid}")
 
 
 def vault_links(uid: int, jid: str, meta: dict) -> dict:
@@ -3582,7 +3772,7 @@ def mine(request: Request, x_init_data: str = Header("")):
     if is_owner(uid):
         vault.start()
     for jid, m in (sorted(vault.items(uid).items(), key=lambda kv: -(kv[1].get("finished") or 0)) if is_owner(uid) else []):
-        kept.append(dict(m, **vault_links(uid, jid, m)))
+        kept.append(dict(m, **vault_links(uid, jid, m), **({"watch": watch_url(jid)} if m.get("stages") else {})))
     now = []
     for jid, j in sorted(jobs.items(), key=lambda kv: -kv[1].get("created", 0)):
         if j["user"] != uid or (is_owner(uid) and vault.has(uid, jid)) or j.get("hidden"):
@@ -3603,7 +3793,7 @@ def mine(request: Request, x_init_data: str = Header("")):
 
 @app.get("/v/{uid}/{jid}/{sig}/{what}")
 def vault_file(uid: int, jid: str, sig: str, what: str):
-    if not BOT_TOKEN or what not in ("video", "thumb") or not hmac.compare_digest(sig, vault_sig(uid, jid)):
+    if not BOT_TOKEN or what not in ("video", "thumb") or not guard.signed("vault", f"{uid}:{jid}", sig):
         raise HTTPException(404, "no such video")
     import vault
     m = vault.items(uid).get(jid)
@@ -3631,7 +3821,8 @@ def mine_delete(jid: str, request: Request, x_init_data: str = Header("")):
             j["cancel"] = True
             if j["state"] == "queued":
                 j.update(state="failed", error="cancelled", finished=time.time())
-        j["hidden"] = True
+        j["hidden"] = j["gone"] = True          # 6.12: its files too, now (or as soon as the engine lets go of them)
+        drop(jid)
         gone = True
     if not gone:
         raise HTTPException(404, "no such video")
@@ -3722,7 +3913,7 @@ TXT_PUBLIC = ("👋 مرحبا بيك في «تصويرة تحيا»! بلاش،
               "🎨 تلوين برك: اكتب «لوّن» (ولا «لوّن سينما»، «لوّن دافي»)\n"
               "🧑 avatar: ابعث تصويرتك ولا فيديو قصير مع كلمة «avatar» مرّة وحدة، ومبعد كل صوت يحكي بيه\n\n"
               "⏳ نكتبلك كل خطوة ونبعثلك النتيجة هوني. تنجم تسكّر Telegram وأنا نخدم.\n"
-              "🔒 اللي تبعثو يتفسخ من السرفار بعد 6 سوايع، وحتى واحد آخر ما يشوفو.\n\n"
+              "🔒 اللي تبعثو يتفسخ وحدو من السرفار بعد 6 سوايع (الـ avatar بعد أسبوع)، وحتى واحد آخر ما يشوفو. باش نسمعو ونراجعو نستعملو Gemini متاع Google.\n\n"
               "ولا حلّ التطبيق من البوطون اللوطة 👇")
 TXT_HELP = ("🧭 كيفاش:\n"
             "📸 ابعث تصويرة الوجه (قدّام، ضوء باهي، فم مسكّر)\n"
@@ -3755,14 +3946,13 @@ def bridge_ok() -> bool:
 
 
 def check_hook(key: str):
-    if not BOT_TOKEN or not hmac.compare_digest(key or "", hook_key()):
+    if not BOT_TOKEN or not same(key or "", hook_key()):
         raise HTTPException(403, "not allowed")
     bot_state["seen"] = time.time()
 
 
 def mine_url() -> str:
-    host = os.environ.get("SPACE_HOST", "").strip()
-    return APP_URL + ("&" if "?" in APP_URL else "?") + "open=mine" + (f"&srv=https://{host}" if host else "")
+    return APP_URL + ("&" if "?" in APP_URL else "?") + "open=mine"
 
 
 def app_button(text="🎬 حلّ التطبيق"):
@@ -3894,7 +4084,7 @@ AV_WORDS = ("avatar", "افاتار", "أفاتار", "/avatar")
 
 def _av_dir(uid: int) -> Path:
     """3.3 🧑 the avatar: the owner's is kept in his private database (it comes back after a restart); anyone else's
-    only on this server until it restarts."""
+    only on this server, until it restarts or for a week without use (tidy)."""
     if is_owner(uid):
         import lipsync_agent as agent
         d = Path(agent.memory().folder) / "global" / "avatar"
@@ -3909,6 +4099,7 @@ def avatar_get(uid: int):
         d = _av_dir(uid)
         kind = (d / "kind.txt").read_text().strip()
         if kind in ("photo", "video") and (d / "avatar.bin").exists():
+            os.utime(d / "avatar.bin")
             return kind, (d / "avatar.bin").read_bytes()
     except Exception:  # noqa: BLE001
         pass
@@ -3970,10 +4161,15 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         say(acts, cid, (TXT_HELP if is_owner(uid) else TXT_PUBLIC).format(sec=sec), app_button())
         return None
     if is_owner(uid) and (text.startswith("/app") or text in ("🔑", "التطبيق برا", "التطبيق برّا")):
-        url = APP_URL.split("#")[0] + "#k=" + owner_pass(uid)        # in the fragment: never sent to any server
+        url = APP_URL.split("#")[0] + "#k=c." + sessions.code(uid)        # in the fragment: never sent to any server
         say(acts, cid, "🔑 هذا الرابط متاعك انت وحدك: حلّو في Chrome ولا أي متصفّح، والتطبيق يعرفك كمولى برّا Telegram زادة "
-                       "(الفريق، الحدود متاعك، وكل فيديو يوصلك هوني). ما تبعثوش لحد.",
+                       "(الفريق، الحدود متاعك، وكل فيديو يوصلك هوني). ما تبعثوش لحد.\n\n"
+                       "⏱️ يخدم مرّة وحدة وفي ربع ساعة. تحب متصفّح آخر؟ عاود ابعث /app. تحب تسكّر كل الأجهزة؟ ابعث /logout.",
             {"inline_keyboard": [[{"text": "🔑 حلّ التطبيق", "url": url}]]})
+        return None
+    if is_owner(uid) and text.startswith("/logout"):
+        n = sessions.close_all()
+        say(acts, cid, f"🔒 سكّرنا التطبيق في الأجهزة الكل ({n}). اللي كان محلول في Telegram: سكّرو وعاود حلّو. باش تدخل من متصفّح، ابعث /app.")
         return None
     if is_owner(uid) and (text.startswith("/library") or text in ("📚", "مكتبة", "المكتبة")):
         lib_wait[uid] = time.time()
@@ -4066,8 +4262,13 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         if not server_idle():
             say(acts, cid, "⏳ فمّا فيديو يتعمل توّا. كي يكمل ابعث /update.")
         else:
-            say(acts, cid, "🔄 نجيب آخر نسخة ونعاود نحلّ. استنّى دقيقتين ومبعد ابعث /start.")
-            threading.Timer(5, restart).start()
+            say(acts, cid, "🔄 نجيب آخر نسخة، نتثبّت من كل ملف، ونعاود نحلّ. استنّى دقيقتين ومبعد ابعث /start." + ("" if updates.pinned() else "\n\n" + OLD_DOOR))
+
+            def go():
+                time.sleep(3)
+                why = take_update()
+                return tell(cid, why) if why else restart()
+            threading.Thread(target=go, daemon=True).start()
         return None
     if is_owner(uid) and text and len(text) < 20 and hands_wanted(text):
         p = pending.get(uid)
@@ -4395,7 +4596,10 @@ async def hook_file(request: Request, kind: str, uid: int, chat: int, ok: int = 
         return {"actions": acts}
     data = await request.body() if ok else b""
     try:
-        on_file(uid, chat, kind, data[:MAX_IN + 1], acts)
+        await run_in_threadpool(on_file, uid, chat, kind, data[:MAX_IN + 1], acts)
+    except MD.Bad as e:
+        bot_state["note"] = "file refused: " + str(e)
+        say(acts, chat, "⚠️ الملف هذا ما ينجّمش يتقرا (خاسر ولا موش من النوع اللي نخدمو بيه). ابعث تصويرة jpg/png، فيديو mp4/mov، ولا صوت mp3/m4a/ogg/wav.")
     except Exception as e:  # noqa: BLE001
         bot_state["note"] = "file: " + type(e).__name__
     return {"actions": acts}

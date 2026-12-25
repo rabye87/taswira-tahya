@@ -182,7 +182,7 @@ def db_zip(folder, stamp):
 
 # ------------------------------------------------------------------ back from Telegram
 COPY = re.compile(r"agent-db-(\d{4}-\d{2}-\d{2})\.zip(?:\.(\d{3}))?")
-KEEP = re.compile(r"index\.json|report\.json|faces/f\d{3,6}/(bank\.npz|meta\.json)|global/[\w-]{1,40}\.(npz|json)|global/avatar/(avatar\.bin|kind\.txt)")
+KEEP = re.compile(r"index\.json|report\.json|faces/f\d{3,6}/(bank\.npz|meta\.json)|global/(?!owner\.|update\.)[\w-]{1,40}\.(npz|json)|global/avatar/(avatar\.bin|kind\.txt)")
 BIGGEST = 800 * 1024 * 1024
 
 

@@ -65,7 +65,7 @@ def curves(kind, secs, pup, seed=1):
 
 
 def _write(path, W, H, frames, n, sound=None, watch=None):
-    snd = ["-i", str(sound)] if sound else ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono"]
+    snd = [*E.SAFE, "-i", str(sound)] if sound else ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono"]
     p = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(E.FPS), "-i", "-", *snd,
                           "-map", "0:v", "-map", "1:a?", "-t", f"{n / E.FPS:.3f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
                           "-c:a", "aac", "-movflags", "+faststart", str(path)], stdin=subprocess.PIPE)
@@ -152,7 +152,7 @@ def act(photo, out, kind=None, video=None, secs=5, height=832, say=print, watch=
     n = len(c["head"]); snd = None
     if video:
         w = out + ".m4a"
-        if subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(video), "-vn", "-t", str(secs), "-c:a", "aac", w], stdin=subprocess.DEVNULL, capture_output=True).returncode == 0: snd = w
+        if subprocess.run(["ffmpeg", "-v", "error", "-y", *E.SAFE, "-i", str(video), "-vn", "-t", str(secs), "-c:a", "aac", w], stdin=subprocess.DEVNULL, capture_output=True, timeout=600).returncode == 0: snd = w
     say("✍️ نرسمو الحركة بالكود")
     try: return _write(out, pup.W, pup.H, (pup.frame(c, i) for i in range(n)), n, snd, watch)
     finally:

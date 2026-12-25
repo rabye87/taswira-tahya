@@ -23,6 +23,7 @@ import cv2
 import numpy as np
 
 import lipsync as L
+import media
 
 _FF = "https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/"
 FILES = {"clear_reality_x4.onnx": (_FF + "clear_reality_x4.onnx", "bbce9d5a653281cfae07788d620bd4ec45712709bdf6349a06a893159efd97ce")}
@@ -370,7 +371,7 @@ def video(src, out, size="4k", look="natural", face=0.42, progress=None, live=No
             if mark is not None:
                 fixed = os.path.join(tmp, "unmarked.mp4")       # the rest of the work reads the clean frames
                 capm = cv2.VideoCapture(clip)
-                em = subprocess.Popen([L.FF, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{ww}x{wh}",
+                em = media.popen([L.FF, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{ww}x{wh}",
                                        "-r", f"{fps}", "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "10",
                                        "-pix_fmt", "yuv420p", fixed], stdin=subprocess.PIPE)
                 while True:
@@ -402,7 +403,7 @@ def video(src, out, size="4k", look="natural", face=0.42, progress=None, live=No
         has_audio = bool(v.get("audio"))
         vbr = int(min({"4k": 40e6, "2k": 16e6}.get(size, 10e6), (TG_MAX * 8 / max(dur, 1)) - (192e3 if has_audio else 0)) * 0.94)   # 3.8.1: 2K at 16 Mb/s (YouTube's own 1440p rate), a lighter file
         silent = os.path.join(tmp, "silent.mp4")
-        enc = subprocess.Popen([L.FF, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}",
+        enc = media.popen([L.FF, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}",
                                 "-r", f"{fps}", "-i", "-", "-vf", f"lut3d=file={cube}:interp=tetrahedral,cas=strength=0.25",
                                 "-c:v", "libx264", "-threads", str(THREADS), "-preset", "fast", "-profile:v", "high", "-b:v", str(vbr),
                                 "-maxrate", str(int(vbr * 1.3)), "-bufsize", str(int(vbr * 2)), "-pix_fmt", "yuv420p",

@@ -14,6 +14,8 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 import httpx
 
+import media
+
 UA = {"User-Agent": "media-finder/1.0"}
 HOSTS = ("api.openverse.org", "commons.wikimedia.org", "upload.wikimedia.org")
 OPENVERSE, COMMONS = "https://api.openverse.org/v1", "https://commons.wikimedia.org/w/api.php"
@@ -143,7 +145,7 @@ def find(what: str, q: str, skip: list, gem=None):
                 with tempfile.TemporaryDirectory() as t:                   # 12 s at most, in the format every phone plays
                     a, b = Path(t) / "in", Path(t) / "out.mp4"
                     a.write_bytes(data)
-                    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(a), "-t", "12", "-vf", "scale='min(1280,iw)':-2,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                    media.run(["ffmpeg", "-v", "error", "-y", "-i", str(a), "-t", "12", "-vf", "scale='min(1280,iw)':-2,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
                                     "-c:a", "aac", "-movflags", "+faststart", str(b)], check=True, timeout=120)
                     return b.read_bytes(), "video/mp4", about
             except Exception:  # noqa: BLE001

@@ -78,8 +78,9 @@ def log(*a):
     print(time.strftime("[%H:%M:%S]"), *a, flush=True)
 
 
-def run(cmd):
-    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+def run(cmd, net=False):
+    import media                                               # 6.12: only files of this disk, known kinds, a time limit
+    r = media.run(cmd, net=net, check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if r.returncode:
         raise RuntimeError(" ".join(cmd[:6]) + " ... failed: " + r.stderr.decode(errors="ignore")[-800:])
     return r.stdout
@@ -102,7 +103,8 @@ FF = _ffmpeg()
 
 def video_info(path):
     """Duration, size, frame rate and rotation, read from ffmpeg's own report (no ffprobe needed)."""
-    r = subprocess.run([FF, "-hide_banner", "-i", path], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    import media
+    r = media.run([FF, "-hide_banner", "-i", path], timeout=60, check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     t = r.stderr.decode(errors="ignore")
     m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", t)
     dur = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0.0
@@ -508,7 +510,7 @@ def lipsync(video, voice, out, quality="best", length="voice", weight=None, prog
         return rep
     finally:
         if own_tmp:
-            subprocess.run(["rm", "-rf", tmp])
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 def qc(out, L, ok, energy, fps, n):

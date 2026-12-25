@@ -427,6 +427,10 @@ def read_project(text: str, empty: bool = False) -> dict:
     return p
 
 
+def full(uid, most: int) -> bool:
+    return sum(1 for t in used.get(uid, ()) if time.time() - t < 86400) >= most
+
+
 def allowed(uid, owner: bool, most: int = 200, guests: int = 8) -> bool:
     q, now = used[uid], time.time()
     last["t"] = now

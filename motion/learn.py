@@ -251,7 +251,7 @@ def step_alone(knobs, r):
 def lessons(photo, sound, path, key, rounds=4, secs=10, say=print, gem=None):
     """Learns on one photo and one voice, writes the memory after every round, returns the memory."""
     mem = load(path); gem = gem or Gemini(key, light=True); r = random.Random(); tmp = tempfile.mkdtemp(prefix="motion-")
-    wav = os.path.join(tmp, "v.wav"); E.run("ffmpeg", "-v", "error", "-y", "-i", sound, "-t", secs, "-ac", 1, "-ar", E.RATE, wav)
+    wav = os.path.join(tmp, "v.wav"); E.run("ffmpeg", "-v", "error", "-y", *E.SAFE, "-i", sound, "-t", secs, "-ac", 1, "-ar", E.RATE, wav)
     snd = E.hear(E.load_sound(wav)); pup = E.Puppet(photo, height=576)
     if not snd["beats"]: raise ValueError("ما سمعتش كلام في الصوت")
     if not pup.arms: raise NoArms("اليدين ما يبانوش مليح في التصويرة. اختار تصويرة اليدين فيها هابطين وباينين.")
@@ -284,7 +284,7 @@ def lessons(photo, sound, path, key, rounds=4, secs=10, say=print, gem=None):
 
 def perform(photo, sound, path, out, key="", secs=30, height=832, say=print, gem=None, seed=None, watch=None):
     """The finished video, with everything learned so far."""
-    mem = load(path); wav = out + ".wav"; E.run("ffmpeg", "-v", "error", "-y", "-i", sound, "-t", secs, "-ac", 1, "-ar", 48000, wav)
+    mem = load(path); wav = out + ".wav"; E.run("ffmpeg", "-v", "error", "-y", *E.SAFE, "-i", sound, "-t", secs, "-ac", 1, "-ar", 48000, wav)
     snd = E.hear(E.load_sound(wav)); pup = E.Puppet(photo, height=height); g, score = mem["gestures"], []
     if not pup.arms: say(E.why_still(pup))
     if (key or gem) and snd["beats"]:

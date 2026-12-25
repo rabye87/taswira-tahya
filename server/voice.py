@@ -6,8 +6,6 @@ changes only its colour to the colour of a short recording of the owner (his ref
 The owner's only, like the watermark remover: a voice is as personal as a face."""
 import hashlib
 import os
-import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
@@ -16,17 +14,9 @@ import numpy as np
 
 import lipsync as L
 
-REPO = os.environ.get("VOICE_REPO", "myshell-ai/OpenVoiceV2")
 TAU = float(os.environ.get("VOICE_TAU", "0.3"))
 _s = {"state": "off", "error": "", "m": None, "hps": None, "lock": threading.Lock(), "se": {}}
 
-
-def _pip(*args):
-    r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", *args], capture_output=True, text=True, timeout=2400)
-    if r.returncode:
-        raise RuntimeError("pip: " + (r.stderr or r.stdout)[-200:])
-    import importlib
-    importlib.invalidate_caches()
 
 
 def _model():
@@ -39,16 +29,16 @@ def _model():
                 import torch  # noqa: F401
             except ImportError:
                 _s["state"] = "installing"
-                _pip("torch", "--index-url", "https://download.pytorch.org/whl/cpu")
+                import pkgs
+                pkgs.install("torch")
             import torch
             import open_agent as OA
             torch.set_num_threads(OA.cpus())
-            from huggingface_hub import hf_hub_download
             _s["state"] = "downloading"
-            folder = os.path.join(OA.folder(), "openvoice")
-            cfg = hf_hub_download(REPO, "converter/config.json", local_dir=folder)
-            ckpt = hf_hub_download(REPO, "converter/checkpoint.pth", local_dir=folder)
             import json
+            import weights
+            folder = weights.bring("openvoice", os.path.join(OA.folder(), "openvoice")) / "converter"
+            cfg, ckpt = folder / "config.json", folder / "checkpoint.pth"
             import ov_models
 
             class H(dict):
@@ -59,7 +49,7 @@ def _model():
             hps = hp(json.load(open(cfg, encoding="utf-8")))
             m = ov_models.SynthesizerTrn(len(hps.get("symbols") or []), hps.data.filter_length // 2 + 1,
                                          n_speakers=hps.data.n_speakers, **hps.model)
-            sd = torch.load(ckpt, map_location="cpu", weights_only=False)
+            sd = torch.load(ckpt, map_location="cpu", weights_only=True)      # numbers only: a pickle that wants to run something is refused
             miss, extra = m.load_state_dict(sd["model"], strict=False)
             m.eval()
             _s["m"], _s["hps"], _s["state"] = m, hps, "ready"

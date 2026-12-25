@@ -26,6 +26,8 @@ from urllib.parse import quote
 
 import httpx
 
+import media
+
 HERE = Path(__file__).resolve().parent
 ROOT = Path(tempfile.gettempdir()) / "taswira-library"
 FILES, OUT = ROOT / "files", ROOT / "packs"
@@ -169,12 +171,12 @@ def convert(data: bytes, kind: str, most: float = 200):
         if kind == "video":
             subprocess.run(ff + ["-t", "60", "-vf", "scale='min(1280,iw)':-2,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-c:a", "aac", "-movflags", "+faststart", str(b)], check=True, timeout=400)
         else:
-            r = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-t", str(most), "-i", str(a), "-vn", "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True, errors="replace", timeout=90)
+            r = media.run(["ffmpeg", "-nostdin", "-hide_banner", "-t", str(most), "-i", str(a), "-vn", "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True, errors="replace", timeout=90)
             g = re.search(r"max_volume: (-?[\d.]+) dB", r.stderr)
             if not g or float(g[1]) < -45:
                 raise ValueError("no sound in it")
             subprocess.run(ff + ["-t", str(most), "-vn", "-af", f"volume={min(20, -1.5 - float(g[1])):.1f}dB", "-ac", "2" if len(data) > 3_000_000 else "1", "-ar", "44100", "-q:a", "4", str(b)], check=True, timeout=120)
-        s = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-i", str(b)], capture_output=True, text=True, errors="replace", timeout=30).stderr
+        s = media.run(["ffmpeg", "-nostdin", "-hide_banner", "-i", str(b)], capture_output=True, text=True, errors="replace", timeout=30).stderr
         g = re.search(r"Duration: (\d+):(\d+):([\d.]+)", s)
         return b.read_bytes(), round(int(g[1]) * 3600 + int(g[2]) * 60 + float(g[3]), 1) if g else 0
 

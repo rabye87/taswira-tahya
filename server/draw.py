@@ -14,10 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-REPO, REV = "OpenVINO/LCM_Dreamshaper_v7-int8-ov", "340a03e5488f36f7f222e6efa29819850ad7e4be"
-SAFE, SAFE_REV = "onnx-community/nsfw_image_detection-ONNX", "1ceb3c7fe1e9f3f2507e6df577437f23a9149fd5"
-FILES = ("text_encoder/openvino_model.xml", "text_encoder/openvino_model.bin", "tokenizer/vocab.json", "tokenizer/merges.txt",
-         "unet/openvino_model.xml", "unet/openvino_model.bin", "vae_decoder/openvino_model.xml", "vae_decoder/openvino_model.bin")
+
 SIZES = {"9:16": (448, 640), "16:9": (704, 448), "1:1": (576, 576), "4:5": (512, 640)}
 ROOT = Path(os.environ.get("DRAW_DIR") or Path(os.environ.get("AMPIXA_TH_CACHE") or Path.home() / ".cache") / "draw")
 THREADS = max(1, min(int(os.environ.get("DRAW_THREADS", "2")), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 2))
@@ -34,11 +31,6 @@ def refused(text: str) -> bool:
     return bool(BAD.search(unicodedata.normalize("NFKC", text or "").replace("ة", "ه")))
 
 
-def _pip(*pkgs):
-    r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", *pkgs], capture_output=True, text=True, timeout=1200)
-    if r.returncode:
-        raise RuntimeError("pip: " + (r.stderr or r.stdout)[-200:])
-
 
 def fetch():
     """the packages and the model's files, once (they stay in the server's cache)"""
@@ -46,14 +38,12 @@ def fetch():
         import openvino  # noqa: F401
     except ImportError:
         S["stage"] = "نركّبو المحرّك"
-        _pip("--no-deps", "openvino==2025.4.1")
-    from huggingface_hub import hf_hub_download
+        import pkgs
+        pkgs.install("openvino")
+    import weights
     S["stage"] = "ننزّلو الموديل (مرّة وحدة)"
-    for f in FILES:
-        if not (ROOT / f).exists():
-            hf_hub_download(REPO, f, revision=REV, local_dir=str(ROOT))
-    if not (ROOT / "safe" / "onnx" / "model_int8.onnx").exists():
-        hf_hub_download(SAFE, "onnx/model_int8.onnx", revision=SAFE_REV, local_dir=str(ROOT / "safe"))
+    weights.bring("draw", ROOT)
+    weights.bring("safe", ROOT / "safe")
 
 
 class Words:

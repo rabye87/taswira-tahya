@@ -18,7 +18,6 @@ import time
 import open_agent as OA
 
 ON = os.environ.get("DIRECTOR_AGENT", "on").strip().lower() != "off"
-REPO = os.environ.get("DIRECTOR_MODEL_REPO", "bartowski/gemma-2-2b-it-GGUF")
 FILE = os.environ.get("DIRECTOR_MODEL_FILE", "gemma-2-2b-it-Q4_K_M.gguf")
 NAME = "Gemma 2 مفتوح"
 
@@ -42,8 +41,7 @@ def _setup():
     try:
         import llama_cpp  # noqa: F401  (installed by the open agent)
         _s["state"] = "downloading"
-        from huggingface_hub import hf_hub_download
-        path = hf_hub_download(REPO, FILE, local_dir=OA.folder())
+        path = OA.gguf("gemma", "DIRECTOR_MODEL", FILE)
         _s["state"] = "loading"
         from llama_cpp import Llama
         _s["llm"] = Llama(model_path=path, n_ctx=3072, n_threads=OA.cpus(), verbose=False)

@@ -20,6 +20,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 import lipsync as L  # noqa: E402
+import media  # noqa: E402
 
 DIR = os.path.join(L.MODELS, "neural")
 _FF = "https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/"
@@ -143,6 +144,7 @@ def _env(move=False, gain=None, preview=0, live=None, extra=None):
 def _run(args, move, on_line=None, log=None, gain=None, preview=0, live=None, extra=None):
     p = subprocess.Popen([sys.executable, "-u", *args], cwd=HERE, env=_env(move, gain, preview, live, extra), stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True)
+    media.watch(p)
     tail = []
     try:
         for line in p.stdout:

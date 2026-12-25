@@ -6,11 +6,13 @@ after the end are simply not needed; and when ffmpeg stops for a real reason, th
 import subprocess
 import tempfile
 
+import media
+
 
 class Encoder:
     def __init__(self, cmd):
         self.err = tempfile.TemporaryFile()
-        self.p, self.shut = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=self.err), False
+        self.p, self.shut = subprocess.Popen(media.cmd(cmd), stdin=subprocess.PIPE, stderr=self.err), False
 
     def write(self, b):
         if self.shut:
@@ -29,7 +31,11 @@ class Encoder:
             self.p.stdin.close()
         except (BrokenPipeError, ConnectionResetError):
             pass
-        rc = self.p.wait()
+        try:
+            rc = self.p.wait(timeout=media.TIME)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            rc = self.p.wait()
         if rc:
             n = self.err.seek(0, 2)
             self.err.seek(max(0, n - 1500))

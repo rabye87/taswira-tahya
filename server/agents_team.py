@@ -11,8 +11,8 @@ import base64
 import json
 import time
 import os
-import subprocess
 
+import media
 import open_agent as OA
 
 KINDS = ("shift", "redo", "cpu", "gpu")
@@ -176,7 +176,7 @@ def _frames(video, n=4):
     try:
         dur = float(L.video_info(video)["dur"])
         for i in range(n):
-            r = subprocess.run([L.FF, "-v", "error", "-ss", f"{dur * (i + 0.5) / n:.2f}", "-i", video, "-frames:v", "1",
+            r = media.run([L.FF, "-v", "error", "-ss", f"{dur * (i + 0.5) / n:.2f}", "-i", video, "-frames:v", "1",
                                 "-vf", "scale=384:-2", "-f", "image2", "-c:v", "mjpeg", "pipe:1"], capture_output=True, timeout=60)
             if r.stdout:
                 out.append(base64.b64encode(r.stdout).decode())

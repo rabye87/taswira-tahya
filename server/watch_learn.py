@@ -286,9 +286,9 @@ def watch_one(db, lib, tmp_root):
             try:
                 L.run([L.FF, "-v", "error", "-y", "-rw_timeout", "30000000", "-ss", f"{start:.1f}", "-i", url, "-t",
                        str(WINDOW), "-an", "-vf", f"fps={FPS},scale=-2:480", "-c:v", "libx264", "-preset", "veryfast",
-                       "-crf", "23", v])
+                       "-crf", "23", v], net=True)
                 L.run([L.FF, "-v", "error", "-y", "-rw_timeout", "30000000", "-ss", f"{start:.1f}", "-i", url, "-t",
-                       str(WINDOW), "-vn", "-ac", "1", "-ar", "16000", a])
+                       str(WINDOW), "-vn", "-ac", "1", "-ar", "16000", a], net=True)
                 clip = ML.read_clip(v, FPS)
                 x = L.load_voice(a)
                 A, Y, secs = speaking_numbers(clip, x, info=entry.setdefault("seen", {}))

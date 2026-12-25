@@ -244,7 +244,7 @@ class Face:
 # made a change, and made the same one again; speed.json is what the drawing code learned about reusing a face's motion
 GLOBAL = (*(f"global/school/{i}.{e}" for i in range(3) for e in ("jpg", "wav")), "global/school/state.json", "index.json", "report.json",
           *(f"global/{n}" for n in ("watch.npz", "watched.json", "changelog.json", "prefs.json", "coach.json", "school.json", "team.json", "learned.json", "speed.json", "motion.json",
-                                    "orders.json", "gym.json", "library.json", "avatar/avatar.bin", "avatar/kind.txt")))
+                                    "orders.json", "gym.json", "library.json", "owner.json", "update.json", "avatar/avatar.bin", "avatar/kind.txt")))
 
 
 class DB:
@@ -761,7 +761,8 @@ def render(db, fid, timeline, voice, out, fps, offset=0, gain=1.35, progress=Non
 
     W, H = info["w"], info["h"]
     tmpv = out + ".v.mp4"
-    proc = __import__("subprocess").Popen(
+    import media
+    proc = media.popen(
         [L.FF, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(fps), "-i", "-",
          "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", tmpv], stdin=-1)
     t0 = time.time()

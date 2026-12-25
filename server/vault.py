@@ -20,6 +20,8 @@ import threading
 import time
 from pathlib import Path
 
+import media
+
 ROOT = Path(tempfile.gettempdir()) / "taswira-vault"
 STAGE = ROOT / "stage"            # files waiting to go up
 CACHE = ROOT / "cache"            # files brought back down to be watched or made again
@@ -112,7 +114,7 @@ def _thumb(video: Path, out: Path):
     except Exception:  # noqa: BLE001
         ff = "ffmpeg"
     for at in ("0.8", "0"):
-        subprocess.run([ff, "-v", "error", "-y", "-ss", at, "-i", str(video), "-frames:v", "1", "-vf",
+        media.run([ff, "-v", "error", "-y", "-ss", at, "-i", str(video), "-frames:v", "1", "-vf",
                         "scale=360:-2", "-q:v", "4", str(out)], capture_output=True, timeout=60)
         if out.exists() and out.stat().st_size > 0:
             return True
@@ -123,7 +125,7 @@ def _seconds(video: Path) -> float:
     try:
         import re
         import lipsync
-        t = subprocess.run([lipsync.FF, "-hide_banner", "-i", str(video)], capture_output=True, text=True, timeout=30).stderr
+        t = media.run([lipsync.FF, "-hide_banner", "-i", str(video)], capture_output=True, text=True, timeout=30).stderr
         m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", t)
         return round(int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)), 1) if m else 0.0
     except Exception:  # noqa: BLE001

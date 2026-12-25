@@ -7,6 +7,7 @@ usage: nl_render.py timeline.mp4 voice.wav out.mp4     (env: NL_DIR models, MOVE
 import os, sys, time, json, subprocess, numpy as np, cv2
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import media
 import nl_lp as lpx, lipsync as L, nl_phones
 from enc import Encoder
 from scipy.ndimage import gaussian_filter1d as g1
@@ -454,6 +455,6 @@ if __name__ == "__main__":
         lst = out + ".txt"
         with open(lst, "w") as f_:
             f_.write(f"file '{os.path.abspath(out[:-4] + '_a.mp4')}'\nfile '{os.path.abspath(out[:-4] + '_b.mp4')}'\n")
-        subprocess.run([FF, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", out], check=True)
+        media.run([FF, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", out], check=True)
     learn_save()
     print("DONE", round(time.time() - t0), "skipped", skipped, "between", made, flush=True)

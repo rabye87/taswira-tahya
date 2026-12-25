@@ -56,11 +56,8 @@ def _brotli():
     try:
         import brotli
     except ImportError:
-        r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "brotli==1.2.1"], capture_output=True, text=True, timeout=300)
-        if r.returncode:
-            raise RuntimeError("pip: " + (r.stderr or r.stdout)[-160:])
-        import importlib
-        importlib.invalidate_caches()
+        import pkgs
+        pkgs.install("brotli")
         import brotli
     return brotli
 

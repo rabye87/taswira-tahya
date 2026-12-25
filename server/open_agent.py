@@ -5,18 +5,14 @@ It sets itself up in the background the first time the server is idle: the llama
 file (~1 GB, from the model's official page on Hugging Face) go into the models folder and stay there. If either can't
 be had, the agent stays off and the bot carries on exactly as before (Gemini and the agent's own rules).
   OPEN_AGENT=off            turns it off
-  OPEN_MODEL_REPO / _FILE   another GGUF model (default Qwen/Qwen2.5-1.5B-Instruct-GGUF, q4_k_m)"""
+  OPEN_MODEL_REPO / _FILE / _REV / _SHA256   another GGUF model, at one commit, with its fingerprint (default: Qwen2.5-1.5B-Instruct q4_k_m, weights.py)"""
 import json
 import os
-import subprocess
-import sys
 import threading
 import time
 
 ON = os.environ.get("OPEN_AGENT", "on").strip().lower() != "off"
-REPO = os.environ.get("OPEN_MODEL_REPO", "Qwen/Qwen2.5-1.5B-Instruct-GGUF")
 FILE = os.environ.get("OPEN_MODEL_FILE", "qwen2.5-1.5b-instruct-q4_k_m.gguf")
-WHEELS = os.environ.get("LLAMA_WHEELS", "https://abetlen.github.io/llama-cpp-python/whl/cpu")
 NAME = "Qwen2.5 مفتوح المصدر"
 
 _s = {"state": "off" if not ON else "waiting", "llm": None, "error": "", "lock": threading.Lock(), "busy": threading.Lock()}
@@ -60,6 +56,16 @@ def ready():
     return _s["state"] == "ready" and _s["llm"] is not None
 
 
+def gguf(name, var, file):
+    """The model's file, at its fixed commit and checked (weights.py); another one only when the Space's variables name its commit and fingerprint."""
+    import weights
+    if os.environ.get(var + "_REPO"):
+        weights.other(name, os.environ[var + "_REPO"], os.environ.get(var + "_REV", ""), {file: os.environ.get(var + "_SHA256", "")})
+    elif file not in weights.FILES[name][2]:
+        raise RuntimeError(name + ": this file has no fingerprint")
+    return str(weights.bring(name, folder()) / file)
+
+
 def _setup():
     """Install llama.cpp (prebuilt CPU wheel only: nothing is compiled here) and fetch the model, then load it."""
     try:
@@ -67,15 +73,10 @@ def _setup():
             import llama_cpp  # noqa: F401
         except ImportError:
             _s["state"] = "installing"
-            r = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--prefer-binary", "--only-binary=llama-cpp-python",
-                                "--extra-index-url", WHEELS, "llama-cpp-python"], capture_output=True, text=True, timeout=1800)
-            if r.returncode != 0:
-                raise RuntimeError("llama.cpp install: " + (r.stderr or r.stdout)[-200:])
-            import importlib
-            importlib.invalidate_caches()
+            import pkgs
+            pkgs.install("llama")
         _s["state"] = "downloading"
-        from huggingface_hub import hf_hub_download
-        path = hf_hub_download(REPO, FILE, local_dir=folder())
+        path = gguf("qwen", "OPEN_MODEL", FILE)
         _s["state"] = "loading"
         from llama_cpp import Llama
         _s["llm"] = Llama(model_path=path, n_ctx=3072, n_threads=cpus(), verbose=False)

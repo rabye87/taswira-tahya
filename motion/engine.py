@@ -7,6 +7,7 @@ beats are. Springs make the hand arrive a little after the elbow, and the elbow 
 Everything that decides HOW it moves is data (KNOBS and gestures, plain numbers), so learn.py and Gemini can change it
 without touching this code.
 """
+import hashlib
 import math
 import os
 import subprocess
@@ -16,9 +17,13 @@ import cv2
 import numpy as np
 
 FPS, RATE = 25, 16000
+# 6.12 a file that somebody sent can only be a file of this disk, in a known kind: never a list that points somewhere else (the same as server/media.py)
+SAFE = ["-protocol_whitelist", "file,pipe,fd", "-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,wav,mp3,ogg,flac,aac,amr,aiff,caf,avi,png_pipe,jpeg_pipe,webp_pipe,image2,mjpeg"]
 MODELS = os.environ.get("MOTION_MODELS", os.path.join(os.path.dirname(os.path.abspath(__file__)), "models"))
-SKIN = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite"
-POSE = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task"
+SKIN = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite"
+POSE = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task"
+SHA = {SKIN: "c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0", POSE: "64437af838a65d18e5ba7a0d39b465540069bc8aae8308de3e318aad31fcbc7b"}
+_good = set()
 
 # channel: (lowest, highest) in degrees; for the arms + is away from the body and up. L/R = left/right in the picture
 CH = {"shL": (-15, 75), "elL": (-80, 120), "wrL": (-35, 35), "shR": (-15, 75), "elR": (-80, 120), "wrR": (-35, 35),
@@ -48,15 +53,28 @@ GESTURES = {
 
 
 def run(*a):
-    subprocess.run([str(x) for x in a], check=True, stdin=subprocess.DEVNULL)
+    subprocess.run([str(x) for x in a], check=True, stdin=subprocess.DEVNULL, timeout=1800)
+
+
+def _sha(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        while b := f.read(1 << 20): h.update(b)
+    return h.hexdigest()
 
 
 def model(url=POSE):
+    """One fixed version of the model, and only the file whose SHA-256 is written above (looked at once by each start)."""
     os.makedirs(MODELS, exist_ok=True)
     p = os.path.join(MODELS, url.rsplit("/", 1)[1])
-    if not os.path.exists(p):
-        urllib.request.urlretrieve(url, p + ".part"); os.replace(p + ".part", p)
-    return p
+    if p in _good and os.path.exists(p): return p
+    if not os.path.exists(p) or _sha(p) != SHA[url]:
+        with urllib.request.urlopen(url, timeout=120) as r, open(p + ".part", "wb") as f:
+            while b := r.read(1 << 20): f.write(b)
+        if _sha(p + ".part") != SHA[url]:
+            os.remove(p + ".part"); raise RuntimeError("the model file is not the expected one: " + os.path.basename(p))
+        os.replace(p + ".part", p)
+    _good.add(p); return p
 
 
 def landmarker(video=False):
@@ -85,8 +103,8 @@ def mp_image(bgr):
 
 # ------------------------------------------------------------------ the sound
 def load_sound(path, most=60):
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-t", str(most), "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"],
-                         check=True, capture_output=True, stdin=subprocess.DEVNULL).stdout
+    raw = subprocess.run(["ffmpeg", "-v", "error", *SAFE, "-i", str(path), "-t", str(most), "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"],
+                         check=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=600).stdout
     return np.frombuffer(raw, np.float32).copy()
 
 
@@ -384,7 +402,7 @@ def whole(pup, c, gem, say=print):
 def render(pup, c, sound, out, height=None, watch=None):
     c = pup.fit(c); n = len(c["head"]); W, H = pup.W, pup.H
     vf = ["-vf", f"scale=-2:{height}"] if height and height < H else []
-    p = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-i", str(sound),
+    p = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", *SAFE, "-i", str(sound),
                           "-map", "0:v", "-map", "1:a", *vf, "-t", f"{n / FPS:.3f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p",
                           "-c:a", "aac", "-movflags", "+faststart", str(out)], stdin=subprocess.PIPE)
     try:

@@ -17,23 +17,17 @@ from pathlib import Path
 import numpy as np
 
 import lipsync as L
+import media
 
 HERE = Path(__file__).resolve().parent
 FONT = HERE / "Cairo-Bold.ttf"
-MODEL = os.environ.get("CAPTIONS_MODEL", "small")
+MODEL = "small"                                          # its files and fingerprints are in weights.py
 GOLD = (242, 179, 61)
 _s = {"state": "off", "model": None, "lock": threading.Lock(), "error": ""}
 STYLES = ("tiktok", "clean", "box")
 
 
 # ------------------------------------------------------------------ hearing the words
-def _pip(*pkgs):
-    r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", *pkgs], capture_output=True, text=True, timeout=1800)
-    if r.returncode:
-        raise RuntimeError("pip: " + (r.stderr or r.stdout)[-200:])
-    import importlib
-    importlib.invalidate_caches()
-
 
 def _whisper():
     with _s["lock"]:
@@ -44,12 +38,14 @@ def _whisper():
                 import faster_whisper  # noqa: F401
             except ImportError:
                 _s["state"] = "installing"
-                _pip("faster-whisper>=1.1,<2")
+                import pkgs
+                pkgs.install("whisper")
             from faster_whisper import WhisperModel
             import open_agent as OA
+            import weights
             _s["state"] = "loading"
-            _s["model"] = WhisperModel(MODEL, device="cpu", compute_type="int8", cpu_threads=OA.cpus(),
-                                       download_root=os.path.join(OA.folder(), "whisper"))
+            _s["model"] = WhisperModel(str(weights.bring("whisper", os.path.join(OA.folder(), "whisper"))), device="cpu", compute_type="int8",
+                                       cpu_threads=OA.cpus(), local_files_only=True)
             _s["state"] = "ready"
             print("captions: whisper ready:", MODEL, flush=True)
         except Exception as e:  # noqa: BLE001
@@ -275,7 +271,8 @@ class Painter:
                 import arabic_reshaper  # noqa: F401
             except ImportError:
                 try:
-                    _pip("arabic-reshaper", "python-bidi")
+                    import pkgs
+                    pkgs.install("arabic")
                 except Exception:  # noqa: BLE001
                     pass
             try:
@@ -552,9 +549,9 @@ def burn(src, out, segs, style="tiktok", zoom=False, title="", progress=None, mo
     P = Painter(W, H, style)
     t_img = P.title(title.strip()) if title and title.strip() else None
     seg_of = [(s["s"], s["e"]) for s in segs]
-    dec = subprocess.Popen([L.FF, "-v", "error", "-i", str(src), "-t", f"{dur:.3f}", "-vf", f"scale={W}:{H},fps={fps}",
+    dec = media.popen([L.FF, "-v", "error", "-i", str(src), "-t", f"{dur:.3f}", "-vf", f"scale={W}:{H},fps={fps}",
                             "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
-    enc = subprocess.Popen([L.FF, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(fps),
+    enc = media.popen([L.FF, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(fps),
                             "-i", "-", "-i", str(src), "-map", "0:v", "-map", "1:a?", "-t", f"{dur:.3f}", "-c:v", "libx264",
                             "-preset", "superfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
                             "-movflags", "+faststart", str(out)], stdin=subprocess.PIPE)

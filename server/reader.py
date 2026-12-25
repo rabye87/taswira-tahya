@@ -5,7 +5,6 @@ import hashlib
 import io
 import os
 import re
-import subprocess
 import sys
 import threading
 import urllib.request
@@ -26,7 +25,10 @@ EN = set("the you and is are my your this that of to in on for with we it hello 
 
 def _fetch(url, path, sha):
     if os.path.exists(path):
-        return
+        import weights
+        if weights._same(weights.Path(path), sha):
+            return
+        os.remove(path)
     part = path + ".part"
     h = hashlib.sha256()
     with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "media-finder/1.0"}), timeout=120) as r, open(part, "wb") as f:
@@ -46,12 +48,8 @@ def _engine():
         try:
             import piper
         except ImportError:
-            r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--no-deps", "piper-tts==1.9.2", "pathvalidate>=3,<4"],
-                               capture_output=True, text=True, timeout=600)
-            if r.returncode:
-                raise RuntimeError("pip: " + (r.stderr or r.stdout)[-200:])
-            import importlib
-            importlib.invalidate_caches()
+            import pkgs
+            pkgs.install("piper")
             return _engine()
     return piper
 
