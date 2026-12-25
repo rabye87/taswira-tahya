@@ -24,6 +24,7 @@ export function checks(P, total, facts, media) {
 export function fitMusic(P, total, media, uid) {
   const l = P.audio.filter(a => a.music).sort((a, b) => a.at - b.at), a = l[0], m = a && media.get(a.m), t = total(); if (!m || !t || l.some(x => x.m !== a.m)) return; P.audio = P.audio.filter(x => !x.music || x === a); a.out = Math.min(m.dur, a.in + t - a.at); if (m.dur - a.in < 3) return;
   for (let at = a.at + a.out - a.in; at < t - .3; at += m.dur) P.audio.push({ ...a, id: uid(), at, in: 0, out: Math.min(m.dur, t - at) });
+  const fade = l.find(x => x.fade)?.fade, all = P.audio.filter(x => x.music); if (fade) all.forEach((x, i) => { if (i === all.length - 1) x.fade = fade; else delete x.fade; });
 }
 
 // c: what the studio lends. b: a brief that was stopped, to go on with
