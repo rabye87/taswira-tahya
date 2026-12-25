@@ -9,7 +9,7 @@ import * as Ready from "./ready.js";
 import { MUSIC, SFX, music, sfx } from "./sounds.js";
 import { MOVES } from "./moves.js";
 import { FX, effect } from "./effects.js";
-import { MG, WALLS, design, motion, pair, wall } from "./motion.js";
+import { MG, WALLS, design, motion, pageFor, pair, wall, whole } from "./motion.js";
 import { film, hole, page, showPics } from "./film.js";
 import * as Desk from "./filmdesk.js";
 import * as Remix from "./remixdesk.js";
@@ -404,7 +404,7 @@ const designs = () => { try { return JSON.parse(localStorage.getItem("studio_mot
 function keepDesign(x, liked) { if (!x.layers?.length) return; const l = designs(), name = (x.name || "تصميم").slice(0, 30), was = l.find(q => q.name === name), n = { name, d: x.d, layers: x.layers, n: (was?.n || 0) + (liked ? 3 : 1), at: Date.now() }; try { localStorage.setItem("studio_motions", JSON.stringify([n, ...l.filter(q => q !== was)].sort((a, b) => b.n - a.n || b.at - a.at).slice(0, 16))); } catch {} }
 function dropDesign(name) { try { localStorage.setItem("studio_motions", JSON.stringify(designs().map(q => q.name === name ? { ...q, n: q.n - 1 } : q).filter(q => q.n > 0))); } catch {} }
 function putMotion(o) {
-  const k = MG[o.kind], learnt = o.kind === "free" && !o.layers && designs().find(q => q.name === o.name), layers = o.kind === "free" ? design(o.layers || learnt?.layers) : null; if (!k && !layers?.length) return null; const all = total(), at = clamp(o.t ?? 0, 0, Math.max(0, all - .4)), d = clamp(o.d || learnt?.d || k?.d || all, .4, Math.max(.4, all - at));
+  const k = MG[o.kind], learnt = o.kind === "free" && !o.layers && designs().find(q => q.name === o.name), layers = o.kind === "free" ? design(o.layers ? whole(o.layers) : learnt?.layers) : null; if (!k && !layers?.length) return null; const all = total(), at = clamp(o.t ?? 0, 0, Math.max(0, all - .4)), d = clamp(o.d || learnt?.d || k?.d || all, .4, Math.max(.4, all - at));
   const x = { id: uid(), mg: o.kind, at, d, x: o.x ?? k?.x ?? .5, y: o.y ?? k?.y ?? .5, s: o.s ?? 1 }; for (const q of ["text", "sub", "items", "from", "to", "unit", "color", "name"]) if (o[q] != null && o[q] !== "") x[q] = o[q]; if (layers) x.layers = layers; P.over.push(x); return x;
 }
 async function motionSound(x) { const s = MG[x.mg]?.snd || (x.mg === "free" && ["pop", 0]); if (!s || x.d < s[1] || P.audio.some(a => a.mgOf && Math.abs(a.at - x.at - s[1]) < .4)) return; await putSfx(s[0], x.at + s[1]); Object.assign(P.audio.at(-1), { vol: .3, mgOf: x.id, off: s[1] }); }
@@ -617,7 +617,7 @@ async function brief(text, on = null) {
   finally { busy = asking = false; lock?.release?.().catch(() => {}); ag.wait(false); ag.mini(false); $("cursor").classList.add("hide"); changed(); } if (next.length) ask(...next.shift());
 }
 // an animation asked for with nothing on the timeline: it gets a page that moves
-async function animationPage(text) { if (!/موشن|مو?شين|[اأإ]?نيم[ايأ]|رسوم متحر|انفوغراف|إنفوغراف|motion|anima|infograph/i.test(text)) return false; const n = +(text.replace(/[٠-٩]/g, c => "٠١٢٣٤٥٦٧٨٩".indexOf(c)).match(/(\d{1,2})\s*(?:ث|ثانية|ثواني|sec|s\b)/)?.[1] || 8), k = /بحر|ماء/.test(text) ? "sea" : /غروب|شمس|قهوة|نار/.test(text) ? "sun" : /وردي|حب|عرس/.test(text) ? "rose" : /أخضر|اخضر|طبيعة/.test(text) ? "leaf" : /ورقة|أبيض|ابيض|فاتح/.test(text) ? "paper" : "night"; const c = await sceneClip(k, clamp(n, 3, 60)); edit(() => { P.clips.push(c); }); seek(0); return true; }
+async function animationPage(text) { if (!/موشن|مو?شين|[اأإ]?نيم[ايأ]|رسوم متحر|انفوغراف|إنفوغراف|motion|anima|infograph/i.test(text)) return false; const n = +(text.replace(/[٠-٩]/g, c => "٠١٢٣٤٥٦٧٨٩".indexOf(c)).match(/(\d{1,2})\s*(?:ث|ثانية|ثواني|sec|s\b)/)?.[1] || 8), k = pageFor(text); const c = await sceneClip(k, clamp(n, 3, 60)); edit(() => { P.clips.push(c); }); seek(0); return true; }
 // 🔗 5.5 what was touched last, so «كبّرها», «نحّيها», «أكثر» are understood; and the answer that buttons wait for, written instead of tapped
 let waits = null, blank1 = null, saying = null, lastOne = null;
 const whatOf = f => f.k === "texts" ? f.x.cap ? "cap" : "text" : f.k === "over" ? f.x.fx ? "fx" : f.x.mg ? "motion" : f.x.e ? "sticker" : "photo" : f.k === "audio" ? f.x.music ? "music" : f.x.fx ? "sfx" : "sound" : "clip";
@@ -879,6 +879,7 @@ async function apply(ops, quiet = false) {
   const late = o => o.op === "find" && (o.as === "clip" || o.what === "video") ? 4 : rank[o.op] ?? 2;
   ops = [...ops].sort((a, b) => late(a) - late(b) || (a.op === "cut" ? b.a - a.a : late(a) === 4 && a.op === "find" ? b.t - a.t : (a.t || 0) - (b.t || 0))); const few = ops.length <= 3, pace = few ? 30 : clamp(700 / ops.length, 16, 90), show = clamp(2200 / ops.length, 70, 280);   // all in view, and never long
   let low = Infinity, first = null; if (!few || !ag.isOpen) { ag.open(); ag.mini(true); }
+  const laid = [];      /* 6.3 pages put at the same place stay in the order they were asked */
   for (const o of ops) {
     const c = o.clip && P.clips.find(x => x.id === o.clip), who = WHO[o.op] || "المخرج"; if (o.clip && o.clip !== "all" && !c) continue; let t = null, el = cv, why = o.why || "";
     if (o.op === "tool") { tools.push(o); continue; } if (o.op === "learn") { if (Lib.learn(o.name, o.ask)) { known = await Lib.skills(); notes.push(`تعلّمتها. كل مرّة تقول «${o.name}» نعملها.`); } continue; }
@@ -888,7 +889,7 @@ async function apply(ops, quiet = false) {
     if (!few) { if (el.classList?.contains("ck")) { const r = el.getBoundingClientRect(), k = { getBoundingClientRect: () => ({ left: Math.max(r.left, innerWidth / 2 - 10), width: 20, top: r.top, height: r.height }) }; await point(k, `${who}: ${why}`, show); el.classList.add("flash"); } else await point(el, `${who}: ${why}`, show); }
     if (o.op === "cut") { const b = Math.min(o.b, low); if (b - o.a > 0.05 && total() - (b - o.a) > 0.3) low = cutRange(o.a, b); }
     if (o.op === "text") P.texts.push({ id: uid(), text: o.text, at: o.t, d: o.d, pos: o.anim === "words" && o.pos === "mid" ? "low" : o.pos, style: o.style, anim: o.anim || "pop", ...(o.color && { color: o.color }), ...(o.size && { size: clamp(o.size, .5, 2) }) }); if (o.op === "music") { ag.wait(true); await putMusic(o.kind); ag.wait(false); } if (o.op === "sfx") await putSfx(o.kind, o.t); if (o.op === "beat") { await findBeat(); const n = onBeat(); if (few) notes.push(n ? `قصّينا ${n} مقاطع على الإيقاع.` : P.audio.some(a => a.music && a.bpm) ? "المقاطع على الإيقاع من قبل." : "زيد موسيقى قبل، ومبعد نقصّو على إيقاعها."); } if (o.op === "sticker") P.over.push({ id: uid(), e: o.e, at: o.t, d: o.d, x: o.x, y: o.y, s: .2, anim: o.anim }); if (o.op === "zoom") c.zoom = o.kind; if (o.op === "trans") c.trans = o.kind; if (o.op === "ratio") P.ratio = o.r;
-    if (o.op === "motion") { const x = putMotion(o); if (!x) continue; if (!o.quiet) await motionSound(x); first ??= x.at; if (o.kind === "free") keepDesign(x); } if (o.op === "scene") { const c = await sceneClip(o.kind, o.d); P.clips.splice(clamp(o.to ?? P.clips.length, 0, P.clips.length), 0, c); if (o.to === 0) for (const k of ["texts", "over", "audio"]) for (const x of P[k]) if (!x.music && !x.src) x.at += o.d; }
+    if (o.op === "motion") { const x = putMotion(o); if (!x) continue; if (!o.quiet) await motionSound(x); first ??= x.at; if (o.kind === "free") keepDesign(x); } if (o.op === "scene") { const c = await sceneClip(o.kind, o.d); const to = o.to ?? Infinity; P.clips.splice(clamp(to + laid.filter(q => q <= to).length, 0, P.clips.length), 0, c); laid.push(to); if (o.to === 0) for (const k of ["texts", "over", "audio"]) for (const x of P[k]) if (!x.music && !x.src) x.at += o.d; }
     if (o.op === "fx" && FX[o.kind]) P.over.push({ id: uid(), fx: o.kind, at: o.t, d: Math.min(o.d, total() - o.t), s: o.s ?? .6 });
     if (o.op === "find") { ag.wait(true); try { notes.push(await putFound(o)); const i = P.clips.findIndex(x => x.id === o.id); if (i >= 0) first = starts()[i] + .05; } catch (e) { bad = e.message || String(e); } ag.wait(false); }
     if (o.op === "draw") { try { notes.push(await putDrawn(o)); first = P.clips.some(x => x.id === o.id) ? starts()[P.clips.findIndex(x => x.id === o.id)] + .05 : o.t ?? first; } catch (e) { if (quit?.signal.aborted) throw e; bad = e.message || String(e); } ag.wait(false); }
