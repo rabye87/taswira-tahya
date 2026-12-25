@@ -20,7 +20,7 @@ export function popup({ title, hello, hint, chips = [], onSay, onOpen, onClose, 
     close() { if (!on()) return; box.classList.add("hide"); box.classList.remove("mini"); fab.classList.remove("on"); fab.setAttribute("aria-expanded", "false"); say.blur(); onClose?.(); },
     mini(v) { box.classList.toggle("mini", v); end(); },           // one line only, so the work behind it is seen
     dot(v) { fab.classList.toggle("new", v); },
-    sub(t) { $("aiSub").textContent = t; },
+    sub(t) { $("aiSub").textContent = t; }, title(t, f) { const b = box.querySelector("header b"); b.textContent = t || title; box.setAttribute("aria-label", b.textContent); const l = fab.querySelector("span"); if (l) l.textContent = b.textContent; if (f) { b.parentNode.classList.add("tap"); b.parentNode.onclick = f; } },
     log(who, t, mine) { if (mine && held) me.hold(null); const p = document.createElement("p"); if (mine) p.className = "me"; else if (who) p.className = "did"; if (who) { const b = document.createElement("b"); b.textContent = who + ": "; p.append(b); } p.append(t); L.append(p); while (L.children.length > 60) L.firstChild.remove(); end(); return p; },
     put(el) { L.append(el); end(); },
     keep,

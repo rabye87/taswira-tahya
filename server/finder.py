@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+from urllib.parse import unquote, urljoin, urlsplit
 
 import httpx
 
@@ -147,6 +148,52 @@ def find(what: str, q: str, skip: list, gem=None):
                     return b.read_bytes(), "video/mp4", about
             except Exception:  # noqa: BLE001
                 continue
+    return None
+
+
+# ------------------------------------------------------------------ 6.9 what a link gives
+SHUT = re.compile(r"(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com|tiktok\.com|instagram\.com|facebook\.com|fb\.watch|fbcdn\.net|cdninstagram\.com|googlevideo\.com|tiktokcdn[\w-]*\.com|twitter\.com|x\.com|snapchat\.com|netflix\.com|spotify\.com)$", re.I)
+HEAD = [(b"\xff\xd8\xff", "image/jpeg"), (b"\x89PNG", "image/png"), (b"GIF8", "image/gif"), (b"\x1a\x45\xdf\xa3", "video/webm"), (b"ID3", "audio/mpeg"), (b"\xff\xfb", "audio/mpeg"), (b"\xff\xf3", "audio/mpeg"), (b"OggS", "audio/ogg")]
+
+
+def kind(b: bytes) -> str:
+    """What the file really is, by its first bytes: never by its name or by what the site says."""
+    if b[4:8] == b"ftyp":
+        return "image/avif" if b[8:12] in (b"avif", b"heic") else "audio/mp4" if b[8:11] == b"M4A" else "video/mp4"
+    if b[:4] == b"RIFF":
+        return {b"WEBP": "image/webp", b"WAVE": "audio/wav"}.get(b[8:12], "")
+    return next((m for h, m in HEAD if b.startswith(h)), "")
+
+
+def take(url: str):
+    """The picture, video or sound that an address of the owner's gives: the file itself, or the main one of a page. (bytes, mime, about), None when there is
+    nothing of the kind. PermissionError: a site that doesn't let its files be taken. Only the open internet, never something inside this server's network."""
+    import surf
+    if SHUT.search(urlsplit(url.strip()).hostname or ""):
+        raise PermissionError(url[:80])
+    url = surf.address(url)
+
+    def only(r):
+        if SHUT.search(r.url.host or ""):
+            raise PermissionError(r.url.host)
+        if r.url.scheme not in ("http", "https") or not surf.public(r.url.host):
+            raise httpx.RequestError("host not allowed")
+    page = url
+    with httpx.Client(headers=UA, timeout=25, follow_redirects=True, event_hooks={"request": [only]}, **({"proxy": surf.PROXY} if surf.PROXY else {})) as c:
+        for again in (True, False):
+            b = _load(c, url)
+            m = kind(b)
+            if m and m != "image/avif":
+                name = re.sub(r"\.\w{2,5}$", "", unquote(urlsplit(url).path.rsplit("/", 1)[-1])).replace("_", " ").replace("-", " ").strip()
+                return b, m, {"id": "", "title": _text(name)[:60] or urlsplit(url).hostname, "by": urlsplit(page).hostname, "license": "", "page": page[:300]}
+            t = b[:600_000].decode("utf-8", "replace")
+            tag = lambda p: next((x for x in re.findall(r"<meta\b[^>]*>", t, re.I) if re.search(rf"[\"']{p}[\"']", x, re.I)), "")
+            found = [html.unescape(x[1]) for x in (re.search(r"content\s*=\s*[\"']([^\"']+)", tag(p) or "", re.I) for p in ("og:video:secure_url", "og:video:url", "og:video")) if x]
+            found += [html.unescape(x) for x in re.findall(r"<(?:video|source)\b[^>]*?\bsrc\s*=\s*[\"']([^\"']+\.(?:mp4|webm)[^\"']*)", t, re.I)[:1]]
+            found += [html.unescape(x[1]) for x in (re.search(r"content\s*=\s*[\"']([^\"']+)", tag(p) or "", re.I) for p in ("og:image:secure_url", "og:image", "twitter:image")) if x]
+            if not again or not found:
+                return None
+            url = surf.address(urljoin(url, found[0]))
     return None
 
 

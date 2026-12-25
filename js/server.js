@@ -60,7 +60,7 @@ export async function check(timeoutMs = 60000, strict = false) {      // strict:
     localStorage.setItem("server_lipsync", j.lipsync ? "1" : "0"); // «👄 يحكي فيديو» on the server
     localStorage.setItem("server_enh", j.enhance ? "1" : "0");       // ✨ «حسّن» on the server
     localStorage.setItem("server_cap", j.captions ? "1" : "0");      // ✍️ «كتابة وموشن» on the server
-    localStorage.setItem("server_voice", j.voice ? "1" : "0");       // 🎙️ «صوتي» on the server
+    localStorage.setItem("server_mate", j.mate ? "1" : "0"); localStorage.setItem("server_voice", j.voice ? "1" : "0");       // 🎙️ «صوتي» on the server
     if (typeof j.telegram === "boolean") localStorage.setItem("server_tg", j.telegram ? "1" : "0"); // can it reach Telegram
     return strict || !!j.engine;
   } catch { return !strict && localStorage.getItem("server_engine") === "1"; }
@@ -68,8 +68,8 @@ export async function check(timeoutMs = 60000, strict = false) {      // strict:
 
 const LATE = "السرفار يلزمو آخر نسخة", old = r => { if (r.status === 404 || r.status === 405) setTimeout(() => dispatchEvent(new Event("server-old"))); };
 // 5.8 the edition that this app needs; an older server still does all the rest
-const NEED = "6.5", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
-export const late = () => localStorage.getItem("server_ed") != null && num(localStorage.getItem("server_ed")) < num(NEED);
+const NEED = "6.9", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
+export const late = (than = NEED) => localStorage.getItem("server_ed") != null && num(localStorage.getItem("server_ed")) < num(than);
 export const chat = () => { const u = "https://t.me/humanorbit360_bot?text=" + encodeURIComponent("/update"), w = window.Telegram?.WebApp; if (tgData() && w?.openTelegramLink) w.openTelegramLink(u); else window.open(u, "_blank") || (location.href = u); };
 // the owner's tap: "asked" (it restarts), "busy", "off" (no answer), "chat" (a server that can't be asked yet: its message is ready in the bot)
 export async function renew() { let r; try { const fd = new FormData(); fd.append("init_data", initData()); r = await fetch(base() + "/owner/update", { method: "POST", body: fd, signal: AbortSignal.timeout(40000) }); } catch { return "off"; } if (r.ok) return "asked"; if (r.status === 409) return "busy"; chat(); return "chat"; }
@@ -173,6 +173,14 @@ export async function agent(place, text, state, hist, voice, signal) {
   if (!r.ok) throw await wrong(r, { 429: "كمّلت كلامك مع المساعد اليوم", 502: "المساعد ما جاوبش توّا", 503: "المساعد يلزمو Gemini في سرفارك" });
   return r.json();
 }
+// 🧑‍🚀 6.9 the owner's own agent (js/mate.js): one thing said -> its number, how it goes, the page it is on, stop, its name and memory
+const mateGet = async (p, ms = 12000) => { const r = await fetch(base() + "/mate" + p, { headers: { "X-Init-Data": initData() }, cache: "no-store", signal: AbortSignal.timeout(ms) }); if (!r.ok) throw Object.assign(new Error(WHY[r.status] || "HTTP " + r.status), { status: r.status }); return r; };
+export async function mateAsk(text, state, hist, voice) {
+  const r = await ask("/mate", { text, state: JSON.stringify(state), hist: JSON.stringify(hist), voice: voice || null }, 48000);
+  if (!r.ok) throw await wrong(r, { 409: "مازلت نخدم في الطلب اللي قبل", 429: "حكينا برشا اليوم، نكمّلو غدوة", 503: "يلزمني Gemini في سرفارك" }); return r.json();
+}
+export const mateLook = async id => (await mateGet("/" + id)).json(), mateShot = async id => (await mateGet(`/${id}/shot`, 20000)).blob(), mateMe = async () => (await mateGet("")).json(), mateStop = id => ask(`/mate/${id}/stop`, {}, 12000);
+export async function mateSet(what, text) { const r = await ask("/mate/set", { what, text }, 20000); if (!r.ok) throw await wrong(r, {}); return r.json(); }
 // 🎨 5.4 a new picture painted from words on the server's CPU: on({ p, stage, ahead, secs }) while it works -> a jpg
 export async function draw(text, ratio, on = () => {}, signal) {
   const bad = (st, m) => Object.assign(new Error({ 404: LATE, 429: "كمّلت الرسم متاع اليوم، عاود غدوة", 502: "الرسّام ما فهمش توّا، عاود بعد شوية", 503: "الرسّام عندو خدمة برشا ولا مازال يفيق، عاود بعد دقيقة" }[st] || m || WHY[st] || "HTTP " + st), { status: st });
@@ -203,6 +211,12 @@ export async function find(what, q, skip = []) {
   if (!r.ok) throw await wrong(r, { 410: "ما لقينا شي بلاش على هذا", 429: "كمّلت التلويج متاع اليوم", 502: "المكتبة ما جاوبتش توّا، عاود" });
   let about = {}; try { about = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(r.headers.get("X-Found")), c => c.charCodeAt(0)))); } catch {}
   return { blob: await r.blob(), about };
+}
+// 6.9 the file that a link of the owner's gives (a picture, a video, a sound)
+export async function take(u) {
+  const r = await ask("/studio/take", { url: u }, 150000); old(r);
+  if (!r.ok) throw await wrong(r, { 403: "الروابط يهبّطهم كان مولى التطبيق", 404: "الموقع ما حلّش", 413: "الملف كبير برشا (60 MB بالكثير)", 415: "الرابط هذا ما فيهش تصويرة ولا فيديو ولا صوت", 451: "YouTube وTikTok وFacebook وInstagram ما يخلّيوش التهبيط. الفيديو هذا هبّطو إنت للتلفون وزيدو من عندك" });
+  let about = {}; try { about = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(r.headers.get("X-Found")), c => c.charCodeAt(0)))); } catch {} return { blob: await r.blob(), about };
 }
 // 5.9 on: how much of it has gone up (0 to 1). -> { id }: the server keeps it six hours, and Telegram can download it from there (js/give.js)
 // 6.2 link: only the address, not the chat, so outside Telegram too -> { id, dl }

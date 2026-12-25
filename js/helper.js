@@ -4,6 +4,8 @@ import { popup } from "./chat.js";
 import { plain } from "./library.js";
 import * as Mem from "./memory.js";
 import { TRIED, asksPrompt, sheet } from "./sense.js";
+import * as Mate from "./mate.js";
+import * as Bring from "./bring.js";
 
 const MOVE_W = [["dance", /رقص|شطح/], ["clap", /صفق|تصفيق/], ["wave", /سلم|يوشر|باي/], ["gest", /يشرح/], ["near", /قرب|زوم/], ["far", /بعد الكاميرا|تبعد/], ["side", /جنب/], ["turn", /يدور|راسو/]];
 // words -> { say, do }. loose: nobody to ask, so any sign will do; else only short and plain orders
@@ -31,26 +33,40 @@ export function order(text, loose = false) {
 
 // app: what the page lends (app.js): state(), make(mode, opts) -> what is missing, need, go, open, cancel, retry, team, studio, server()
 export function start(app) {
-  const ag = popup({ title: "المساعد", hint: "قلّي شنوّة تحب", hello: "أهلا! قلّي شنوّة تحب، بالكتابة ولا بصوتك، ونعملها توّا.", onSay: ask,
-    chips: ["اعطيني برومت", "خلّي تصويرتي ترقص", "تصويرة تحكي بصوتي", "صفّيلي فيديو 2K", "اكتب الكلام على فيديو", "منتجلي آخر فيديو", ["المكتبة", () => act({ do: "library" })], ["وين وصلت الخدمة؟", () => ask("وين وصلت الخدمة؟")]], onOpen: () => { app.server().catch(() => {}); app.opened(true); }, onClose: () => app.opened(false) });
+  const CH = ["اعطيني برومت", "خلّي تصويرتي ترقص", "تصويرة تحكي بصوتي", "صفّيلي فيديو 2K", "اكتب الكلام على فيديو", "منتجلي آخر فيديو", "هبّطلي 4 تصاور متاع بحر", ["المكتبة", () => act({ do: "library" })], ["وين وصلت الخدمة؟", () => ask("وين وصلت الخدمة؟")]];
+  const ag = popup({ title: "المساعد", hint: "قلّي شنوّة تحب", hello: Mate.able() ? `${Mate.name() ? `أنا ${Mate.name()}، ` : ""}الوكيل متاعك. قلّي شنوّة تحب، ولو بكلمتين. نلوّجلك في الإنترنت بالمتصفّح متاعي ونخدملك التطبيق.` : "أهلا! قلّي شنوّة تحب، بالكتابة ولا بصوتك، ونعملها توّا.", onSay: ask,
+    chips: CH, onOpen: () => { app.opened(true); mine(); }, onClose: () => app.opened(false) });
+  // 6.9 the owner's own agent: its name on the window, what it can do on the buttons, and the first time it asks for a name
+  let met = false; const known = async S => { if (S.isOwner() && !Mate.able()) await S.check(15000).catch(() => {}); return S; }, dress = () => { ag.title(Mate.name() || "الوكيل متاعك", () => { if (!document.querySelector("#aiLog .nm")) Mate.baptise(ag, app.server, false); }); ag.chips([...Mate.CHIPS, ...CH]); };
+  function mine() { if (Mate.able()) dress(); app.server().then(known).then(async S => { if (!Mate.able() || met) return; met = true; dress(); await Mate.sync(S); ag.title(Mate.name() || "الوكيل متاعك"); if (!Mate.name() && !localStorage.getItem("mate_met")) Mate.baptise(ag, app.server, true); }).catch(() => {}); }
+  mine.title = () => Mate.able() && Mate.name() && ag.title(Mate.name());
   let busy = false, want = null, row = null;
   async function ask(text, voice) {
-    text = (text || "").trim(); if (busy || (!text && !voice)) return; ag.open(); const mine = ag.log("", text || "🎙️ ...", true); if (text.length > 170 || text.split("\n").filter(l => l.trim().length > 3).length > 3) { ag.log("", "هذا برومت كامل: نحلّو الاستوديو ونخدموه غادي."); return app.studio("none", text); }
-    { const q = text && Mem.about(text); if (q && q.what !== "done") { if (q.what === "card") return Mem.card(ag); if (q.what === "clear") return Mem.wipe(ag); const l = Mem.forget(q.of); return ag.log("", l.length ? `نسيت: ${l.map(f => `«${f.t}»`).join("، ")}.` : "هذي ما كنتش حافظها."); }
+    text = (text || "").trim(); if (busy || (!text && !voice)) return; ag.open(); const mine = ag.log("", text || "🎙️ ...", true); if (Mate.able() ? Mate.brief(text) && text.length > 170 : text.length > 170 || text.split("\n").filter(l => l.trim().length > 3).length > 3) { ag.log("", "هذا برومت كامل: نحلّو الاستوديو ونخدموه غادي."); return app.studio("none", text); }
+    { const q = text && Mem.about(text); if (q && q.what !== "done") { if (q.what === "card") return Mem.card(ag); if (q.what === "clear") return Mem.wipe(ag); const l = [...Mem.forget(q.of), ...(Mate.able() ? Mate.forget(q.of).map(t => ({ t })) : [])]; if (l.length || !Mate.able()) return ag.log("", l.length ? `نسيت: ${l.map(f => `«${f.t}»`).join("، ")}.` : "هذي ما كنتش حافظها."); }
       if (text && /قل[ّ]?د.{0,8}(?:ال)?(?:فيديو|فيدو|إشهار)|هندسة عكسية|أ?فلام جاهزة/.test(text) && !/حرك/.test(text)) { location.href = "studio.html#" + (/جاهزة/.test(text) ? "films" : "copy"); return; }
     const w = text && Mem.wish(text), f = w && Mem.add(w.fact); if (f) { ag.keep(text); Mem.saved(ag, f); ag.keep(`حفظتها: ${f.t}`, true); return; } }
+    { const n = text && Mate.able() && Mate.called(text); if (n) { try { await Mate.rename(ag, await app.server(), n); ag.log("", `باهي، من توّا اسمي ${Mate.name()}.`); } catch { ag.log("", "الاسم ما تسجّلش، السرفار ما جاوبش. عاود قولها."); } return; } }
+    { const m = text && Bring.more(text), w = m?.want && !m.put ? m.want : text && !m && Bring.wants(text); if (m?.put) { ag.keep(text); return Bring.send(m.list, m.want.then, m.want.over); } if (w && !(w.ai && Mate.able())) { ag.keep(text); return fetchAll(w); } }
     let r = text && order(text);
     if (!r) {
       busy = true; ag.wait(true);
-      try { const S = await app.server(); r = await S.agent("home", text, { ...await app.state(), v: 64, memory: Mem.told() }, ag.talk, voice); if (r.remember) { const f = Mem.add(r.remember); if (f) setTimeout(() => Mem.saved(ag, f), 50); } }
-      catch (e) { app.err(e); r = text && order(text, true); r = r ? { ...r } : { say: `${navigator.onLine ? e.message && !/fetch|abort|timed/i.test(e.message) ? e.message : "السرفار ما جاوبش توّا" : "ما ثماش كونكسيون"}. قلّي بكلام قصير، مثلاً: «خلّيها ترقص»، «صفّي 2K»، «منتجلي آخر فيديو».`, do: [] }; }
+      try { const S = await known(await app.server()); const st = { ...await app.state(), v: 64, memory: Mem.told() }; r = Mate.able() ? await Mate.run(ag, S, text, st, voice) : await S.agent("home", text, st, ag.talk, voice); if (r.remember) { const f = Mem.add(r.remember); if (f) setTimeout(() => Mem.saved(ag, f), 50); } }
+      catch (e) { app.err(e); r = text && order(text, true); r = r ? { ...r } : [409, 429, 503].includes(e.status) && Mate.able() ? { say: e.message + ".", do: [] } : { say: `${navigator.onLine ? e.message && !/fetch|abort|timed/i.test(e.message) ? e.message : "السرفار ما جاوبش توّا" : "ما ثماش كونكسيون"}. قلّي بكلام قصير، مثلاً: «خلّيها ترقص»، «صفّي 2K»، «منتجلي آخر فيديو».`, do: [] }; }
       busy = false; ag.wait(false); if (r.heard) mine.textContent = text = r.heard;
     }
     if (!r.prompt && asksPrompt(plain(text))) r = { say: "ما نجّمتش نكتب واحد جديد توّا. هاو واحد مجرّب، تنجّم تبدّل فيه.", prompt: TRIED };
-    ag.keep(text); if (r.say) { ag.log("", r.say); ag.keep(r.say, true); } if (r.prompt) sheet(ag, r.prompt, v => app.studio("none", v)); if (r.by && r.sec) ag.log("", `${r.by} · ${r.sec} ث`).className = "by";
-    for (const a of r.do || []) try { await act(a, text); } catch (e) { ag.log("", "ما نجّمتش: " + (e.message || e)); }
+    ag.keep(text); await tell(r, text);
   }
+  // the answer: its words, what comes under them, then what it does
+  async function tell(r, text) {
+    if (r.say) { ag.log("", r.say); ag.keep(r.say, true); } Mate.under(ag, r, ask); if (r.prompt) sheet(ag, r.prompt, v => app.studio("none", v)); if (r.by && r.sec) ag.log("", `${r.by} · ${r.sec} ث`).className = "by";
+    { const l = (r.do || []).filter(a => a.do === "skill"); if (l.length) await Bring.learned(ag, l, t => app.studio("last", t)); }
+    for (const a of (r.do || []).filter(a => a.do !== "skill")) try { await act(a, text); } catch (e) { ag.log("", "ما نجّمتش: " + (e.message || e)); }
+  }
+  async function fetchAll(w) { busy = true; try { await Bring.run(ag, w, { server: app.server, put: (l, w) => Bring.send(l, w.then, w.over) }); } finally { busy = false; } }
   async function act(a, said = "") {
+    if (a.do === "bring") return fetchAll({ items: a.items, put: a.put, over: a.over, then: a.then || "" });
     if (a.do === "make") { want = { mode: a.mode }; const miss = app.make(a.mode, a.opts || {}); return miss.length ? need(miss) : begin(); }
     if (a.do === "studio") return app.studio(a.use || "last", a.ask || said); if (a.do === "library") return app.studio("none", "", "sound");
     if (a.do === "open") return app.open(a.what); if (a.do === "team") { const ok = await app.team(a.text); return ag.buttons(ok ? [["شوف الفريق شنوّة يقول", () => app.open("team"), true]] : []); }
@@ -59,6 +75,8 @@ export function start(app) {
   function need(miss) { row?.remove(); row = ag.buttons(miss.flatMap(k => app.need(k))); }      // the buttons to give what is missing; it starts by itself right after
   function begin() { row?.remove(); row = null; const m = want?.mode; want = null; if (m === "lite") return ag.buttons([["ابدا على التلفون", (b, r) => { r.remove(); ag.close(); app.go(); }]]); app.go(); }
   let was = "";
-  return Object.assign(ag, { ask, files(mode, miss) { if (!want) return; if (mode !== want.mode) { want = null; row?.remove(); return; } const k = miss.join(); if (k === was && row) return; was = k; if (miss.length) need(miss); else { ag.log("", "كمّلو الملفات، نبداو توّا."); begin(); } },
+  // what was asked in the Telegram chat and is done here (the button under the bot's answer)
+  async function from(id) { ag.open(); busy = true; ag.wait(true); let r; try { r = await Mate.follow(ag, await app.server(), id); } catch { r = { say: "هذي قدمت وما عادش عندي. عاود قلّي شنوّة تحب.", do: [] }; } busy = false; ag.wait(false); await tell(r, r.heard || ""); }
+  return Object.assign(ag, { ask, from, named: mine.title, files(mode, miss) { if (!want) return; if (mode !== want.mode) { want = null; row?.remove(); return; } const k = miss.join(); if (k === was && row) return; was = k; if (miss.length) need(miss); else { ag.log("", "كمّلو الملفات، نبداو توّا."); begin(); } },
     done(name, see) { ag.log("", `كملت «${name}».`); ag.buttons([["شوفها", () => { ag.close(); see(); }]]); if (!ag.isOpen) ag.dot(true); } });
 }

@@ -30,12 +30,20 @@ async function openverse(q) {
   const d = await (await ask(OV + "?" + new URLSearchParams({ q, page_size: 12, license_type: "commercial,modification", mature: "false" }))).json();
   return (d.results || []).filter(x => /^[0-9a-f-]{36}$/.test(x.id)).map(x => ({ id: "ov:" + x.id, title: clean(x.title).slice(0, 60), by: clean(x.creator).slice(0, 60), license: `${x.license || ""} ${x.license_version || ""}`.trim().toUpperCase(), file: `${OV}${x.id}/thumb/?full_size=true&compressed=false` }));
 }
+const ways = (what, q) => what === "sound" ? [() => audio(q)] : what === "video" ? [() => commons(q, true)] : [() => commons(q, false), () => openverse(q)];
+async function get(what, x) { const b = await (await ask(x.file, 40000)).blob(); if (what === "sound" && b.size > 1000 && /audio|ogg/.test(b.type)) return { blob: b.type.startsWith("audio/") ? b : new Blob([b], { type: "audio/ogg" }), about: x }; return b.size > 2000 && b.type.startsWith(what === "video" ? "video/" : "image/") ? { blob: b, about: x } : null; }
 // { blob, about } or null when there is nothing free; throws when no library answered
 export async function look(what, q, skip = []) {
   let err = null, said = false;
-  for (const f of what === "sound" ? [() => audio(q)] : what === "video" ? [() => commons(q, true)] : [() => commons(q, false), () => openverse(q)]) {
+  for (const f of ways(what, q)) {
     let got; try { got = (await f()).filter(x => !skip.includes(x.id)); said = true; } catch (e) { err = e; continue; }
-    for (const x of got.slice(0, 3)) try { let b = await (await ask(x.file, 40000)).blob(); if (what === "sound" && b.size > 1000 && /audio|ogg/.test(b.type)) return { blob: b.type.startsWith("audio/") ? b : new Blob([b], { type: "audio/ogg" }), about: x }; if (b.size > 2000 && b.type.startsWith(what === "video" ? "video/" : "image/")) return { blob: b, about: x }; } catch (e) { err = e; }
+    for (const x of got.slice(0, 3)) try { const g = await get(what, x); if (g) return g; } catch (e) { err = e; }
   }
   if (err || !said) throw err || new Error("بلا جواب"); return null;
+}
+// 6.9 several at once: one search, then the files, each given to on() as soon as it is here. What the search gave is kept: «others» asks nobody again
+const left = new Map();
+export async function many(what, q, n, skip = [], on = () => {}, stop = () => false) {
+  const key = what + ":" + q; let err = null, had = 0, list = (left.get(key) || []).filter(x => !skip.includes(x.id)); if (list.length < n) for (const f of ways(what, q)) { try { const l = await f(); list.push(...l.filter(x => !skip.includes(x.id) && !list.some(y => y.id === x.id))); } catch (e) { err = e; } if (list.length > n) break; } left.set(key, list);
+  const next = async () => { while (had < n && list.length && !stop()) { const x = list.shift(); try { const g = await get(what, x); if (g && had < n && !stop()) { had++; on(g); } } catch (e) { err = e; } } }; await Promise.all([next(), next()]); if (!had && err) throw err; return had;
 }

@@ -3,7 +3,7 @@ import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 import { MOVES } from "./js/moves.js";
 
-const VERSION = "6.8";
+const VERSION = "6.9";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
@@ -1047,7 +1047,7 @@ async function agentUI() {
     team: async text => { const fd = new FormData(); fd.append("init_data", idData()); fd.append("text", text); const r = await fetch(botUrl() + "/team/chat", { method: "POST", body: fd }).catch(() => null); if (r?.ok) teamSent = Date.now(); else AG.log("", r?.status === 409 ? "الفريق يتناقش على حاجة أخرى توّا، عاود بعد دقيقة." : "ما وصلتش للفريق، عاود."); return !!r?.ok; },
     studio: async (use, ask, shelf) => { let b = use === "file" ? files.video || files.img : null; if (use === "last" || (use === "file" && !b)) b = (await db.all("results").catch(() => [])).find(r => r.blob && (r.kind === "video" || r.kind === "image"))?.blob; if (b) await (await caches.open("taswira-pass")).put("/in", new Response(b, { headers: { "content-type": b.type || "video/mp4" } })); sessionStorage.setItem("studio_in", JSON.stringify({ file: !!b, ask, shelf })); location.href = "studio.html"; },
   });
-  $("agFab").insertAdjacentHTML("beforeend", "<span>المساعد</span>"); view(); renderOutbox();
+  $("agFab").insertAdjacentHTML("beforeend", "<span>المساعد</span>"); AG.named(); { const q = new URLSearchParams(location.search), id = q.get("v") || ""; if (q.get("open") === "mate" && /^\w{8,40}$/.test(id)) { q.delete("open"); q.delete("v"); history.replaceState(history.state, "", location.pathname + (q.size ? "?" + q : "") + location.hash); AG.from(id); } } view(); renderOutbox();
 }
 function closeAll() {
   return new Promise(res => {

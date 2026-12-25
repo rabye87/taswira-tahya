@@ -58,7 +58,7 @@ function one(raw, k, st, foc, last) {
     const g = foc.filter(f => f.g === top.g); if (!top.add) return { runs: ["undo"], say: "" }; if (g.length < 2) return go("drop", top); const p = g.filter(f => f.add).slice(0, 4).map(f => [f.n, act("drop", f, st, o)]).filter(x => x[1]?.ops); return p.length < 2 ? go("drop", top) : { ask: "شنوّة ننحّي؟", picks: [...p, ["الكل", { ops: p.flatMap(x => x[1].ops), say: "نحّيتهم." }]] };
   }
   if (is(`(?:زيد |نحب |هات |جيب |اعمل )?(?:وحده|واحد|واحده|حاجه) (?:اخري|اخر|اخره)|غير(?:ها|و)|(?:بدل|غير)${OBJ}|(?:جيب|هات) غير(?:ها|و)`)) return top.what === "music" ? { say2: "بدل الموسيقى" } : { other: true, f: top };
-  if ((m = raw.match(/^(?:لا[،,]?\s*)?(?:بدّ?ل(?:ها|و|هم)|خلّ?يها|ردّ?ها|اكتب(?:ها)?)(?:\s+(?:فيها|بـ?|تقول|في بلاصتها))*\s*[«"“:](.+?)[»"”]?$/)) || (m = raw.match(/^(?:لا[،,]?\s*)?(?:اكتب فيها|اكتب في بلاصتها|خلّ?يها تقول|ردّ?ها تقول|بدّ?لها ب)\s+(.+)$/))) { const f = can(["text", "motion"]), x = f && got(st, f.ids[0]); return x ? { ops: [{ op: "set", id: x.id, text: m[1].trim(), why: "الكتابة" }], say: `ولّات «${m[1].trim()}».` } : null; }
+  if ((m = raw.match(/^(?:لا[،,]?\s*)?(?:بدّ?ل(?:ها|و|هم)|خلّ?يها|ردّ?ها|اكتب(?:ها)?)(?:\s+(?:فيها|بـ?|تقول|في بلاصتها))*\s*[«"“:](.+?)[»"”]?$/)) && !/[»"”]\s*\S/.test(m[1]) || (m = raw.match(/^(?:لا[،,]?\s*)?(?:اكتب فيها|اكتب في بلاصتها|خلّ?يها تقول|ردّ?ها تقول|بدّ?لها ب)\s+(.+)$/))) { const f = can(["text", "motion"]), x = f && got(st, f.ids[0]); return x ? { ops: [{ op: "set", id: x.id, text: m[1].trim(), why: "الكتابة" }], say: `ولّات «${m[1].trim()}».` } : null; }
   return null;
 }
 // several about the same thing: «كبّرها وحطها لفوق»

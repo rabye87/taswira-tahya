@@ -68,7 +68,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "6.5"                     # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "6.9"                     # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -148,12 +148,24 @@ def favicon():
 def health():
     """3.2: the public page says only what the app needs (which tools are on); the owner's numbers are in /me."""
     return {"edition": EDITION, "ok": bool(BOT_TOKEN), "engine": bool(BOT_TOKEN) and engine_ok(), "service": "taswira-tahya server",
-            "agent": bool(GEMINI_KEY), "lipsync": bool(BOT_TOKEN) and lipsync_ok(), "enhance": bool(BOT_TOKEN) and enhance_ok(),
+            "agent": bool(GEMINI_KEY), "mate": bool(GEMINI_KEY) and mate_on(), "lipsync": bool(BOT_TOKEN) and lipsync_ok(), "enhance": bool(BOT_TOKEN) and enhance_ok(),
             "captions": bool(BOT_TOKEN) and cap_ok(), "voice": bool(BOT_TOKEN) and voice_ok(), "team": TEAM, "chat": BOT_CHAT and bridge_ok(), "telegram": bridge_ok()}
 
 
+def mate_on() -> bool:
+    return os.environ.get("MATE", "on").strip().lower() != "off"
+
+
+def surf_state() -> dict:
+    try:
+        import surf
+        return surf.state()
+    except Exception as e:  # noqa: BLE001
+        return {"browser": "failed", "why": type(e).__name__}
+
+
 def owner_state() -> dict:
-    return {"db": db_state(), "watch": watch_state(), "vault": vault_state(), "note": bot_state["note"]}
+    return {"surf": surf_state(), "db": db_state(), "watch": watch_state(), "vault": vault_state(), "note": bot_state["note"]}
 
 
 def _guest_key() -> bytes:
@@ -1844,6 +1856,9 @@ def watch_idle() -> bool:
             return False
     except Exception:  # noqa: BLE001
         pass
+    m = sys.modules.get("mate")                          # 6.9 the owner's agent is looking something up: its browser gets the CPU
+    if m and m.busy():
+        return False
     return server_idle()
 
 
@@ -2984,6 +2999,100 @@ async def agent_lesson(request: Request, init_data: str = Form(...), said: str =
     return {"kept": await run_in_threadpool(helper.remember, said, did, meant)}
 
 
+# ------------------------------------------------------------------ 🧑‍🚀 6.9 the owner's own agent, with its browser (mate.py, surf.py)
+def _mate_run(uid: int, rid: str):
+    import mate
+    r = mate.runs.get(rid)
+    if not r or r.uid != uid:
+        raise HTTPException(404, "no such work")
+    return r
+
+
+@app.get("/mate")
+def mate_me(request: Request, x_init_data: str = Header("")):
+    owner_only(check_request(request, x_init_data))
+    import mate
+    d = mate.me()
+    return JSONResponse({"name": d["name"], "notes": [n["t"] for n in d["notes"]], "surf": surf_state()}, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/mate")
+async def mate_start(request: Request, init_data: str = Form(...), text: str = Form(""), state: str = Form("{}"), hist: str = Form("[]"), voice: Optional[UploadFile] = File(None)):
+    """One thing said to it, written or spoken -> the number of the work; the phone then asks how it goes."""
+    import mate
+    import studio
+    uid = owner_only(check_request(request, init_data))
+    if not GEMINI_KEY or not mate_on():
+        raise HTTPException(503, "the agent needs Gemini")
+    text = text.strip()[:2000]
+    try:
+        st, hs = json.loads(state) if len(state) <= 30_000 else {}, json.loads(hist) if len(hist) <= 12_000 else []
+        if not isinstance(st, dict):
+            raise ValueError
+    except Exception:  # noqa: BLE001
+        raise HTTPException(422, "bad state")
+    snd = await voice.read(1_200_001) if voice else b""
+    if len(snd) > 1_200_000 or (snd and snd[:4] != b"RIFF"):
+        raise HTTPException(413, "too big")
+    if not text and not snd:
+        raise HTTPException(422, "empty")
+    if not studio.allowed(("chat", uid), True, 500, 40):
+        raise HTTPException(429, "too many today")
+    try:
+        return {"id": mate.start(uid, text, st, hs if isinstance(hs, list) else [], snd).id}
+    except RuntimeError:
+        raise HTTPException(409, "it is still working on something")
+
+
+@app.post("/mate/set")
+def mate_set(request: Request, init_data: str = Form(...), what: str = Form(...), text: str = Form("")):
+    owner_only(check_request(request, init_data))
+    import mate
+    if what == "name":
+        return {"name": mate.rename(text)}
+    if what == "forget":
+        return {"ok": mate.forget(text)}
+    if what == "note":
+        return {"new": mate.note([text])[0]}
+    raise HTTPException(422, "what?")
+
+
+@app.get("/mate/{rid}")
+def mate_look(rid: str, request: Request, x_init_data: str = Header("")):
+    return JSONResponse(_mate_run(owner_only(check_request(request, x_init_data)), rid).view(), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/mate/{rid}/shot")
+def mate_shot(rid: str, request: Request, x_init_data: str = Header("")):
+    r = _mate_run(owner_only(check_request(request, x_init_data)), rid)
+    if not r.shot:
+        raise HTTPException(404, "no picture")
+    return Response(r.shot, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/mate/{rid}/stop")
+def mate_stop(rid: str, request: Request, init_data: str = Form(...)):
+    _mate_run(owner_only(check_request(request, init_data)), rid).halt = True
+    return {"ok": True}
+
+
+def mate_ready():
+    """The browser is brought once, in a quiet moment, so that the first question doesn't wait for it."""
+    time.sleep(100)
+    while not server_idle():
+        time.sleep(30)
+    try:
+        import surf
+        surf.get()
+        print("[mate] the browser is here", flush=True)
+    except Exception as e:  # noqa: BLE001
+        print("[mate] no browser yet:", str(e)[:120], flush=True)
+
+
+if GEMINI_KEY and OWNER_IDS and mate_on() and os.environ.get("SPACE_HOST"):
+    threading.Thread(target=mate_ready, daemon=True).start()
+
+
 # ------------------------------------------------------------------ 🏋️ 6.5 the training ground (gym.py)
 _gym = {"hand": None, "told": ""}
 
@@ -3084,6 +3193,30 @@ async def gym_do(request: Request, init_data: str = Form(...), act: str = Form(.
         _gym["hand"] = None
         threading.Thread(target=gym_hand, args=("draw" if act != "train" else None,), daemon=True).start()
     return r
+
+
+@app.post("/studio/take")
+def studio_take(request: Request, init_data: str = Form(...), url: str = Form(...)):
+    """🧺 6.9 the file that a link of the owner's gives, for the timeline (finder.take)."""
+    import finder
+    import studio
+    import surf
+    uid = owner_only(check_request(request, init_data))
+    if not studio.allowed(("find", uid), True, 150, 15):
+        raise HTTPException(429, "too many today")
+    try:
+        got = finder.take(url[:2000])
+    except PermissionError:
+        raise HTTPException(451, "this site doesn't let its files be taken")
+    except ValueError:
+        raise HTTPException(413, "too big")
+    except surf.No as e:
+        raise HTTPException(404, str(e)[:80])
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(404, "the site: " + type(e).__name__)
+    if not got:
+        raise HTTPException(415, "no picture, video or sound there")
+    return Response(got[0], media_type=got[1], headers={"X-Found": finder.header(got[2])})
 
 
 @app.post("/studio/find")
@@ -4056,6 +4189,17 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         kind = "video" if lipsync_ok() else "copyvid"
         wanted[(uid, kind)] = time.time()
         return {"file_id": vid["file_id"], "kind": kind, "uid": uid, "chat": cid}
+    if is_owner(uid) and text and not text.startswith("/") and GEMINI_KEY and mate_on():      # 6.9 anything else the owner writes is for their own agent
+        import mate
+        import studio
+        if not studio.allowed(("chat", uid), True, 500, 40):
+            say(acts, cid, "⏳ حكينا برشا اليوم. نكمّلو غدوة.")
+            return None
+        try:
+            acts.append({"mate": mate.start(uid, text[:2000], {"place": "Telegram chat", "owner": True}, chat=cid).id})
+        except RuntimeError:
+            say(acts, cid, "⏳ مازلت نخدم في الطلب اللي قبل. نبعثلك جوابو ومبعد عاود ابعثلي هذا.")
+        return None
     say(acts, cid, (TXT_HELP if is_owner(uid) else TXT_PUBLIC).format(sec=sec), app_button())
     return None
 
@@ -4231,6 +4375,11 @@ async def hook_update(request: Request, x_hook_key: str = Header("")):
             fetch = on_message(u["message"], acts)
         except Exception as e:  # noqa: BLE001
             bot_state["note"] = "message: " + type(e).__name__
+    for i, a in enumerate(acts):
+        if "mate" in a:
+            import mate
+            from starlette.concurrency import run_in_threadpool
+            acts[i] = await run_in_threadpool(mate.reply, mate.runs[a["mate"]])
     return {"actions": acts, "fetch": fetch}
 
 
