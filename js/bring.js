@@ -60,6 +60,27 @@ export function more(text) { const k = plain(text); if (!last?.list.length) retu
 export async function send(list, then = "", over = false) { const c = await caches.open("taswira-pass"); let i = 0; for (const x of list) await c.put("/in" + i++, new Response(x.blob, { headers: { "content-type": x.blob.type || "video/mp4", "x-about": encodeURIComponent(JSON.stringify({ about: x.about, k: x.k, said: x.said, q: x.q })) } })); sessionStorage.setItem("studio_in", JSON.stringify({ many: i, ask: then, over })); location.href = "studio.html"; }
 export async function receive(n) { const c = await caches.open("taswira-pass"), l = []; for (let i = 0; i < n; i++) { const r = await c.match("/in" + i); await c.delete("/in" + i); if (r) l.push({ blob: await r.blob(), ...JSON.parse(decodeURIComponent(r.headers.get("x-about") || "%7B%7D")) }); } return l; }
 
+// ------------------------------------------------------------------ skills that need no AI: made of orders the phone knows by itself (6.10)
+export const READY = [
+  ["حماسي وسريع", "قص السكوت، ألوان زاهية، زيد فلاش، زيد موسيقى حماسية", "للريلز اللي يتفرّجو فيهم الكل"],
+  ["مشهد فيلم", "لون سينما، زيد زوم، زيد شرارات، زيد موسيقى سينما", "يولّي كيف لقطة من فيلم"],
+  ["جوّ دافي", "ألوان دافية، زيد زوم، زيد نجوم، زيد موسيقى هادية", "للقهوة، الدار، الماكلة"],
+  ["غليتش قويّ", "زيد غليتش، زيد رعشة، زيد موسيقى حماسية", "تشويش ورعشة، ستيل الجيمينغ"],
+  ["حومة وفرح", "زيد دربوكة، ألوان زاهية، زيد كونفيتي", "للأعراس والحفلات"],
+  ["ثلج هادي", "ألوان باردة، زيد ثلج، زيد موسيقى هادية", "جوّ شتاء رايض"],
+  ["حبّ", "ألوان دافية، زيد قلوب، زيد موسيقى رومانسية", "للكوبل والهدايا"],
+  ["زمان", "زيد فيلم قديم، ألوان دافية، زيد موسيقى هادية", "كيف كاسيت قديمة"],
+  ["أسرع بالزوم", "رد الفيديو أسرع، زيد زوم، زيد موسيقى حماسية", "للرياضة والكراهب"],
+  ["بالبطيء", "رد الفيديو أبطأ، لون سينما، زيد موسيقى هادية", "لقطة تتعاش بالشويّة"],
+  ["نجوم الليل", "زيد نجوم، ألوان باردة، زيد موسيقى هادية", "للّيل والسما"],
+  ["ربح ونجاح", "زيد كونفيتي، زيد صوت تصفيق، زيد موسيقى فرحة", "للنجاح وأعياد الميلاد"],
+  ["تنقّل ناعم", "زيد انتقالات، زيد زوم، زيد موسيقى حماسية", "بين التصاور والمقاطع"],
+  ["مطر حزين", "ألوان باردة، زيد مطر، زيد موسيقى حزينة", "قصّة فيها إحساس"]];
+// «هبّطلي skills» when the free AI is busy or used up: some of these that the person doesn't have yet
+export async function ready(r) {
+  if (r?.do?.some(a => a.do === "skill") || r && !r.failed && r.do?.length) return r; const Lib = await import("./library.js"), has = new Set((await Lib.skills()).map(s => plain(s.n))), l = READY.filter(x => !has.has(plain(x[0]))).slice(0, 4);
+  return l.length ? { say: r && !r.failed && r.say && !/ما نجّمتش|زحمة/.test(r.say) ? r.say : `هاو ${l.length === 1 ? "وحدة" : l.length === 2 ? "زوز" : l.length} يخدمو في التلفون ديراكت، بلا ما نستنّاو Gemini.`, do: l.map(([name, ask, about]) => ({ do: "skill", name, ask, about })) } : r || { say: "Gemini عليه زحمة توّا، والـskills الجاهزين الكل عندك. عاود بعد دقيقة.", do: [] };
+}
 // ------------------------------------------------------------------ skills the agent wrote after looking around: kept in the library, each one can be tried
 export async function learned(ag, l, apply) {
   const Lib = await import("./library.js"), box = el("div", "", "brief sks"); let n = 0; for (const s of l) { if (!Lib.learn(s.name, s.ask)) continue; n++; const r = el("div"), t = el("div"), go = el("button", "طبّقها", "cta"), x = el("button", "", "rm"); t.append(el("b", s.name), el("small", s.about || s.ask)); go.type = x.type = "button"; go.onclick = () => apply(s.ask); x.innerHTML = X; x.setAttribute("aria-label", `انسى ${s.name}`); x.onclick = () => { const m = Lib.mine().find(q => plain(q.n) === plain(s.name)); if (m) Lib.forget(m.id); r.remove(); if (!box.querySelector("div")) box.remove(); }; r.append(t, go, x); box.append(r); }

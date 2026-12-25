@@ -695,7 +695,8 @@ function touched(was, ops, act) {               // what came in is what the next
 // 👂 6.6 the strict rules stand between two ears (js/hear.js): one for what they take the wrong way, one for the everyday sentences they don't know
 let lastAsk = "", lastOps = [];                  // the order before this one, and what it did: «زادة في اللخر», «ما عملت شي»
 function grasp(text) { if (P.clips.length) return grasp1(text); try { return grasp1(text); } catch { return { ops: [] }; } }      // nothing to work on yet: it is kept for when there is
-function grasp1(text) {
+function grasp1(text, left) { return Hear.several(text, grasp2(text), grasp2, left); }
+function grasp2(text) {
   const st = describe(), k = Lib.plain(text); if (lessons().some(l => l.k === k)) return understand(text, st, names()); const f = focus(), w = (t, s = st) => Hear.doubt(grasp0(t, s), t, s); let r = Hear.first(text, st, f, w) || w(text); if (r) return r;
   const c = Hear.clear(text); if (c !== text) r = Hear.first(c, st, f, w) || w(c); return r || Hear.later(c, st, f, w, { asked: lastAsk, ops: lastOps });
 }
@@ -725,7 +726,7 @@ async function fetchAll(w, text) { stop(); openAi(); row1?.remove(); row1 = null
 async function lookUp(text) {
   stop(); openAi(); row1?.remove(); row1 = null; log("", text, true); busy = asking = true; let r = null;
   try { if (!(await S.ensureId())) throw new Error("السرفار ما جاوبش"); const { say: _, ...v } = slim(describe()); r = await Mate.run(ag, S, text, { place: "the video editor, their video is open here. To change it: {\"do\":\"studio\",\"use\":\"last\",\"ask\":one short order in Tunisian, every text to write in «»}", owner: true, memory: Mem.told(), video: P.clips.length ? v : "empty" }, null); }
-  catch (e) { log("", (navigator.onLine ? e.message || "السرفار ما جاوبش توّا" : "ما ثماش كونكسيون") + "."); } finally { busy = asking = false; ag.wait(false); } ag.keep(text); if (!r) return;
+  catch (e) { if (!Bring.skills(text)) log("", (navigator.onLine ? e.message || "السرفار ما جاوبش توّا" : "ما ثماش كونكسيون") + "."); } finally { busy = asking = false; ag.wait(false); } ag.keep(text); if (Bring.skills(text)) r = await Bring.ready(r); if (!r) return;
   if (r.say) { log("", r.say); ag.keep(r.say, true); } Mate.under(ag, r, t => ask(t)); if (r.prompt) promptSheet(r.prompt); const sk = (r.do || []).filter(a => a.do === "skill"), br = (r.do || []).find(a => a.do === "bring"); if (sk.length) await Bring.learned(ag, sk, t => ask(t)); if (sk.length) known = await Lib.skills(); if (br) return fetchAll({ items: br.items, put: br.put, over: br.over, then: br.then || "" }); const a = (r.do || []).find(a => a.do === "studio" && a.ask && a.ask !== text); if (a) return a.ask.length > 170 ? promptSheet(a.ask) : ask(a.ask, null, true);
 }
 async function ask(text, voice, again = false, ans = null) {
@@ -756,7 +757,7 @@ async function ask(text, voice, again = false, ans = null) {
       ag.wait(true, off); let { sil, snd } = P.clips.length ? await Promise.race([hear(), wait(700).then(() => ({ sil: null }))]) : { sil: [] };
       try {
         if (!(await S.ensureId())) throw new Error("السرفار ما جاوبش"); if (unseen(P, media).length && !S.late("6.5")) { ag.step(P.clips.length > 1 ? "نتفرّج على اللي عندك مرّة وحدة، باش نفهمك" : "نتفرّج على الفيديو مرّة وحدة، باش نفهمك"); await Promise.race([watchAll(quit.signal), wait(12000)]); if (quit.signal.aborted) throw new Error("بطّلنا"); ag.step("نفهم اللي قلتو"); } const state = { ...slim(describe(sil)), learned: lessons().slice(0, 12).map(l => ({ said: l.said, wrong: l.did, meant: l.meant })) };
-        try { r = await S.agent("studio", text, state, ag.talk, voice, quit.signal); } catch (e) { if (e.status !== 404 || !text || !P.clips.length) throw e; r = { look: "whole", ops: [] }; }   // an older server has only the full look
+        try { r = await S.agent("studio", text, state, ag.talk, voice, quit.signal); } catch (e) { const q = text && P.clips.length && !quit.signal.aborted && e.status !== 404 ? grasp1(text, true) : null; if (q?.ops && !q.runs && !q.picks) r = q; else if (e.status !== 404 || !text || !P.clips.length) throw e; else r = { look: "whole", ops: [] }; }   // an older server has only the full look
         if (r.heard) { mine.textContent = text = r.heard; const w = Mem.wish(text), f = w && Mem.add(w.fact); if (f) { Mem.saved(ag, f); if (!r.ops?.length) r.say = ""; } const u = grasp(text); if (u?.ops && !u.picks) r = { ...u, by: r.by, sec: r.sec }; } ag.keep(text); if (r.remember) { const f = Mem.add(r.remember); if (f) Mem.saved(ag, f); } act = r.act || "";      // spoken but plain: done the sure way
         if (!r.prompt && wantsText) r = { say: "ما نجّمتش نكتب واحد جديد توّا. هاو واحد مجرّب، تنجّم تبدّل فيه.", prompt: TRIED };
         if (r.prompt) { ag.wait(false); const s = r.say || "هاو البرومت. بدّل فيه اللي تحب، ومبعد اضغط «اخدمو توّا»."; log("", s); ag.keep(`${s} [كتبتلو برومت: ${r.prompt.slice(0, 200)}]`, true); return promptSheet(r.prompt); }

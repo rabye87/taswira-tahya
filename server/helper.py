@@ -4,6 +4,7 @@ checked here and again on the phone, so nothing it says can run anything else.""
 import base64
 import json
 import re
+from pathlib import Path
 
 import studio
 
@@ -219,7 +220,7 @@ def same(a: dict, b: dict, state: dict) -> bool:
 def lessons() -> list:
     try:
         import lipsync_agent
-        return json.loads((lipsync_agent.memory().folder / "global" / "orders.json").read_text(encoding="utf-8"))[:200]
+        return json.loads((Path(lipsync_agent.memory().folder) / "global" / "orders.json").read_text(encoding="utf-8"))[:200]
     except Exception:  # noqa: BLE001
         return []
 
@@ -231,7 +232,7 @@ def remember(said: str, did: str, meant: str) -> int:
     if not l["said"] or not l["meant"]:
         return 0
     al = [l] + [x for x in lessons() if x.get("said") != l["said"]]
-    p = lipsync_agent.memory().folder / "global" / "orders.json"
+    p = Path(lipsync_agent.memory().folder) / "global" / "orders.json"
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(al[:200], ensure_ascii=False), encoding="utf-8")
     try:

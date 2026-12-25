@@ -8,17 +8,19 @@ export const able = () => !!js("me", {}).owner && localStorage.getItem("server_m
 export const open = url => { const t = window.Telegram?.WebApp; t?.openLink && t.initData ? t.openLink(url) : window.open(url, "_blank", "noopener"); };
 
 // what the server knows of itself: its name and what it remembers, kept here too so that they are seen at once
-export async function sync(S) { const d = await S.mateMe(); put("mate_name", d.name || ""); put("mate_notes", d.notes || []); put("mate_surf", d.surf?.browser || ""); return d; }
+export async function sync(S) { const d = await S.mateMe(), n = localStorage.getItem("mate_named"); if (n && n !== d.name) { d.name = n; tell(async () => S, n); } put("mate_name", d.name || name()); put("mate_notes", d.notes || []); put("mate_surf", d.surf?.browser || ""); return d; }
 export function drop(t) { put("mate_notes", notes().filter(x => x !== t)); import("./server.js").then(async S => { if (await S.ensureId()) await S.mateSet("forget", t); }).catch(() => {}); }
 export function forget(of) { const k = plain(of).split(" ").filter(x => x.length > 2), hit = notes().filter(n => { const t = plain(n); return k.length && k.every(x => t.includes(x.replace(/^ال/, "").slice(0, 4))); }); hit.forEach(drop); return hit; }
 
 // «نسمّيك زيزو», «اسمك زيزو», «بدّل اسمك زيزو»
 export function called(text) { const m = plain(text).match(/^(?:باش |نحب )?(?:(?:ن|ا)?سمي(?:تك|ك)|(?:بدل )?اسمك(?: (?:يولي|هو|توا|ولي))?|يولي اسمك) (\S+(?: \S+)?)$/); if (!m || /[؟?]/.test(text) || /^(شنو|شنيه|اش|علاش|كيفاش|موش|مش)/.test(m[1])) return ""; return text.trim().split(/\s+/).slice(-m[1].split(" ").length).join(" ").slice(0, 24); }
-export async function rename(ag, S, n) { const r = await S.mateSet("name", n); put("mate_name", r.name || n); ag.title(name()); return name(); }
+// the name is here at once; the server is told behind it, and again the next time when it doesn't answer («mate_named»: not told yet)
+const tell = (S, n) => S().then(s => s.mateSet("name", n)).then(() => { if (localStorage.getItem("mate_named") === n) localStorage.removeItem("mate_named"); }).catch(() => {});
+export function rename(ag, S, n) { n = n.replace(/[^\p{L}\p{N}_ '-]/gu, "").trim().slice(0, 24); if (!n) return name(); put("mate_name", n); put("mate_named", n); ag.title(n); tell(S, n); return n; }
 // asked once, when it is met for the first time; later by a tap on its name
 export function baptise(ag, S, first) {
   const f = el("form", "", "brief nm"), i = el("input"), b = el("button", "هاذا اسمك", "cta"); i.maxLength = 24; i.placeholder = "مثلاً: زيزو"; i.value = name(); i.setAttribute("aria-label", "اسم الوكيل"); f.append(el("b", first ? "شنوّة تحب تسمّيني؟" : "بدّل اسمي"), i, b); put("mate_met", "1");
-  f.onsubmit = async e => { e.preventDefault(); const n = i.value.trim(); if (!n) return i.focus(); b.disabled = true; try { await rename(ag, await S(), n); f.remove(); ag.log("", `باهي، من توّا اسمي ${name()}.`); } catch { b.disabled = false; ag.log("", "الاسم ما تسجّلش، السرفار ما جاوبش. عاود اضغط."); } }; ag.put(f); if (!first) i.focus(); return f;
+  f.onsubmit = e => { e.preventDefault(); if (!i.value.trim()) return i.focus(); rename(ag, S, i.value); f.remove(); ag.log("", `باهي، من توّا اسمي ${name()}.`); }; ag.put(f); if (!first) i.focus(); return f;
 }
 
 // the window of its browser in the talk: the address, the page as it sees it, and what it does now

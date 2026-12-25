@@ -129,7 +129,7 @@ def sure(parts, n=1800, wait=14, good=lambda d: True, same=lambda a, b: False, o
             if again:
                 pick, by = again, "Gemini+"
     if pick is None:
-        d, by, sec = ask(parts, n, wait, good) if not got else (None, "", 0)
+        d, by, sec = ask(parts, n, min(wait, 14), good) if not got else (None, "", 0)
         return d, by, round(time.time() - t0, 1), bool(d) and not odd(d)
     for w in by.split(" + "):
         S["stats"].setdefault(w, {"won": 0, "ok": 0, "asked": 0, "sec": None})["won"] += 1

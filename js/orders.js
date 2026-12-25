@@ -15,7 +15,7 @@ for (const l of `زيد=zid zidli zidlou zidna zidha ajoute ajouter mets add put
 const fam = s => new RegExp(`^(?:${s.replace(/ /g, "|")})(?:لي|لو|لنا|ها|هم|هالي|هولي|ه|و)?$`);
 const V = {
   add: fam("زيد حط ضيف اضف ركب دير اعمل عمل اعطي اعطيني هات جيب طبق"), del: fam("نحي فسخ امسح مسح احذف شيل امحي بلا"), cut: fam("قص اقطع قطع قصر قسم"), big: fam("كبر"), small: fam("صغر"), up: fam("علي طلع قوي ارفع رفع"), down: fam("نقص هبط وطي خفض اخفض نزل قلل خفف"),
-  mute: fam("طفي سكت اسكت كتم"), fast: fam("سرع اسرع عجل"), slow: fam("بطي ابطي ثقل"), change: fam("بدل غير"), set: fam("خلي رد رجع اعمل حط حول"), write: fam("اكتب كتب"), long: fam("طول مدد"), near: fam("قرب"), light: fam("ضوي نور"), dark: fam("ظلم غمق"),
+  mute: fam("طفي سكت اسكت كتم"), fast: fam("سرع اسرع عجل"), slow: fam("بطي ابطي ابطا ثقل"), change: fam("بدل غير"), set: fam("خلي رد رجع اعمل حط حول"), write: fam("اكتب كتب"), long: fam("طول مدد"), near: fam("قرب"), light: fam("ضوي نور"), dark: fam("ظلم غمق"),
 };
 const isVerb = w => Object.values(V).some(r => r.test(w));
 const POLITE = /^(بلاهي|بالله|بربي|يعيشك|عيشك|فضلك|سمحت|خويا|صاحبي|اوكي|ok|هيا|ايا|نحبك|نحب|نحبو|باش|تنجم|ممكن|عاد|svp|stp|please|طيب|الان|توا|تو|el|il|le|la|les|l|un|une|de|du|des|d|sur|the|a|of|to|my|moi)$/;
@@ -23,9 +23,9 @@ const SKIP = /^(في|من|علي|ل|ب|و|فيديو|متاع|متاعي|متا�
 const TX = "(?:كتابه|كتيبه|كتابات|كتايب|نص|كلمات|عنوان|سوتيتر)", MU = "(?:صوت )?(?:موسيقي|موسيقه|موزيك|مزيكه|مزيكا|غنايه|اغنيه)", SN = "(?:صوت|اصوات)", PI = "(?:تصويره|صوره|تصاور|صور)", ST = "(?:ملصق|ملصقات|ايموجي|ايموجيات|ستيكر|ستيكرات)", FW = "(?:موثر|موثرات|تاثير|تاثيرات)", TR = "(?:دخله|دخلات|انتقال|انتقالات|ترانزيسيون|ترانزيشن)";
 const LANG = / (?:بال|ب)?(فرنسي|فرنساوي|انقليزي|انجليزي|عربي|تونسي|طلياني|ايطالي|الماني|اسباني|تركي)(?:ه)? /, LG = { فرنسي: "fr", فرنساوي: "fr", انقليزي: "en", انجليزي: "en", عربي: "ar", تونسي: "tn", طلياني: "it", ايطالي: "it", الماني: "de", اسباني: "es", تركي: "tr" };
 const POS = { top: /^(لفوق|فوق|الفوق)$/, low: /^(لوطي|لوطا|لوطه|وطا|تحت|لتحت|لوتا)$/, mid: /^(وسط|نص)$/ };
-const LOOK = { bw: "ابيض واكحل|ابيض و اكحل|اكحل وابيض|ابيض واسود|اسود وابيض|noir et blanc|black and white", cinema: "سينما|سينمايي|سينمائي", warm: "دافي|دافيه|سخون", cool: "بارد|بارده", vivid: "حي|حيه|قويه|فاتحه" }, LOOKN = { bw: "أبيض وأكحل", cinema: "سينما", warm: "دافي", cool: "بارد", vivid: "حيّ", none: "بلا لون" };
+const LOOK = { bw: "ابيض واكحل|ابيض و اكحل|اكحل وابيض|ابيض واسود|اسود وابيض|noir et blanc|black and white", cinema: "سينما|سينمايي|سينمائي", warm: "دافي|دافيه|سخون", cool: "بارد|بارده", vivid: "حي|حيه|قويه|فاتحه|زاهي|زاهيه" }, LOOKN = { bw: "أبيض وأكحل", cinema: "سينما", warm: "دافي", cool: "بارد", vivid: "حيّ", none: "بلا لون" };
 const TRANS = { fade: ["أسود", "اسود|اكحل|fade"], white: ["ضوّ", "ضو|ابيض"], zoom: ["زوم", "زوم"], blur: ["ضباب", "ضباب|بلور|blur"], shake: ["رجّة", "رجه|اهتزاز|رعشه"] };
-const KIND = { calm: "هاديه|هادي|رايقه|كالم", hype: "حماسيه|حماسي|قويه|سريعه|فرحانه|طايره", trap: "راب|تراب|rap|trap", cinema: "سينما|سينماييه|افلام|ملحميه", darb: "دربوكه|تونسيه|شعبيه|شعبي|مزود|عربيه|عرس|فرح" }, MOOD = { "emotional piano": "حزينه|حزين|مؤثره|موثره|رومنسيه|رومانسيه|بيانو|عاطفيه" };
+const KIND = { calm: "هاديه|هادي|رايقه|كالم", hype: "حماسيه|حماسي|قويه|سريعه|فرحانه|فرحه|مفرحه|طايره", trap: "راب|تراب|rap|trap", cinema: "سينما|سينماييه|افلام|ملحميه", darb: "دربوكه|تونسيه|شعبيه|شعبي|مزود|عربيه|عرس|فرح" }, MOOD = { "emotional piano": "حزينه|حزين|مؤثره|موثره|رومنسيه|رومانسيه|بيانو|عاطفيه" };
 const STYLE = { gold: "ذهبي|ذهبيه|اصفر", neon: "نيون|يضوي", box: "خانه|مربع|صندوق|شريط", clean: "بسيط|بسيطه|نظيف|نظيفه", bold: "عريض|ابيض|عادي" }, STYLEN = { gold: "ذهبي", neon: "نيون", box: "خانة", clean: "بسيط", bold: "عريض" };
 const EMO = {}; for (const e of "قلب ❤️;قلوب ❤️;نار 🔥;ضحكه 😂;ضحك 😂;يضحك 😂;بكا 😭;يبكي 😭;تصفيق 👏;لايك 👍;باهي 👍;نجمه ⭐;نجوم 🌟;تاج 👑;ملك 👑;ورده 🌹;ورد 💐;كاس 🏆;فلوس 💰;سهم 👇;عين 👀;عينين 👀;صدمه 😱;مصدوم 😱;نظارات 😎;مريقل 😎;شمعه 🕯️;كعكه 🎂;قاطو 🎂;بالون 🎈;بالونات 🎈;هديه 🎁;شمس ☀️;قمر 🌙;قطوس 🐱;قطوسه 🐱;كلب 🐶;عصفور 🐦;عصافير 🐦;حصان 🐴;صيد 🦁;دجاجه 🐔;علوش 🐑;كرهبه 🚗;طياره ✈️;ترينو 🚆;موتور 🏍️;بحر 🌊;تلفون 📱;كاميرا 📷;كوره ⚽;ساعه ⏰;شبح 👻;روبو 🤖;وحش 👹;قهوه ☕;كفتاجي 🍳;بيتزا 🍕;تونس 🇹🇳;فلسطين 🇵🇸;الجزاير 🇩🇿;ليبيا 🇱🇾;المغرب 🇲🇦;مغرب 🇲🇦;جزاير 🇩🇿".split(";")) { const [k, v] = e.split(" "); EMO[k] = v; }
 const THING = new Set("قطوس قطوسه قطه كلب عصفور عصافير حصان صيد دجاجه علوش كرهبه سياره طياره ترينو تران موتور دراجه بحر واد نهر تلفون كاميرا ساعه شبح روبو وحش كوره باب وحوش حيوان مدينه مطبخ طفله طفل بيبي ناس".split(" "));   // things one can see or hear: asked which
@@ -108,7 +108,7 @@ function word(w, i) {                            // one written word -> the word
 
 // ------------------------------------------------------------------ what was learned from the person's corrections
 // «that was wrong» without saying what was meant only counts for this version of the app: a newer one may do it right
-export const EDITION = "6.9"; export const lessons = () => { try { return JSON.parse(localStorage.getItem("orders_learned") || "[]").filter(x => x.meant || x.v === EDITION); } catch { return []; } };
+export const EDITION = "6.10"; export const lessons = () => { try { return JSON.parse(localStorage.getItem("orders_learned") || "[]").filter(x => x.meant || x.v === EDITION); } catch { return []; } };
 export const teach = l => { const k = plain(l.said); if (k) try { localStorage.setItem("orders_learned", JSON.stringify([{ ...l, k, v: EDITION }, ...lessons().filter(x => x.k !== k)].slice(0, 60))); } catch {} };
 
 // ------------------------------------------------------------------ the order
@@ -282,7 +282,7 @@ function one(raw, st, more, loose) {
   if (is("add") && B(SN) && !theSnd && !timed) return { ask: "أنا صوت؟ قلّي كيما «زيد صوت مطر»، ولا اختار:", picks: [["حلّ المكتبة", { runs: ["library"] }], ["صوت من التلفون", { runs: ["pickSound"] }]] };
 
   // the speed
-  const quick = is("fast") && B("|سرعه") || (is("add") || is("up")) && B("سرعه") || is("set") && B("اسرع|سريع|سرع"), lazy = is("slow") && B("|سرعه") || is("down") && B("سرعه") || is("set") && B("ابطي|بطي|ثقيل") || B("سلوموشن|سلو موشن|سلومو") && (!verb || is("add") || is("set"));
+  const quick = is("fast") && B("|سرعه") || (is("add") || is("up")) && B("سرعه") || is("set") && B("اسرع|سريع|سرع"), lazy = is("slow") && B("|سرعه") || is("down") && B("سرعه") || is("set") && B("ابطي|ابطا|بطي|ثقيل|رزين") || B("سلوموشن|سلو موشن|سلومو") && (!verb || is("add") || is("set"));
   if ((quick || lazy || is("set") && B("سرعه (?:عاديه|عادي|نورمال|طبيعيه)|عادي") || is("del") && B("سرعه|سلوموشن")) && !edge && a == null && len == null && (!when || when === "all")) {
     const x = r => Math.min(2, Math.max(.5, times ? (quick ? times : 1 / times) : quick ? r * (much ? 2 : little ? 1.200 : 1.500) : lazy ? r * (much ? .5 : little ? .85 : .7) : 1)), ops = all.map(k => ({ op: "speed", clip: k.id, x: Math.round(x(k.speed || 1) * 100) / 100, why: "السرعة" }));
     if ((quick || lazy) && ops.every((o, i) => o.x === (all[i].speed || 1))) return { say: quick ? "راهو في أقصى سرعة (مرّتين)." : "راهو في أبطى سرعة (النص)." }; return { ops, say: quick || lazy ? `${quick ? "سرّعت" : "بطّيت"} ${c ? "المقطع" : "الفيديو"}، ولّى ${ops[0].x}x.` : "رجّعت السرعة عادية." };

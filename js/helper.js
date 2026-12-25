@@ -46,15 +46,16 @@ export function start(app) {
     { const q = text && Mem.about(text); if (q && q.what !== "done") { if (q.what === "card") return Mem.card(ag); if (q.what === "clear") return Mem.wipe(ag); const l = [...Mem.forget(q.of), ...(Mate.able() ? Mate.forget(q.of).map(t => ({ t })) : [])]; if (l.length || !Mate.able()) return ag.log("", l.length ? `نسيت: ${l.map(f => `«${f.t}»`).join("، ")}.` : "هذي ما كنتش حافظها."); }
       if (text && /قل[ّ]?د.{0,8}(?:ال)?(?:فيديو|فيدو|إشهار)|هندسة عكسية|أ?فلام جاهزة/.test(text) && !/حرك/.test(text)) { location.href = "studio.html#" + (/جاهزة/.test(text) ? "films" : "copy"); return; }
     const w = text && Mem.wish(text), f = w && Mem.add(w.fact); if (f) { ag.keep(text); Mem.saved(ag, f); ag.keep(`حفظتها: ${f.t}`, true); return; } }
-    { const n = text && Mate.able() && Mate.called(text); if (n) { try { await Mate.rename(ag, await app.server(), n); ag.log("", `باهي، من توّا اسمي ${Mate.name()}.`); } catch { ag.log("", "الاسم ما تسجّلش، السرفار ما جاوبش. عاود قولها."); } return; } }
+    { const n = text && Mate.able() && Mate.called(text); if (n) { Mate.rename(ag, app.server, n); return ag.log("", `باهي، من توّا اسمي ${Mate.name()}.`); } }
     { const m = text && Bring.more(text), w = m?.want && !m.put ? m.want : text && !m && Bring.wants(text); if (m?.put) { ag.keep(text); return Bring.send(m.list, m.want.then, m.want.over); } if (w && !(w.ai && Mate.able())) { ag.keep(text); return fetchAll(w); } }
     let r = text && order(text);
     if (!r) {
       busy = true; ag.wait(true);
       try { const S = await known(await app.server()); const st = { ...await app.state(), v: 64, memory: Mem.told() }; r = Mate.able() ? await Mate.run(ag, S, text, st, voice) : await S.agent("home", text, st, ag.talk, voice); if (r.remember) { const f = Mem.add(r.remember); if (f) setTimeout(() => Mem.saved(ag, f), 50); } }
-      catch (e) { app.err(e); r = text && order(text, true); r = r ? { ...r } : [409, 429, 503].includes(e.status) && Mate.able() ? { say: e.message + ".", do: [] } : { say: `${navigator.onLine ? e.message && !/fetch|abort|timed/i.test(e.message) ? e.message : "السرفار ما جاوبش توّا" : "ما ثماش كونكسيون"}. قلّي بكلام قصير، مثلاً: «خلّيها ترقص»، «صفّي 2K»، «منتجلي آخر فيديو».`, do: [] }; }
+      catch (e) { app.err(e); r = text && !Bring.skills(text) && order(text, true); r = r ? { ...r } : [409, 429, 503].includes(e.status) && Mate.able() ? { say: e.message + ".", do: [] } : { say: `${navigator.onLine ? e.message && !/fetch|abort|timed/i.test(e.message) ? e.message : "السرفار ما جاوبش توّا" : "ما ثماش كونكسيون"}. قلّي بكلام قصير، مثلاً: «خلّيها ترقص»، «صفّي 2K»، «منتجلي آخر فيديو».`, do: [] }; }
       busy = false; ag.wait(false); if (r.heard) mine.textContent = text = r.heard;
     }
+    if (Bring.skills(text)) r = await Bring.ready(r);
     if (!r.prompt && asksPrompt(plain(text))) r = { say: "ما نجّمتش نكتب واحد جديد توّا. هاو واحد مجرّب، تنجّم تبدّل فيه.", prompt: TRIED };
     ag.keep(text); await tell(r, text);
   }

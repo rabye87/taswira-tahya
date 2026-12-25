@@ -68,6 +68,16 @@ export const words = (st, foc) => { const l = st.texts.filter(x => !x.cap), f = 
 const setAll = (l, o, why) => l.map(x => ({ op: "set", id: x.id, ...(typeof o === "function" ? o(x) : o), why })), none = { say: "ما ثمّا حتى كتابة في الفيديو. قلّي «اكتب ...» ونكتبها." };
 
 // ---------------------------------------------------------------- what the strict rules take the wrong way
+// «زيد غليتش، زيد فلاش»: a rule that is happy with the first order must not swallow the others. r: what was understood of the whole, g: one order alone.
+// Every part known: all of them. One that is not: nobody pretends, the whole goes to the AI (null); left: what is known, for when no AI answers
+const START = /^(?:و\s?)?(?:زيد|حط|نحي|فسخ|قص|خلي|رد|بدل|غير|اكتب|لون|الوان|ركب|اعمل|كبر|صغر|علي|هبط|نقص|طول|قصر|سرع|بطي|دور|اقلب|صفي|نظف|ترجم|موسيقي|زوم)(?:لي)?(?: |$)/;
+export function several(text, r, g, left) {
+  if (/[«"“:؟?]/.test(text) || text.length > 400) return r; const l = text.split(/[،,;\n]+/).map(x => x.trim()).filter(Boolean); if (l.length < 2 || l.length > 8 || !l.every(x => START.test(plain(x))) || l.some(x => /^\S+(?:ها|هم)(?: |$)/.test(plain(x)))) return r;
+  const n = r ? new Set((r.ops || []).map(o => [o.op, o.kind, o.look, o.q, o.what, o.id && o.op !== "volume" ? o.id : ""].join())).size + (r.runs?.length || 0) + (r.picks || r.then ? 1 : 0) : 0; if (r && (n >= l.length || r.look)) return r;
+  const a = l.map(x => { try { return g(x); } catch { return null; } }), fine = q => q && !q.look && (q.ops?.length || q.runs?.length && q.runs.every(x => /^(quiet|split|tidy|fillmusic|fillscreen)$/.test(x))) && !q.picks && !q.then, know = a.filter(fine); if (!know.length) return r;
+  if (know.length < l.length && !left) return null; const ops = know.flatMap(q => q.ops || []), runs = know.flatMap(q => q.runs || []), no = l.filter((x, i) => !fine(a[i]));
+  return { ...(ops.length && { ops }), ...(runs.length && { runs }), say: [...know.map(q => q.say), no.length && `ما فهمتش: ${no.map(x => `«${x}»`).join("، ")}. عاود قولها بكلام آخر.`].filter(Boolean).join(" ") };
+}
 export function first(text, st, foc, u) {
   const { k, g } = row(text), t = text.trim(), quoted = /[«"“]/.test(t);
   if (!quoted && !/^(?:اكتب|كتب|حط كتابه|زيد كتابه)/.test(k)) { const r = moulds(plain(text)) || duo(plain(text), st, foc) || named(plain(text), st, foc, words) || piece(text, plain(text), st, u); if (r) return r; }

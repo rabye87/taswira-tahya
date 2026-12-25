@@ -11,7 +11,9 @@ import json
 import re
 import threading
 import time
+import traceback
 import uuid
+from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
 import httpx
@@ -65,7 +67,7 @@ FIRST = """, "remember": [what they told you now about themselves, their work, t
 # ------------------------------------------------------------------ what it remembers
 def _file():
     import lipsync_agent
-    return lipsync_agent.memory().folder / "global" / "mate.json"
+    return Path(lipsync_agent.memory().folder) / "global" / "mate.json"          # the folder is a plain text there
 
 
 def me() -> dict:
@@ -273,7 +275,7 @@ def _think(run, parts, first, words):
             starts = any(a["do"] in ("make", "studio") for a in actions(d.get("do")))
             return "it is a question, so it gets an answer and no work is started." if starts and helper.ASKS.search(t) and not helper.ADD.search(t) else ""
         key = lambda d: (str((d.get("tool") or {}).get("t")) if isinstance(d.get("tool"), dict) else "", json.dumps(actions(d.get("do")), ensure_ascii=False))  # noqa: E731
-        d, by, _, fits = crew.sure(parts, 3500, good=_good, same=lambda a, b: key(a) == key(b), odd=odd, soon=7.0)
+        d, by, _, fits = crew.sure(parts, 3500, wait=24, good=_good, same=lambda a, b: key(a) == key(b), odd=odd, soon=7.0)
         if d and not fits:
             d = {**d, "do": []}
         return d, by
@@ -359,6 +361,10 @@ def _browser(run):
         return surf.Plain()
 
 
+class Nobody(RuntimeError):
+    """None of the free brains answered in time."""
+
+
 def work(run: Run):
     """The whole of it: think, use, look, again."""
     try:
@@ -366,9 +372,14 @@ def work(run: Run):
         run.state = "stopped" if run.halt else "done"
     except gem.Out as e:
         run.out, run.state = {"say": "Gemini كمّل الحصّة المجانية متاعو" + (" توّا، عاود بعد دقيقة." if e.secs else f" اليوم، ترجع مع {gem.hour()}. الطلبات العادية متاع المونتاج مازالت تخدم في التلفون."), "do": []}, "failed"
-    except Exception as e:  # noqa: BLE001
-        print("[mate]", type(e).__name__, str(e)[:160], flush=True)
-        run.out, run.state = {"say": "ما نجّمتش نكمّلها توّا، الذكاء المجاني ما جاوبش. عاود بعد شويّة.", "do": []}, "failed"
+    except Nobody as e:
+        print("[mate]", str(e)[:160], flush=True)
+        run.out, run.state = {"say": "Gemini المجاني عليه زحمة توّا وما جاوبش. عاود بعد دقيقة.", "do": []}, "failed"
+    except Exception as e:  # noqa: BLE001  our own mistake is called that, with its name, so that it can be repaired
+        print("[mate]", traceback.format_exc()[-1500:], flush=True)
+        run.out, run.state = {"say": f"صارت غلطة عندي في السرفار، موش منّك ({type(e).__name__}). صوّرلي الشاشة باش تتصلّح.", "do": []}, "failed"
+    if run.state == "failed":
+        run.out["failed"] = True
     run.out["sec"] = round(time.time() - run.t0, 1)
     with _L:
         d = me()
@@ -457,13 +468,16 @@ def _work(run):
             o = gem.used_up()
             if o:
                 raise o
-            raise RuntimeError("nobody answered")
+            raise Nobody("nobody answered")
         run.by = by
         if i == 0:
             if run.voice:
                 run.heard = tidy(d.get("heard"), 400)
                 who = f"THEY SAY NOW: «{run.heard}»"
-            new, gone = note(d.get("remember"), d.get("forget") if isinstance(d.get("forget"), list) else ())
+            try:
+                new, gone = note(d.get("remember"), d.get("forget") if isinstance(d.get("forget"), list) else ())
+            except Exception as e:  # noqa: BLE001  what it can't write down never stops the work
+                print("[mate] not written down:", type(e).__name__, str(e)[:120], flush=True)
         if page is not None and tidy(d.get("keep")):
             facts.append(f"- {tidy(d['keep'], 700)} [{urlsplit(page.get('url') or '').hostname or 'search'}]")
         act = act or (actions(d.get("do"), run.heard or run.text) if i == 0 else [])
