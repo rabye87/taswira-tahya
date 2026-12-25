@@ -21,7 +21,7 @@
   function wait(r) { look().then(function (ok) { var s = Date.now() - t0; if (ok) return go(true); if (s > 30000 || s > 5000 && !r.installing && !r.waiting) return go(false); if (s > 9000) say("الكونكسيون ثقيلة شويّة، مازلنا نهبّطو في النسخة الجديدة..."); setTimeout(wait, 350, r); }).catch(function () { go(false); }); }
   setTimeout(function () { if (!over && !p.textContent) say("نحدّثو التطبيق، ثواني برك..."); }, 300);
   look().then(function (ok) { return ok ? go(true) : W.getRegistration().then(function (r) { return r.update().then(function () { wait(r); }); }); }).catch(function () { go(false); });
-})("6.10");
+})("6.11");
 </script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>المونتاج · تصويرة تحيا</title>
@@ -46,7 +46,7 @@
 <main>
   <section id="stage">
     <canvas id="cv" width="540" height="960"></canvas>
-    <div id="empty"><b>المونتاج متاعك يبدا هوني</b><p>حطّ فيديو ولا تصاور، ومبعد زيد الصوت والكتابة.</p><button class="cta" id="first">اختار فيديو ولا تصاور</button><button class="cta alt" id="eMould">قوالب: حطّ تصاورك وتخرج حاضرة</button><div class="two"><button id="eCopy">قلّد فيديو</button><button id="eFilms">أفلام جاهزة</button></div><button class="lnk" id="fromApp">من خدماتي في التطبيق</button><small id="ver"></small></div>
+    <div id="empty"><b>المونتاج متاعك يبدا هوني</b><p>اكتب فكرة ونعملك فيديو كامل، ولا حطّ الفيديو والتصاور متاعك.</p><button class="cta" id="eMake">اكتب فكرة، يخرج فيديو</button><button class="cta alt" id="first">اختار فيديو ولا تصاور</button><button class="cta alt" id="eMould">قوالب: حطّ تصاورك وتخرج حاضرة</button><div class="two"><button id="eCopy">قلّد فيديو</button><button id="eFilms">أفلام جاهزة</button></div><button class="lnk" id="fromApp">من خدماتي في التطبيق</button><small id="ver"></small></div>
     <div id="live" class="hide"><img alt=""><div><span id="liveT"></span><i><b id="liveB"></b></i><small id="liveS"></small></div><button id="liveX">بطّل</button></div>
   </section>
   <section id="side">

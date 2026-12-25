@@ -107,7 +107,7 @@ short side,"c":"#rrggbb","c2":second colour of a gradient,"r":0-1 roundness,"a":
 covered, empty space around; build objects from shapes. «taste» in the project = a design this person kept.
 | {"op":"scene","kind":"night|sun|sea|rose|paper|leaf","d":s,"to":index} a full page with a moving background (for a video made only of animation, or a card between clips; motion goes over it; its time must be known: it is added at «to», else at the end) | remove may have "what":"motion";
 set works on motions too (id, t, d, text, x, y, color, size)"""
-MOTION = ("title", "lower", "list", "count", "ring", "chart", "arrow", "circle", "follow", "progress", "wipe", "intro", "outro", "quote", "free")
+MOTION = ("title", "lower", "list", "count", "ring", "chart", "arrow", "circle", "follow", "progress", "wipe", "intro", "outro", "quote", "slate", "free")
 WALLS = ("night", "sun", "sea", "rose", "paper", "leaf")
 
 
@@ -516,6 +516,51 @@ Go through the checklist one by one, honestly, by what is really in the pictures
 an empty or black picture, music over the voice, two things at once, a cut in the middle of a word. Tell each of them in "found", with its time.
 Then give the edits that repair what isn't right, and only those (never do again what is already there; to change a thing use set or drop with its id). Times are those of the timeline as it is now.
 Answer JSON: {{"items": [{{"n": number of the item, "ok": true or false, "why": "at most 10 words, Tunisian Arabic, only when not ok"}}], "found": [at most 6 real mistakes nobody asked about, seen or heard by you: {{"t": s, "what": "at most 12 words, Tunisian Arabic"}}], "say": "one or two short sentences in Tunisian Arabic: an honest verdict", "ops": [at most 25 of: {ops}, each with "why": 3 to 8 words in Tunisian Arabic]}}"""
+
+
+# 🎬 6.11 one sentence -> the script of a whole short video. The phone (js/maker.js) finds the pictures, draws the texts, puts the music and looks at the result
+FILM = """You are the best scriptwriter of short vertical videos in Tunisia (TikTok, Reels, Stories). The person asked in one sentence for a whole video:
+<<<{ask}>>>
+{about}Write its script. The app does the rest: one picture for each scene, big animated text, music on the beat.
+Rules:
+- {n} scenes after the title. One idea in each scene, 2 to 7 words, said the way people really speak in Tunis (Tunisian Arabic in Arabic letters, never Egyptian, Syrian or stiff written Arabic). Another language only if they asked for it.
+- It is one story: the first line makes you stay, each line leads to the next, the last one lands. Never lists of empty slogans, never the same idea twice, no emoji in the text.
+- Put *stars* around the one or two words that matter in each line.
+- Facts must be true and well known. Never invent a price, an address, a phone number, a name, a figure or a promise about somebody's business: write what is true of any good one, and use what the person gave, word for word.
+- "see": what the picture shows, 1 to 3 English words, something concrete that can be photographed. Choose from the PICTURES list whenever one fits, and change it from scene to scene.
+- "kind": "text", or "stat" with "to" and "unit" for one real number (at most one scene), or "quote" for a saying.
+- "numbers": true when the scenes are a list to remember (tips, steps, benefits).
+- For a story: characters and what happens to them, scene by scene, with an ending. Put in "emoji" the one emoji that draws the scene.
+Answer JSON: {{"title": "1 to 4 words, the subject", "kick": "2 to 5 words over the title, or empty", "sub": "short second line of the title, or empty", "see": "picture of the title", "tone": "calm|warm|hype|cute", "page": "night|sun|sea|rose|paper|leaf", "color": "#rrggbb, one bright colour that fits the subject", "music": "calm|hype|trap|cinema|darb", "numbers": false, "scenes": [{{"text": "...", "sub": "", "see": "...", "kind": "text", "to": null, "unit": "", "emoji": ""}}], "end": {{"text": "the last card, 2 to 5 words", "button": "1 or 2 words"}}}}"""
+
+
+def film(gem, project: dict, ask: str) -> dict:
+    """gem(parts, n) -> dict. Only what the phone can use comes back."""
+    b = project.get("brief") if isinstance(project.get("brief"), dict) else {}
+    f = b.get("film") if isinstance(b.get("film"), dict) else {}
+    secs = _n(f["secs"], 6, 90) if _has(f.get("secs")) and f["secs"] else 0
+    lines = [re.sub(r"\s+", " ", str(x))[:160] for x in f.get("lines") or []][:14] if isinstance(f.get("lines"), list) else []
+    taste = [re.sub(r"\s+", " ", str(x))[:120] for x in f.get("taste") or []][:8] if isinstance(f.get("taste"), list) else []
+    had = [re.sub(r"[\s|]+", " ", str(x))[:90] for x in f.get("had") or []][:14] if isinstance(f.get("had"), list) else []
+    n = 0 if not secs else max(2, min(5, round((secs - 4) / 2))) if secs <= 14 else max(3, min(12, round((secs - 5.6) / 2.9)))
+    n = n or "5 to 7"
+    about = (f"It lasts about {secs:.0f} seconds.\n" if secs else "") + ({"ad": "It is an advert.\n", "facts": "They want useful, true facts.\n", "how": "They want simple steps.\n", "story": "They want a small story.\n", "bday": "It is a birthday wish.\n"}.get(f.get("kind"), "")) \
+        + ("These lines are theirs, keep them word for word, in this order: " + " | ".join(lines) + "\n" if lines else "") + ("What this person likes: " + " | ".join(taste) + "\n" if taste else "") + ("They did not like the version before. Another angle, other words than: " + " | ".join(had) + "\n" if had and not lines else "")
+    d = gem([{"text": FILM.format(ask=ask.replace("<<<", "").replace(">>>", ""), about=about, n=n)}], 2400)
+    d = d if isinstance(d, dict) else {}
+    say = lambda v, m: re.sub(r"\s+", " ", str(v or "")).strip()[:m]  # noqa: E731
+    out = []
+    for x in d.get("scenes") if isinstance(d.get("scenes"), list) else []:
+        if isinstance(x, dict) and say(x.get("text"), 90) and len(out) < 14:
+            s = {"text": say(x["text"], 90), "sub": say(x.get("sub"), 70), "see": say(x.get("see"), 40), "kind": x.get("kind") if x.get("kind") in ("text", "stat", "quote") else "text", "emoji": say(x.get("emoji"), 8)}
+            if s["kind"] == "stat" and _has(x.get("to")):
+                s |= {"to": x["to"], "unit": say(x.get("unit"), 6)}
+            out.append(s)
+    if len(out) < 2 or not say(d.get("title"), 50):
+        raise RuntimeError("no script")
+    e = d.get("end") if isinstance(d.get("end"), dict) else {}
+    return {"title": say(d["title"], 50), "kick": say(d.get("kick"), 40), "sub": say(d.get("sub"), 60), "see": say(d.get("see"), 40), "tone": say(d.get("tone"), 8), "page": say(d.get("page"), 8), "color": say(d.get("color"), 7), "music": say(d.get("music"), 8), "numbers": d.get("numbers") is True,
+            "scenes": out, "end": {"text": say(e.get("text"), 60), "button": say(e.get("button"), 24)}}
 
 
 def _listed(b) -> list:

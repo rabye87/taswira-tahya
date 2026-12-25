@@ -68,7 +68,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "6.10"                    # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "6.11"                    # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -2792,7 +2792,7 @@ async def studio_plan(request: Request, init_data: str = Form(...), ask: str = F
     if not GEMINI_KEY:
         raise HTTPException(503, "the agents need Gemini")
     try:
-        p = studio.read_project(project)
+        p = studio.read_project(project, empty=who == "film")
         ts = [studio._n(t, 0, 3600) for t in json.loads(times)][:studio.MAX_PICS]
     except Exception:  # noqa: BLE001
         raise HTTPException(422, "bad project")
@@ -2803,6 +2803,9 @@ async def studio_plan(request: Request, init_data: str = Form(...), ask: str = F
     if not studio.allowed(uid, is_owner(uid), 300, 16 if who else 8):
         raise HTTPException(429, "too many today")
     try:
+        if who == "film":                                               # 🎬 6.11 one sentence: the script of a whole video
+            import agents_team
+            return await run_in_threadpool(studio.film, lambda parts, n: agents_team._gemini(parts, n, fast=True, wait=22), p, ask[:6000])
         if who in ("brief", "step", "review"):                          # 5.2 a long brief: understood, done in steps, checked
             return await run_in_threadpool(studio.big, GEMINI_KEY, who, p, ask[:6000], shots, ts, snd)
         if (who == "ears" and snd) or (who == "eyes" and shots):          # 4.3 half the work each, at the same time

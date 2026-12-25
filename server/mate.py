@@ -41,7 +41,7 @@ THE TALK SO FAR: {hist}
 {who}{learned}
 {done}{page}
 ANSWER WITH ONE JSON: {{{heard}"plan": "3 to 9 words in Tunisian: what you do right now", "tool": one tool or null, "keep": "facts from the page above that the answer needs (names, numbers, dates, prices, which site); empty when there is none",
-"say": "the answer, only when tool is null", "links": [numbers of the sources below that the answer really comes from], "choices": [2 or 3 short answers, only with a question], "do": [0 to 5 actions of the app]{first}, "prompt": ""}}
+"say": "the answer, only when tool is null", "links": [numbers of the sources below that the answer really comes from], "choices": [2 or 3 short answers, only with a question], "ideas": [only when they want ideas], "do": [0 to 5 actions of the app]{first}, "prompt": ""}}
 
 TOOLS, one at a time ({left} left):
 {{"t":"search","q":"..."}} searches the web; few words, in the language where the answer is most likely written (French or Arabic for Tunisia, English for the world) | {{"t":"open","u":"address"}} | {{"t":"click","n":number}} a thing of the page
@@ -59,6 +59,10 @@ ACTIONS OF THE APP ("do"): {{"do":"make","mode":one of the services,"opts":{{...
 "prompt": only when they want a script, an idea to film, a prompt, or a video made about what you found: the whole text for the app's video editor: Tunisian Arabic, several lines, length, format, style, colours, music, then scene after scene with its seconds and every
 text to write in «», 600 to 2200 characters, only true facts. When the video must be made now, add {{"do":"studio","use":"none","ask":"PROMPT"}}.
 
+"ideas": when they ask for ideas, suggestions, or what to make («أفكار», «شنوّة نعمل», «اقترحلي»): 3 to 6 (or the number they said), each {{"t":"its name, 2 to 6 words","d":"one short line: what makes people stop and watch","ask":"the order that makes it, complete: for a new video «اعمللي فيديو على ...» with the subject said clearly and what is special in it (their own words, facts that you found, at most 40 words), for the video that is open one plain order of the editor («زيد موسيقى حماسية»)"}}. Fitted to this person: their work, their taste, the date, what you found on the web. Different from each other and from «had». The app shows each one with its button and keeps them: when they say «طبّقهم» or «الثانية» the app does it itself. Then "say" is one short line without the list, "do" is empty.
+
+A VIDEO FROM NOTHING. The app itself makes a whole finished video from one sentence, on any subject (words, pictures, music): {{"do":"studio","use":"none","ask":"اعمللي فيديو على ..."}}. Never answer that they must bring a video first. Several videos asked for at once: one "do" for the first, the others as "ideas".
+
 "say": Tunisian Arabic the way people talk in Tunis, Arabic letters, warm and plain. The answer itself first. 1 to 3 short sentences; when they asked for several things or a list, one per line starting with «• », at most 8 lines. Prices with their currency, news with
 their date. Never say something is done or found when it isn't. No web address inside "say"."""
 FIRST = """, "remember": [what they told you now about themselves, their work, their taste or how you should be, that will still be true next month: short, in their words; empty for everything else], "forget": [numbers of the remembered things that they take back or that are no longer true]"""
@@ -73,9 +77,9 @@ def _file():
 def me() -> dict:
     try:
         d = json.loads(_file().read_text(encoding="utf-8"))
-        return {"name": str(d.get("name") or ""), "notes": [n for n in d.get("notes") or [] if isinstance(n, dict) and n.get("t")], "talk": d.get("talk") or []}
+        return {"name": str(d.get("name") or ""), "notes": [n for n in d.get("notes") or [] if isinstance(n, dict) and n.get("t")], "talk": d.get("talk") or [], "ideas": d["ideas"] if isinstance(d.get("ideas"), dict) and isinstance(d["ideas"].get("l"), list) else {}}
     except Exception:  # noqa: BLE001
-        return {"name": "", "notes": [], "talk": []}
+        return {"name": "", "notes": [], "talk": [], "ideas": {}}
 
 
 def _save(d, push=""):
@@ -264,7 +268,7 @@ def _near(text, q) -> str:
 
 def _good(d):
     t = d.get("tool")
-    return bool((isinstance(t, dict) and t.get("t") in TOOLS) or str(d.get("say") or "").strip() or d.get("do") or d.get("prompt"))
+    return bool((isinstance(t, dict) and t.get("t") in TOOLS) or str(d.get("say") or "").strip() or d.get("ideas") or d.get("do") or d.get("prompt"))
 
 
 def _think(run, parts, first, words):
@@ -383,7 +387,10 @@ def work(run: Run):
     run.out["sec"] = round(time.time() - run.t0, 1)
     with _L:
         d = me()
-        for a, t in ((0, run.heard or run.text), (1, run.out["say"])):
+        got = run.out.get("ideas")
+        if got and not run.out.get("again"):
+            d["ideas"] = {"at": int(time.time()), "l": got}
+        for a, t in ((0, run.heard or run.text), (1, run.out["say"] + (" أفكار: " + " ".join(f"{i + 1}. {x['t']}" for i, x in enumerate(got)) if got else ""))):
             if t:
                 d["talk"].append({"a": a, "t": t[:400], "at": int(time.time())})
         try:
@@ -440,8 +447,29 @@ def _talk(run, kept) -> list:
     return [h for h in kept[-14:] if time.time() - h.get("at", 0) < 86400 and plain(h["t"]) not in here][-8 if run.hist else -14:] + run.hist[-12:]
 
 
+WHICH = [("اولي", "اولى", "اول", "لولي", "لولى", "لولا", "1"), ("ثانيه", "ثاني", "تانيه", "2"), ("ثالثه", "ثالث", "تالته", "3"), ("رابعه", "رابع", "4"), ("خامسه", "خامس", "5"), ("سادسه", "سادس", "6"), ("سابعه", "7"), ("ثامنه", "8")]
+
+
+def chosen(text, n) -> list:
+    """💡 6.11 «طبّقهم», «اعمل الثانية», «الفكرة 3» in the Telegram chat: which of the last ideas. The phone knows more ways to say it (js/ideas.js)."""
+    w = re.sub(r"[.!،,:؛«»\"]+", " ", plain(text)).split()
+    if not w or len(w) > 7 or not n:
+        return []
+    verb = [x for x in w if re.fullmatch(r"(?:و|ف)?(?:ن|ا)?(?:طبق|عمل|خدم|نفذ|خرج|دير|نتج)(?:لي)?(?:و|ها|هم|وهم|وها|هملي)?", x)]
+    idea = any(re.fullmatch(r"(?:ال|ل|هال)?(?:فكره|افكار|لوله)", x) for x in w)
+    known = [i for x in w for i, o in enumerate(WHICH) if re.sub(r"^و?(?:ال)?", "", x) in o and i < n]
+    rest = [x for x in w if x not in verb and not re.fullmatch(r"(?:ال|ل|هال)?(?:فكره|افكار|لوله)|و|باهي|هيا|اي|الكل|كلهم|توا|بربي|نحب|يعيشك|عيشك|في|التطبيق", x) and re.sub(r"^و?(?:ال)?", "", x) not in {q for o in WHICH for q in o}]
+    if rest or not (verb or idea):
+        return []
+    return sorted(set(known)) or (list(range(n)) if any("هم" in x for x in verb) or "الكل" in w or "الافكار" in w else [])
+
+
 def _work(run):
     d0 = me()
+    kept = d0["ideas"].get("l") or [] if time.time() - (d0["ideas"].get("at") or 0) < 6 * 86400 else []
+    ix = chosen(run.text, len(kept)) if run.chat else []
+    if ix:
+        return {"say": ("هاي «" + kept[ix[0]]["t"] + "»" if len(ix) == 1 else f"هاو الـ{len(ix)}") + ". اضغط على الزر، والتطبيق يخدم" + ("ها" if len(ix) == 1 else "هم وحدة وحدة") + " قدّامك.", "do": [{"do": "studio", "use": "none", "ask": "طبّق الأفكار " + " و ".join(str(i + 1) for i in ix)}], "by": "", "heard": "", "ideas": kept, "again": True}
     notes = [n["t"] for n in d0["notes"]]
     extra = [tidy(x) for x in run.app.pop("memory", None) or [] if isinstance(x, str)] if isinstance(run.app.get("memory"), list) else []
     extra = [x for x in extra if plain(x) not in {plain(n) for n in notes}][:24]
@@ -522,8 +550,9 @@ def _answer(run, d, by, new, gone, act):
     say = re.sub(r"[ \t]+", " ", re.sub(r"\n{2,}", "\n", re.sub(r"https?://\S+", "", str(d.get("say") or "").replace("\\n", "\n")))).strip()[:1500]
     links = [run.src[n - 1] for n in d.get("links") or [] if isinstance(n, int) and 0 < n <= len(run.src)] if isinstance(d.get("links"), list) else []
     links = [x for j, x in enumerate(links) if x not in links[:j]][:4] or run.src[-1:] * bool(run.read and say)
+    ideas = [{"t": tidy(x.get("t"), 60), "d": tidy(x.get("d"), 110), "ask": re.sub(r"https?:\S+", "", tidy(x.get("ask"), 420))} for x in d.get("ideas") or [] if isinstance(x, dict) and tidy(x.get("t"), 60)][:8] if isinstance(d.get("ideas"), list) else []
     ch = [tidy(c, 40) for c in d.get("choices") or [] if tidy(c, 40)][:3] if isinstance(d.get("choices"), list) else []
-    return {"say": say or ("هاو." if do or prompt else "لوّجت وما لقيتش جواب واضح. قلّهالي بكلام آخر ولا سمّيلي موقع." if run.steps else "ما فهمتكش مليح. قلّها بكلمة أخرى."), "do": do, "by": by, "heard": run.heard, **({"prompt": prompt} if prompt else {}), **({"links": links} if links else {}), **({"choices": ch} if len(ch) > 1 else {}), **({"remembered": new} if new else {}), **({"forgot": gone} if gone else {})}
+    return {"say": say or ("هاو." if do or prompt or ideas else "لوّجت وما لقيتش جواب واضح. قلّهالي بكلام آخر ولا سمّيلي موقع." if run.steps else "ما فهمتكش مليح. قلّها بكلمة أخرى."), "do": do, "by": by, "heard": run.heard, **({"prompt": prompt} if prompt else {}), **({"links": links} if links else {}), **({"choices": ch} if len(ch) > 1 else {}), **({"ideas": ideas} if ideas else {}), **({"remembered": new} if new else {}), **({"forgot": gone} if gone else {})}
 
 
 def busy() -> bool:
@@ -546,9 +575,14 @@ def start(uid, text, state=None, hist=None, voice=b"", chat=None) -> Run:
 def message(run) -> dict:
     """What the bot sends when it is done."""
     o = run.out
-    t = o["say"] + ("\n\n" + o["prompt"] if o.get("prompt") else "") + (f"\n\n🧠 حفظت: {'، '.join(o['remembered'])}" if o.get("remembered") else "") + (f"\n\n🧠 نسيت: {'، '.join(o['forgot'])}" if o.get("forgot") else "")
+    ideas = o.get("ideas") if o.get("ideas") and not o.get("again") else []
+    t = o["say"] + "".join(f"\n\n{i + 1}. {x['t']}" + (f"\n{x['d']}" if x.get("d") else "") for i, x in enumerate(ideas)) + ("\n\n" + o["prompt"] if o.get("prompt") else "") + (f"\n\n🧠 حفظت: {'، '.join(o['remembered'])}" if o.get("remembered") else "") + (f"\n\n🧠 نسيت: {'، '.join(o['forgot'])}" if o.get("forgot") else "")
     rows = [[{"text": "🌍 " + x["t"][:40], "url": x["u"]}] for x in o.get("links") or [] if x["u"].startswith("https://")]
-    if o.get("do") or o.get("prompt"):
+    if ideas:
+        import bot_sender
+        at = bot_sender.APP_URL + ("&" if "?" in bot_sender.APP_URL else "?") + "open=mate&v=" + run.id
+        rows = [[{"text": f"🎬 {i + 1}. {x['t'][:34]}", "web_app": {"url": f"{at}&i={i + 1}"}}] for i, x in enumerate(ideas)] + ([[{"text": f"✅ طبّقهم الكل ({len(ideas)})", "web_app": {"url": at + "&i=0"}}]] if len(ideas) > 1 else []) + rows
+    elif o.get("do") or o.get("prompt"):
         import bot_sender
         rows.insert(0, [{"text": "🎬 اخدمها في التطبيق", "web_app": {"url": bot_sender.APP_URL + ("&" if "?" in bot_sender.APP_URL else "?") + "open=mate&v=" + run.id}}])
     m = {"chat_id": run.chat, "text": t[:4000]}

@@ -1,9 +1,10 @@
 // تصويرة تحيا — main app
+import { wants, SUGGEST } from "./js/maker.js";
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 import { MOVES } from "./js/moves.js";
 
-const VERSION = "6.10";
+const VERSION = "6.11";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
@@ -1041,13 +1042,14 @@ async function agentUI() {
     need: k => { const b = (n, id, soft) => [n, () => $(id).click(), soft]; if (k !== "audio") return [k === "img" ? b("اختار التصويرة", "img") : k === "avatar" ? b("اختار شخصيتك", "avFile") : b(mode === "enh" ? "اختار التصويرة ولا الفيديو" : "اختار الفيديو", "vid")];
       return [["سجّل صوتك", x => { $("recBtn").click(); clearInterval(x.t); x.t = setInterval(() => { const on = rec?.state === "recording"; x.textContent = on ? "وقّف التسجيل" : "سجّل صوتك"; if (!x.isConnected) clearInterval(x.t); }, 300); }], b("ملف صوت", "aud", true)]; },
     go: () => $("go").click(),
+    place: w => { const u = { moulds: "studio.html#moulds", films: "studio.html#films", copy: "studio.html#copy", studio: "studio.html" }[w]; if (u) { location.href = u; return; } AG.close(); ({ mine: () => openHist(), settings: () => openSet(), gym: () => $("toGym").click(), learnt: () => $("toLearn").click(), projects: () => { if ($("myProj").classList.contains("hidden")) { AG.open(); AG.log("", "ما عندك حتى مشروع محفوظ توّا. اكتب فكرة ونبداو واحد."); } else { $("tabHome").click(); $("myProj").scrollIntoView({ behavior: "smooth", block: "start" }); } } })[w]?.(); },
     open: w => { if (w === "studio") { location.href = "studio.html"; return; } AG.close(); if (w === "mine") openHist(); if (w === "settings") openSet(); if (w === "team") $("openTeam").click(); },
     jobs: async () => (await db.all("jobs")).filter(j => j.status === "server" || j.status === "running").map(j => ({ name: MODES[j.mode]?.name, stop: async () => { if (j.status === "running") return busy.abort?.abort(); (await import("./js/server.js")).cancel(j.srvId); await db.del("jobs", j.id); delete srvLive[j.id]; renderOutbox(); } })),
     retry: async () => { const j = (await db.all("jobs")).find(j => j.status === "failed" || j.status === "paused"); if (!j) return false; j.status = "queued"; j.error = null; await db.put("jobs", j); busy.fg = j.id; processQueue(); return true; },
     team: async text => { const fd = new FormData(); fd.append("init_data", idData()); fd.append("text", text); const r = await fetch(botUrl() + "/team/chat", { method: "POST", body: fd }).catch(() => null); if (r?.ok) teamSent = Date.now(); else AG.log("", r?.status === 409 ? "الفريق يتناقش على حاجة أخرى توّا، عاود بعد دقيقة." : "ما وصلتش للفريق، عاود."); return !!r?.ok; },
     studio: async (use, ask, shelf) => { let b = use === "file" ? files.video || files.img : null; if (use === "last" || (use === "file" && !b)) b = (await db.all("results").catch(() => [])).find(r => r.blob && (r.kind === "video" || r.kind === "image"))?.blob; if (b) await (await caches.open("taswira-pass")).put("/in", new Response(b, { headers: { "content-type": b.type || "video/mp4" } })); sessionStorage.setItem("studio_in", JSON.stringify({ file: !!b, ask, shelf })); location.href = "studio.html"; },
   });
-  $("agFab").insertAdjacentHTML("beforeend", "<span>المساعد</span>"); AG.named(); { const q = new URLSearchParams(location.search), id = q.get("v") || ""; if (q.get("open") === "mate" && /^\w{8,40}$/.test(id)) { q.delete("open"); q.delete("v"); history.replaceState(history.state, "", location.pathname + (q.size ? "?" + q : "") + location.hash); AG.from(id); } } view(); renderOutbox();
+  $("agFab").insertAdjacentHTML("beforeend", "<span>المساعد</span>"); AG.named(); { const q = new URLSearchParams(location.search), id = q.get("v") || ""; if (q.get("open") === "mate" && /^\w{8,40}$/.test(id)) { const nth = /^\d$/.test(q.get("i") || "") ? q.get("i") : null; q.delete("open"); q.delete("v"); q.delete("i"); history.replaceState(history.state, "", location.pathname + (q.size ? "?" + q : "") + location.hash); AG.from(id, nth); } else if (/^(settings|gym|learnt|mine)$/.test(q.get("open") || "")) { const w = q.get("open"); q.delete("open"); history.replaceState(history.state, "", location.pathname + (q.size ? "?" + q : "") + location.hash); setTimeout(() => ({ mine: () => openHist(), settings: () => openSet(), gym: () => $("toGym").click(), learnt: () => $("toLearn").click() })[w](), 60); } } view(); renderOutbox();
 }
 function closeAll() {
   return new Promise(res => {
@@ -1390,6 +1392,9 @@ $("pjOpen").onclick = () => { location.href = "studio.html#p=" + pj.id; };
 $("pjTwin").onclick = async () => { const id = await (await PJ()).twin(pj.id); if (id) location.href = "studio.html#p=" + id; };
 $("pjDel").onclick = async () => { if (!(await ask(`نمسحو «${$("pjTitle").textContent}»؟ ما يرجعش.`))) return; await (await PJ()).remove(pj.id); closeSheet(); renderProjects(); toast("تمسح"); };
 $("toCopy").onclick = () => { haptic(); $("copyFile").click(); };
+// 🎬 6.11 one sentence -> a whole video (js/maker.js in the editor)
+const mkGo = t => { t = (t || "").trim(); if (!t) return $("mkSay").focus(); haptic(); const w = wants(t) || (t.length < 70 ? wants("فيديو على " + t) : null); sessionStorage.setItem("studio_in", JSON.stringify({ file: false, ask: w && !wants(t) ? "فيديو على " + t : t })); location.href = "studio.html"; };
+$("mk").onsubmit = e => { e.preventDefault(); mkGo($("mkSay").value); }; $("mkTry").replaceChildren(...SUGGEST.slice(0, 5).map(t => { const b = document.createElement("button"); b.type = "button"; b.textContent = t.replace(/^فيديو (على )?/, ""); b.onclick = () => mkGo(t); return b; }));
 $("copyFile").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; toast("نحلّو الفيديو..."); try { await (await PJ()).pass({ what: "copy", file: f }); location.href = "studio.html#in"; } catch (x) { logErr("copy", x?.message || x); toast("التلفون ما عندوش بلاصة كافية للفيديو هذا"); } };
 // what the app learned from the person: said on the home page, seen and taken out in its sheet
 const TS = () => import("./js/taste.js"), things = n => n === 1 ? "حاجة" : n === 2 ? "زوز حوايج" : n < 11 ? n + " حوايج" : n + " حاجة";

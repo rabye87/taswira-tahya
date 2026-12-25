@@ -1,13 +1,16 @@
 // 🎞️ 5.2 motion graphics, drawn by code: titles, name bars, counters, charts, arrows, buttons, openings and endings, and free designs made of
 // layers with key moments (the agent composes those itself). The same moment always gives the same drawing, so the preview is the export.
 import { dirOf, visual } from "./captions.js";
+import { slate } from "./slate.js";
+import { FONTS, bold, ready, need } from "./letters.js";
 export const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), TAU = Math.PI * 2, h = (i, k = 0) => { const v = Math.sin(i * 127.1 + k * 311.7 + 7) * 43758.5453; return v - Math.floor(v); };
 // no movement here is even: things leave fast and settle softly, a few go a little too far and come back
 export const out = t => 1 - (1 - t) ** 4, back = t => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2, io = t => t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2, spring = t => t >= 1 ? 1 : 1 - Math.exp(-6 * t) * Math.cos(10 * t) * (1 - t);
 export const on = (u, a, d, f = out) => f(clamp((u - a) / d));
 export const ACCENT = "#ffb52e"; const DARK = "#12151b";
 const lum = c => { const v = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); return v[0] * .3 + v[1] * .59 + v[2] * .11; }, over = c => lum(c) > 140 ? DARK : "#fff";
-export const font = (g, s, w = 800) => { g.font = `${w} ${s}px Cairo, "Noto Color Emoji", sans-serif`; };
+let face = null; export const setFace = f => { face = f && FONTS[f] ? f : null; if (face && !ready(face)) need(face); };      // the letters that a film was given; Cairo until they are here
+export const font = (g, s, w = 800) => { const f = face && ready(face) ? FONTS[face] : null; g.font = f ? `${bold(face, w)} ${s * (f[3] || 1)}px "${f[1]}", Cairo, "Noto Color Emoji", sans-serif` : `${w} ${s}px Cairo, "Noto Color Emoji", sans-serif`; };
 export const box = (g, x, y, w, hh, r) => { g.beginPath(); g.roundRect(x, y, Math.max(0, w), Math.max(0, hh), Math.max(0, Math.min(r, w / 2, hh / 2))); };
 const shade = (g, s, a = .5) => { g.shadowColor = `rgba(0,0,0,${a})`; g.shadowBlur = s * .22; g.shadowOffsetY = s * .05; }, flat = g => { g.shadowColor = "transparent"; g.shadowBlur = 0; g.shadowOffsetY = 0; };
 
@@ -42,6 +45,7 @@ export const MG = {
   follow: { n: "زرّ تابعني", d: 3.5, f: ["text"], x: .5, y: .72, snd: ["click", 1.25], w: "تابعني تابعوني اشترك فولو ابوني زر follow subscribe" }, progress: { n: "شريط الوقت", d: 0, f: [], x: .5, y: .5, w: "شريط وقت تقدم بروغريس progress", full: 1 },
   quote: { n: "كلمة كبيرة", d: 4, f: ["text", "sub"], x: .5, y: .45, snd: ["whoosh", 0], w: "مقولة قولة حكمة كوتة quote" }, wipe: { n: "دخلة أشكال", d: 1, f: [], x: .5, y: .5, snd: ["whoosh", 0], w: "انتقال اشكال wipe", full: 1 },
   intro: { n: "مقدّمة", d: 3, f: ["text", "sub"], x: .5, y: .5, snd: ["boom", .15], w: "مقدمة بداية انترو افتتاح intro", full: 1 }, outro: { n: "خاتمة", d: 3.5, f: ["text", "sub"], x: .5, y: .5, snd: ["whoosh", 0], w: "خاتمة نهاية اوترو outro", full: 1 },
+  slate: { n: "مشهد بكتابة", d: 3.2, f: ["text", "sub"], x: .5, y: .5, w: "", full: 1 },
 };
 // openings and endings: a dark page that comes as a circle, with shapes flying out of its middle
 function page(g, W, H, k, col, u, seed) {
@@ -103,6 +107,7 @@ const DRAW = {
   outro(g, W, H, o, u, k, S, c) {
     page(g, W, H, on(u, 0, .6, io), c, u, 5); const m = set(g, o.text || "شكراً على المشاهدة", S * .115, W * .82, 3); g.save(); g.translate(W / 2, H * .42); rise(g, m, 0, 0, u - .45, 1, "#fff", c, .09); g.restore(); g.translate(W / 2, H * .42 + m.lines.length * m.lh / 2 + S * .15); if (u > .9) DRAW.follow(g, W, H, { text: o.sub || "تابعني" }, u - .9, 1, S, c); g.restore();
   },
+  slate,
 };
 // ---------------------------------------------------------------- free designs: layers with their own shape, entrance and key moments
 const IN = ["pop", "up", "down", "left", "right", "fade", "draw", "spin", "wipe", "none"], LOOP = ["spin", "float", "pulse", "swing", "shake", "none"], KIND = ["rect", "circle", "ring", "line", "tri", "star", "heart", "text", "emoji"];

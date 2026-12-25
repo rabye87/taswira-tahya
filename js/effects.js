@@ -5,7 +5,7 @@ export const FX = {
   glitch: { n: "تشويش", d: 1.200, w: "غليتش جليتش قليتش خلل glitch" }, vhs: { n: "كاسيت قديم", d: 0, w: "كاسيت تلفزة قديمة vhs" }, film: { n: "فيلم قديم", d: 0, w: "قديم سينما قديمة film" },
   rain: { n: "مطر", d: 0, w: "شتا امطار النو rain" }, lightning: { n: "برق", d: 1.500, w: "عاصفة lightning" }, snow: { n: "ثلج", d: 0, w: "ثلوج snow" }, confetti: { n: "كونفيتي", d: 4, w: "زينة احتفال كونفتي confetti" },
   hearts: { n: "قلوب", d: 4, w: "قلب حب hearts love" }, petals: { n: "ورد", d: 0, w: "وردات ازهار نوار petals flowers" }, stars: { n: "نجوم", d: 0, w: "نجمة لمعة بريق يلمع stars" }, sparks: { n: "شرار", d: 0, w: "شرارات sparks" },
-  fire: { n: "نار", d: 0, w: "حريق لهيب fire" }, smoke: { n: "دخان", d: 0, w: "ضباب smoke fog" }, leak: { n: "ضوّ دافي", d: 0, w: "شمس ضو ضوء light leak" }, focus: { n: "تركيز", d: 0, w: "ظل فينيات اطار داكن focus vignette" },
+  fire: { n: "نار", d: 0, w: "حريق لهيب fire" }, smoke: { n: "دخان", d: 0, w: "ضباب smoke fog" }, leak: { n: "ضوّ دافي", d: 0, w: "شمس ضو ضوء لمعة-ضوء light leak" }, focus: { n: "تركيز", d: 0, w: "ظل فينيات اطار داكن focus vignette" },
   bars: { n: "شريط سينما", d: 0, w: "بار اكحل شرايط سينمائي bars letterbox" }, mirror: { n: "مراية", d: 0, w: "مرايا انعكاس mirror" }, split: { n: "تقسيم", d: 2, w: "اربعة مقسوم split" }, invert: { n: "نيغاتيف", d: .8, w: "معكوس الالوان negative invert" },
 };
 const h = (i, k = 0) => { const v = Math.sin(i * 127.1 + k * 311.7 + 7) * 43758.5453; return v - Math.floor(v); }, TAU = Math.PI * 2;

@@ -126,7 +126,7 @@ def clean_home(acts, owner: bool) -> list:
                          "title": re.sub(r"\s+", " ", str(o.get("title") or "")).strip()[:60]}
                 out.append({"do": "make", "mode": m, "opts": r})
             elif k == "studio":
-                out.append({"do": k, "use": a.get("use") if a.get("use") in ("last", "file", "none") else "last", "ask": str(a.get("ask", ""))[:300]})
+                out.append({"do": k, "use": a.get("use") if a.get("use") in ("last", "file", "none") else "last", "ask": str(a.get("ask", ""))[:1500]})
             elif k == "open" and a["what"] in OPEN and (owner or a["what"] != "team"):
                 out.append({"do": k, "what": a["what"]})
             elif k in ("cancel", "retry"):
