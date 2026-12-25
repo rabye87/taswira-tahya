@@ -59,17 +59,19 @@ export function drawText(g, W, H, x, t) {
 
 // ------------------------------------------------------------------ tied to the sound
 // what is heard at t: a voice added on top, else the video itself -> { m, s: the second inside that file }
-const pieces = (P, media) => { let t = 0; const v = P.clips.map(c => { const l = (c.out - c.in) / (c.speed || 1), r = { m: c.m, a: t, b: t + l, in: c.in, k: c.speed || 1, v: c.vol !== 0 && media.get(c.m)?.kind === "video" }; t += l; return r; });
+import { sec } from "./pace.js";
+const when = (c, s) => { let a = 0, b = (c.out - c.in) / (c.speed || 1); if (!c.curve) return (s - c.in) / (c.speed || 1); for (let i = 0; i < 24; i++) { const m = (a + b) / 2; sec(c, m) < s ? a = m : b = m; } return (a + b) / 2; };      // 6.7 with a speed that changes: looked for
+const pieces = (P, media) => { let t = 0; const v = P.clips.map(c => { const l = (c.out - c.in) / (c.speed || 1), r = { m: c.m, a: t, b: t + l, in: c.in, out: c.out, ...(c.curve && { c }), k: c.speed || 1, v: c.vol !== 0 && media.get(c.m)?.kind === "video" }; t += l; return r; });
   return [...P.audio.filter(a => !a.fx).map(a => ({ m: a.m0 || a.m, a: a.at, b: a.at + a.out - a.in, in: a.in, k: 1, v: a.vol !== 0, bg: a.music })), ...v]; };
 export function tie(x, P, media) {
   const l = pieces(P, media), w = x.w?.length ? x.w : [[0, x.d]], t = x.at + w[0][0] + .01, on = l.filter(p => p.v && t >= p.a && t < p.b), p = on.find(p => !p.bg) || on[0]; if (!p) { delete x.src; return; }
-  x.src = { m: p.m, bg: !!p.bg, w: w.map(([s, e]) => [p.in + (x.at + s - p.a) * p.k, p.in + (x.at + e - p.a) * p.k]), tail: Math.max(0, x.d - w.at(-1)[1]), text: x.text };
+  x.src = { m: p.m, bg: !!p.bg, w: w.map(q => q.map(s => p.c ? sec(p.c, x.at + s - p.a) : p.in + (x.at + s - p.a) * p.k)), tail: Math.max(0, x.d - w.at(-1)[1]), text: x.text };
 }
 // after any change of the timeline: every caption goes back over its own words; one whose words were cut out waits, hidden
 export function follow(P, media) {
   const caps = P.texts.filter(x => x.src); if (!caps.length) return; const l = pieces(P, media);
   for (const x of caps) {
-    const s = x.src, mine = l.filter(p => p.m === s.m && !!p.bg === s.bg), put = s.w.map(([a, b]) => { const c = (a + b) / 2, ok = mine.filter(p => c >= p.in && c < p.in + (p.b - p.a) * p.k); if (!ok.length) return null; const T = p => p.a + (a - p.in) / p.k, p = ok.sort((p, q) => Math.abs(T(p) - x.at) - Math.abs(T(q) - x.at))[0]; return [Math.max(p.a, T(p)), Math.min(p.b, p.a + (b - p.in) / p.k)]; });
+    const s = x.src, mine = l.filter(p => p.m === s.m && !!p.bg === s.bg), put = s.w.map(([a, b]) => { const c = (a + b) / 2, ok = mine.filter(p => c >= p.in && c < p.in + (p.b - p.a) * p.k); if (!ok.length) return null; const T = p => p.c ? p.a + when(p.c, a) : p.a + (a - p.in) / p.k, p = ok.sort((p, q) => Math.abs(T(p) - x.at) - Math.abs(T(q) - x.at))[0]; return [Math.max(p.a, T(p)), Math.min(p.b, p.c ? p.a + when(p.c, b) : p.a + (b - p.in) / p.k)]; });
     const have = put.filter(Boolean); if (!have.length) { x.off = true; continue; } delete x.off;
     const at0 = Math.min(...have.map(q => q[0])), at = Math.max(0, at0 + (s.lag || 0)), end = Math.max(...have.map(q => q[1])), whole = s.text.split(" "); x.at = at; x.d = Math.max(.25, end - at0 + s.tail);
     if (whole.length === put.length && x.text === (x.cutText ?? s.text)) { x.text = x.cutText = whole.filter((w, i) => put[i]).join(" "); x.w = have.map(q => [q[0] - at0, q[1] - at0]); if (x.text === s.text) delete x.cutText; }
