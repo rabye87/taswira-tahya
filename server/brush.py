@@ -747,7 +747,8 @@ def movie(code: str, out, fps=30, scale=1.0, wall=1500, ffmpeg="ffmpeg", on=lamb
     """The film as an mp4 (H.264, no sound)."""
     g = frames(code, wall=wall, fps=fps, scale=scale)
     m = next(g)
-    p = subprocess.Popen([ffmpeg, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{m['w']}x{m['hh']}", "-r", str(fps), "-i", "pipe:0", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
+    rate = int(min(12000, 17e6 * 8 / 1000 / max(1, m["n"] / fps)))              # never over what Telegram takes from an address (20 MB)
+    p = subprocess.Popen([ffmpeg, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{m['w']}x{m['hh']}", "-r", str(fps), "-i", "pipe:0", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-maxrate", f"{rate}k", "-bufsize", f"{rate * 2}k",
                           "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-threads", "2", "-movflags", "+faststart", str(out)], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         for i, b in enumerate(g, 1):
