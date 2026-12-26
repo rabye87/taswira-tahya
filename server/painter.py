@@ -280,8 +280,8 @@ def shelf_first(code: str) -> tuple:
     for name, _, _, text in cut_parts(code):
         w = [x for x in re.sub(r"([a-z])([A-Z])", r"\1 \2", name).lower().replace("_", " ").replace("-", " ").split() if not x.isdigit()]
         left = [x for x in w if x not in _PLAIN] or w
-        k = _SAME.get(left[0]) if len(left) == 1 else None
-        if not k or name in names():
+        k = name if name in names() else _SAME.get(left[0]) if len(left) == 1 else None
+        if not k:
             continue
         lib, _, kind = k.partition(":")
         code = code.replace(text.rstrip(";"), "", 1)

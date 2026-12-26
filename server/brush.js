@@ -152,7 +152,7 @@ function frame(t) {
     if (GROUND.has(l.n) && !p.own) q.y = Math.min(q.y, (s.cam ? at(cam, "y", t, .5) + .3 / Math.max(.5, at(cam, "s", t, 1)) : .8) + h / 2 / H);                     // the ground is always seen
     g.save(); g.translate(q.x * W, q.y * H); g.rotate(q.r * Math.PI / 180); if (l.flip) g.scale(-1, 1); g.globalAlpha = q.a; if (l.blend) g.globalCompositeOperation = l.blend;
     if (l.tint || l.hue) g._w(["ti", l.tint ? full(String(l.tint)) : "", num(l.hue || 0)]);
-    g.drawImage(c, -w / 2, -h / 2, w, h); if (GROUND.has(l.n) && !p.own && !q.r) { const z = Math.round(c.height * .1), hh = z * w / c.width; for (let y = h / 2 - 1, i = 0; y + q.y * H < H * 1.1 && i < 40; y += hh - 2, i++) { g.save(); g.translate(0, y + (i % 2 ? 0 : hh)); g.scale(1, i % 2 ? 1 : -1); g.drawImage(c, 0, c.height - z, c.width, z, -w / 2, 0, w, hh); g.restore(); } } g.restore();       // the ground goes on to the bottom of the page
+    g.drawImage(c, l.n === "beam" && !p.own ? 0 : -w / 2, -h / 2, w, h); if (GROUND.has(l.n) && !p.own && !q.r) { const z = Math.round(c.height * .1), hh = z * w / c.width; for (let y = h / 2 - 1, i = 0; y + q.y * H < H * 1.1 && i < 40; y += hh - 2, i++) { g.save(); g.translate(0, y + (i % 2 ? 0 : hh)); g.scale(1, i % 2 ? 1 : -1); g.drawImage(c, 0, c.height - z, c.width, z, -w / 2, 0, w, hh); g.restore(); } } g.restore();       // the ground goes on to the bottom of the page
   }
   g.restore();
   const r = JSON.stringify([OUT, KEEP]); OUT = []; KEEP = []; ON = -1; return r;
