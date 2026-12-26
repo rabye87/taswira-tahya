@@ -71,3 +71,17 @@ python -m pytest tests/security -q                   # SURF_DIR=<folder with the
 
 ## 7. Not tested
 Which wall the browser of the real Space gets (only the owner's own pages show it), the Docker image, the GPU Space, real iPhones, and an attack by an outside person.
+
+## 8. The painter (7.0, `tests/security/test_14_painter.py`, on this machine)
+A model writes a program, and the server runs it: this is the most dangerous thing the server does, so it has a wall of its own (`brush.py`).
+
+| Attack | Result |
+|---|---|
+| From inside, past the JavaScript engine: open a file, list a folder, open a connection, start a program, make a process, send a signal | each refused by the kernel; when one gets through, the painter stays off |
+| Programs that ask for `fetch`, `require`, `os`, `std`, `process.env`, `XMLHttpRequest`, `Worker`, a module | they don't exist there |
+| Endless loop, memory that grows, endless recursion, a text that doubles, a regular expression that never ends | stopped by the limits |
+| A canvas of 99 999 pixels, a film of 999 999 seconds | cut to the limits, or refused |
+| Another person writes the painter's words, presses its keys, sends a copy | nothing starts, nothing is told |
+| A copy with a false list, a path in a name, wrong types, 70 MB of nothing in a small file | refused, nothing is changed |
+
+Not tested: the wall on the real Space (it tries itself there at every start and says so in the log), and an attack by an outside person.
