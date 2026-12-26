@@ -1,5 +1,5 @@
 {
- "commit": "8e65eb3b3ea5dc54c2b4647d7f7cb313a9805b96",
+ "commit": "e0072e8fefe91fb4f2458d688a261c826bca3e30",
  "files": {
   "motion/engine.py": "1a5a391cd3a7ac791c52ceff24b896324e3856467e3037f9de8a8c35809898d8",
   "motion/learn.py": "a3048398e1746c4da4ec2784b2b77c3471f4304884431e64e2fdf89f98feac43",
@@ -8,7 +8,7 @@
   "server/Cairo.ttf": "667c987182391c91f4e57a2f455b1794fb5e3ee6ca4ef3383e86bb690fa9c964",
   "server/OPENVOICE_LICENSE.txt": "bb3541f421e6273d3a3e3dd5bdba2bd3b79a3c2eadca65cde9c62c2467903ac0",
   "server/agents_team.py": "df74a97b452ed503912d10e738a900cb45f5e2083f74af45c50233b601432838",
-  "server/bot_sender.py": "1e315840de3fd2fc54de80baa7a7912950748d625df4417097d847c0901ddf75",
+  "server/bot_sender.py": "8903d21ac268183e9995516279e35d101a6a67e1f21472464d64cb4230edb06a",
   "server/brain_report.py": "29655065d6dafa8cbadf08b85b5088775c32f9de136d8a80a6f1951354bf93b6",
   "server/brush.js": "36da71b3a2fc341779f8eb94692e78335654d79bf5629fcd1f47c02503ff4e27",
   "server/brush.py": "8e6d8fd76a4061b830ffdcb68daa931b2b9b1297749a4d3ed1c7cf93b02f7b10",
@@ -58,8 +58,8 @@
   "server/ov_models.py": "1cd4bb00448cefafab898c79ebcf53bcca040a4e5593b12093a690d10544bc76",
   "server/ov_modules.py": "a74d78bf5fa69470d43e069e4a85f7fa7a7c52b6e9ab3905a57b4427e352054b",
   "server/ov_transforms.py": "5b34769dfb6e3a3f49a1163ce8d9aad93a29f8fed68b88b2905b10ccc4157c20",
-  "server/painter.py": "f351d277454f75b728eafdfde31425acc8d624d9498d2edff14371000cde5ada",
-  "server/painter_bot.py": "31171b76fb7ab5fed9266f6f2d168c3defe02e4a532d6a0dc1f1d15dce96275b",
+  "server/painter.py": "fcbd0ee9cbea5bff4188e8a730f85f1fa50ecdf5bdce2e4ed1cf9cb56593f1e9",
+  "server/painter_bot.py": "599a06aa03c762d9354ea94c49a626c969e7ff690028a8461e95b5bce5b1e945",
   "server/pkgs.py": "6b98618944ad265531cf7690d3d8cbb0d02afafc476fd14db26ef26c00c73e96",
   "server/pool.json": "4f79e37268d308c43bf25a25da7392e6481a081a2e431e5658f7e6b233a4dc6a",
   "server/reader.py": "ad82dd3fbd57ecf88b4792b2e7e6e283b8ef649a9953ddd96b940f88dca30f35",
