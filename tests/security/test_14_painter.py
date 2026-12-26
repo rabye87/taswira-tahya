@@ -186,3 +186,10 @@ def test_the_state_is_told(B, P):
     acts = []
     B.on_message(msg(OWNER, text="رسّام"), acts)
     assert "المكتبة" in acts[0]["params"]["text"]
+
+
+def test_what_the_library_has_is_not_drawn_again(P):
+    code = '// see: a small plane\npart("smallAirplane", 900, 500, (g, t) => { g.fillStyle = "#fff"; g.fillRect(0, 0, 90, 50); });\npart("wheel", 90, 90, g => { g.fillRect(0, 0, 9, 9); });\nput("smallAirplane", {x:.5, y:.5});put("wheel", {x:.1});'
+    new, took = P[0].shelf_first(code)
+    assert took == ["plane"] and 'put("plane", {x:.5' in new and "smallAirplane" not in new and 'part("wheel"' in new
+    assert 'put("animal", {kind:"camel", x:.5' in P[0].shelf_first(code.replace("smallAirplane", "camel"))[0]

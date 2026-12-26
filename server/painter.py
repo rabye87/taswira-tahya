@@ -68,10 +68,11 @@ THE LIBRARY (width x height, what it is). These are beautiful: use them for ever
 How a good film is made:
 1. Read the order (Tunisian Arabic, Arabic, French or English). The first line of the program is a comment: // see: the main subject in English, then every other thing that must be seen (the place, the light, what happens)
 2. The main subject is large: w .6 to 1, near the middle. Behind it the place fills the page from side to side: a sky, then sea, dunes, hills, street or your own ground at the bottom (w 1.1 to 1.5), clouds, sun, moon, stars. Nothing big stays empty.
-3. An animal, a bird, a fish, a person or a car: put the library's, with its kind and colours, never your own. Your own part is for the rest: think of the real thing from the side that everybody knows it by. Big forms first, in the right proportions, then what makes it that thing and no other (a windmill: a tower that gets thinner, a cap, four long sails), then details (door, windows, ropes, stripes).
+3. What the library has is never drawn again: a plane, a cup, an animal, a bird, a fish, a person, a car, clouds, the sea are put from the library, with their kind and colours. Your own part is only for what is missing there: think of the real thing from the side that everybody knows it by. Big forms first, in the right proportions, then what makes it that thing and no other (a windmill: a tower that gets thinner, a cap, four long sails), then details (door, windows, ropes, stripes).
    Use most of its canvas. Every form has a gradient, light from above and a darker lower side; add a few details in a third colour. At least 12 forms. Legs reach the ground, wheels touch the road, a boat sits in the water.
 4. Everything lives: the subject moves all the time (keys, loop, or t inside your part: wheels turn with t, legs step with wave(t,...), a tail swings), the background drifts slowly.
 5. 3 to 5 colours that go together. The subject stands out from what is behind it: light on dark or dark on light.
+6. Short: 15 to 60 lines, few remarks.
 {more}"""
 SAMPLE = """An example of the way it is written, for «سلحفاة تمشي على الرمل»:
 ```js
@@ -264,6 +265,31 @@ def cut_parts(code: str) -> list:
     return res
 
 
+# a program that draws again, and worse, what the library has: its put() takes the library's part instead
+SAME = {"plane": "plane airplane aeroplane airliner jet jetliner aircraft", "car": "car automobile", "car:taxi": "taxi cab", "car:bus": "bus", "car:truck": "truck lorry", "car:van": "van", "person": "person man woman boy girl human walker",
+        "fish": "fish goldfish", "fish:clown": "clownfish", "fish:shark": "shark", "bird": "bird seagull gull", "bird:falcon": "falcon eagle hawk", "bird:dove": "dove pigeon", "bird:flamingo": "flamingo", "bird:parrot": "parrot", "bird:crow": "crow raven",
+        "sun": "sun", "moon": "moon crescent", "cloud": "cloud clouds", "stars": "stars starfield", "sea": "sea ocean waves water", "dune": "dune dunes desert sand", "hills": "hills hill mountains", "street": "street road city skyline buildings", "coffee": "cup mug coffee coffeecup",
+        "steam": "steam", "bubbles": "bubbles bubble", "globe": "globe earth", "record": "record vinyl", "contrail": "contrail contrails", "beam": "beam lightbeam", **{f"animal:{k}": k for k in "camel donkey horse cow sheep goat gazelle dog cat fox wolf lion bear elephant rabbit mouse".split()}, "animal:cat": "cat kitten kitty", "animal:rabbit": "rabbit bunny hare", "animal:donkey": "donkey mule"}
+_SAME = {w: k for k, l in SAME.items() for w in l.split()}
+_PLAIN = set("the a my main big small little large white black red blue green yellow brown golden gold old new flying walking running swimming body part one two hero front back far near sunset night day desert".split())
+
+
+def shelf_first(code: str) -> tuple:
+    """-> (the program with the library's parts in the place of its own ones of the same thing, their names)"""
+    done = []
+    for name, _, _, text in cut_parts(code):
+        w = [x for x in re.sub(r"([a-z])([A-Z])", r"\1 \2", name).lower().replace("_", " ").replace("-", " ").split() if not x.isdigit()]
+        left = [x for x in w if x not in _PLAIN] or w
+        k = _SAME.get(left[0]) if len(left) == 1 else None
+        if not k or name in names():
+            continue
+        lib, _, kind = k.partition(":")
+        code = code.replace(text.rstrip(";"), "", 1)
+        code = re.sub(r"(\bput\s*\(\s*)([\"'`])" + re.escape(name) + r"\2\s*(,\s*\{)?", lambda m: f'{m[1]}"{lib}"' + (m[3] or "") + (f'kind:"{kind}", ' if kind and m[3] else ""), code)
+        done.append(lib + (f" ({kind})" if kind else ""))
+    return code, done
+
+
 def whole(code: str, d=None) -> str:
     """the program with the code of the learned parts it uses in front of it"""
     d = d if d is not None else load()
@@ -272,10 +298,9 @@ def whole(code: str, d=None) -> str:
     return "".join(p["code"] + "\n" for p in d["parts"] if p["name"] in used) + code
 
 
-def look(code: str, n=3, d=None, scale=.4):
-    """-> (what the film is, the moments, how it does by numbers 0-1, what the numbers find wrong). brush.Bad when it can't be painted"""
+def numbers(pics) -> tuple:
+    """how the moments do by numbers 0-1, and what the numbers find wrong"""
     import numpy as np
-    m, pics = brush.stills(whole(code, d), n=n, scale=scale)
     a = [np.asarray(p.convert("RGB").resize((90, 160)), np.float32) for p in pics]
     wrong, mark = [], 1.0
     moved = max(float(np.abs(x - y).mean()) for x, y in zip(a, a[1:])) if len(a) > 1 else 9
@@ -286,7 +311,23 @@ def look(code: str, n=3, d=None, scale=.4):
     if flat < 1.0:
         wrong.append("the page is almost empty")
         mark -= .5
-    return m, pics, max(0.0, mark), wrong
+    # the longest quiet stretch from the bottom, and from the top: a third of the page with nothing on it
+    line = [np.ptp(np.asarray(p.convert("RGB").resize((30, 160)), np.float32).mean(-1), axis=1) for p in pics]
+    quiet = lambda l: next((i for i, v in enumerate(l) if v > 16), len(l)) / len(l)  # noqa: E731
+    low, high = min(quiet(l[::-1]) for l in line), min(quiet(l) for l in line)
+    if low > .3:
+        wrong.append(f"the lowest {round(low * 100)}% of the page is empty: put the ground of the place there (sea, dune, hills, street, more clouds), or lower the subject")
+        mark -= .3
+    elif high > .5:
+        wrong.append(f"the highest {round(high * 100)}% of the page is empty: a sun, a moon, stars, clouds or birds there, or a larger subject")
+        mark -= .2
+    return max(0.0, mark), wrong
+
+
+def look(code: str, n=3, d=None, scale=.4):
+    """-> (what the film is, the moments, how it does by numbers 0-1, what the numbers find wrong). brush.Bad when it can't be painted"""
+    m, pics = brush.stills(whole(code, d), n=n, scale=scale)
+    return (m, pics, *numbers(pics))
 
 
 def picture(pics, high=640, q=84) -> bytes:
@@ -322,7 +363,7 @@ def draw(order: str, ask, tries=3, wish="", code="", b=None, on=lambda t, jpg=No
             continue
         if a.get("no"):
             raise No()
-        last = a["code"]
+        last, took = shelf_first(a["code"])
         try:
             _, pics, num, faults = look(last, d=d)
         except brush.Bad as e:
