@@ -193,3 +193,9 @@ def test_what_the_library_has_is_not_drawn_again(P):
     new, took = P[0].shelf_first(code)
     assert took == ["plane"] and 'put("plane", {x:.5' in new and "smallAirplane" not in new and 'part("wheel"' in new
     assert 'put("animal", {kind:"camel", x:.5' in P[0].shelf_first(code.replace("smallAirplane", "camel"))[0]
+
+
+def test_no_title_that_nobody_asked_for(P):
+    c = 'film({d:3});\n  say("a (b", {x:.5, y:.1});\nput("sun", {x:.5});\nsay(`c`);'
+    assert P[0].no_words(c) == 'film({d:3});\n\nput("sun", {x:.5});\n'
+    assert P[0].WORDS.search("طيارة واكتب «سفرة»") and not P[0].WORDS.search("جمل ماشي في الصحراء")

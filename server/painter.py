@@ -290,6 +290,27 @@ def shelf_first(code: str) -> tuple:
     return code, done
 
 
+WORDS = re.compile(r"[«\"“”']|كتاب|اكتب|يكتب|مكتوب|عنوان|كلم|جمل[ةه]|\b(?:write|written|title|text|words?|[ée]cri\w*|titre|texte|mots?)\b", re.I)
+
+
+def no_words(code: str) -> str:
+    """nobody asked for a title: none"""
+    while m := re.search(r"^[ \t]*say\s*\(", code, re.M):
+        i, deep, q = m.end() - 1, 0, ""
+        for j in range(i, len(code)):
+            c = code[j]
+            if q:
+                q = "" if c == q and code[j - 1] != "\\" else q
+            elif c in "\"'`":
+                q = c
+            else:
+                deep += (c in "([{") - (c in ")]}")
+                if not deep:
+                    break
+        code = code[:m.start()] + code[j + 1:].lstrip("; \t")
+    return code
+
+
 def whole(code: str, d=None) -> str:
     """the program with the code of the learned parts it uses in front of it"""
     d = d if d is not None else load()
@@ -363,7 +384,7 @@ def draw(order: str, ask, tries=3, wish="", code="", b=None, on=lambda t, jpg=No
             continue
         if a.get("no"):
             raise No()
-        last, took = shelf_first(a["code"])
+        last, _ = shelf_first(a["code"] if WORDS.search(order + wish) else no_words(a["code"]))
         try:
             _, pics, num, faults = look(last, d=d)
         except brush.Bad as e:

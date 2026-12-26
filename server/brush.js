@@ -110,9 +110,9 @@ function shot(o = {}) { S = { d: clamp(+o.d || 5, 1, 15), bg: o.bg ?? F.pal?.bg 
 function def(name, w, h, en, draw, { moves = false, gr = 0, opts = "" } = {}) { PARTS[name] = { w, h, en, draw, moves, gr, opts }; }
 function part(name, w, h, draw, gr = 8) { if (typeof w === "function") { draw = w; w = h = 1000; } if (typeof draw !== "function") throw new Error('part needs a function: part("name", 1000, 1000, (g, t) => {...})'); name = String(name).slice(0, 40); PARTS[name] = { w: clamp(+w || 1000, 50, 2000), h: clamp(+h || 1000, 50, 2400), draw, moves: draw.length > 1, gr: clamp(+gr || 0, 0, 24), own: true }; }
 const near = n => { const l = Object.keys(PARTS), a = String(n).toLowerCase(); return l.find(x => x.toLowerCase() === a) || null; };
-function put(name, o = {}) { if (!S) film(); const n = near(name); if (!n) throw new Error(`there is no part «${name}». Write it with part("${name}", w, h, (g, t) => {...}) before you put it, or use one of the library`); if (S.l.length > 60) throw new Error("60 things in a shot at most"); S.l.push({ ...o, n }); }
+function put(name, o = {}) { if (!S) film(); const n = near(name); if (!n) throw new Error(`there is no part «${name}». Write it with part("${name}", w, h, (g, t) => {...}) before you put it, or use one of the library`); if (S.l.length > 60) throw new Error("60 things in a shot at most"); const X = (Array.isArray(o.keys) ? o.keys : []).filter(k => k && Number.isFinite(+k.x)).sort((a, b) => a.t - b.t); S.l.push({ ...o, n, ...(o.flip == null && NOSE.has(n) && !PARTS[n].own && X.length > 1 && X.at(-1).x < X[0].x - .06 && { flip: true }) }); }       // nobody walks or flies backwards
 function say(text, o = {}) { if (!S) film(); text = String(text ?? "").slice(0, 160).trim(); if (text) S.l.push({ ...o, say: text }); }
-const GROUND = new Set(["dune", "sea", "hills", "street"]), KEYS = ["x", "y", "s", "rot", "a"];
+const NOSE = new Set(["animal", "bird", "fish", "person", "car", "plane", "horse", "rider", "contrail", "dust"]), GROUND = new Set(["dune", "sea", "hills", "street"]), KEYS = ["x", "y", "s", "rot", "a"];
 function at(l, n, u, d) { const q = (Array.isArray(l.keys) ? l.keys : []).filter(z => z && Number.isFinite(+z[n]) && Number.isFinite(+z.t)).sort((a, b) => a.t - b.t); if (!q.length) return d; if (u <= q[0].t) return +q[0][n]; for (let i = 0; i < q.length - 1; i++) if (u < q[i + 1].t) return mix(+q[i][n], +q[i + 1][n], (l.even ? clamp : ease)((u - q[i].t) / Math.max(.01, q[i + 1].t - q[i].t))); return +q.at(-1)[n]; }
 function pose(l, u, d) {
   const v = u - (+l.t || 0), end = l.out ? clamp((d - u) / .35) : 1;
@@ -145,7 +145,8 @@ function frame(t) {
   for (const l of s.l) {
     if (t < (+l.t || 0) || (l.for && t > (+l.t || 0) + +l.for)) continue;
     const q = pose(l, t, s.d); if (q.a <= .003 || q.s <= .002) continue;
-    if (l.say) { g._w(["say", l.say, num(q.x * W), num(q.y * H), num(clamp(+l.size || .08, .02, .5) * W * q.s), num(clamp(+l.w || .88, .1, 1.2) * W), String(l.c || F.pal?.ink || "#ffffff"), String(l.c2 || F.pal?.accent || "#ffb35c"), clamp(+l.weight || 800, 200, 1000), String(l.how || "rise"), num(q.v), q.a, num(q.r), g._m]); continue; }
+    if (l.say) { g._w(["say", l.say, num(q.x * W), num(q.y * H), num(clamp(+l.size || .08, .02, .5) * W * q.s), num(clamp(+l.w || .88, .1, 1.2) * W), String(l.c || F.pal?.ink || "#ffffff"), String(l.c2 || F.pal?.accent || "#ffb35c"), clamp(+l.weight || 800, 200, 1000), String(l.how || "rise"), num(q.v), q.a, num(q.r), [1, 0, 0, 1, 0, 0]]); continue; }
+    if (l.n === "contrail") { const m = s.l.find(z => z.n === "plane" && !PARTS.plane.own); if (m) { const z = pose(m, t, s.d), k = (m.flip ? 1 : -1) * ((clamp(+m.w || .5, .01, 4) * z.s) * .47 + (clamp(+l.w || .5, .01, 4) * q.s) * .5), a = z.r * Math.PI / 180; l.flip = m.flip; q.x = z.x + Math.cos(a) * k; q.y = z.y + Math.sin(a) * k * W / H; q.r = z.r; } }       // the trails are always behind their plane
     const p = PARTS[l.n], c = paintPart(p, l.n, l.speed ? q.v * +l.speed : q.v, l), w = clamp(+l.w || .5, .01, 4) * W * q.s, h = w * c.height / c.width;
     g.save(); g.translate(q.x * W, q.y * H); g.rotate(q.r * Math.PI / 180); if (l.flip) g.scale(-1, 1); g.globalAlpha = q.a; if (l.blend) g.globalCompositeOperation = l.blend;
     if (l.tint || l.hue) g._w(["ti", l.tint ? full(String(l.tint)) : "", num(l.hue || 0)]);
