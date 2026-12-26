@@ -17,6 +17,8 @@ import painter as P
 UP, DOWN, FILM, AGAIN = "🎨👍 عجبتني", "🎨👎 ما عجبتنيش", "🎬 اعملها فيديو", "🔁 عاود ارسمها"
 KEYS = {"keyboard": [[{"text": UP}, {"text": DOWN}], [{"text": FILM}, {"text": AGAIN}]], "resize_keyboard": True}
 OFF = {"remove_keyboard": True}
+DOOR = "🎨 الرسّام"
+TRY = {"keyboard": [[{"text": DOOR}], [{"text": "رسّام: جمل ماشي في الصحراء وقت الغروب"}], [{"text": "رسّام: حوت ملوّن يعوم تحت البحر"}]], "resize_keyboard": True, "one_time_keyboard": True}
 ORDER = re.compile(r"^\s*(?:/draw(?:@\w+)?|🎨|(?:يا\s+)?(?:ال)?رس[ّ]?ام)(?=$|[\s:：،])\s*[:：،]?\s*(.*)$", re.S)
 CODE = re.compile(r"^\s*(?:ا?رسم(?:لي|ي)?|صو[ّ]?ر(?:لي)?|اعمل(?:لي)?)\s+(?:لي\s+)?(?:بالكود|موشن)\s*[:：،]?\s+(\S.*)$", re.S)
 CHANGE = re.compile(r"^\s*بد[ّ]?ل\s*[:：]\s*(\S.*)$", re.S)
@@ -143,17 +145,33 @@ def on_text(cid: int, text: str, say) -> bool:
         P.said(x["id"], g[1])
         order(cid, x["order"], say, of=x["id"], wish=g[1].strip())
         return True
+    if text == DOOR:
+        say(state(), TRY)
+        return True
     g = ORDER.match(text) or CODE.match(text)
     if not g:
         return False
     what = (g[1] or "").strip()
     if not what:
-        say(state())
+        say(state(), TRY)
     elif re.fullmatch(r"(?:ال)?(?:نسخ[ةه]|داتا|copy)", what):
         threading.Thread(target=copy, args=(cid, True), daemon=True).start()
     else:
         order(cid, what, say)
     return True
+
+
+def hello(cid, why=""):
+    """Once, when it starts for the first time on this server (or can't): the owner is told, with keys to press"""
+    d = P.load()
+    if d.get("hello") == (why or "yes"):
+        return
+    d["hello"] = why or "yes"
+    P.save(push=True, note="the painter started")
+    if why:
+        W["tell"](cid, "🎨 الرسّام دخل للسرفار أما موقّف: البلاصة المسكّرة اللي يخدم فيها الكود ما تحلّتش. السبب: " + why[:160])
+    else:
+        W["out"].append({"method": "sendMessage", "params": {"chat_id": cid, "text": "🎨 الرسّام حاضر ويخدم في السرفار متاعك.\n\nاضغط على طلب من اللوطا، ولا اكتب طلبك: «رسّام: ...»", "reply_markup": TRY}})
 
 
 # ------------------------------------------------------------------ kept in Telegram

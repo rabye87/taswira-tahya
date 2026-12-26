@@ -215,3 +215,24 @@ def test_a_rule_stays_only_when_the_pictures_get_better(P, monkeypatch):
             first = parts[1]["inlineData"]["data"] == p._img(b"new")["inlineData"]["data"]
             return {"better": (1 if first else 2) if good else 1}               # the second one always takes the first picture: no answer
         assert bool(p.lesson(ask)) == good == bool(p.load()["rules"])
+
+
+def test_the_owner_finds_it_and_only_the_owner(B, P, web):
+    own = B.owner_commands()
+    assert [a["params"]["scope"]["chat_id"] for a in own] == [OWNER] and own[0]["params"]["commands"][0]["command"] == "draw"
+    acts = web().post("/hook/setup", headers={"X-Hook-Key": B.hook_key()}).json()["actions"]
+    assert "draw" not in str([a for a in acts if a["method"] == "setMyCommands" and "scope" not in a["params"]])
+    assert "رسّام" not in B.TXT_PUBLIC
+
+
+def test_it_says_hello_once(B, P):
+    P[1].hello(OWNER)
+    P[1].hello(OWNER)
+    assert len(B.outbox) == 1
+    for row in B.outbox.popleft()["params"]["reply_markup"]["keyboard"]:
+        acts = []
+        B.on_message(msg(OWNER, text=row[0]["text"]), acts)
+        assert acts
+    assert P[2] == ["جمل ماشي في الصحراء وقت الغروب", "حوت ملوّن يعوم تحت البحر"]
+    P[1].hello(OWNER, "refused")
+    assert "موقّف" in B.outbox.popleft()["params"]["text"]

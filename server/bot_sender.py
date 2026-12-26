@@ -3387,9 +3387,14 @@ def start_painter():
         if brush.missing():
             import pkgs
             pkgs.install("painter")
-        print("[painter]", brush.ready(again=True) or "ready, behind its wall", flush=True)
+        why = brush.ready(again=True)
+        print("[painter]", why or "ready, behind its wall", flush=True)
+        for c in report_chats()[:1]:
+            painter_bot.hello(c, why)
     except Exception as e:  # noqa: BLE001
         print("[painter] not started:", type(e).__name__, str(e)[:160], flush=True)
+        for c in report_chats()[:1]:
+            tell(c, "🎨 الرسّام ما نجّمش يبدا في السرفار: " + str(e)[:120])
 
 
 if painter_on():
@@ -4031,6 +4036,7 @@ TXT_START = ("👋 مرحبا بيك في «تصويرة تحيا»!\n\n"
              "👄 وإلا ابعثلي فيديو فيه وجه، ومبعد صوت: نركّبو الصوت على الفيديو والفم يمشي معاه.\n"
              "🔬 وإلا ابعثلي أي فيديو عجبك واضغط «قلّد الفيديو هذا»: نصنعلك واحد كيفو.\n"
              "تنجم تسكّر Telegram وأنا نخدم.\n\n"
+             "🎨 ولا اكتب «رسّام: ...» وقلّي شنوّة نرسملك بالكود.\n\n"
              "ولا حلّ التطبيق الكامل من البوطون اللوطة 👇")
 TXT_PUBLIC = ("👋 مرحبا بيك في «تصويرة تحيا»! بلاش، وما يلزمك حتى حساب.\n\n"
               "🗣️ تصويرة تحكي: ابعث تصويرة وجه 📸، ومبعد رسالة صوتية 🎤 (حتى {sec} ثانية)\n"
@@ -4051,6 +4057,7 @@ TXT_HELP = ("🧭 كيفاش:\n"
             "👁️📏 فريق العونين يتفرّج في كل فيديو ويعاودو كي ما يطلعش طبيعي\n"
             "✨ ابعث تصويرة ولا فيديو واكتب معاه «حسّن»: يطلع حتى 4K، ملوّن، والوجه مصلّح\n"            "🎨 «لوّن»: التلوين برك بنفس الحجم · 🧽 «حسّن واترمارك» (ولا «… تحت يمين»): يفسخ العلامة من فيديوك\n"
             "🧑 تصويرتك ولا فيديو مع «avatar»: يتحفظ في الداتا المسكّرة متاعك، و«/avatar» قبل أي صوت\n"
+            "🎨 «رسّام: جمل في الصحراء»: يرسم بالكود، يوريك اللقطات، ومبعد الفيديو. «رسّام» وحدها: وين وصل\n"
             "🔑 «/app»: الرابط متاعك باش التطبيق يعرفك برّا Telegram زادة\n"
             "🧠 ابعث فيديو تحكي فيه واكتب معاه «تعلّم»: الـ agent يتعلّم منو\n"
             "📂 كل فيديو يكمل يتحفظ في بلاصة مسكّرة متاعك، ما يتفسخش\n\n"
@@ -4806,21 +4813,34 @@ def hook_outbox(x_hook_key: str = Header("")):
     return {"actions": acts}
 
 
+COMMANDS = [{"command": "start", "description": "ابدا"},
+            {"command": "new", "description": "فيديو جديد"},
+            {"command": "copy", "description": "🔬 قلّد فيديو عجبك"},
+            {"command": "hands", "description": "👐 تصويرة تحكي بيديها"},
+            {"command": "videos", "description": "📂 خدماتي وفيديواتي"},
+            {"command": "report", "description": "📊 شنوّة تعلّم الـ agent + نسخة الداتابيز"},
+            {"command": "team", "description": "🏗️ اجتماع المقاولين توّا، مرحلة بمرحلة"},
+            {"command": "work", "description": "📒 الورشة: شنوّة عملو، حكاو وحلّو"},
+            {"command": "library", "description": "📚 المكتبة: زيد ملف وشوف قدّاش كبرت"},
+            {"command": "help", "description": "كيفاش"}]
+
+
+def owner_commands() -> list:
+    """7.1 The owner's own list, in his chat alone: the painter first. The others don't see what they can't use"""
+    more = [{"command": "draw", "description": "🎨 الرسّام: قلّو شنوّة يرسم بالكود"}] if painter_on() else []
+    return [{"method": "setMyCommands", "params": {"commands": more + COMMANDS, "scope": {"type": "chat", "chat_id": o}}} for o in sorted(OWNER_IDS)]
+
+
+# the bridge asks for its set-up only when its page is opened: a new command must not wait for that
+if BOT_TOKEN and BOT_CHAT:
+    outbox.extend(owner_commands())
+
+
 @app.post("/hook/setup")
 def hook_setup(x_hook_key: str = Header("")):
     """The bot's commands and its menu button that opens the app; the bridge sets them when it starts."""
     check_hook(x_hook_key)
     return {"actions": [
-        {"method": "setMyCommands", "params": {"commands": [{"command": "start", "description": "ابدا"},
-                                                            {"command": "new", "description": "فيديو جديد"},
-                                                            {"command": "copy", "description": "🔬 قلّد فيديو عجبك"},
-                                                            {"command": "hands", "description": "👐 تصويرة تحكي بيديها"},
-                                                            {"command": "videos", "description": "📂 خدماتي وفيديواتي"},
-                                                            {"command": "report", "description": "📊 شنوّة تعلّم الـ agent + نسخة الداتابيز"},
-                                                            {"command": "team", "description": "🏗️ اجتماع المقاولين توّا، مرحلة بمرحلة"},
-                                                            {"command": "work", "description": "📒 الورشة: شنوّة عملو، حكاو وحلّو"},
-                                                            {"command": "draw", "description": "🎨 الرسّام: قلّو شنوّة يرسم بالكود"},
-                                                            {"command": "library", "description": "📚 المكتبة: زيد ملف وشوف قدّاش كبرت"},
-                                                            {"command": "help", "description": "كيفاش"}]}},
+        {"method": "setMyCommands", "params": {"commands": COMMANDS}}, *owner_commands(),
         {"method": "setChatMenuButton", "params": {"menu_button": {"type": "web_app", "text": "🎬 تصويرة تحيا",
                                                                     "web_app": {"url": APP_URL}}}}]}
