@@ -16,7 +16,7 @@ import gem
 
 web = gem.web       # 5.4: one open line to Google instead of a new one for each question
 pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="crew")
-S = {"gemma": None, "gemma_t": 0.0, "off": 0.0, "stats": {}}
+S = {"gemma": None, "gemma_t": 0.0, "off": 0.0, "stats": {}, "agree": None}
 lock = threading.Lock()
 
 
@@ -79,6 +79,38 @@ def _strong(parts, n, wait):
         return None
 
 
+# 6.13 the quick AI is waited for less when it has been right: the better one goes on in the background after a quick answer was used, and what it says is
+# compared. After a dozen orders of the same sort, «right 95 times of 100» makes the wait a third of what it was. When it is wrong more often, the wait is long again.
+def patient(soon: float) -> float:
+    l = (S["agree"] or {}).get(str(soon)) or []
+    good = sum(l) / len(l) if len(l) >= 12 else 0
+    return soon * (.35 if good >= .95 else .6 if good >= .85 else 1)
+
+
+def _compare(soon, jobs, same, good):
+    """when both have answered, whoever was used: did the quick one say the same as the better one?"""
+    two = {w: f for f, w in jobs.items() if w in ("Gemini+", "Gemini")}
+    once = []
+
+    def done(_):
+        if len(two) < 2 or not all(f.done() for f in two.values()):
+            return
+        with lock:
+            if once:
+                return
+            once.append(1)
+        try:
+            a, b = two["Gemini+"].result(), two["Gemini"].result()
+            if a is not None and b is not None and good(a) and good(b):
+                with lock:
+                    S["agree"] = S["agree"] if S["agree"] is not None else {}
+                    S["agree"][str(soon)] = (S["agree"].get(str(soon)) or [])[-39:] + [int(bool(same(a, b)))]
+        except Exception:  # noqa: BLE001
+            pass
+    for f in two.values():
+        f.add_done_callback(done)
+
+
 def sure(parts, n=1800, wait=14, good=lambda d: True, same=lambda a, b: False, odd=lambda d: "", heavy=lambda d: False, soon=3.5):
     """🎯 4.4 for orders: right before quick. The better Gemini, the light one and Gemma work on it at the same time. Two that agree are
     enough (not for taking something away: heavy(d), there the better one is waited for); else the better one decides. odd(d) says what doesn't fit the order: then the better one looks once more, knowing it.
@@ -101,6 +133,8 @@ def sure(parts, n=1800, wait=14, good=lambda d: True, same=lambda a, b: False, o
     jobs[pool.submit(run, "Gemini", lambda: agents_team._gemini(parts, n, fast=True, wait=wait))] = "Gemini"
     if all("text" in p for p in parts):
         jobs[pool.submit(run, "Gemma", lambda: _gemma(parts, n, wait))] = "Gemma"
+    _compare(soon, jobs, same, good)
+    soon = patient(soon)
     left, pick, by = set(jobs), None, ""
     while left and time.time() - t0 < wait:
         now = time.time() - t0

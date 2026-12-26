@@ -37,9 +37,21 @@ export function play(c, layers, d = 5) { const l = design(layers), t0 = performa
 const thingBox = (q, drop) => { const p = el("div", "gy-d"), c = el("canvas"); c.width = c.height = 168; p.append(c, el("b", "", q.name)); if (drop) { const b = el("button"); b.type = "button"; b.innerHTML = X; b.setAttribute("aria-label", `نحّي: ${q.name}`); b.onclick = () => { p.remove(); drop(); }; p.append(b); } play(c, q.layers, q.d); return p; };
 const told = t => { const s = el("span"); s.dir = "rtl"; for (const [i, w] of String(t).split(/«([^»]*)»/).entries()) s.append(i % 2 ? el("bdi", "", `«${w}»`) : w); return s; };
 
+// 📈 6.13 cleverer and quicker, day by day (js/daily.js): only what this phone measured; a day that is worse is shown too
+const DAY = ["أحد", "اثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت"], yest = d => { const t = new Date(); t.setDate(t.getDate() - 1); return d === `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; };
+export function better(r) {
+  const s = el("section", "gy-day"), g = el("div", "gy-two"), when = r.day ? yest(r.day) ? "البارح" : "آخر مرّة" : "", tile = (name, v, a, b) => { const p = el("div", "gy-t"), n = el("b", v > 0 ? "up" : v < 0 ? "dn" : "", v == null ? "–" : `${Math.abs(v)}% `); if (v) n.append(el("i", "", v > 0 ? "▲" : "▼")); p.append(el("small", "", name), n, el("p", "", a)); if (b) p.append(el("p", "gy-h2", b)); return p; };
+  const first = r.first && r.smart == null, sec = v => `${String(v).replace(".", ",")} ث`;
+  g.append(tile("أذكى", first ? r.smartAll : r.smart, `يفهم ${r.ok} من 100 جملة طول`, first ? `قبل ما يبدا يتعلّم: ${r.first.ok}` : r.okWas != null ? `${when}: ${r.okWas}` : ""),
+    tile("أسرع", r.quick, r.sec != null ? `تستنّى ${sec(r.sec)} في كل طلب` : "ما طلبت شي اليوم", r.quick != null ? `${when}: ${sec(r.secWas)}` : r.sec != null ? "غدوة نقارنو" : ""));
+  s.append(el("h3", "", "أقوى كل يوم"), g);
+  if (r.week?.filter(d => d.ok != null).length > 1) { const w = el("div", "gy-w"); w.setAttribute("role", "img"); w.setAttribute("aria-label", "كم من جملة يفهم من 100: " + r.week.filter(d => d.ok != null).map(d => `${DAY[new Date(d.d + "T12:00").getDay()]} ${d.ok}`).join("، ")); for (const [i, d] of r.week.entries()) { const c = el("span"), b = el("i"); b.style.height = d.ok == null ? "0" : Math.max(4, d.ok * .56) + "px"; c.title = d.ok == null ? "" : `${d.d}: ${d.ok}`; c.append(el("em", "", d.ok != null && (i === 6 || !r.week.slice(0, i).some(q => q.ok != null)) ? d.ok : ""), b, el("small", "", DAY[new Date(d.d + "T12:00").getDay()])); w.append(c); } s.append(w); }
+  s.append(el("p", "tl-n", `يحفظ ${r.said} جملة تونسية${r.more > 0 ? `، زاد ${r.more} على ${when}` : ""}${!first && r.smartAll ? `. من أول نهار: ${r.first.ok} ولّى ${r.ok}` : ""}.`)); return s;
+}
+
 // box: where it is written; S: js/server.js; toast: a short line; ask: a question with yes and no
 export function sheet(box, S, toast, ask, changed = () => {}) {
-  let live = true, timer = 0, was = "", busy = false, stop = null, seenHand = null; box.replaceChildren(el("p", "tl-n", "نشوفو وين وصل..."));
+  let live = true, timer = 0, was = "", busy = false, stop = null, seenHand = null, day = null, last = null; (async () => { const [K, D] = await Promise.all([import("./known.js"), import("./daily.js")]); await K.load(S.hasId() && !S.late("6.13") ? S : null); day = await D.measure(); was = ""; if (live && last && box.isConnected) draw(last); })().catch(() => {}); box.replaceChildren(el("p", "tl-n", "نشوفو وين وصل..."));
   const again = ms => { clearTimeout(timer); if (live) timer = setTimeout(turn, ms); };
   async function turn() { if (!live || !box.isConnected) return; if (document.hidden) return again(4000); let j = null; try { j = await S.gym(stamp); } catch (e) { if (!live) return; j = { off: e.status === 404 || e.status === 405 ? "old" : "off" }; } if (!live) return; if (j.drawn) put(j.drawn, j.stamp); draw(j); changed(j); again(j.now || busy ? 3500 : 20000); }
   const send = async (act, text) => { busy = true; try { const r = await S.gymDo(act, text); if (r.say) toast(r.say); if (r.ok === false) { busy = false; return false; } again(700); return true; } catch (e) { busy = false; toast(e.message || "السرفار ما جاوبش"); return false; } };
@@ -55,9 +67,10 @@ export function sheet(box, S, toast, ask, changed = () => {}) {
     const w = (j.want || []).filter(x => x.state === "waiting"); if (w.length) s.append(el("p", "tl-n", "يستنّاو دورهم: " + w.map(x => `«${x.name}»`).join("، "))); return s;
   }
   function draw(j) {
-    if (j.off) { box.replaceChildren(el("p", "tl-n", j.off === "old" ? "السرفار يلزمو آخر نسخة باش تتحلّ ساحة التدريب. ابعث /update للبوت، استنّى دقيقتين، وعاود حلّها." : "السرفار ما جاوبش. استنّى دقيقة، يعاود وحدو."), things()); was = ""; return; }
+    last = j;
+    if (j.off) { box.replaceChildren(el("p", "tl-n", j.off === "old" ? "السرفار يلزمو آخر نسخة باش تتحلّ ساحة التدريب. ابعث /update للبوت، استنّى دقيقتين، وعاود حلّها." : "السرفار ما جاوبش. استنّى دقيقة، يعاود وحدو."), ...(day ? [better(day)] : []), things()); was = ""; return; }
     const key = JSON.stringify([j.now?.t, !!j.now?.pic, j.level, j.exam, j.asked, j.rules?.length, j.stamp, j.want, j.log?.[0]?.at, j.hand?.at]); if (!j.now) busy = false; if (key === was || box.contains(document.activeElement) && document.activeElement.value) return; was = key; stop?.(); stop = null;
-    const l = [el("p", "tl-n", "بلاصة يتدرّب فيها وحدو كي ما يستعمل حدّ السرفار. كل درس يتقاس: ما يقعد كان اللي يحسّنو."), top(j), act(j), things()];
+    const l = [el("p", "tl-n", "بلاصة يتدرّب فيها وحدو كي ما يستعمل حدّ السرفار. كل درس يتقاس: ما يقعد كان اللي يحسّنو."), ...(day ? [better(day)] : []), top(j), act(j), things()];
     if (j.rules?.length) { const s = el("section", "tl"); s.append(el("h3", "", "دروس تعلّمها وتنجّحت")); const row = x => { const p = el("div", "tl-r"), b = el("button"); b.type = "button"; b.innerHTML = X; b.setAttribute("aria-label", `نحّي: ${x.t}`); b.onclick = () => { p.remove(); send("drop", x.id); }; p.append(told(x.t), b); return p; }; s.append(...j.rules.slice(0, 5).map(row)); if (j.rules.length > 5) { const b = el("button", "tl-m", `وري الباقي (${j.rules.length - 5})`); b.type = "button"; b.onclick = () => b.replaceWith(...j.rules.slice(5).map(row)); s.append(b); } l.push(s); }
     if (j.log?.length) { const s = el("section", "tl"); s.append(el("h3", "", "آخر الدروس")); for (const x of j.log.slice(0, 6)) { const p = el("div", "tl-r gy-log" + (x.ok ? " ok" : "")); p.append(el("i", "", x.ok ? "✓" : "–"), told(x.t)); s.append(p); } l.push(s); } box.replaceChildren(...l);
   }

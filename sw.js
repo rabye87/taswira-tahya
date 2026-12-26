@@ -1,6 +1,6 @@
 // Service worker: keeps the whole app on the phone so it opens without internet.
 // The AI models themselves run on Hugging Face and are never cached here.
-const VERSION = "v6.12";
+const VERSION = "v6.13";
 const SHELL = `taswira-shell-${VERSION}`;
 const RUNTIME = "taswira-runtime";
 const PRECACHE = [
@@ -10,7 +10,7 @@ const PRECACHE = [
   "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/apple-touch-icon.png", "icons/favicon-64.png",
   "js/phonegpu.js", "js/server.js", "js/keys.js", "lib/gradio-client.js",
   "studio.html", "studio.css", "js/studio.js", "js/sounds.js",
-  "chat.css", "js/chat.js", "js/helper.js", "js/maker.js", "js/scripts.js", "js/direct.js", "js/slate.js", "js/ideas.js", "js/places.js", "js/mate.js", "js/bring.js", "js/library.js", "js/words.js", "js/orders.js", "js/sense.js", "js/captions.js", "js/person.js", "js/voice.js", "js/effects.js", "js/motion.js", "js/brief.js", "js/memory.js", "js/follow.js", "js/hear.js", "js/clause.js", "js/pip.js", "js/duo.js", "js/pass.js", "js/tiles.js", "js/ink.js", "js/looks.js", "js/mould.js", "js/pace.js", "js/arrange.js", "js/film.js", "js/films.js", "js/filmdesk.js", "js/give.js", "js/ready.js", "js/copy.js", "js/entrances.js", "js/review.js", "js/shelf.js", "js/finder.js", "js/eye.js", "js/say.js", "js/fit.js", "js/sights.js", "js/renew.js", "js/projects.js", "js/taste.js", "js/gym.js", "server/drawings.json", "js/letters.js", "js/lines.js", "js/remix.js", "js/remixdesk.js", "js/retouch.js", "js/read.js", "js/readwork.js", "library/sounds.json", "library/more.json", "library/skills.json",
+  "chat.css", "js/chat.js", "js/helper.js", "js/maker.js", "js/scripts.js", "js/direct.js", "js/slate.js", "js/ideas.js", "js/places.js", "js/mate.js", "js/bring.js", "js/library.js", "js/words.js", "js/orders.js", "js/sense.js", "js/captions.js", "js/person.js", "js/voice.js", "js/effects.js", "js/motion.js", "js/brief.js", "js/memory.js", "js/follow.js", "js/hear.js", "js/clause.js", "js/pip.js", "js/duo.js", "js/pass.js", "js/tiles.js", "js/ink.js", "js/looks.js", "js/mould.js", "js/pace.js", "js/arrange.js", "js/film.js", "js/films.js", "js/filmdesk.js", "js/give.js", "js/ready.js", "js/copy.js", "js/entrances.js", "js/review.js", "js/shelf.js", "js/finder.js", "js/eye.js", "js/say.js", "js/fit.js", "js/sights.js", "js/renew.js", "js/projects.js", "js/taste.js", "js/gym.js", "server/drawings.json", "js/known.js", "js/grasp.js", "js/daily.js", "server/orders.json", "js/letters.js", "js/lines.js", "js/remix.js", "js/remixdesk.js", "js/retouch.js", "js/read.js", "js/readwork.js", "library/sounds.json", "library/more.json", "library/skills.json",
 ];
 // The big libraries (the face model, the 3D viewer) are not downloaded again at every update: that made the
 // first open after an update heavy. They are kept once in their own cache, when first used or a while after

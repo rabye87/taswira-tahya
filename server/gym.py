@@ -1,10 +1,12 @@
 """🏋️ 6.5 The training ground: the agent practises alone when nobody needs the server, is measured, and keeps only what makes it better.
 
-Two classes, by turns:
+Three classes, by turns:
   · understanding (gym_drills.py): orders in Tunisian over a small made-up project, with a rule in code that says if the answer is right.
     An order that is done wrong twice gets a lesson: one short rule and the right answer. The lesson stays only if the order is then right,
     the exam's wording of it (which no lesson ever sees) is right too, and orders that were right before still are.
-    What the owner corrected in the app («غالط») is practised too: what was said must give the same as what was meant.
+    What the owner corrected in the app («غالط») is practised first: what was said must give the same as what was meant.
+    6.13 several orders go in one question, so the same free share teaches several times more; only what comes out wrong is asked again alone, like the app asks.
+  · sentences (gym_words.py): other ways to say the plain orders, each one proven by two readings. The phone does them at once from then on.
   · drawing (gym_draw.py): a thing that moves, made of plain shapes. Code measures it, and somebody who isn't told what it is looks at it and says
     what it shows. Sound, recognised and better than the one before: it stays, the app has it in «موشن» and the agent uses it. The best ones are shown
     to the agent when it draws the next thing. The owner can ask for a thing.
@@ -23,7 +25,8 @@ from pathlib import Path
 import gym_draw as D
 from gym_drills import DRILLS, ROOM, SKILLS
 
-DAY = {"Gemma": 260, "Gemini": 40}                       # questions a day at most
+DAY = {"Gemma": 260, "Gemini": 40}                       # questions a day at most, to begin with
+LEAST, MANY = 150, 900                                   # 6.13 Gemma's share of a day grows by a quarter after a day in which it was used up and nothing was refused, and shrinks after one with many refusals
 HAND = 45                                               # questions of Gemini that the owner's own taps may add
 MOST_RULES, MOST_DRAWN = 40, 60
 S = {"now": None, "stop": lambda: False, "pace": 5.0, "last": 0.0}
@@ -93,10 +96,9 @@ WANT = """Somebody asks a drawing app (plain shapes, moving) for: «{text}» (Tu
 Answer JSON {{"ok": true if it is one thing, animal, plant, object, food, vehicle, building or symbol that can be drawn from plain shapes; false for a real person, anything sexual, hateful or cruel, a brand's logo, or no thing at all,
 "name":"its name, 1 or 2 words in Tunisian Arabic letters","what":"what it is and its main parts, at most 14 English words","how":"its movement, at most 14 English words: what they asked, else what fits","same":["1 to 5 plain English words that a person who sees it could call it"]}}"""
 TEACH = """
-
-A strict teacher looked at your answer to this very order: {wrong}
-It is wrong. What is right: {right}.
-Answer the same JSON again, right this time, and add "rule": "one general rule for every order of this kind, whatever the project: plain English, at most 28 words, no ids, no names or numbers of this project"."""
+A strict teacher looked at earlier answers to these very orders:
+{lines}
+Answer each of them again, right this time, and add to each one "rule": "one general rule for every order of this kind, whatever the project: plain English, at most 28 words, no ids, no names or numbers of this project"."""
 
 
 class Away(Exception):
@@ -118,6 +120,9 @@ def load() -> dict:
             except Exception:  # noqa: BLE001
                 d = {}
             _D["d"] = {"rules": [], "marks": {}, "drawn": [], "tries": {}, "want": [], "log": [], "days": [], "day": "", "asked": {}, "turn": 0, "drop": [], "stamp": 0, **d}
+            import crew                                                     # 6.13 how often the quick AI was right (crew.patient) is kept here, so it is known again after a restart
+            old = d.get("agree") if isinstance(d.get("agree"), dict) else {}
+            crew.S["agree"] = _D["d"]["agree"] = {**{k: [int(bool(x)) for x in v][-40:] for k, v in old.items() if isinstance(v, list)}, **(crew.S.get("agree") or {})}
         return _D["d"]
 
 
@@ -165,7 +170,7 @@ def bag(t) -> set:
 
 
 # ------------------------------------------------------------------ what it gives to the agent
-def told(text: str, owner: bool, rules=None) -> str:
+def told(text: str, owner: bool, rules=None, most=9) -> str:
     """the lessons nearest to this order, for the agent's question"""
     try:
         l = rules if rules is not None else [r for r in load()["rules"] if owner or not r.get("mine")]
@@ -174,7 +179,7 @@ def told(text: str, owner: bool, rules=None) -> str:
     w = bag(text)
     near = lambda r: len(w & bag(r["said"])) / max(1, len(bag(r["said"])))  # noqa: E731
     res = []
-    for r in sorted(l, key=lambda r: (-near(r), -r.get("at", 0)))[:9]:
+    for r in sorted(l, key=lambda r: (-near(r), -r.get("at", 0)))[:most]:
         ops = json.dumps(r.get("ops") or [], ensure_ascii=False)
         res.append(f"{r['rule']} E.g. «{r['said']}»" + (f" was rightly {ops}" if 2 < len(ops) < 260 else ""))
     return ("\nWhat you learned in your training, each one tested (the ids are of another project): " + " | ".join(res)) if res else ""
@@ -205,7 +210,7 @@ def who(hand=False):
     import gem
     import lipsync_agent as AG
     d = _today()
-    if d["asked"].get("Gemma", 0) < DAY["Gemma"] and crew.gemma_models(AG.GEMINI_API, AG.GEMINI_KEY):
+    if d["asked"].get("Gemma", 0) < share() and crew.gemma_models(AG.GEMINI_API, AG.GEMINI_KEY):
         return "Gemma"
     late = gem.midnight() - time.time() < 5 * 3600
     if d["asked"].get("Gemini", 0) < (DAY["Gemini"] if late else 0) + (HAND if hand else 0) and not gem.used_up(AG.GEMINI_KEY):
@@ -213,12 +218,62 @@ def who(hand=False):
     return None
 
 
+def share() -> int:
+    return max(LEAST, min(MANY, int(load().get("share") or DAY["Gemma"])))
+
+
+def second():
+    """who reads the new sentences the second time: Gemini when it has something left (one question for forty sentences), else the same again"""
+    import gem
+    import lipsync_agent as AG
+    return "Gemini" if _today()["asked"].get("Gemini", 0) < 15 and not gem.used_up(AG.GEMINI_KEY) else None
+
+
+def timed(sec):
+    """how long the AI took for a person's order, today"""
+    d = _today()
+    with _L:
+        q = d.setdefault("sec", [0, 0.0])
+        q[0], q[1] = q[0] + 1, round(q[1] + float(sec or 0), 1)
+
+
+def sec():
+    """the AI's seconds for an order in the middle: of today, else of the last day that had some; None when nobody asked"""
+    d = load()
+    n, s = d.get("sec") or (0, 0)
+    return round(s / n, 1) if n else next((x["sec"] for x in reversed(d["days"]) if x.get("sec")), None)
+
+
+def pace(text: str) -> bool:
+    """what the owner's phone measured today (js/daily.js): numbers only"""
+    try:
+        q = json.loads(text[:2000])
+        r = {k: q[k] for k in ("ok", "said", "n", "atOnce", "sec", "smart", "more", "moreP", "smartAll", "quick", "secWas", "quickAll") if isinstance(q.get(k), (int, float)) and not isinstance(q.get(k), bool) and abs(q[k]) < 1e6}
+        day = str(q.get("d") or "")
+        first = q.get("first") if isinstance(q.get("first"), dict) else {}
+    except (ValueError, TypeError, AttributeError):
+        return False
+    if not re.fullmatch(r"\d{4}-\d\d-\d\d", day):
+        return False
+    if isinstance(first.get("ok"), (int, float)):
+        r["was"] = first["ok"]
+    with _L:
+        load()["pace"] = {**r, "day": day, "at": int(time.time())}
+    save()
+    return True
+
+
 def _today() -> dict:
     d, t = load(), time.strftime("%Y-%m-%d", time.gmtime())
     if d["day"] != t:
         if d["day"]:
-            d["days"] = ([x for x in d["days"] if x["day"] != d["day"]] + [{"day": d["day"], "exam": exam()[0], "drawn": len(d["drawn"]), "rules": len(d["rules"]), "level": level()}])[-60:]
-        d.update(day=t, asked={})
+            used, no = d["asked"].get("Gemma", 0), d["asked"].get("no", 0)
+            if used >= share() * .9 and no < used * .05:
+                d["share"] = min(MANY, int(share() * 1.25))
+            elif used and no > used * .15:
+                d["share"] = max(LEAST, int(share() * .7))
+            d["days"] = ([x for x in d["days"] if x["day"] != d["day"]] + [{"day": d["day"], "exam": exam()[0], "drawn": len(d["drawn"]), "rules": len(d["rules"]), "level": level(), "said": said(), **({"sec": round(d["sec"][1] / d["sec"][0], 1), "n": d["sec"][0]} if d.get("sec", [0])[0] else {})}])[-60:]
+        d.update(day=t, asked={}, sec=[0, 0.0])
     return d
 
 
@@ -248,6 +303,7 @@ def ask(parts, name, n=3500) -> dict:
             S["pace"] = max(4.0, S["pace"] * .95)
             return a
         if name == "Gemma" and crew.S["off"] > time.time():                  # too fast for the free share: slower from now on
+            d["asked"]["no"] = d["asked"].get("no", 0) + 1
             S["pace"] = min(40.0, S["pace"] * 1.7)
         elif turn:
             return {}                                                       # twice nothing that can be read: a wrong answer
@@ -260,20 +316,47 @@ def mine() -> list:
     return [x for x in helper.lessons() if x.get("said") and x.get("meant") and flat(x["said"]) != flat(x["meant"])][:25]
 
 
-def solve(text, name, rules, extra=None, owner=False, teach="") -> tuple:
-    """the agent's own way of answering (helper.answer), over the made-up project -> (what the app would do, the answer as it came)"""
+def solve(text, name, rules, extra=None, owner=False) -> dict:
+    """the agent's own way of answering (helper.answer), over the made-up project -> what the app would do"""
     import helper
-    box = {}
-
-    def g(parts, n):
-        box["d"] = ask(parts[:-1] + [{"text": parts[-1]["text"] + teach}], name)
-        return box["d"] or None, name, 0
     st = {**copy.deepcopy(ROOM), **copy.deepcopy(extra or {})}
     try:
-        r = helper.answer(g, "studio", text, st, [], b"", owner, book=told(text, owner, rules))
+        return helper.answer(lambda parts, n: (ask(parts, name) or None, name, 0), "studio", text, st, [], b"", owner, book=told(text, owner, rules))
     except RuntimeError:
-        r = {"say": "", "ops": []}
-    return r, box.get("d") or {}
+        return {"say": "", "ops": []}
+
+
+BATCH = """Here {n} different people each write one order. Each of them has the project above, as it is there; none of them knows of the others.
+{l}"""
+EACHONE = """
+
+Do this for each of the {n} orders by itself, as if it were the only one, always from the project as it is above. Answer one JSON for all of them: {{"answers": [{n} objects like the JSON described above, in their sequence, each with "n": the number of its order]}}. Leave "parts" and "prompt" out, keep "order" and "say" short.{more}"""
+
+
+def solve_many(items, name, rules, owner=False, more="") -> list:
+    """6.13 several orders [(text, changes of the project or None)] in one question -> for each: what the app would do, None when it wasn't answered; and the answers as they came"""
+    import helper
+    if len(items) == 1 and not more:
+        return [solve(items[0][0], name, rules, items[0][1], owner)], {}
+    l = "\n".join(f"{i}. «{q.replace('»', '')}»" + (f" (for this one, in the project: {json.dumps(x, ensure_ascii=False)})" if x else "") for i, (q, x) in enumerate(items, 1))
+    st = copy.deepcopy(ROOM)
+    q, _, v = helper.question("studio", items[0][0], st, [], b"", owner, book=told(" ".join(x[0] for x in items), owner, rules, 16), who=BATCH.format(n=len(items), l=l))
+    a = ask([{"text": q + EACHONE.format(n=len(items), more=more)}], name, 1200 + 700 * len(items)).get("answers")
+    if len(items) > 3:                                                      # a long answer that can't be read: fewer in one question from now on
+        d = load()
+        d["many"] = max(1, d.get("many", 4) - 1) if not a else min(4, d.get("many", 4) + 1)
+    got = {}
+    for k, x in enumerate(a if isinstance(a, list) else [], 1):
+        if isinstance(x, dict):
+            n = x.get("n") if isinstance(x.get("n"), int) else k
+            got.setdefault(n, x)
+    res = []
+    for i, (_, x) in enumerate(items, 1):
+        try:
+            res.append(helper.outcome(got.get(i), name, 0, True, "studio", {**copy.deepcopy(ROOM), **copy.deepcopy(x or {})}, b"", owner, v))
+        except Exception:  # noqa: BLE001  not answered, or nothing that can be read
+            res.append(None)
+    return res, got
 
 
 def right(drill, r) -> bool:
@@ -308,96 +391,158 @@ def _mark(i, p, e, name):
     d["marks"][i] = {**o, "p": int(p), "e": int(e), "n": o["n"] + 1, "by": name, "at": int(time.time())}
 
 
-def _twice(f):
-    """an answer isn't the same every time: wrong counts when it is wrong twice"""
-    return f() or f()
+def said() -> int:
+    """how many sentences are done at once on the phone"""
+    try:
+        import gym_words
+        return gym_words.total()
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def tested(quizzes, name, rules, seen=None) -> list:
+    """[(drill, 2 = the practising wording or 3 = the exam's)] -> is each right? All in one question; what comes out wrong is asked once more by itself, just like the app asks:
+    an answer isn't the same every time, so wrong counts when it is wrong twice. seen: gets the answers"""
+    if not quizzes:
+        return []
+    ex = lambda g: g[7] if len(g) > 7 else None  # noqa: E731
+    r, _ = solve_many([(g[w], ex(g)) for g, w in quizzes], name, rules)
+    res = []
+    for (g, w), x in zip(quizzes, r):
+        ok = x is not None and right(g, x)
+        if not ok:
+            x = solve(g[w], name, rules, ex(g))
+            ok = right(g, x)
+        if seen is not None:
+            seen[g[0], w] = x
+        res.append(ok)
+    return res
+
+
+def _pick(k) -> list:
+    """what is asked now: the ones that were never asked, one or two that went wrong some hours ago, else the ones that were asked longest ago"""
+    m = load()["marks"]
+    old = [x for x in DRILLS if x[0] in m]
+    bad = sorted((x for x in old if not (m[x[0]]["p"] and m[x[0]]["e"]) and m[x[0]].get("less", 0) < 4 and time.time() - m[x[0]].get("taught", 0) > 5 * 3600), key=lambda x: m[x[0]].get("less", 0))
+    new = [x for x in DRILLS if x[0] not in m]
+    random.shuffle(new)
+    l = bad[:2] + new[:k - len(bad[:2])]
+    l += [x for x in bad[2:] if x not in l][:k - len(l)]
+    return l + sorted((x for x in old if x not in l), key=lambda x: m[x[0]]["at"])[:k - len(l)]
 
 
 def understanding(name, drill=None) -> str:
-    """One order: asked, marked, and taught when it is wrong. -> what is said about it (Tunisian), "" when there is nothing to say"""
+    """Some orders: asked together, marked, and taught when they are wrong. -> what is said about it (Tunisian), "" when there is nothing to say"""
     d, m = load(), load()["marks"]
-    if drill is None:
-        old = [x for x in DRILLS if x[0] in m]
-        bad = [x for x in old if not (m[x[0]]["p"] and m[x[0]]["e"]) and m[x[0]].get("less", 0) < 4 and time.time() - m[x[0]].get("taught", 0) > 5 * 3600]
-        new = [x for x in DRILLS if x[0] not in m]
-        turn = d["turn"] % 3
-        drill = (bad[0] if bad and turn == 0 else None) or (random.choice(new) if new else None) or (min(bad, key=lambda x: m[x[0]].get("less", 0)) if bad else None) or min(old, key=lambda x: m[x[0]]["at"])
-    i, skill, say, quiz, good, tn = drill[:6]
-    extra = drill[7] if len(drill) > 7 else None
-    now(f"تمرين «{say}»")
+    l = [drill] if drill else _pick(max(1, min(4, d.get("many") or 4)))
+    now(f"تمرين «{l[0][2]}»" + (f" و{len(l) - 1} أخرين" if len(l) > 1 else ""))
     rules = [r for r in d["rules"] if not r.get("mine")]
-    first_try = {}
-
-    def practise():
-        first_try["r"] = solve(say, name, rules, extra)[0]
-        return right(drill, first_try["r"])
-    p = _twice(practise)
-    e = _twice(lambda: right(drill, solve(quiz, name, rules, extra)[0]))
-    _mark(i, p, e, name)
-    if p and e:
+    seen = {}
+    ok = tested([(x, w) for x in l for w in (2, 3)], name, rules, seen)
+    marks = {x[0]: (ok[2 * i], ok[2 * i + 1]) for i, x in enumerate(l)}
+    for x in l:
+        _mark(x[0], *marks[x[0]], name)
+    bad = [x for x in l if not all(marks[x[0]])]
+    if not bad:
         save()
         return ""
-    now(f"غلط في «{say}»، نعلّموه")
-    was = first_try["r"]
-    r, raw = (was, {}) if p else solve(say, name, rules, extra, teach=TEACH.format(wrong=json.dumps({"ops": _ops(was), "say": was["say"]}, ensure_ascii=False)[:900], right=good))
-    fine = right(drill, r)
-    rule = re.sub(r"\s+", " ", str(raw.get("rule") or "")).strip()
-    kept = False
-    d["marks"][i].update(less=d["marks"][i].get("less", 0) + 1, taught=int(time.time()))
-    for text in ([rule[:220]] if fine and len(rule) > 12 else []) + [good]:           # its own words for it first, then the teacher's
-        new = {"id": i, "t": f"«{say}»: {tn}", "skill": skill, "rule": text, "said": say, "ops": _ops(r) if fine else [], "at": int(time.time())}
-        rest = [x for x in rules if x["id"] != i]
-        now(f"نقيسو الدرس متاع «{say}»")
-        if not right(drill, solve(say, name, rest + [new], extra)[0]) or not right(drill, solve(quiz, name, rest + [new], extra)[0]):
-            continue
-        guards = [x for x in DRILLS if x[0] != i and m.get(x[0], {}).get("p")]
+    # ---- taught together: what they answered, what is right, and the rule in their own words
+    now("غلط في " + "، ".join(f"«{x[2]}»" for x in bad[:2]) + "، نعلّموه")
+    ex = lambda g: g[7] if len(g) > 7 else None  # noqa: E731
+    was = [seen[x[0], 2] for x in bad]
+    lines = "\n".join(f"{i}. it was answered {json.dumps({'ops': _ops(r), 'say': r['say']}, ensure_ascii=False)[:700]}" + (f". What is right: {x[4]}" if not right(x, r) else ", which is right; another wording of it went wrong") for i, (x, r) in enumerate(zip(bad, was), 1))
+    res, raw = solve_many([(x[2], ex(x)) for x in bad], name, rules, more=TEACH.format(lines=lines))
+    news, spare = {}, {}
+    for i, x in enumerate(bad, 1):
+        q = _mark_taught(x[0]) and (raw.get(i) or {})
+        fine, rule = res[i - 1] is not None and right(x, res[i - 1]), re.sub(r"\s+", " ", str(q.get("rule") or "")).strip()
+        new = lambda text: {"id": x[0], "t": f"«{x[2]}»: {x[5]}", "skill": x[1], "rule": text, "said": x[2], "ops": _ops(res[i - 1]) if fine else [], "at": int(time.time())}  # noqa: B023,E731
+        spare[x[0]] = new(x[4])
+        news[x[0]] = new(rule[:220]) if fine and len(rule) > 12 else spare[x[0]]          # its own words for it first, then the teacher's
+    rest = [r for r in rules if r["id"] not in news]
+    # ---- does it help? The orders and the exam's wordings (which no lesson ever sees), with the new lessons there
+    kept, trying = {}, dict(news)
+    for turn in range(2):
+        if not trying:
+            break
+        now("نقيسو الدروس الجديدة" if len(trying) > 1 else f"نقيسو الدرس متاع «{next(iter(trying.values()))['said']}»")
+        ask_ = [x for x in bad if x[0] in trying]
+        ok = tested([(x, w) for x in ask_ for w in (2, 3)], name, rest + list(kept.values()) + list(trying.values()))
+        for i, x in enumerate(ask_):
+            if ok[2 * i] and ok[2 * i + 1]:
+                kept[x[0]] = trying[x[0]]
+        trying = {k: spare[k] for k in trying if k not in kept and trying[k]["rule"] != spare[k]["rule"]} if turn == 0 else {}
+    # ---- does it spoil something? Orders that were right before
+    if kept:
+        skills = {x["skill"] for x in kept.values()}
+        guards = [x for x in DRILLS if x[0] not in news and m.get(x[0], {}).get("p")]
         random.shuffle(guards)
-        guards.sort(key=lambda x: x[1] != skill)
-        hurt = False
-        for g in guards[:3] + guards[-2:] if len(guards) > 5 else guards:
-            ex = g[7] if len(g) > 7 else None
-            if not right(g, solve(g[2], name, rest + [new], ex)[0]) and right(g, solve(g[2], name, rest, ex)[0]):
-                hurt = True                                                 # right without the lesson and wrong with it
-                break
-        if hurt:
-            continue
-        with _L:
-            d["rules"] = ([x for x in d["rules"] if x["id"] != i] + [new])[-MOST_RULES:]
-        _mark(i, 1, 1, name)
-        kept = True
-        break
-    _log("rule", f"«{say}»: {tn}" if kept else f"«{say}»: الدرس ما نفعش، ما خلّيناهش", kept)
-    save(push=kept, note="a lesson of the training")
-    return f"تعلّم: كي تقول «{say}» {tn}" if kept else ""
+        guards.sort(key=lambda x: x[1] not in skills)
+        guards = guards[:5] + guards[-3:] if len(guards) > 8 else guards
+        for g, fine in zip(guards, tested([(g, 2) for g in guards], name, rest + list(kept.values()))):
+            if fine or not right(g, solve(g[2], name, rest, ex(g))):
+                continue
+            for k in list(kept):                                             # right without the lessons and wrong with them: which one is it?
+                if len(kept) == 1 or not right(g, solve(g[2], name, rest + [kept[k]], ex(g))):
+                    del kept[k]
+    with _L:
+        d["rules"] = ([x for x in d["rules"] if x["id"] not in kept] + list(kept.values()))[-MOST_RULES:]
+    for x in bad:
+        if x[0] in kept:
+            _mark(x[0], 1, 1, name)
+        _log("rule", f"«{x[2]}»: {x[5]}" if x[0] in kept else f"«{x[2]}»: الدرس ما نفعش، ما خلّيناهش", x[0] in kept)
+    save(push=bool(kept), note="a lesson of the training")
+    return "تعلّم: " + "؛ ".join(f"كي تقول «{x[2]}» {x[5]}" for x in bad if x[0] in kept) if kept else ""
+
+
+def _mark_taught(i) -> bool:
+    q = load()["marks"][i]
+    q.update(less=q.get("less", 0) + 1, taught=int(time.time()))
+    return True
+
+
+def todo() -> list:
+    """what the owner corrected and wasn't practised yet"""
+    m = load()["marks"]
+    return [x for x in mine() if m.get("mine:" + flat(x["said"])[:60], {}).get("ok") is None][:6]
 
 
 def corrected(name) -> str:
-    """What the owner corrected: said now, it must give the same as what was meant."""
-    d = load()
-    l = [x for x in mine() if d["marks"].get("mine:" + flat(x["said"])[:60], {}).get("ok") is None]
+    """What the owner corrected, all of it at once: said now, it must give the same as what was meant."""
+    d, l = load(), todo()
     if not l:
         return ""
-    x = l[0]
-    i = "mine:" + flat(x["said"])[:60]
-    now(f"نتدرّبو على اللي صلّحتو إنت: «{x['said'][:60]}»")
+    now(f"نتدرّبو على اللي صلّحتو إنت: «{l[0]['said'][:60]}»")
+    at = lambda x: "mine:" + flat(x["said"])[:60]  # noqa: E731
     key = lambda r: sorted((o["op"], str(o.get("kind") or o.get("what") or o.get("id") or o.get("clip") or ""), str(o.get("text") or "")[:20]) for o in r["ops"])  # noqa: E731
-    want, _ = solve(x["meant"], name, [])
-    if not want["ops"]:                                                     # its meaning isn't an edit of this small project: nothing to compare
-        d["marks"][i] = {"ok": -1, "at": int(time.time())}
-        save()
-        return ""
-    said = lambda rules: key(solve(x["said"], name, rules, owner=True)[0]) == key(want)  # noqa: E731
-    rules, good = [r for r in d["rules"]], said([r for r in d["rules"]])
-    if not good:
-        new = {"id": i, "t": f"كي تقول «{x['said'][:70]}» تقصد «{x['meant'][:90]}»", "skill": "talk", "mine": True, "rule": f"When this person says «{x['said'][:120]}» they mean «{x['meant'][:160]}».", "said": x["said"][:120], "ops": _ops(want), "at": int(time.time())}
-        good = said([r for r in rules if r["id"] != i] + [new])
-        if good:
-            with _L:
-                d["rules"] = ([r for r in d["rules"] if r["id"] != i] + [new])[-MOST_RULES:]
-            _log("rule", new["t"], True)
-    d["marks"][i] = {"ok": int(good), "at": int(time.time())}
-    save(push=good, note="an order that the owner corrected")
-    return f"فهم طلب صلّحتو إنت: «{x['said'][:60]}»" if good else ""
+    want, _ = solve_many([(x["meant"], None) for x in l], name, [])
+    for x, w in zip(l, want):
+        if w is not None and not w["ops"]:                                  # its meaning isn't an edit of this small project: nothing to compare
+            d["marks"][at(x)] = {"ok": -1, "at": int(time.time())}
+    l = [(x, w) for x, w in zip(l, want) if w is not None and w["ops"]]
+    good = {}
+
+    def same(some, rules):
+        r, _ = solve_many([(x["said"], None) for x, _ in some], name, rules, owner=True) if some else ([], None)
+        for (x, w), a in zip(some, r):
+            if a is not None and key(a) == key(w):
+                good[at(x)] = True
+    rules, new = list(d["rules"]), {}
+    same(l, rules)
+    for x, w in l:
+        if at(x) not in good:
+            new[at(x)] = {"id": at(x), "t": f"كي تقول «{x['said'][:70]}» تقصد «{x['meant'][:90]}»", "skill": "talk", "mine": True, "rule": f"When this person says «{x['said'][:120]}» they mean «{x['meant'][:160]}».", "said": x["said"][:120], "ops": _ops(w), "at": int(time.time())}
+    same([q for q in l if at(q[0]) in new], [r for r in rules if r["id"] not in new] + list(new.values()))
+    keep = {k: v for k, v in new.items() if k in good}
+    with _L:
+        d["rules"] = ([r for r in d["rules"] if r["id"] not in keep] + list(keep.values()))[-MOST_RULES:]
+    for x, _ in l:
+        d["marks"][at(x)] = {"ok": int(at(x) in good), "at": int(time.time())}
+        if at(x) in keep:
+            _log("rule", keep[at(x)]["t"], True)
+    save(push=bool(good), note="what the owner corrected")
+    done = [x["said"][:60] for x, _ in l if at(x) in good]
+    return "فهم اللي صلّحتو إنت: " + "، ".join(f"«{x}»" for x in done) if done else ""
 
 
 # ------------------------------------------------------------------ the class of drawing
@@ -531,11 +676,17 @@ def step(stop=lambda: False, hand=False, sort=None) -> dict:
             return {"say": "", "why": "share"}
         d = load()
         d["turn"] += 1
-        if sort == "draw" or (sort is None and (any(w["state"] == "waiting" for w in d["want"]) or d["turn"] % 3 == 0)):
+        before = sum(d["asked"].values())
+        if sort in (None, "fix") and todo():                                # what the owner corrected comes before everything
+            return {"say": corrected(name)}
+        if sort == "fix":
+            return {"say": ""}
+        if sort == "draw" or (sort is None and (any(w["state"] == "waiting" for w in d["want"]) or d["turn"] % 4 == 0)):
             return {"say": drawing(name)}
-        if sort is None and d["turn"] % 4 == 1:
-            s = corrected(name)
-            if s:
+        if d["turn"] % 2 or sort == "words":
+            import gym_words
+            s, n = gym_words.lesson(name, second()), sum(d["asked"].values())
+            if s or sort == "words" or n > before:
                 return {"say": s}
         return {"say": understanding(name)}
     except Away as e:
@@ -581,4 +732,4 @@ def view(owner: bool, since: int = -1) -> dict:
         return r
     ok, n, of_ = exam()
     return {**r, "level": level(), "exam": ok, "asked": n, "all": of_, "skills": by_skill(), "rules": [{"id": x["id"], "t": x["t"], "mine": bool(x.get("mine"))} for x in reversed(d["rules"])], "log": d["log"][:12], "days": d["days"][-14:],
-            "want": [{"name": w["name"], "state": w["state"]} for w in d["want"]][-8:], "now": S["now"], "today": sum(_today()["asked"].values()), "busy": _class.locked()}
+            "want": [{"name": w["name"], "state": w["state"]} for w in d["want"]][-8:], "now": S["now"], "today": sum(v for k, v in _today()["asked"].items() if k != "no"), "share": share(), "said": said(), "sec": sec(), "pace": d.get("pace"), "busy": _class.locked()}

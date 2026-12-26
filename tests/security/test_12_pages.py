@@ -33,6 +33,8 @@ def test_no_script_inside_a_tag(page):
 
 def test_the_fingerprint_of_the_inline_script_is_right():
     import csp
+    import ahead
+    assert all(ahead.good(p) for p in PAGES)                              # otherwise: python3 server/ahead.py
     assert all(csp.good(p) for p in PAGES)                                # otherwise: python3 server/csp.py
 
 

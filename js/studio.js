@@ -31,12 +31,15 @@ import { VOICES, beat, voice } from "./voice.js";
 import { drawText, follow as stick, linesPage, reword, tie } from "./captions.js";
 import * as Ent from "./entrances.js";
 import * as Mem from "./memory.js";
-import { chosen, follow as goOn, spread, together } from "./follow.js";
+import { chosen } from "./follow.js";
 import { free, order as inOrder } from "./arrange.js";
 import * as Gym from "./gym.js";
 import * as Hear from "./hear.js";
 import * as Pip from "./pip.js";
 import * as Pace from "./pace.js";
+import { grasp as understood } from "./grasp.js";
+import * as Known from "./known.js";
+import * as Daily from "./daily.js";
 import { LOOKS, PASS, long, pass, tint } from "./pass.js";
 import { tiles } from "./tiles.js";
 import { COMES, INKS, face, letters } from "./ink.js";
@@ -754,16 +757,9 @@ let lastAsk = "", lastOps = [];                  // the order before this one, a
 // in a film that was made (js/maker.js) a new writing goes where that scene has none, for as long as the scene lasts
 function inFilm(r, text) { if (!P.maker?.film || !r?.ops || /تحت|لوط|اللوطا/.test(Lib.plain(text))) return r; for (const o of r.ops) if (o.op === "text" && o.pos === "low") { o.pos = "top"; const f = P.over.find(x => x.mg === "slate" && o.t >= x.at - .15 && o.t < x.at + x.d); if (f) { o.t = f.at; o.d = Math.max(1, f.d - .1); } } return r; }
 function grasp(text) { if (P.clips.length) return inFilm(grasp1(text), text); try { return grasp1(text); } catch { return { ops: [] }; } }      // nothing to work on yet: it is kept for when there is
-function grasp1(text, left) { return Hear.several(text, grasp2(text), grasp2, left); }
-function grasp2(text) {
-  const st = describe(), k = Lib.plain(text); if (lessons().some(l => l.k === k)) return understand(text, st, names()); const f = focus(), w = (t, s = st) => Hear.doubt(grasp0(t, s), t, s); let r = Hear.first(text, st, f, w) || w(text); if (r) return r;
-  const c = Hear.clear(text); if (c !== text) r = Hear.first(c, st, f, w) || w(c); return r || Hear.later(c, st, f, w, { asked: lastAsk, ops: lastOps });
-}
-function grasp0(text, st) {
-  const u = t => understand(t, st, names()), k = Lib.plain(text);
-  const q = goOn(text, st, focus(), P.lastAct); if (q?.say2) return u(q.say2); if (q?.other) { if (lastOne && find(lastOne.id) && q.f.ids.includes(lastOne.id)) return { runs: ["another"] }; if (q.f.what === "text" && /^(?:بدل|غير)/.test(k)) return { runs: ["retext"] }; } else if (q && !(q.runs?.[0] === "undo" && !undoS.length)) return q;
-  const r = together(text, st, u) || u(spread(text)); if (r) return r; if (/^(?:ال)(?:كتابه|كلام|موسيقي|موزيك|صوت|الوان|لون)(?: |$)/.test(k)) { const x = u(`خلي ${text}`); if (x?.ops && !x.picks) return x; } return null;
-}
+const around = (st = describe) => ({ st, focus, names: names(), lastAct: P.lastAct, one: lastOne && find(lastOne.id) ? lastOne.id : null, undo: !!undoS.length, asked: lastAsk, ops: lastOps }), grasp1 = (text, left) => understood(text, around(), left);
+// 6.13 the AI did it and it was left so: the next time the phone knows that sentence by itself (js/known.js)
+let justDid = null; function keepIt(now) { const f = justDid; if (!f) return; if (now !== true && Date.now() - f.at < 25000) return void setTimeout(keepIt, 26000); justDid = null; if (undoS.length > f.depth) try { Known.learn(f.text, f.ops, f.st, c => understood(c, { ...around(() => f.st), known: false })); } catch {} }
 const TIDY = /^(?:(?:نحبك|نحب|بالله) )?(?:ت)?(?:نظم|رتب|نسق|سقم|وحد|range|organise|arrange)(?:لي)? (?:(?:ال)?(?:مونتاج|فيديو|مشروع|كتابه|كتابات|كلام|حاجات|الوان|شكل|كل شي|الكل|كلشي)(?: و ?(?:ال)?(?:مونتاج|كتابه|كتابات|حاجات|الوان|شكل))*)(?: (?:هذا|الكل|مليح))?$|^(?:خلي|رد) (?:كل شي|الكل|(?:ال)?فيديو|(?:ال)?مونتاج|(?:ال)?كتابات) (?:متناسقه?|منظمه?|مرتبه?|منسقه?)$|^(?:ال)?(?:كتابه|كتابات|حاجات|كل شي) (?:فوق|راكبه? علي) (?:بعضها|بعضهم|بعض)$|^(?:ما عندوش|معندوش|ما ثماش|ما فيهش|بلا) (?:ال)?(?:تنسيق|تنظيم)$|^(?:ال)?(?:فيديو|مونتاج|كل شي) (?:موش|مش) (?:منظم|متناسق|مرتب|منسق)$/;
 function putInOrder() {
   if (!P.clips.length) return log("", "ما ثمّا شي ننظّموه، زيد فيديو قبل."); const was = JSON.stringify(P), depth = undoS.length; mark(); const n = tidy(), did = inOrder(P, total()); if (n) did.push(`نحّيت ${n} مقاطع صغار برشا`); const songs = P.audio.filter(a => a.music); if (songs.length && Math.max(...songs.map(a => a.at + a.out - a.in)) < total() - 1) { fitMusic(P, total, media, uid); did.push("كمّلت الموسيقى حتى للّخر"); }
@@ -791,7 +787,7 @@ async function lookUp(text) {
 }
 async function ask(text, voice, again = false, ans = null) {
   if (ans?.again) return ask(ans.again, null, again);
-  text = (text || "").trim(); if (!text && !voice) return; if (busy) { if (!asking) return toast("نكمّل اللي في يدّي ومبعد"); ag.log("", "نكمّل هذي ومبعد نعملها."); next.push([text, voice, false, ans]); return; }
+  text = (text || "").trim(); const t0 = performance.now(); if (!text && !voice) return; if (busy) { if (!asking) return toast("نكمّل اللي في يدّي ومبعد"); ag.log("", "نكمّل هذي ومبعد نعملها."); next.push([text, voice, false, ans]); return; }
   if (text && !ans && !voice) {
     if (blank1) { const id = blank1; blank1 = null; if (find(id) && !/^(?:لا|بطل|خليها|خلي)$/.test(Lib.plain(text))) return ask(text, null, false, { ops: [{ op: "set", id, text: text.replace(/^[«"“]|[»"”]$/g, "").slice(0, 120), why: "الكتابة" }], say: `ولّات «${text.slice(0, 60)}».` }); }
     if (waits) { const l = waits, i = chosen(text, l); waits = null; if (i != null) { log("", text, true); ag.keep(text); row1?.remove(); row1 = null; if (i < 0) { ag.keep("ما بدّلت شي", true); return log("", "باهي، ما عملت شي."); } return ask(l[i][0], null, true, l[i][1]); } }
@@ -808,7 +804,7 @@ async function ask(text, voice, again = false, ans = null) {
     if (/^(?:كمل|كملها|نكملو|continue)$/.test(Lib.plain(text)) && P.brief && !P.brief.end) return brief(P.brief.text, P.brief);
   } waits = null; const heard = () => grasp(text);
   if (text && !ans && isBrief(text, heard())) return brief(text); const wantsText = !!text && asksPrompt(Lib.plain(text)); if (text && !ans && !P.clips.length && !wantsText) await animationPage(text); stop(); openAi(); row1?.remove(); row1 = null;
-  const mine = again ? {} : log("", text || "🎙️ ...", true); let tools = [], r = ans || (text && heard()) || null; const local = !!r, said = text, runs = r?.runs || [], full = ans?.full || text, then = r?.then; if (text && !ans && !r?.redo && !/^(undo|redo|reset|wrong|recall|again|sorry)$/.test(runs[0])) lastAsk = text;
+  const mine = again ? {} : log("", text || "🎙️ ...", true); let tools = [], r = ans || (text && heard()) || null; const local = !!r, said = text, by = r?.known || null, runs = r?.runs || [], full = ans?.full || text, then = r?.then; if (text && !ans && !r?.redo && !/^(undo|redo|reset|wrong|recall|again|sorry)$/.test(runs[0])) lastAsk = text; if (!/^(undo|reset|wrong|sorry)$/.test(runs[0])) keepIt(true); else justDid = null;
   if (lastDid?.empty && (runs[0] === "undo" || runs[0] === "reset" || !P.clips.length && /^\s*(رج+[ّ]?ع|رد)/.test(text))) return wrong(); if (runs[0] === "empty") { ag.keep(full); return empty(); } if (/^mould/.test(runs[0])) { closeAi(); return Mould.open(desk, runs[0].split(":")[1] || ""); } look2?.abort(); if (runs[0] === "another") { ag.keep(text); return another(lastOne); } if (runs[0] === "retext") { blank1 = focus()[0]?.ids[0]; ag.keep(text); return log("", "شنوّة نكتبو في بلاصتها؟ اكتبهالي."); } if (runs[0] === "learn") return learnMoves(); if (runs[0] === "learned") return showMoves(null); if (runs[0] === "review") return inspect(null); const paints = r?.ops?.some(o => o.op === "draw" || o.known); if (runs[0]?.startsWith("teach:")) return learnDrawing(runs[0].slice(6), text); if (runs[0] === "again" && lastAsk) return ask(lastAsk, null, true); if (runs[0] === "sorry") { ag.keep(text); if (!lastAsk) return log("", "سامحني. قلّي شنوّة تحب بكلمتين، كيما «كبّر الكتابة» ولا «نقّص الموسيقى»، ونعملها توّا."); const q = Hear.redo(null, { asked: lastAsk }); return which(q.ask, q.picks, text); } if (runs[0] === "wrong") return wrong(); if (runs[0] === "recall") { ag.keep(text); return recall(); } if (runs[0] === "no") { lesson = { said: full, did: "" }; return log("", "باهي، ما بدّلت شي. قلّي بكلام آخر."); } if (r?.pip) pipHow = r.pip; const file = !r?.ops && runs.find(k => PICK[k]); if (file) return $(PICK[file]).click(); if (runs[0] === "record") return record(); if (/^mg:/.test(runs[0])) { closeAi(); return addMotion(runs[0].slice(3)); } if (runs[0] === "pickBack") return pickBack([...P.clips], r.wear);
   if (runs[0] === "library" || runs[0] === "libnew" || runs[0] === "libfx" || runs[0] === "libmusic") { closeAi(); return shelf({ library: "sound", libfx: "fx", libmusic: "music", libnew: "new" }[runs[0]]); }
   if (!P.clips.length && r && !r.ops && !r.look && !runs.length) return log("", r.say || r.ask); if (!P.clips.length && !paints && (r || !S.hasId() && !wantsText)) { later = text; ag.log("", "حطّ فيديو ولا تصويرة قبل، ومبعد نعملها وحدي. ولا نعملك فيديو كامل من عندي."); ag.buttons([["اختار فيديو ولا تصاور", () => $("fMain").click()], ["اعمل فيديو من عندك", (b, r) => { r.remove(); later = ""; const w = !local && Maker.wants("فيديو على " + text); w && !w.bare ? make(w) : whatAbout(); }]]); return; }
@@ -834,10 +830,10 @@ async function ask(text, voice, again = false, ans = null) {
       ag.wait(false);
     }
     if (!team) {
-    let did = "", one = null, told = false, failed = false; if (r.ops?.length) { const was = JSON.stringify(P); saying = full; let res; try { res = await apply(r.ops, local && !!r.say); } finally { saying = null; } if (res.moved && r.say) r.say += " " + res.moved; if (!res.failed && !res.tools?.length && !res.one && JSON.stringify(P) === was && !r.ops.some(o => /^(?:read|learn|find|draw|tool|skill|auto)$/.test(o.op))) { r.say = "هذا كان معمول أصلاً في الفيديو، ما بدّلت شي. تحبّو أقوى ولا حاجة أخرى؟"; res.did = ""; } lastOne = res.one || null; touched(was, r.ops, r.act && r.by == null ? r.act : null); tools = res.tools; did = res.did; if (!res.failed) lastOps = r.ops; one = res.one; told = res.told; failed = res.failed; }
+    let did = "", one = null, told = false, failed = false; if (r.ops?.length) { const was = JSON.stringify(P), st0 = local || ans || r.look ? null : describe(); saying = full; let res; try { res = await apply(r.ops, local && !!r.say); } finally { saying = null; } if (res.moved && r.say) r.say += " " + res.moved; if (!res.failed && !res.tools?.length && !res.one && JSON.stringify(P) === was && !r.ops.some(o => /^(?:read|learn|find|draw|tool|skill|auto)$/.test(o.op))) { r.say = "هذا كان معمول أصلاً في الفيديو، ما بدّلت شي. تحبّو أقوى ولا حاجة أخرى؟"; res.did = ""; } lastOne = res.one || null; touched(was, r.ops, r.act && r.by == null ? r.act : null); tools = res.tools; did = res.did; if (!res.failed) lastOps = r.ops; one = res.one; told = res.told; failed = res.failed; if (!ans && !failed) Daily.order(!local, performance.now() - t0); if (st0 && r.by && !failed && JSON.stringify(P) !== was) { justDid = { text, ops: r.ops, st: st0, depth, at: Date.now() }; setTimeout(keepIt, 26000); } }
     openAi(); if (!local && !r.ops?.length && !act && !r.parts && (!r.say || /ما فهمت/.test(r.say))) { const g = Hear.guess(text, describe()); return which(g.ask, g.picks, text); } const say = local ? [r.say, /^كملنا/.test(did) && r.say ? "" : did].filter(Boolean).join(" ") : r.say || did || (act ? "" : "ما فهمتش شنوّة نبدّل. قلّي بكلام آخر."); if (say) { log("", say); ag.keep(say, true); } if (r.parts?.length > 1) listed(r.parts); if (!local && told && say !== did) { log("", did); ag.keep(did, true); }
     said2 = say; if (r.by && r.sec) ag.log("", `${r.by} · ${r.sec} ث`).className = "by"; const changedIt = undoS.length > depth && !runs.some(k => /^(undo|redo|reset)$/.test(k));
-    if (changedIt || tools.length) { lastDid = { text: full, did: say, depth, jobs, designs: (r.ops || []).filter(o => o.op === "motion" && o.kind === "free" && !o.known).map(o => o.name) }; if (changedIt && !failed) P.asks = [...P.asks || [], { t: full.slice(0, 300), did: (say || "").slice(0, 160) }].slice(-30); if (one?.op === "draw" && one.m) more = placesOf(one); if (lesson && full !== lesson.said) Hear.akin(lesson.said, full) ? learnt(full) : lesson = null; } if (!then) after(changedIt || tools.length, one, more);
+    if (changedIt || tools.length) { lastDid = { text: full, did: say, depth, jobs, known: by?.said || null, designs: (r.ops || []).filter(o => o.op === "motion" && o.kind === "free" && !o.known).map(o => o.name) }; if (changedIt && !failed) P.asks = [...P.asks || [], { t: full.slice(0, 300), did: (say || "").slice(0, 160) }].slice(-30); if (one?.op === "draw" && one.m) more = placesOf(one); if (lesson && full !== lesson.said) Hear.akin(lesson.said, full) ? learnt(full) : lesson = null; } if (!then) after(changedIt || tools.length, one, more);
     }
   } catch (e) { ag.wait(false); openAi(); log("", quit.signal.aborted ? "بطّلتها." : "ما كمّلش: " + (e.message || e)); } finally { busy = asking = false; ag.wait(false); ag.mini(false); $("cursor").classList.add("hide"); changed(); }
   if (team) return brief(text, team);
@@ -860,7 +856,7 @@ function empty() {
 }
 function wrong() {
   row1?.remove(); row1 = null; if (lastDid?.empty) { backTo(lastDid.depth); lastDid = null; return log("", "رجّعت كل شي كيف ما كان."); } if (!lastDid) return log("", undoS.length ? "قلّي «رجّع» باش نرجّعو آخر حاجة، ولا قلّي شنوّة تحب بالضبط." : "سامحني. قلّي شنوّة تحب بالضبط.");
-  backTo(lastDid.depth); const mine = P.jobs.filter(j => !lastDid.jobs.includes(j.id)); mine.forEach(j => S.cancel(j.id)); P.jobs = P.jobs.filter(j => !mine.includes(j)); changed();
+  justDid = null; if (lastDid.known) { Known.wrong(lastDid.known); if (S.isOwner() && !S.late("6.13")) S.gymDo("drop", "said:" + lastDid.known).catch(() => {}); } backTo(lastDid.depth); const mine = P.jobs.filter(j => !lastDid.jobs.includes(j.id)); mine.forEach(j => S.cancel(j.id)); P.jobs = P.jobs.filter(j => !mine.includes(j)); changed();
   (lastDid.designs || []).forEach(dropDesign); if (lastDid.brief) dropBrief(lastDid.text); lesson = { said: lastDid.text, did: lastDid.did }; teach({ ...lesson, meant: "" }); lastDid = null; log("", "سامحني، رجّعتها كيف ما كانت. قلّي بالضبط شنوّة كنت تحب، ونتعلّمها."); ag.keep("كانت غالطة، رجّعتها", true);
 }
 function learnt(meant) {                         // was this what the first words meant? then they are known from now on
@@ -1105,6 +1101,8 @@ function showMoves(l, how) {
 setTimeout(async () => { if ((location.hostname === "localhost" && !localStorage.getItem("learn_test")) || Ent.since() < 20 * 3600e3 || busy || learning || document.hidden || !navigator.onLine || navigator.connection?.saveData) return; learning = true; try { const r = await Ent.learn(4); if (r.moves.length) ag.dot(true); } catch {} finally { learning = false; } }, location.hostname === "localhost" ? 800 : 15000);
 // 🏋️ 6.5 the drawings it knows (js/gym.js): the ones of the server are fetched when the page is quiet; «تعلّم ترسم ...» gives the training ground something to learn
 setTimeout(() => Gym.load(S.hasId() && !S.late("6.5") ? S : null).catch(() => {}), 1200);
+// 🧠 6.13 the sentences that it knows by heart: those of the app at once, the new ones of the server and the exam of the day when nothing is going on
+Known.load(null).catch(() => {}); const calm = f => (window.requestIdleCallback || (g => setTimeout(g, 400)))(() => busy ? setTimeout(() => calm(f), 4000) : f(), { timeout: 9000 }); setTimeout(() => calm(async () => { try { await Known.load(S.hasId() && !S.late("6.13") ? S : null); await Known.warm(); const r = await Daily.measure(); if (r && S.isOwner() && S.hasId() && !S.late("6.13")) S.gymDo("pace", JSON.stringify(r)).catch(() => {}); } catch {} }), 5000);
 async function learnDrawing(what, text) { ag.keep(text); ag.wait(true); let say; try { const r = await S.gymDo("want", what); say = r.ok ? `${r.say} كي يكمّل تلقاها في «موشن»، ونبعثلك في Rabyebot.` : r.say; } catch (e) { say = e.message || "السرفار ما جاوبش"; } ag.wait(false); log("", say); ag.keep(say, true); }
 // shows what was just added, by itself
 function glance(t, d) { setTimeout(() => { if (busy || playing || !P.clips.length) return; seek(Math.max(0, t - .2)); start(); const at0 = T; const q = setInterval(() => { if (!playing) return clearInterval(q); if (T > at0 + Math.min(d, 4) + .3) { clearInterval(q); stop(); } }, 100); }, 80); }

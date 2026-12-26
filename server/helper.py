@@ -257,9 +257,8 @@ def good(d) -> bool:
     return bool(str(d.get("say") or "").strip() or d.get("do") or d.get("ops") or d.get("prompt") or d.get("team"))
 
 
-def answer(gem, place: str, text: str, state: dict, hist: list, voice: bytes, owner: bool, sure=None, book=None) -> dict:
-    """gem(parts, max_tokens) -> (dict or None, who answered, seconds); sure(parts, max_tokens, same, odd, heavy) -> the same + does it fit the order.
-    book: 6.5 the lessons of the training ground, only given by the training itself (gym.py), which tries them out"""
+def question(place: str, text: str, state: dict, hist: list, voice: bytes, owner: bool, book=None, who: str = "") -> tuple:
+    """what the agent is asked -> (the question, how long a quick answer is waited for, the app's version). who: 6.13 the training ground asks several orders at once"""
     learned = taught(state, owner)
     v = state.get("v") if isinstance(state.get("v"), int) else 0
     if place != "home" and v >= 64:
@@ -269,7 +268,7 @@ def answer(gem, place: str, text: str, state: dict, hist: list, voice: bytes, ow
     soon = patience(text, voice, v)
     talk = json.dumps([{"who": "agent" if h.get("a") else "person", "text": str(h.get("t", ""))[:300]} for h in hist[-16:] if isinstance(h, dict)],
                       ensure_ascii=False)
-    who = (f"The person speaks to you in the sound (Tunisian Arabic). {'They also wrote: «' + text + '». ' if text else ''}" if voice
+    who = who or (f"The person speaks to you in the sound (Tunisian Arabic). {'They also wrote: «' + text + '». ' if text else ''}" if voice
            else "The person writes: «" + text.replace("»", "") + "»")
     cap = "" if (state.get("v") or 0) >= 46 else "captions of what is said, "          # 4.6: captions are an edit of their own
     kw = {"cap": cap, "state": json.dumps(state, ensure_ascii=False), "hist": talk, "who": who, "say": (KEEP if v >= 55 else "") + SAY,
@@ -277,6 +276,13 @@ def answer(gem, place: str, text: str, state: dict, hist: list, voice: bytes, ow
           "sight": SIGHT if state.get("seen") else BLIND, "wise": WISE if v >= 64 else "", "write": ((TEAM if place != "home" else "") + WRITE) if v >= 64 else "",
           "order": '"order": what the person wants, word by word, in plain English, '}
     q = HOME.format(modes=json.dumps(MODES, ensure_ascii=False), **kw) if place == "home" else EDIT.format(ops=studio.ops_for(state), **kw)
+    return q, soon, v
+
+
+def answer(gem, place: str, text: str, state: dict, hist: list, voice: bytes, owner: bool, sure=None, book=None) -> dict:
+    """gem(parts, max_tokens) -> (dict or None, who answered, seconds); sure(parts, max_tokens, same, odd, heavy) -> the same + does it fit the order.
+    book: 6.5 the lessons of the training ground, only given by the training itself (gym.py), which tries them out"""
+    q, soon, v = question(place, text, state, hist, voice, owner, book)
     parts = [{"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(voice).decode()}}] if voice else []
     fits = True
     if sure and place == "home":
@@ -289,6 +295,11 @@ def answer(gem, place: str, text: str, state: dict, hist: list, voice: bytes, ow
                                 lambda x: bool({o["op"] for o in studio.clean(x.get("ops"), state)} & {"remove", "drop", "cut"}), soon)
     else:
         d, by, sec = gem(parts + [{"text": q}], 1800)
+    return outcome(d, by, sec, fits, place, state, voice, owner, v)
+
+
+def outcome(d, by, sec, fits, place: str, state: dict, voice: bytes, owner: bool, v: int) -> dict:
+    """the answer as it came -> what the app may do with it"""
     if not isinstance(d, dict):
         raise RuntimeError("no answer")
     r = {"say": re.sub(r"\s+", " ", str(d.get("say") or "")).strip()[:400], "heard": str(d.get("heard") or "").strip()[:400] if voice else "", "by": by, "sec": sec}

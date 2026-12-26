@@ -72,7 +72,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "6.12"                    # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "6.13"                    # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -3196,11 +3196,20 @@ async def agent_now(request: Request, init_data: str = Form(...), place: str = F
         raise HTTPException(422, "empty")
     await ai_turn(request, uid, ("chat", uid), 500, 40)
     try:
-        return await run_in_threadpool(helper.answer, lambda parts, n: crew.ask(parts, n, good=helper.good), "studio" if place == "studio" else "home",
+        r = await run_in_threadpool(helper.answer, lambda parts, n: crew.ask(parts, n, good=helper.good), "studio" if place == "studio" else "home",
                                        text, st, hs if isinstance(hs, list) else [], snd, is_owner(uid),
                                        lambda parts, n, same, odd, heavy, soon: crew.sure(parts, n, good=helper.good, same=same, odd=odd, heavy=heavy, soon=soon))
     except RuntimeError:
         raise HTTPException(502, "Gemini did not answer")
+    try:                                                                    # 6.13 how long it took; and what the owner said and the phone didn't know is learned
+        import gym
+        import gym_words
+        gym.timed(r.get("sec"))
+        if place == "studio" and is_owner(uid) and r.get("ops") and len(r["ops"]) < 4:
+            gym_words.heard(r.get("heard") or text)
+    except Exception as e:  # noqa: BLE001
+        print("[gym]", str(e)[:120], flush=True)
+    return r
 
 
 @app.post("/agent/lesson")
@@ -3211,7 +3220,11 @@ async def agent_lesson(request: Request, init_data: str = Form(...), said: str =
     uid = check_request(request, init_data)
     if not is_owner(uid):
         return {"kept": 0}
-    return {"kept": await run_in_threadpool(helper.remember, said, did, meant)}
+    n = await run_in_threadpool(helper.remember, said, did, meant)
+    import gym
+    if n and GEMINI_KEY and os.environ.get("GYM", "on").lower() != "off" and not gym._class.locked():      # 6.13 practised now, not when its turn comes
+        threading.Thread(target=gym_hand, args=("fix",), daemon=True).start()
+    return {"kept": n}
 
 
 # ------------------------------------------------------------------ 🧑‍🚀 6.9 the owner's own agent, with its browser (mate.py, surf.py)
@@ -3322,6 +3335,7 @@ def gym_say(r: dict):
     """What was learned is told in the bot once a day; a thing that the owner asked for, at once."""
     import gym
     d, t = gym.load(), time.strftime("%Y-%m-%d", time.gmtime())
+    gym._today()
     for w in d["want"]:
         if w["state"] in ("done", "hard") and not w.get("told"):
             w["told"] = True
@@ -3329,13 +3343,32 @@ def gym_say(r: dict):
                 tell(c, f"🏋️ ساحة التدريب: تعلّم يرسم «{w['name']}» وتتحرّك. تلقاها في المونتاج، في «موشن»." if w["state"] == "done" else f"🏋️ ساحة التدريب: «{w['name']}» صعيبة عليه، جرّبها 3 مرّات وما طلعتش باهية. قلّو على حاجة أبسط.")
             gym.save()
     if d.get("told") != t and d["days"]:
-        d["told"], y = t, d["days"][-1]
-        new = [x["t"] for x in d["log"] if x["ok"] and time.time() - x["at"] < 90000]
+        d["told"] = t
         gym.save()
-        if new:
-            was = "" if round(y["exam"] * 100) == round(gym.exam()[0] * 100) else f" (كان {round(y['exam'] * 100)}%)"
-            for c in report_chats()[:1]:
-                tell(c, f"🏋️ ساحة التدريب: المستوى {gym.level()} من 10، الامتحان {round(gym.exam()[0] * 100)}%{was}.\nاللي تعلّمو:\n" + "\n".join("• " + x for x in new[:6]))
+        say = gym_day(d)
+        for c in report_chats()[:1] if say else []:
+            tell(c, say)
+
+
+def gym_day(d: dict) -> str:
+    """6.13 once a day: is it cleverer and quicker than the day before, in numbers that were measured. Nothing is said about what wasn't."""
+    import gym
+    y, w, p = d["days"][-1], d["days"][-2] if len(d["days"]) > 1 else {}, d.get("pace") or {}
+    p = p if time.time() - p.get("at", 0) < 2 * 86400 else {}
+    per = lambda v: f" ({'+' if v > 0 else ''}{round(v)}%)" if v else ""  # noqa: E731
+    more = y.get("said", 0) - w["said"] if w.get("said") else 0
+    new = [x["t"] for x in d["log"] if x["ok"] and time.time() - x["at"] < 90000]
+    if not (new or more or p.get("n")):
+        return ""
+    l = ["📈 تصويرة تحيا، كل يوم أقوى:"]
+    if p.get("ok") is not None:
+        l.append(f"🧠 أذكى: من 100 جملة جديدة، تلفونك يفهم {round(p['ok'])} طول{per(p.get('smart'))}." + (f" قبل ما يبدا يتعلّم كانو {round(p['was'])}." if p.get("was") else ""))
+    if y.get("said"):
+        l.append(f"📚 يحفظ {y['said']} جملة تونسية" + (f"، زاد {more}{per(more / w['said'] * 100)}." if more > 0 else "."))
+    if p.get("sec") is not None and p.get("n"):
+        l.append(f"⚡ أسرع: {p['n']} طلبات، تستنّى {p['sec']} ثواني في المعدّل" + (f"، قبلها كانت {p['secWas']}" if p.get("secWas") is not None else "") + (f": {'أسرع' if p['quick'] > 0 else 'أبطى'} بـ {abs(round(p['quick']))}%." if p.get("quick") else "."))
+    l.append(f"🏋️ الامتحان: {round(y['exam'] * 100)}%" + (f" (كان {round(w['exam'] * 100)}%)" if w and round(w["exam"] * 100) != round(y["exam"] * 100) else "") + f"، المستوى {gym.level()} من 10.")
+    return "\n".join(l) + ("\n\nاللي تعلّمو:\n" + "\n".join("• " + x for x in new[:5]) if new else "")
 
 
 def gym_loop():
@@ -3347,7 +3380,7 @@ def gym_loop():
             if gym_quiet():
                 r = gym.step(lambda: not gym_quiet())
                 gym_say(r)
-                wait = 1800 if r.get("why") == "share" else 90
+                wait = 1800 if r.get("why") == "share" else 45
         except Exception as e:  # noqa: BLE001
             print("[gym]", str(e)[:200], flush=True)
             wait = 900
@@ -3361,13 +3394,15 @@ def gym_hand(sort):
     try:
         import studio
         for _ in range(1 if sort else 4):                              # an order that was right teaches nothing: up to four lessons for one tap
-            r = gym.step(lambda: not server_idle() or studio.last["t"] > began, hand=True, sort=sort)
+            r = gym.step((lambda: not server_idle()) if sort == "fix" else (lambda: not server_idle() or studio.last["t"] > began), hand=True, sort=sort)
             if r.get("say") or r.get("why"):
                 break
     except Exception as e:  # noqa: BLE001
         print("[gym]", str(e)[:200], flush=True)
         r = {"say": "", "why": "error"}
-    _gym["hand"] = {"at": int(time.time()), "say": r.get("say") or ("" if r.get("why") else "تدرّب: ما تعلّمش حاجة جديدة المرّة هذي" if not sort else "الرسمة ما طلعتش باهية، يعاودها وحدو"), "why": r.get("why") or ""}
+    if sort == "fix":
+        return
+    _gym["hand"] = {"at": int(time.time()), "say": r.get("say") or ("" if r.get("why") else "تدرّب: ما تعلّمش حاجة جديدة المرّة هذي" if sort != "draw" else "الرسمة ما طلعتش باهية، يعاودها وحدو"), "why": r.get("why") or ""}
     try:
         gym_say(r)
     except Exception as e:  # noqa: BLE001
@@ -3376,6 +3411,13 @@ def gym_hand(sort):
 
 if GEMINI_KEY and os.environ.get("GYM", "on").lower() != "off":
     threading.Thread(target=gym_loop, daemon=True).start()
+
+
+@app.get("/gym/words")
+def gym_words_view(request: Request, since: int = 0, x_init_data: str = Header("")):
+    """🧠 6.13 the sentences that the phone does at once (gym_words.py); only when there are others than the ones that it has"""
+    import gym_words
+    return gym_words.view(is_owner(check_request(request, x_init_data)), since)
 
 
 @app.get("/gym")
@@ -3392,8 +3434,13 @@ async def gym_do(request: Request, init_data: str = Form(...), act: str = Form(.
     from starlette.concurrency import run_in_threadpool
     if not is_owner(check_request(request, init_data)):
         raise HTTPException(403, "only the owner")
+    if act == "drop" and text.startswith("said:"):
+        import gym_words
+        return {"ok": await run_in_threadpool(gym_words.drop, text[5:125])}
     if act == "drop":
         return {"ok": await run_in_threadpool(gym.drop, text[:120])}
+    if act == "pace":
+        return {"ok": await run_in_threadpool(gym.pace, text)}
     if not GEMINI_KEY:
         raise HTTPException(503, "the agent needs Gemini")
     if act == "want":

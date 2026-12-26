@@ -9,7 +9,7 @@ import sessions
 from conftest import ALICE, OWNER, ROOT, TOKEN, signed
 
 DOORS = [("post", "/owner/update", {}), ("get", "/team/chat", None), ("post", "/team/chat", {"text": "hello"}), ("post", "/team/meet", {}), ("post", "/team/answer", {"n": "1", "yes": "1"}),
-         ("post", "/gym", {"act": "train"})]
+         ("post", "/gym", {"act": "train"}), ("post", "/gym", {"act": "pace", "text": "{}"}), ("post", "/gym", {"act": "drop", "text": "said:x"})]
 
 
 def login(api):
@@ -35,6 +35,17 @@ def test_the_library_is_changed_by_the_owner_only(api, monkeypatch):
     monkeypatch.setattr(shelf, "remove", lambda i: did.append(i) or True)
     assert api.post("/library/do", data={"init_data": signed(ALICE), "what": "del", "a": "x"}).json() == {"ok": False} and not did
     assert api.post("/library/do", data={"init_data": signed(OWNER), "what": "del", "a": "x"}).json() == {"ok": True} and did == ["x"]
+
+
+def test_what_the_owner_said_stays_the_owners(api, monkeypatch):
+    """6.13 sentences that the training learned: everybody gets them, except those that were learned from the owner's own words"""
+    import gym_words
+    mine, w = "كلام خاص بصاحب السرفار", {"stamp": 3, "l": {"نقص الموسيقى": ["المزيكا تصدّع في راسي", "كلام خاص بصاحب السرفار"]}}
+    monkeypatch.setattr(gym_words, "held", lambda: {**w, "mine": {gym_words.key(mine): 1}})
+    get = lambda who: api.get("/gym/words", headers={"X-Init-Data": who})  # noqa: E731
+    assert get("x").status_code in (401, 403)
+    assert mine in str(get(signed(OWNER)).json()["words"]) and mine not in str(get(signed(ALICE)).json()["words"])
+    assert len(get(signed(ALICE)).json()["words"]["نقص الموسيقى"]) == 1
 
 
 def test_library_add_is_the_owners(api):

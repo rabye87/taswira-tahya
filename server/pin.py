@@ -2,6 +2,7 @@
 5.8 It also stops when the app would not reach the phones: they keep one version whole (sw.js), so every change of its files needs a new
 number, the same one in every place that names it.
 6.12 A release is three commits:
+    python3 server/ahead.py           the files that the pages start with (before csp.py)
     python3 server/csp.py             the pages' rules (before the first commit; this file refuses pages without the right ones)
     git commit ...                    1. the code
     python3 server/pin.py             2. commit server/files.json: the list of the server's files at (1), with their SHA-256
@@ -14,6 +15,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ahead
 import csp
 
 R = Path(__file__).resolve().parent.parent
@@ -39,6 +41,9 @@ def release():
     print("app.py and Dockerfile run", at[:10], h[:10])
 
 
+old = [n for n in ahead.PAGES if not ahead.good(n)]
+if old:
+    sys.exit(f"the list of files inside {old} is not the right one: python3 server/ahead.py, python3 server/csp.py, then commit")
 bad = [n for n in csp.PAGES if not csp.good(n)]
 if bad:
     sys.exit(f"the rules inside {bad} are not the right ones: python3 server/csp.py, then commit")
@@ -55,7 +60,7 @@ shell = set(re.findall(r'"([^"]+\.\w+)"', re.search(r"PRECACHE = \[(.*?)\];", (R
 new = shell & set(git("diff", "--name-only", "origin/main").split("\n"))
 if live and live[1] == ver["sw.js"] and new:
     sys.exit(f"{ver['sw.js']} is already published: give a new number, or phones will not get {sorted(new)}")
-SKIP = {"app.py", "pin.py", "csp.py", "files.json", "Dockerfile", "README.md", "telegram-bridge.js", "requirements.txt", "packages.txt"}
+SKIP = {"app.py", "pin.py", "csp.py", "ahead.py", "files.json", "Dockerfile", "README.md", "telegram-bridge.js", "requirements.txt", "packages.txt"}
 names = [n for n in subprocess.check_output(["git", "ls-files", "server", "motion"], cwd=R, text=True).split("\n") if n and Path(n).name not in SKIP]
 commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=R, text=True).strip()
 files = {n: hashlib.sha256(subprocess.check_output(["git", "show", f"HEAD:{n}"], cwd=R)).hexdigest() for n in names}

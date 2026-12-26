@@ -79,7 +79,7 @@ export async function check(timeoutMs = 60000, strict = false) {      // strict:
 
 const LATE = "السرفار يلزمو آخر نسخة", old = r => { if (r.status === 404 || r.status === 405) setTimeout(() => dispatchEvent(new Event("server-old"))); };
 // 5.8 the edition that this app needs; an older server still does all the rest
-const NEED = "6.12", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
+const NEED = "6.13", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
 export const late = (than = NEED) => localStorage.getItem("server_ed") != null && num(localStorage.getItem("server_ed")) < num(than);
 export const chat = () => { const u = "https://t.me/humanorbit360_bot?text=" + encodeURIComponent("/update"), w = window.Telegram?.WebApp; if (tgData() && w?.openTelegramLink) w.openTelegramLink(u); else window.open(u, "_blank") || (location.href = u); };
 // the owner's tap: "asked" (it restarts), "busy", "off" (no answer), "chat" (a server that can't be asked yet: its message is ready in the bot)
@@ -206,6 +206,8 @@ export async function draw(text, ratio, on = () => {}, signal) {
 // 🎓 4.4 an order that was done wrong and what it really meant: the server's agents remember it too
 // 🏋️ 6.5 the training ground: what it knows (since: the stamp of the drawings that are here), and its owner's taps
 export async function gym(since = -1) { if (!(await ensureId())) throw new Error("السرفار ما جاوبش"); const r = await fetch(`${base()}/gym?since=${since}`, { headers: { "X-Init-Data": initData() }, cache: "no-store", signal: AbortSignal.timeout(30000) }); if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status }); return r.json(); }
+// 🧠 6.13 the sentences that the training ground found (js/known.js); since: the stamp of the ones that are here
+export async function gymWords(since = 0) { if (!(await ensureId())) return null; const r = await fetch(`${base()}/gym/words?since=${since}`, { headers: { "X-Init-Data": initData() }, cache: "no-store", signal: AbortSignal.timeout(30000) }); return r.ok ? r.json() : null; }
 export async function gymDo(act, text) { const r = await ask("/gym", { act, text }, 60000); if (!r.ok) throw await wrong(r, { 403: "هذي للمالك برك" }); return r.json(); }
 export async function lesson(l) { const fd = new FormData(); for (const [k, v] of Object.entries({ init_data: initData(), said: l.said, did: l.did || "", meant: l.meant })) fd.append(k, v); const r = await fetch(base() + "/agent/lesson", { method: "POST", body: fd, signal: AbortSignal.timeout(15000) }); return r.ok; }
 // 📚 4.5 the library that grows: what is new in it, the person's own things, what was looked for and not found
