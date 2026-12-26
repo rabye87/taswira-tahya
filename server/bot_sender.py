@@ -72,7 +72,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "6.13"                    # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "7.0"                    # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -3399,6 +3399,48 @@ def start_painter():
 
 if painter_on():
     threading.Thread(target=start_painter, daemon=True).start()
+
+
+def painter_owner(request: Request, init_data: str) -> int:
+    """7.0 the painter's sheet in the app (js/painter.js) is the owner's, like everything of the painter"""
+    uid = owner_only(check_request(request, init_data))
+    if not painter_on():
+        raise HTTPException(503, "the painter needs Gemini")
+    return uid
+
+
+@app.get("/painter")
+def painter_view(request: Request, x_init_data: str = Header("")):
+    import painter_bot
+    return painter_bot.view(painter_owner(request, x_init_data))
+
+
+@app.post("/painter")
+def painter_do(request: Request, init_data: str = Form(...), act: str = Form(...), text: str = Form(""), id: str = Form("")):
+    import painter_bot
+    import studio
+    uid = painter_owner(request, init_data)
+    if act in ("draw", "change", "again", "film") and not studio.allowed(("painter", uid), True, 80):
+        raise HTTPException(429, "too many today")
+    try:
+        return painter_bot.do(uid, act, text[:400], id[:30])
+    except KeyError:
+        raise HTTPException(404, "no such drawing")
+    except ValueError:
+        raise HTTPException(422, "what?")
+
+
+@app.get("/painter/{i}/{what}")
+def painter_file(i: str, what: str, request: Request, x_init_data: str = Header("")):
+    """The stills of a drawing (or of one that is being drawn), and its film: only the names that painter.py gave"""
+    import painter_bot
+    painter_owner(request, x_init_data)
+    got = painter_bot.file(i, what)
+    if not got:
+        raise HTTPException(404, "no such file")
+    if isinstance(got, bytes):
+        return Response(got, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    return FileResponse(got, media_type="video/mp4", headers={"Cache-Control": "no-store"})
 
 
 def painter_lesson(turn: int) -> dict:

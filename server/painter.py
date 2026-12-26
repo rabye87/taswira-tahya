@@ -608,7 +608,9 @@ def film(i: str, out: Path, done, ffmpeg="ffmpeg", fps=30):
     def go():
         with _work:
             try:
-                brush.movie(whole(x["code"]), out, fps=fps, ffmpeg=ffmpeg, on=lambda k: j.update(say=f"🎬 يعمل في الفيديو {round(k * 100)}%"))
+                part = Path(out).with_suffix(".part.mp4")                 # a film that broke off is never taken for a whole one
+                brush.movie(whole(x["code"]), part, fps=fps, ffmpeg=ffmpeg, on=lambda k: j.update(say=f"🎬 يعمل في الفيديو {round(k * 100)}%"))
+                part.replace(out)
                 j.update(state="done", say=STEPS["done"], file=str(out), sec=round(time.time() - j["t"]))
             except Exception as e:  # noqa: BLE001
                 print("[painter] film:", type(e).__name__, str(e)[:200], flush=True)

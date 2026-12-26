@@ -109,14 +109,19 @@ def state() -> str:
     return "\n".join(l)
 
 
-def order(cid, text, say, of=None, wish=""):
+ANEW = "Draw it again from the beginning, in another way: another composition, another light, better shapes."
+
+
+def order(cid, text, say, of=None, wish="", done=None) -> bool:
     try:
-        P.start(text, _ready(cid), of=of, wish=wish)
+        P.start(text, done or _ready(cid), of=of, wish=wish)
         say("🔁 نبدّل فيها، ونبعثلك اللقطات." if wish else f"✍️ نرسم «{text[:80]}»: نكتب الكود، نشوف الرسمة ونصلّحها، ومبعد نبعثلك اللقطات.")
+        return True
     except P.No:
         say("هذي ما نرسمهاش.")
     except RuntimeError as e:
         say("⏳ عندي رسمة قاعد نخدم فيها. كي تكمل ابعثلي الجديدة." if "busy" in str(e) else "⚠️ الرسّام مازال يحضّر في روحو في السرفار. عاود بعد دقيقتين.")
+    return False
 
 
 def on_text(cid: int, text: str, say) -> bool:
@@ -133,7 +138,7 @@ def on_text(cid: int, text: str, say) -> bool:
                 P.film(i, _file(f"ras-film-{i}.mp4"), _film(cid), ffmpeg=W["ffmpeg"])
                 say(f"🎬 نعمل في الفيديو متاع «{x['order'][:80]}». نبعثهولك كي يكمل.")
         elif text == AGAIN:
-            order(cid, x["order"], say, of=x["id"], wish="Draw it again from the beginning, in another way: another composition, another light, better shapes.")
+            order(cid, x["order"], say, of=x["id"], wish=ANEW)
         elif text == UP:
             threading.Thread(target=lambda: W["tell"](cid, P.rate(x["id"], True)), daemon=True).start()        # its new parts are tried behind the wall: some seconds
         else:
@@ -172,6 +177,88 @@ def hello(cid, why=""):
         W["tell"](cid, "🎨 الرسّام دخل للسرفار أما موقّف: البلاصة المسكّرة اللي يخدم فيها الكود ما تحلّتش. السبب: " + why[:160])
     else:
         W["out"].append({"method": "sendMessage", "params": {"chat_id": cid, "text": "🎨 الرسّام حاضر ويخدم في السرفار متاعك.\n\nاضغط على طلب من اللوطا، ولا اكتب طلبك: «رسّام: ...»", "reply_markup": TRY}})
+
+
+# ------------------------------------------------------------------ the sheet in the app (js/painter.js), the same work
+BUSY = "عندي رسمة قاعد نخدم فيها. كي تكمل عاود اضغط."
+_seen: dict = {}                                                                     # uid -> when the app last looked: who is looking needs no message
+
+
+def _there(uid):
+    return time.time() - _seen.get(uid, 0) < 15
+
+
+def _film_file(i) -> Path:
+    return Path(W["dir"]()) / f"ras-film-{i}.mp4"
+
+
+def view(uid) -> dict:
+    _seen[uid] = time.time()
+    v = P.view(12)
+    for x in v["drawn"]:
+        x["film"] = _film_file(x["id"]).exists() and P.jobs.get("v" + x["id"], {}).get("state") != "film"
+    j = next((j for s in (("draw", "film"), ("wait",)) for j in v["jobs"] if j["state"] in s), None)
+    bad = next((j for j in v["jobs"] if j["state"] == "failed" and time.time() - P.jobs[j["id"]]["t"] < 900), None)
+    return {**{k: v[k] for k in ("on", "drawn", "all", "liked", "lib", "rules", "exam")}, "why": "" if v["on"] else "soon" if "module" in v["why"].lower() else "wall", "own": len(v["parts"]),
+            "now": j and {**j, "pic": bool(P.jobs[j["id"]].get("jpg"))}, "bad": bad and {"id": bad["id"], "say": bad["say"]}}
+
+
+def do(uid, act, text="", i="") -> dict:
+    """One tap in the app -> {ok, say}. KeyError: no such drawing; ValueError: no such act"""
+    said = []
+    answer = lambda t, markup=None: said.append(t)  # noqa: E731
+    _seen[uid] = time.time()
+    if act in ("draw", "change", "again", "film") and P.busy():                      # the sheet shows one thing being made
+        return {"ok": False, "say": BUSY}
+    if act == "draw":
+        if not text.strip():
+            raise ValueError(act)
+        ok = order(uid, text, answer, done=_app_ready(uid))
+        return {"ok": ok, "say": "" if ok else said[0]}
+    x = P.one(i)
+    if not x:
+        raise KeyError(i)
+    if act in ("change", "again"):
+        if act == "change":
+            if not text.strip():
+                raise ValueError(act)
+            P.said(i, text)
+        ok = order(uid, x["order"], answer, of=i, wish=text.strip() if act == "change" else ANEW, done=_app_ready(uid))
+        return {"ok": ok, "say": "" if ok else said[0]}
+    if act in ("up", "down"):
+        return {"ok": True, "say": P.rate(i, act == "up")}
+    if act == "film":
+        if _film_file(i).exists():
+            return {"ok": True, "say": ""}
+        P.film(i, _file(f"ras-film-{i}.mp4"), _app_film(uid), ffmpeg=W["ffmpeg"])
+        return {"ok": True, "say": ""}
+    raise ValueError(act)
+
+
+def _app_ready(uid):
+    """who left the app gets the pictures in Telegram, who is looking sees them there"""
+    def done(j):
+        if j["state"] == "ready":
+            shown(uid, j["drawing"])
+        if not _there(uid):
+            _ready(uid)(j)
+    return done
+
+
+def _app_film(uid):
+    def done(j):
+        if j["state"] == "done" or not _there(uid):                                  # the film goes to the chat in any case: from there it is kept and shared
+            _film(uid)(j)
+    return done
+
+
+def file(i: str, what: str):
+    """-> the stills as bytes, the film's path, or None"""
+    if what == "jpg":
+        return (P.jobs.get(i) or {}).get("jpg") or (P.still_of(i) if P.one(i) else None) or None
+    if what == "mp4" and P.one(i) and _film_file(i).exists() and P.jobs.get("v" + i, {}).get("state") != "film":
+        return _film_file(i)
+    return None
 
 
 # ------------------------------------------------------------------ kept in Telegram

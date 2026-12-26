@@ -5,7 +5,7 @@ import time
 import zipfile
 
 import pytest
-from conftest import ALICE, OWNER
+from conftest import ALICE, OWNER, signed
 
 brush = pytest.importorskip("brush")
 pytestmark = pytest.mark.skipif(bool(brush.missing()), reason="the painter's packages (pkgs.py, group painter) aren't here")
@@ -236,3 +236,75 @@ def test_it_says_hello_once(B, P):
     assert P[2] == ["جمل ماشي في الصحراء وقت الغروب", "حوت ملوّن يعوم تحت البحر"]
     P[1].hello(OWNER, "refused")
     assert "موقّف" in B.outbox.popleft()["params"]["text"]
+
+
+# ------------------------------------------------------------------ 7.0 its sheet in the app
+def head(uid):
+    return {"X-Init-Data": signed(uid)}
+
+
+@pytest.mark.parametrize("who", [ALICE, None])
+def test_the_sheet_is_the_owners(B, P, web, who):
+    i = P[0].keep("جمل", {"see": "a camel", "code": FILM, "mark": .8, "jpg": b"\xff\xd8x"})["id"]
+    api, data = web(), signed(who) if who else ""
+    for path in ("/painter", f"/painter/{i}/jpg", f"/painter/{i}/mp4"):
+        r = api.get(path, headers={"X-Init-Data": data})
+        assert r.status_code in (401, 403), path
+    for act in ("draw", "up", "down", "change", "again", "film"):
+        assert api.post("/painter", data={"init_data": data, "act": act, "id": i, "text": "x"}).status_code in (401, 403, 422)
+    assert not P[2] and P[0].one(i)["rate"] == 0
+
+
+def test_the_sheet_gives_only_its_own_files(B, P, web):
+    i = P[0].keep("جمل", {"see": "a camel", "code": FILM, "mark": .8, "jpg": b"\xff\xd8x"})["id"]
+    api = web()
+    assert api.get(f"/painter/{i}/jpg", headers=head(OWNER)).content == b"\xff\xd8x"
+    for path in ("/painter/nobody/jpg", f"/painter/{i}/mp4", f"/painter/{i}/code", "/painter/..%2f..%2fapp/jpg", "/painter/%2e%2e/mp4", "/painter/painter.json/jpg"):
+        assert api.get(path, headers=head(OWNER)).status_code == 404, path
+    seen = api.get("/painter", headers=head(OWNER)).text
+    assert "film(" not in seen and "/tmp" not in seen                       # no code and no path of the machine
+    post = lambda **d: api.post("/painter", data={"init_data": signed(OWNER), **d}).status_code  # noqa: E731
+    assert (post(act="up", id="nobody"), post(act="draw", text="  "), post(act="rm", id=i), post(act="change", id=i)) == (404, 422, 422, 422)
+
+
+def test_the_sheet_from_beginning_to_end(B, web, tmp_path, monkeypatch):
+    import painter
+    import painter_bot
+    monkeypatch.setattr(painter, "_dir", lambda: tmp_path)
+    monkeypatch.setattr(B, "GEMINI_KEY", "x")
+    import threading
+    n, go = [], threading.Event()
+
+    def ask(parts, tokens, read):
+        go.wait(20)
+        n.append("".join(p.get("text", "") for p in parts))
+        return read(f"```js\n// see: a sun, sky\n{FILM}\n```") if read else {"missing": [], "wrong": [], "clean": 9}
+    monkeypatch.setattr(painter, "_owner_ask", ask)
+    painter.forget()
+    painter.jobs.clear()
+    painter_bot.wire(tell=B.tell, out=B.outbox, link=B.report_link, dir=lambda: tmp_path / "out")
+    B.outbox.clear()
+    api = web()
+    look = lambda: api.get("/painter", headers=head(OWNER)).json()  # noqa: E731
+    do = lambda **d: api.post("/painter", data={"init_data": signed(OWNER), **d}).json()  # noqa: E731
+    assert look()["drawn"] == [] and do(act="draw", text="شمس في السماء")["ok"]
+    assert look()["now"]["order"] == "شمس في السماء" and not do(act="draw", text="جمل")["ok"]   # one at a time, and it is told
+    go.set()
+    assert wait(lambda: not look()["now"])
+    x = look()["drawn"][0]
+    assert not x["film"] and api.get(f"/painter/{x['id']}/jpg", headers=head(OWNER)).content[:2] == b"\xff\xd8"
+    assert not B.outbox                                                     # he is looking: nothing is sent beside it
+    assert painter_bot.last(OWNER) == x["id"] and do(act="down", id=x["id"])["ok"] and look()["drawn"][0]["rate"] == -1
+    assert do(act="change", id=x["id"], text="كبّر الشمس")["ok"] and wait(lambda: not look()["now"]) and "كبّر الشمس" in "".join(n)
+    y = look()["drawn"][0]
+    assert y["id"] != x["id"] and do(act="up", id=y["id"])["ok"] and look()["liked"] == 1
+    assert do(act="film", id=y["id"])["ok"] and api.get(f"/painter/{y['id']}/mp4", headers=head(OWNER)).status_code == 404   # not before it is whole
+    assert wait(lambda: look()["drawn"][0]["film"], 60)
+    r = api.get(f"/painter/{y['id']}/mp4", headers=head(OWNER))
+    assert r.headers["content-type"] == "video/mp4" and b"ftyp" in r.content[:16]
+    assert wait(lambda: B.outbox) and B.outbox.popleft()["method"] == "sendVideo"               # the film is in the chat too
+    painter_bot._seen.clear()                                               # he closed the app: the stills come to Telegram
+    assert do(act="draw", text="قمر")["ok"]
+    painter_bot._seen.clear()
+    assert wait(lambda: B.outbox) and "قمر" in B.outbox[0]["params"]["caption"]
+    painter.forget()

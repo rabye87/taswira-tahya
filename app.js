@@ -5,7 +5,7 @@ import * as db from "./js/db.js";
 import { MOVES } from "./js/moves.js";
 import * as keys from "./js/keys.js";
 
-const VERSION = "6.13";
+const VERSION = "7.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
@@ -1048,7 +1048,7 @@ async function agentUI() {
     need: k => { const b = (n, id, soft) => [n, () => $(id).click(), soft]; if (k !== "audio") return [k === "img" ? b("اختار التصويرة", "img") : k === "avatar" ? b("اختار شخصيتك", "avFile") : b(mode === "enh" ? "اختار التصويرة ولا الفيديو" : "اختار الفيديو", "vid")];
       return [["سجّل صوتك", x => { $("recBtn").click(); clearInterval(x.t); x.t = setInterval(() => { const on = rec?.state === "recording"; x.textContent = on ? "وقّف التسجيل" : "سجّل صوتك"; if (!x.isConnected) clearInterval(x.t); }, 300); }], b("ملف صوت", "aud", true)]; },
     go: () => $("go").click(),
-    place: w => { const u = { moulds: "studio.html#moulds", films: "studio.html#films", copy: "studio.html#copy", studio: "studio.html" }[w]; if (u) { location.href = u; return; } AG.close(); ({ mine: () => openHist(), settings: () => openSet(), gym: () => $("toGym").click(), learnt: () => $("toLearn").click(), projects: () => { if ($("myProj").classList.contains("hidden")) { AG.open(); AG.log("", "ما عندك حتى مشروع محفوظ توّا. اكتب فكرة ونبداو واحد."); } else { $("tabHome").click(); $("myProj").scrollIntoView({ behavior: "smooth", block: "start" }); } } })[w]?.(); },
+    place: w => { const u = { moulds: "studio.html#moulds", films: "studio.html#films", copy: "studio.html#copy", studio: "studio.html" }[w]; if (u) { location.href = u; return; } AG.close(); ({ mine: () => openHist(), settings: () => openSet(), gym: () => $("toGym").click(), paint: () => $("toPaint").click(), learnt: () => $("toLearn").click(), projects: () => { if ($("myProj").classList.contains("hidden")) { AG.open(); AG.log("", "ما عندك حتى مشروع محفوظ توّا. اكتب فكرة ونبداو واحد."); } else { $("tabHome").click(); $("myProj").scrollIntoView({ behavior: "smooth", block: "start" }); } } })[w]?.(); },
     open: w => { if (w === "studio") { location.href = "studio.html"; return; } AG.close(); if (w === "mine") openHist(); if (w === "settings") openSet(); if (w === "team") $("openTeam").click(); },
     jobs: async () => (await db.all("jobs")).filter(j => j.status === "server" || j.status === "running").map(j => ({ name: MODES[j.mode]?.name, stop: async () => { if (j.status === "running") return busy.abort?.abort(); (await import("./js/server.js")).cancel(j.srvId); await db.del("jobs", j.id); delete srvLive[j.id]; renderOutbox(); } })),
     retry: async () => { const j = (await db.all("jobs")).find(j => j.status === "failed" || j.status === "paused"); if (!j) return false; j.status = "queued"; j.error = null; await db.put("jobs", j); busy.fg = j.id; processQueue(); return true; },
@@ -1249,6 +1249,7 @@ addEventListener("popstate", () => {
   if (id === "srvSheet") $("kMedia").replaceChildren();
   if (id === "histSheet") clearTimeout(mineT);
   if (id === "gymSheet") { gymEnd?.(); gymEnd = null; $("gymBox").replaceChildren(); gymUI(); }
+  if (id === "paintSheet") { paintEnd?.(); paintEnd = null; $("paintBox").replaceChildren(); }
   if (id === "teamSheet") clearTimeout(teamT);
   if (id === "setSheet") teamUI();
   if (id === "guideSheet") localStorage.setItem("guide_done", "1");   // 3.8.1: shown once; a face job asks for the tick itself
@@ -1362,7 +1363,7 @@ async function connect() {
     if (!(await S.ensureId())) return;
     await S.check(60000);
     const me = await S.me();
-    teamUI(); gymUI(); limitsUI(me); refresh(); import("./js/renew.js").then(R => S.late() && R.offer()).catch(() => {});
+    teamUI(); gymUI(); paintUI(); limitsUI(me); refresh(); import("./js/renew.js").then(R => S.late() && R.offer()).catch(() => {});
     const M = MODES[mode]; if (M.vid) $("vidLbl").innerHTML = `${ico("film")} ${M.vid} <span class="muted">${vidHint(mode)}</span>`;
   } catch (e) { logErr("connect", e?.message || e); }
 }
@@ -1412,5 +1413,9 @@ let gymEnd = null; const gymTold = j => { if (j.level) { localStorage.setItem("g
 function gymUI() { $("toGym").classList.toggle("hidden", !meNow().owner); const l = localStorage.getItem("gym_level"); const up = localStorage.getItem("daily_say"); $("gymN").textContent = l ? `المستوى ${l}${up ? ` ${up}` : ""}` : ""; }
 $("toGym").onclick = async () => { haptic(); openSheet("gymSheet"); gymEnd?.(); const [G, S] = await Promise.all([import("./js/gym.js"), import("./js/server.js")]); gymEnd = G.sheet($("gymBox"), S, toast, ask, gymTold); };
 gymUI();
+// 7.0 the painter (js/painter.js): the owner's
+let paintEnd = null; const paintUI = () => $("toPaint").classList.toggle("hidden", !meNow().owner);
+$("toPaint").onclick = async () => { haptic(); openSheet("paintSheet"); paintEnd?.(); const [P, S] = await Promise.all([import("./js/painter.js"), import("./js/server.js")]); paintEnd = P.sheet($("paintBox"), S, toast, async () => { (await import("./js/renew.js")).offer(true, true); closeSheet(); }); };
+paintUI();
 renderProjects(); renderLearnt(); addEventListener("pageshow", e => { if (e.persisted) { renderProjects(); renderLearnt(); } });
 window.appReady?.();

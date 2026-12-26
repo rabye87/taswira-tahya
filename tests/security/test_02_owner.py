@@ -9,7 +9,8 @@ import sessions
 from conftest import ALICE, OWNER, ROOT, TOKEN, signed
 
 DOORS = [("post", "/owner/update", {}), ("get", "/team/chat", None), ("post", "/team/chat", {"text": "hello"}), ("post", "/team/meet", {}), ("post", "/team/answer", {"n": "1", "yes": "1"}),
-         ("post", "/gym", {"act": "train"}), ("post", "/gym", {"act": "pace", "text": "{}"}), ("post", "/gym", {"act": "drop", "text": "said:x"})]
+         ("post", "/gym", {"act": "train"}), ("post", "/gym", {"act": "pace", "text": "{}"}), ("post", "/gym", {"act": "drop", "text": "said:x"}),
+         ("get", "/painter", None), ("post", "/painter", {"act": "draw", "text": "a cat"})]
 
 
 def login(api):

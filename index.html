@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-zHAQ40I1odw1BZs35n/vxU85imf0ScnRSjgGF8/4+f0=' 'wasm-unsafe-eval' https://telegram.org/js/; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.hf.space https://upload.wikimedia.org https://api.openverse.org; media-src 'self' data: blob: https://*.hf.space; font-src 'self' data:; connect-src 'self' data: blob: https://*.hf.space wss://*.hf.space https://huggingface.co https://*.huggingface.co https://*.hf.co https://generativelanguage.googleapis.com https://commons.wikimedia.org https://upload.wikimedia.org https://api.openverse.org https://raw.githubusercontent.com https://cdn.jsdelivr.net https://registry.npmjs.org; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-Zng1tGmC6Purq74Mhbo/13AW3+vXQ9KJvC8mahYktl4=' 'wasm-unsafe-eval' https://telegram.org/js/; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.hf.space https://upload.wikimedia.org https://api.openverse.org; media-src 'self' data: blob: https://*.hf.space; font-src 'self' data:; connect-src 'self' data: blob: https://*.hf.space wss://*.hf.space https://huggingface.co https://*.huggingface.co https://*.hf.co https://generativelanguage.googleapis.com https://commons.wikimedia.org https://upload.wikimedia.org https://api.openverse.org https://raw.githubusercontent.com https://cdn.jsdelivr.net https://registry.npmjs.org; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'">
 <script>
 // 5.8 a tap that comes before the app is ready is not lost: it is done as soon as it is
 (function (d) {
@@ -22,7 +22,7 @@
   function wait(r) { look().then(function (ok) { var s = Date.now() - t0; if (ok) return go(true); if (s > 30000 || s > 5000 && !r.installing && !r.waiting) return go(false); if (s > 9000) say("الكونكسيون ثقيلة شويّة، مازلنا نهبّطو في النسخة الجديدة..."); setTimeout(wait, 350, r); }).catch(function () { go(false); }); }
   setTimeout(function () { if (!over && !p.textContent) say("نحدّثو التطبيق، ثواني برك..."); }, 300);
   look().then(function (ok) { return ok ? go(true) : W.getRegistration().then(function (r) { return r.update().then(function () { wait(r); }); }); }).catch(function () { go(false); });
-})("6.13");
+})("7.0");
 </script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>تصويرة تحيا</title>
@@ -83,6 +83,7 @@
     <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 1-2.3-5.6L20 7.7"/><path d="M20 3.5v4.2h-4.2"/></symbol>
     <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3c.6 4.3 2.7 6.4 7 7-4.3.6-6.4 2.7-7 7-.6-4.3-2.7-6.4-7-7 4.3-.6 6.4-2.7 7-7z"/><path d="M19 15.5c.25 1.6 1 2.3 2.5 2.5-1.5.25-2.25 1-2.5 2.5-.25-1.5-1-2.25-2.5-2.5 1.5-.2 2.25-.9 2.5-2.5z"/></symbol>
     <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H4.5c0 3 1.5 4.5 3.7 4.8M16 6h3.5c0 3-1.5 4.5-3.7 4.8M12 13v4M8.5 20.5h7M10 17h4"/></symbol>
+    <symbol id="i-brush" viewBox="0 0 24 24"><path d="M20.5 3.5c-1-1-2.6-.6-3.7.4L9.4 11.2l3.4 3.4 7.3-7.4c1-1.1 1.4-2.7.4-3.7z"/><path d="M8.2 12.6c-2 0-3.4 1.4-3.6 3.4-.1 1.4-.8 2.4-2.1 3 3.6 1.6 8.6.9 9-3.2"/></symbol>
     <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.8-8.8M16.5 6.5l2.5 2.5M14 9l2 2"/></symbol>
     <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/></symbol>
     <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.5 1.6A3.8 3.8 0 0 1 17.5 18.5z"/></symbol>
@@ -114,6 +115,7 @@
     <section class="hidden" id="outbox"><h2 id="outboxT">يخدمو توّا</h2><div class="card" id="jobs"></div><p class="small muted" id="outboxHint"></p></section>
     <section class="hidden" id="myProj"><h2>مشاريعي</h2><div class="projs" id="projs"></div></section>
     <button class="learnt hidden" id="toLearn"><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg><span><b>تعلّمنا عليك <i id="learnN"></i></b><small>نستعملوهم وحدنا في الفيديو الجاي</small></span><svg class="ico go" aria-hidden="true"><use href="#i-chev"/></svg></button>
+    <button class="learnt hidden" id="toPaint"><svg class="ico" aria-hidden="true"><use href="#i-brush"/></svg><span><b>الرسّام</b><small>قلّو شنوّة تحب، يرسمو ويحرّكو بالكود</small></span><svg class="ico go" aria-hidden="true"><use href="#i-chev"/></svg></button>
     <button class="learnt hidden" id="toGym"><svg class="ico" aria-hidden="true"><use href="#i-trophy"/></svg><span><b>ساحة التدريب <i id="gymN"></i></b><small>يتدرّب وحدو ويقوى، وتنجم تعلّمو إنت</small></span><svg class="ico go" aria-hidden="true"><use href="#i-chev"/></svg></button>
     <section id="modes"></section>
   </main>
@@ -349,6 +351,13 @@
     <h2><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg> شنوّة تعلّمنا عليك <button class="iconbtn x" data-close aria-label="سكّر"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></h2>
     <div id="learnList"></div>
     <button class="btn ghost sm hidden" id="learnClear"><svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg> انسى الكل</button>
+  </div></div>
+
+  <!-- 7.0 the painter: an order, its stills, the owner's word, then the film (js/painter.js, server/painter.py) -->
+  <div class="sheet" id="paintSheet"><div class="panel">
+    <div class="grab"></div>
+    <h2><svg class="ico" aria-hidden="true"><use href="#i-brush"/></svg> الرسّام <button class="iconbtn x" data-close aria-label="سكّر"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></h2>
+    <div id="paintBox"></div>
   </div></div>
 
   <!-- 6.5 where the agent practises alone (js/gym.js, server/gym.py) -->
