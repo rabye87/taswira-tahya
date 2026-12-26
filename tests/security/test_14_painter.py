@@ -151,7 +151,7 @@ def test_an_order_from_beginning_to_end(B, tmp_path, monkeypatch):
     n = []
 
     def ask(parts, tokens, read):
-        n.append(parts[-1]["text"])
+        n.append("".join(p.get("text", "") for p in parts))
         return read(f"```js\n// see: a sun, sky\n{FILM}\n```") if read else {"missing": [], "wrong": ["too small"], "clean": 5 if len(n) < 3 else 9}
     monkeypatch.setattr(painter, "_owner_ask", ask)
     painter.forget()

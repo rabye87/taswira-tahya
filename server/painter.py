@@ -314,7 +314,7 @@ def draw(order: str, ask, tries=3, wish="", code="", b=None, on=lambda t, jpg=No
             break
         on("يكتب الكود" if not last else "يصلّح في الرسمة", None)
         t = ASK.replace("{how}", how).replace("{order}", ord_).replace("{wish}", wish) if not last else AGAIN.replace("{how}", how).replace("{order}", ord_).replace("{wish}", wish).replace("{code}", last[:9000]).replace("{wrong}", wrong).replace("{redo}", "; change only what is asked" if code and k == 0 else "")
-        a = ask(([_img(jpg)] if jpg else []) + [{"text": t}], 7000, program)
+        a = ask([{"text": t}] + ([_img(jpg), {"text": "This is its picture now: the three moments."}] if jpg else []), 7000, program)      # the long part that is always the same comes first: it is read once
         if not a:
             if best or k - bads > 0:
                 break
