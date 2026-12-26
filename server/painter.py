@@ -6,7 +6,7 @@
   · remembers: each order, its code, its picture and the owner's 👍 👎 in the agent's database (global/painter.json, painter_stills.json): copied to the
     owner's private dataset, and to Telegram (pack(), and the evening copy);
   · learns, in ways that can be measured on a small free server: what the owner liked is shown to it when it draws something near it; the new parts of
-    those drawings join the library; a short rule made from its mistakes is tried on an exam, with and without it, and stays only if the marks go up.
+    those drawings join the library; a short rule made from its mistakes is tried on an exam, with and without it, and stays only if the pictures get better.
     No model is trained here: that needs graphics cards for days. What changes is what the model is shown, and that is what the exam measures.
 Only the owner draws with it: the free share of the AI is small, and what it learns is the owner's taste."""
 import base64
@@ -112,6 +112,9 @@ Judge like a strict art director. Answer one JSON: {{"missing":["what the order 
 JUDGE = """These are three moments of one short animation (early, middle, late), side by side. Nobody tells you what it is meant to be. Look at it like somebody who scrolls past it on a phone.
 Answer one JSON: {"main":"the main subject, 1 to 3 plain English words","also":["up to 6 other things you clearly see, 1 to 3 words each: other objects, the place, the time of day, what comes out of or happens to the main subject"],"moves":"what changes between the three moments, at most 12 words",
 "clean":0 to 10 (10 = a professional motion designer made it: right proportions, parts in their place, nice colours, light and depth, the frame is filled; 7 = good; 5 = one sees what it is, but it is clumsy or empty; 2 = hard to recognise; 0 = a heap of shapes or an empty page)}"""
+PAIR = """Two pictures, 1 and then 2. Each shows three moments of a short animation that was drawn for the same order: «{order}».
+Which one would a strict art director choose? What counts: the subject is the right thing with right proportions, nothing floats or is cut off, light and depth and detail, a whole scene, and nice to look at.
+Answer one JSON: {{"why":"at most 20 words","better":1 or 2, or 0 when they are really as good}}"""
 RULE = """A painter who draws with code got these remarks on its drawings:
 {l}
 Write one rule for its next drawings that would have avoided the mistake that comes back most: plain English, at most 30 words, about how to draw, with numbers where they help, no names of these drawings. Answer one JSON: {{"rule":"..."}}"""
@@ -422,6 +425,17 @@ def judged(jpg: bytes, must: list, num: float, ask) -> dict:
     return {"mark": round(.5 * seen + .35 * clean / 10 + .15 * num, 3), "seen": round(seen, 2), "clean": clean, "is": str(a.get("main"))[:40]}
 
 
+def better(order, a: bytes, b: bytes, ask) -> int:
+    """is b better than a: 1, a better: -1, not sure: 0. Asked twice, the second time with the pictures changed over: who answers may prefer the first one"""
+    if not a or not b:
+        return bool(b) - bool(a)
+    v = []
+    for x, y, sign in ((a, b, 1), (b, a, -1)):
+        r = ask([{"text": PAIR.format(order=order)}, _img(x), _img(y)], 300, None) or {}
+        v.append({1: -1, 2: 1}.get(r.get("better") if isinstance(r.get("better"), int) else 0, 0) * sign)
+    return v[0] if v[0] == v[1] else 0
+
+
 def tried(order, must, ask, d, tries=2) -> dict:
     """one order of the exam, with what is in d"""
     r = draw(order, ask, tries=tries, d=d)
@@ -637,12 +651,15 @@ def practice(ask) -> str:
     return f"تعلّم يرسم «{order}»" if good else ""
 
 
-def test(ask, orders, d, note="") -> dict:
+def test(ask, orders, d, note="", pics=None) -> dict:
     """the exam (or some of it) with what is in d -> {order's name: its mark}"""
     res = {}
     for k, (n, o, must) in enumerate(orders):
         now(f"الامتحان{note}: {k + 1} من {len(orders)}")
-        res[n] = {q: v for q, v in tried(o, must, ask, d).items() if q in ("mark", "seen", "clean", "is")}
+        r = tried(o, must, ask, d)
+        res[n] = {q: v for q, v in r.items() if q in ("mark", "seen", "clean", "is")}
+        if pics is not None:
+            pics[n] = r["jpg"]
     return res
 
 
@@ -650,7 +667,7 @@ mean = lambda r: round(sum(x["mark"] for x in r.values()) / max(1, len(r)), 3)  
 
 
 def lesson(ask, orders=None) -> str:
-    """A rule made from the mistakes that come back, tried on the same orders without it and with it. It stays only when the marks go up."""
+    """A rule made from the mistakes that come back, tried on the same orders without it and with it. It stays only when the pictures with it are better."""
     d = load()
     if len(d["faults"]) < 6:
         return ""
@@ -660,19 +677,22 @@ def lesson(ask, orders=None) -> str:
     if len(rule) < 20 or rule in {r["rule"] for r in d["rules"]}:
         return ""
     orders = orders or random.sample(EXAM, 6)
-    a = test(ask, orders, d, " قبل الدرس")
-    b = test(ask, orders, {**d, "rules": (d["rules"] + [{"rule": rule}])[-MOST_RULES:]}, " بعد الدرس")
+    pa, pb = {}, {}
+    a = test(ask, orders, d, " قبل الدرس", pa)
+    b = test(ask, orders, {**d, "rules": (d["rules"] + [{"rule": rule}])[-MOST_RULES:]}, " بعد الدرس", pb)
     ma, mb = mean(a), mean(b)
-    won = sum(b[n]["mark"] > a[n]["mark"] + .02 for n in a) - sum(b[n]["mark"] < a[n]["mark"] - .02 for n in a)
-    ok = mb - ma >= .03 and won > 0
+    now("يقارن الرسوم قبل الدرس وبعدو")
+    v = [better(o, pa[n], pb[n], ask) for n, o, _ in orders]                # marks alone are too kind and too coarse: the pictures are put side by side too
+    won = sum(v)
+    ok = won >= 2 and mb >= ma - .02
     with _L:
         if ok:
             d["rules"] = (d["rules"] + [{"rule": rule, "at": int(time.time()), "was": ma, "now": mb}])[-MOST_RULES:]
         d["faults"] = d["faults"][-6:]
-        d["tests"] = (d["tests"] + [{"at": int(time.time()), "kind": "rule", "rule": rule, "was": ma, "now": mb, "n": len(orders), "kept": ok}])[-60:]
-    _log("rule", f"درس جديد: قبلو {round(ma * 100)}، بعدو {round(mb * 100)} على 100" + ("، خلّيناه" if ok else "، ما نفعش وما خلّيناهش"), ok)
+        d["tests"] = (d["tests"] + [{"at": int(time.time()), "kind": "rule", "rule": rule, "was": ma, "now": mb, "n": len(orders), "won": v.count(1), "lost": v.count(-1), "kept": ok}])[-60:]
+    _log("rule", f"درس جديد: من {len(orders)} طلبات، {v.count(1)} طلعو خير بيه و{v.count(-1)} أتعس" + ("، خلّيناه" if ok else "، ما نفعش وما خلّيناهش"), ok)
     save(push=True, note="a lesson of the painter")
-    return f"تعلّم درس في الرسم: من {round(ma * 100)} لـ {round(mb * 100)} على 100" if ok else ""
+    return f"تعلّم درس في الرسم: {v.count(1)} من {len(orders)} طلبات طلعو خير بيه" if ok else ""
 
 
 def exam(ask) -> dict:

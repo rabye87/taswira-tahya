@@ -199,3 +199,19 @@ def test_no_title_that_nobody_asked_for(P):
     c = 'film({d:3});\n  say("a (b", {x:.5, y:.1});\nput("sun", {x:.5});\nsay(`c`);'
     assert P[0].no_words(c) == 'film({d:3});\n\nput("sun", {x:.5});\n'
     assert P[0].WORDS.search("طيارة واكتب «سفرة»") and not P[0].WORDS.search("جمل ماشي في الصحراء")
+
+
+def test_a_rule_stays_only_when_the_pictures_get_better(P, monkeypatch):
+    p = P[0]
+    for good in (True, False):
+        p.forget()
+        monkeypatch.setattr(p, "_dir", lambda q=P[1].W["dir"]() / str(good): q)
+        p.load()["faults"] = ["the legs are not joined"] * 6
+        monkeypatch.setattr(p, "tried", lambda o, must, ask, d, tries=2: {"mark": .7, "seen": 1, "clean": 7, "is": "x", "jpg": b"new" if d["rules"] else b"old"})
+
+        def ask(parts, n, read):
+            if "Write one rule" in parts[0]["text"]:
+                return {"rule": "Join every leg to the body with a limb that starts inside it."}
+            first = parts[1]["inlineData"]["data"] == p._img(b"new")["inlineData"]["data"]
+            return {"better": (1 if first else 2) if good else 1}               # the second one always takes the first picture: no answer
+        assert bool(p.lesson(ask)) == good == bool(p.load()["rules"])
