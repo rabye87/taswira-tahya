@@ -375,7 +375,7 @@ def draw(order: str, ask, tries=3, wish="", code="", b=None, on=lambda t, jpg=No
         jpg = picture(pics)
         on("يتفرّج في الرسمة", jpg)
         c = ask([_img(jpg), {"text": CRITIC.format(order=ord_, see=sees(last) or ord_)}], 900, None) or {}
-        miss = [str(x)[:80] for x in c.get("missing") or []][:4] if isinstance(c.get("missing"), list) else []
+        miss = [str(x)[:80] for x in c.get("missing") or [] if not re.fullmatch(r"\W*(?:nothing|none|n/?a|no)?\W*", str(x), re.I)][:4] if isinstance(c.get("missing"), list) else []
         faults = faults + [str(x)[:160] for x in c.get("wrong") or []][:3] if isinstance(c.get("wrong"), list) else faults
         mark = round(max(0.0, _num(c.get("clean")) / 10 * .7 + .15 * num + .15 - .15 * len(miss)), 3)
         if best is None or not best.get("runs") or mark > best["mark"]:
