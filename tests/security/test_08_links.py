@@ -104,3 +104,13 @@ def test_files_go_after_six_hours(B, api, monkeypatch):
     os.utime(orphan / "voice.in", (time.time() - B.KEEP_S - 60,) * 2)
     B.tidy()
     assert not os.path.exists(a) and old not in B.jobs and not orphan.exists() and os.path.exists(b) and new in B.jobs
+
+
+def test_what_a_person_deletes_goes_at_once(B, api):
+    from pathlib import Path
+    j = job(B, ALICE)
+    folder, link = Path(B.jobs[j]["dir"]), f"/dl/{j}/{B.dl_sig(j)}"
+    assert api.get(link).status_code == 200
+    assert api.delete(f"/mine/{j}", headers={"X-Init-Data": signed(BOB)}).status_code == 404 and folder.exists()          # somebody else can't
+    assert api.delete(f"/mine/{j}", headers={"X-Init-Data": signed(ALICE)}).status_code == 200
+    assert not folder.exists() and api.get(link).status_code == 404

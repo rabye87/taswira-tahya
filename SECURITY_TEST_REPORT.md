@@ -1,14 +1,14 @@
-# Security test report: version 6.12 (2026-12-25)
+# Security test report: version 6.12 (2026-12-25, real server added 2026-12-26)
 
 Everything ran on a work machine with invented keys, empty folders and pretended Telegram, Gemini and Hugging Face. Nothing was sent to the real server, no real person's data was
-used, nothing was deleted anywhere.
+used, nothing was deleted anywhere. Section 6 is the one exception: harmless checks on the real server, with a guest pass and a test pattern.
 
 ## 1. The attack tests (`tests/security/`)
 ```
 pip install -r server/requirements.txt pytest        # and ffmpeg
 python -m pytest tests/security -q                   # SURF_DIR=<folder with the agent's Chromium> adds the test with a real browser
 ```
-**231 passed, 1 skipped.** The skipped one needs torch; it was run apart, with the official torch 2.15.0, and passed.
+**232 passed, 1 skipped.** The skipped one needs torch; it was run apart, with the official torch 2.15.0, and passed.
 
 | Asked for | File | Among what is tried |
 |---|---|---|
@@ -59,5 +59,15 @@ python -m pytest tests/security -q                   # SURF_DIR=<folder with the
 | `pyflakes` | nothing new; three undefined names in an unused branch of the borrowed OpenVoice file |
 | `node --check`, `py_compile` | all files |
 
-## 6. Not tested
-The real Space (its proxies, which wall its browser gets), the Docker image, the GPU Space, real iPhones, and an attack by an outside person.
+## 6. On the real Space, after the owner put the new files (2026-12-26)
+| Check | Result |
+|---|---|
+| Version and files | 6.12 runs; its `app.py` and `requirements.txt` are the published ones |
+| 14 guest passes over one connection, each with another invented address | 12 given, then refused: the proxies were measured, the place's own number counts (60 would mean "not measured") |
+| False owner's key, false Telegram person, another site, the bridge's door without its key | refused |
+| Links with a false or changed signature, a later end written in, `../` | refused |
+| A playlist sent as a video | refused (415) |
+| A test picture through «حسّن», its link, then deleted | made; the link opened it; after deleting, 404 |
+
+## 7. Not tested
+Which wall the browser of the real Space gets (only the owner's own pages show it), the Docker image, the GPU Space, real iPhones, and an attack by an outside person.

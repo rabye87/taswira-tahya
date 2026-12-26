@@ -10,8 +10,8 @@ Backup before any change: branch `backup/pre-security-6.11`. Related: [`SECURITY
 
 | | Weakness in 6.11 (read in the code) | Level | 6.12 | State |
 |---|---|---|---|---|
-| **A** | At each start `app.py` ran whatever the branch `main` held. The hashes came from the same branch, so they proved nothing against a changed branch. The Dockerfile did the same with no hash | **Critical** | One full commit number, and the SHA-256 of its list of files. All files are checked before any is put in place; one difference and nothing starts. The owner approves the next version in the bot; the approval is signed | Fixed **once the new `app.py` is pasted in the Space** (guide, step 1) |
-| **B** | `client_ip()` believed the first entry of `X-Forwarded-For`, which the visitor writes: a new invented address was a new visitor with new limits | **Critical** | The line is read only when the connection comes from a trusted proxy, and only the entries our own proxies wrote, counted from the end. How many they are is set or **measured** by a call to ourselves; until known, all the unknown share one count. Limits per person, per place, for all guests, for the free AI, for the queue and for uploads | Fixed; the measuring is to be seen on the real Space |
+| **A** | At each start `app.py` ran whatever the branch `main` held. The hashes came from the same branch, so they proved nothing against a changed branch. The Dockerfile did the same with no hash | **Critical** | One full commit number, and the SHA-256 of its list of files. All files are checked before any is put in place; one difference and nothing starts. The owner approves the next version in the bot; the approval is signed | Fixed: the new `app.py` is in the Space since 2026-12-26 |
+| **B** | `client_ip()` believed the first entry of `X-Forwarded-For`, which the visitor writes: a new invented address was a new visitor with new limits | **Critical** | The line is read only when the connection comes from a trusted proxy, and only the entries our own proxies wrote, counted from the end. How many they are is set or **measured** by a call to ourselves; until known, all the unknown share one count. Limits per person, per place, for all guests, for the free AI, for the queue and for uploads | Fixed, and seen on the real Space |
 | **C** | Old FastAPI, Starlette, python-multipart in the Dockerfile (13 advisories); most lines without a version; packages installed while running with no check | **High** | Exact versions everywhere; the ones installed while running also by SHA-256 | Fixed; 1 advisory without a fix (Pillow, unused part) |
 | **D** | What was sent went to FFmpeg by its extension or its declared type. FFmpeg could follow a playlist to other files. Many commands had no time limit | **High** | `media.py`: the first bytes decide the kind; then length, size and what is inside; every FFmpeg input is limited to local files of the known kinds; a time limit on each command; no shell | Fixed |
 | **E** | OpenVoice was opened with `weights_only=False` (a changed model file could run commands) from a moving branch; Whisper, Qwen, Gemma without a commit or hash | **High** | `weights.py`: full commit and SHA-256 for each file; `weights_only=True`, tried on the real checkpoint (it holds only tensors) | Fixed |
@@ -71,13 +71,13 @@ sd = torch.load(ckpt, map_location="cpu", weights_only=True)
 
 ## 4. What is still open
 
-1. **Until `app.py` is pasted by hand, A is not fixed**: the Space's old `app.py` still takes the branch `main`. The bot says so to the owner.
+1. **A copy of this project in another Space** is protected only with the new `app.py` in it: an old one still takes the branch `main`. The bot says so to the owner.
 2. **The GitHub account is trusted.** Who can publish on `main` can offer a version, and the owner can approve it without seeing what is in it. Two-step sign-in on GitHub, Hugging Face,
    Cloudflare and Telegram matters more than any line here.
 3. **GitHub Pages sends no headers**: `frame-ancestors` can't be set for the app (Telegram's web version shows it in a frame anyway). All the projects of `rabye87.github.io` share
    one origin: another page published there could read this app's storage. Don't publish others' code there, or give the app its own domain. `connect-src` allows every
    `*.hf.space`, because the free engines live there.
-4. **To be seen on the real Space**: how many proxies stand before it, and which wall the browser gets. The owner's `/me` shows both. If the measuring fails, limits are still there but shared by all the unknown.
+4. **To be seen on the real Space**: which wall the browser gets (the owner's `/me` shows it). The proxies were measured there; if that fails after a restart, limits are still there but shared by all the unknown.
 5. **Daily counts are on the Space's own disk**: a new machine starts them again. The free Space has no lasting disk.
 6. **Old items**: videos that others sent before 6.12 may already be in the owner's private dataset `taswira-videos`. Nothing was deleted: that is the owner's to decide.
 7. **Gemini's free tier**: Google may use what is sent to improve its products. The app says it now. A paid key changes that; no key turns it off.
@@ -86,5 +86,5 @@ sd = torch.load(ckpt, map_location="cpu", weights_only=True)
 10. The Cloudflare bridge compares Telegram's secret with `!==`. Measuring that over the internet is not realistic; it was left so that nothing has to be pasted again.
 
 ## 5. Assessment
-The two critical and six high findings have repairs that were run and attacked, not only written. A waits for one paste by the owner. The strongest remaining risks are outside the code: the accounts, and
+The two critical and six high findings have repairs that were run and attacked, not only written. The strongest remaining risks are outside the code: the accounts, and
 the shared `github.io` origin.
