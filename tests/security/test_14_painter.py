@@ -131,3 +131,58 @@ def test_a_bomb_is_refused(P):
         z.writestr("painter.json", json.dumps({"drawn": []}) + " " * 70_000_000)
     with pytest.raises(ValueError):
         P[0].unpack(b.getvalue())
+
+
+# ------------------------------------------------------------------ an order from beginning to end, with an AI that is played
+def wait(f, s=25):
+    t = time.time()
+    while time.time() - t < s:
+        if f():
+            return True
+        time.sleep(.05)
+    return False
+
+
+def test_an_order_from_beginning_to_end(B, tmp_path, monkeypatch):
+    import painter
+    import painter_bot
+    monkeypatch.setattr(painter, "_dir", lambda: tmp_path)
+    monkeypatch.setattr(B, "GEMINI_KEY", "x")
+    n = []
+
+    def ask(parts, tokens, read):
+        n.append(parts[-1]["text"])
+        return read(f"```js\n// see: a sun, sky\n{FILM}\n```") if read else {"missing": [], "wrong": ["too small"], "clean": 5 if len(n) < 3 else 9}
+    monkeypatch.setattr(painter, "_owner_ask", ask)
+    painter.forget()
+    painter.jobs.clear()
+    painter_bot.wire(tell=B.tell, out=B.outbox, link=B.report_link, dir=lambda: tmp_path / "out")
+    B.outbox.clear()
+    B.on_message(msg(OWNER, text="رسّام: شمس في السماء"), [])
+    assert wait(lambda: B.outbox)
+    a = B.outbox.popleft()
+    assert a["method"] == "sendVideo" and a["params"]["chat_id"] == OWNER and a["params"]["video"].startswith("/dl/r/ras-") and painter_bot.UP in str(a["params"]["reply_markup"])
+    assert len(n) == 4 and "too small" in n[2]                              # it was looked at, and what was wrong went back
+    r = B.report_file(*a["params"]["video"].split("/")[3:])
+    assert r.media_type == "video/mp4"
+    x = painter.load()["drawn"][0]
+    B.on_message(msg(OWNER, text=painter_bot.UP), [])
+    assert wait(lambda: B.outbox) and x["rate"] == 1 and x["code"].endswith(FILM)
+    B.outbox.clear()
+    assert "sun" in painter.told(painter.book("شمس كبيرة"))                 # what he liked is shown when something near it is asked
+    B.on_message(msg(OWNER, text="بدّل: كبّر الشمس"), [])
+    assert wait(lambda: B.outbox) and "كبّر الشمس" in "".join(n[4:])
+    B.outbox.clear()
+    B.on_message(msg(OWNER, text=painter_bot.FILM), [])
+    assert wait(lambda: B.outbox, 60)
+    f = B.outbox.popleft()
+    assert f["method"] == "sendVideo" and "ras-film-" in f["params"]["video"]
+    B.on_message(msg(OWNER, text="رسّام: نسخة"), [])
+    assert wait(lambda: B.outbox) and B.outbox.popleft()["method"] == "sendDocument"
+    painter.forget()
+
+
+def test_the_state_is_told(B, P):
+    acts = []
+    B.on_message(msg(OWNER, text="رسّام"), acts)
+    assert "المكتبة" in acts[0]["params"]["text"]

@@ -2005,7 +2005,8 @@ if (Path(__file__).resolve().parent / "app.py").exists() and os.environ.get("NEW
 
 def server_idle() -> bool:
     """No video waiting or being made: the agent may watch films then."""
-    return not any(j["state"] in ("queued", "working") for j in list(jobs.values()))
+    p = sys.modules.get("painter")                                          # 7.0 a drawing or its film counts too: /update waits for it
+    return not any(j["state"] in ("queued", "working") for j in list(jobs.values())) and not (p and p.busy())
 
 
 def watch_idle() -> bool:
