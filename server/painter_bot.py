@@ -1,0 +1,202 @@
+"""🎨 7.0 The painter in the owner's chat (painter.py does the work). Telegram's side of it, through the bridge:
+
+  «رسّام: جمل ماشي في الصحراء» or /draw ...   it draws, then three moments of the film come back in one picture (a short silent clip: the bridge sends videos
+  and documents, not photos). Under it four keys: he likes it, he doesn't, make the video, draw it again. «بدّل: ...» changes the last one.
+  Every evening when there is something new: a copy of all it knows (rassam-<day>.zip), and one drawing it made alone, for his word.
+  That zip sent back to the bot brings everything back.
+
+Every function here is called for the owner only: bot_sender.py asks is_owner() before."""
+import re
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import painter as P
+
+UP, DOWN, FILM, AGAIN = "🎨👍 عجبتني", "🎨👎 ما عجبتنيش", "🎬 اعملها فيديو", "🔁 عاود ارسمها"
+KEYS = {"keyboard": [[{"text": UP}, {"text": DOWN}], [{"text": FILM}, {"text": AGAIN}]], "resize_keyboard": True}
+OFF = {"remove_keyboard": True}
+ORDER = re.compile(r"^\s*(?:/draw(?:@\w+)?|🎨|(?:يا\s+)?(?:ال)?رس[ّ]?ام)(?=$|[\s:：،])\s*[:：،]?\s*(.*)$", re.S)
+CODE = re.compile(r"^\s*(?:ا?رسم(?:لي|ي)?|صو[ّ]?ر(?:لي)?|اعمل(?:لي)?)\s+(?:لي\s+)?(?:بالكود|موشن)\s*[:：،]?\s+(\S.*)$", re.S)
+CHANGE = re.compile(r"^\s*بد[ّ]?ل\s*[:：]\s*(\S.*)$", re.S)
+W = {"tell": None, "out": None, "link": None, "dir": None, "ffmpeg": "ffmpeg", "busy": lambda: False}        # what bot_sender.py lends it
+_last: dict = {}                                                                     # chat -> the drawing its keys are about
+
+
+def wire(**k):
+    W.update(k)
+
+
+def last(cid) -> str:
+    """the drawing that the keys are about: the last one shown in this chat, also after a restart"""
+    return _last.get(cid) or P.load().get("shown") or ""
+
+
+def shown(cid, i):
+    _last[cid] = i
+    P.load()["shown"] = i
+    P.save()
+
+
+def _file(name) -> Path:
+    d = Path(W["dir"]())
+    d.mkdir(parents=True, exist_ok=True)
+    for f in d.glob("ras-*"):                                                        # Telegram has taken it long ago
+        if time.time() - f.stat().st_mtime > 6 * 3600:
+            f.unlink(missing_ok=True)
+    return d / name
+
+
+def clip(jpg: bytes, out: Path) -> Path:
+    """The picture as three seconds of silent video."""
+    r = subprocess.run([W["ffmpeg"], "-y", "-loglevel", "error", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", "1", "-i", "pipe:0", "-vf", "tpad=stop_mode=clone:stop_duration=3,fps=8,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p",
+                        "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "14", "-t", "3", "-movflags", "+faststart", str(out)], input=jpg, capture_output=True, timeout=90)
+    if r.returncode:
+        raise RuntimeError("clip: " + r.stderr[-150:].decode(errors="replace"))
+    return out
+
+
+def picture(cid, i, text):
+    """The stills of a drawing, with the four keys"""
+    jpg = P.still_of(i)
+    p = {"chat_id": cid, "reply_markup": KEYS}
+    if jpg:
+        W["out"].append({"method": "sendVideo", "params": {**p, "video": W["link"](clip(jpg, _file(f"ras-{i}.mp4"))), "caption": text[:1000]}})
+    else:
+        W["out"].append({"method": "sendMessage", "params": {**p, "text": text}})
+    shown(cid, i)
+
+
+def _ready(cid):
+    def done(j):
+        if j["state"] != "ready":
+            return W["tell"](cid, "⚠️ " + j["say"])
+        x = P.one(j["drawing"])
+        try:
+            picture(cid, x["id"], f"🎨 «{x['order'][:200]}»\nثلاثة لقطات من الرسمة، وهو يعطي روحو {round(x['mark'] * 100)} على 100.\n\nعجبتك؟ قلّي باش يتعلّم. تحب تبدّل حاجة؟ اكتب «بدّل: ...»")
+        except Exception as e:  # noqa: BLE001
+            print("[painter] stills:", type(e).__name__, str(e)[:160], flush=True)
+            W["tell"](cid, "⚠️ الرسمة كملت، أما ما نجّمتش نبعث التصاور. عاود اطلبها.")
+    return done
+
+
+def _film(cid):
+    def done(j):
+        if j["state"] != "done":
+            return W["tell"](cid, "⚠️ " + j["say"])
+        W["out"].append({"method": "sendVideo", "params": {"chat_id": cid, "video": W["link"](Path(j["file"])), "caption": f"🎬 «{j['order'][:200]}»\nمرسوم بالكود الكل، بلا صوت."}})
+    return done
+
+
+HOW = ("🎨 الرسّام: تقلّو شنوّة تحب تشوف، يكتب الكود، يرسم، يتفرّج في الرسمة ويصلّحها، ومبعد يبعثلك لقطات قبل الفيديو.\n\n"
+       "• «رسّام: جمل ماشي في الصحراء وقت الغروب»\n• «بدّل: كبّر الجمل وزيد نجوم» يبدّل في آخر رسمة\n• «رسّام: نسخة» يبعثلك الداتا الكل في ملف\n\n"
+       "كل 👍 و 👎 متاعك يتعلّم منها. والملف متاع الداتا، كي تعاود تبعثهولي، يرجّع كل شي.")
+
+
+def state() -> str:
+    v = P.view()
+    l = [HOW, "", f"📚 {v['lib']} قطعة في المكتبة" + (f"، منهم {len(v['parts'])} تعلّمهم وحدو" if v["parts"] else "") + f" · {v['all']} رسمة محفوظة · 👍 {v['liked']} · دروس: {v['rules']}"]
+    if v["exam"]:
+        a, b = v["exam"][0]["mark"], v["exam"][-1]["mark"]
+        l.append(f"📏 الامتحان (نفس الـ 12 طلب كل مرّة): {b} على 100" + (f"، أول مرّة كان {a}" if len(v["exam"]) > 1 else ""))
+    else:
+        l.append("📏 مازال ما عدّاش الامتحان. يعدّيه وحدو كي السرفار يكون فارغ.")
+    if not v["on"]:
+        l.append("⚠️ موقّف توّا: " + ("يحضّر في روحو، عاود بعد دقيقة." if "module" in v["why"].lower() else "البلاصة المسكّرة اللي يخدم فيها الكود ما تحلّتش في السرفار هذا."))
+    return "\n".join(l)
+
+
+def order(cid, text, say, of=None, wish=""):
+    try:
+        P.start(text, _ready(cid), of=of, wish=wish)
+        say("🔁 نبدّل فيها، ونبعثلك اللقطات." if wish else f"✍️ نرسم «{text[:80]}»: نكتب الكود، نشوف الرسمة ونصلّحها، ومبعد نبعثلك اللقطات.")
+    except P.No:
+        say("هذي ما نرسمهاش.")
+    except RuntimeError as e:
+        say("⏳ عندي رسمة قاعد نخدم فيها. كي تكمل ابعثلي الجديدة." if "busy" in str(e) else "⚠️ الرسّام مازال يحضّر في روحو في السرفار. عاود بعد دقيقتين.")
+
+
+def on_text(cid: int, text: str, say) -> bool:
+    """A message of the owner's -> True when it was for the painter. say(text, markup=None) answers at once"""
+    if text in (UP, DOWN, FILM, AGAIN):
+        x = P.one(last(cid))
+        if not x:
+            say("ما عنديش رسمة محفوظة. اكتب «رسّام: ...» وقلّي شنوّة نرسم.", OFF)
+        elif text == FILM:
+            i = x["id"]
+            if P.busy():
+                say("⏳ عندي رسمة قاعد نخدم فيها. كي تكمل عاود اضغط.")
+            else:
+                P.film(i, _file(f"ras-film-{i}.mp4"), _film(cid), ffmpeg=W["ffmpeg"])
+                say(f"🎬 نعمل في الفيديو متاع «{x['order'][:80]}». نبعثهولك كي يكمل.")
+        elif text == AGAIN:
+            order(cid, x["order"], say, of=x["id"], wish="Draw it again from the beginning, in another way: another composition, another light, better shapes.")
+        elif text == UP:
+            threading.Thread(target=lambda: W["tell"](cid, P.rate(x["id"], True)), daemon=True).start()        # its new parts are tried behind the wall: some seconds
+        else:
+            say(P.rate(x["id"], False))
+        return True
+    g = CHANGE.match(text)
+    if g and P.one(last(cid)):
+        x = P.one(last(cid))
+        P.said(x["id"], g[1])
+        order(cid, x["order"], say, of=x["id"], wish=g[1].strip())
+        return True
+    g = ORDER.match(text) or CODE.match(text)
+    if not g:
+        return False
+    what = (g[1] or "").strip()
+    if not what:
+        say(state())
+    elif re.fullmatch(r"(?:ال)?(?:نسخ[ةه]|داتا|copy)", what):
+        threading.Thread(target=copy, args=(cid, True), daemon=True).start()
+    else:
+        order(cid, what, say)
+    return True
+
+
+# ------------------------------------------------------------------ kept in Telegram
+def copy(cid, asked=False) -> bool:
+    try:
+        st, d = P.stamp(), P.load()
+        if not d["drawn"] and not d["rules"]:
+            if asked:
+                W["tell"](cid, "مازال ما عندي حتى رسمة محفوظة.")
+            return False
+        f = P.pack(_file(f"rassam-{time.strftime('%Y-%m-%d', time.gmtime(time.time() + 3600))}.zip"))
+        W["out"].append({"method": "sendDocument", "params": {"chat_id": cid, "document": W["link"](f), "caption": f"💾 الداتا متاع الرسّام: {len(d['drawn'])} رسمة بالكود والتصاور والتقييم متاعك، {len(d['parts'])} قطعة و{len(d['rules'])} دروس تعلّمهم · {f.stat().st_size / 1e6:.1f} MB\nباش ترجّعهم للسرفار، ابعثلي الملف هذا."}})
+        d["copied"], d["copy_at"] = st, int(time.time())
+        P.save()
+        return True
+    except Exception as e:  # noqa: BLE001
+        print("[painter] copy:", type(e).__name__, str(e)[:160], flush=True)
+        if asked:
+            W["tell"](cid, "⚠️ ما نجّمتش نحضّر النسخة. عاود بعد شويّة.")
+        return False
+
+
+def back(cid, data: bytes):
+    """the owner sent a copy back"""
+    try:
+        n = P.unpack(data)
+        W["tell"](cid, f"✅ رجعت الداتا متاع الرسّام: {n['drawn']} رسمة، {n['parts']} قطعة، {n['rules']} دروس. اللي كان هوني قعد في بلاصتو." if any(n.values()) else "✅ كل اللي في الملف موجود عندي ديجا.")
+    except Exception as e:  # noqa: BLE001
+        print("[painter] back:", type(e).__name__, str(e)[:160], flush=True)
+        W["tell"](cid, "⚠️ الملف هذا موش نسخة صحيحة من الرسّام. ما بدّلنا شي.")
+
+
+def evening(cid):
+    """once a day: the copy when something is new, and one drawing of its own for his word"""
+    d, now = P.load(), time.time()
+    hour = time.gmtime(now + 3600).tm_hour
+    if not 19 <= hour < 23 or now - d.get("evening", 0) < 20 * 3600:
+        return
+    d["evening"] = int(now)
+    P.save()
+    if d.get("copied") != P.stamp():
+        copy(cid)
+    x = next((x for x in reversed(d["drawn"]) if x.get("self") and not x.get("rate") and not x.get("asked") and now - x["at"] < 3 * 86400), None)
+    if x:
+        x["asked"] = True
+        picture(cid, x["id"], f"🎨 اليوم الرسّام تدرّب وحدو ورسم هذي: «{x['order']}».\nعجبتك ولا لا؟ كلمتك هي اللي تعلّمو.")

@@ -31,6 +31,9 @@ PINS = {
                "mpmath==1.3.0" + _H + "a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c",
                "networkx==3.7" + _H + "e3fd2c13a7814cee3746340d8d7f8598a67f16a58bf47fb7f8793fab6efca1b0",
                "setuptools==84.2.1" + _H + "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2"], ()),
+    # 7.0 the painter (brush.py): a small JavaScript engine for the drawing programs, and the painter's hand. Only behind the wall of brush.py
+    "painter": (["quickjs-ng==0.18.0.2" + _H + "46f6d9e0340a00e091b07b34000ad88fcc647e39f65302b74bbfb3603e96f378",
+                 "skia-python==144.1" + _H + "b8d0b6995f95308edbf0ef57e1f31ee9bb5ac5d428c1e0ab8e5e9deda2783698" + _H + "a008767c16671f3704ea5e1a8cee99854047044632c0d71a37105d6b632b816a"], ()),
 }
 _lock = threading.Lock()
 

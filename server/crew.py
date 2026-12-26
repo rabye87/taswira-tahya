@@ -54,7 +54,7 @@ def loads(t: str):
     return d if isinstance(d, dict) else None
 
 
-def _gemma(parts, n, wait):
+def _gemma(parts, n, wait, read=None):
     import lipsync_agent as AG
     if time.time() < S["off"]:
         return None
@@ -62,7 +62,7 @@ def _gemma(parts, n, wait):
         r = web.post(f"{AG.GEMINI_API}/{m}:generateContent", headers={"x-goog-api-key": AG.GEMINI_KEY}, timeout=wait,
                        json={"contents": [{"role": "user", "parts": parts}], "generationConfig": {"temperature": 0.2, "maxOutputTokens": n}})
         if r.status_code == 200:
-            return loads("".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought")))
+            return (read or loads)("".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought")))
         if r.status_code == 429:
             S["off"] = time.time() + 60
     return None

@@ -182,23 +182,23 @@ def loads(t):
     return d
 
 
-def ask(parts, tokens=None, temp=0.2, light=False, quick=False, wait=45.0, total=None, k=None, patient=0.0, note=None) -> dict:
+def ask(parts, tokens=None, temp=0.2, light=False, quick=False, wait=45.0, total=None, k=None, patient=0.0, note=None, read=None) -> dict:
     """One question with its pictures and sounds -> the answer (a JSON object). light: the light models first (seconds count more
-    than care); quick: no long thinking. Raises Out (used up), Refused (the key) or RuntimeError (nobody answered)."""
+    than care); quick: no long thinking. read: turns the words of the answer into a dict when it isn't JSON (7.0: a drawing program). Raises Out (used up), Refused (the key) or RuntimeError (nobody answered)."""
     k = k or key()
     if not k:
         raise Refused("no key")
     late = time.time() + patient
     while True:
         try:
-            return _round(parts, tokens, temp, light, quick, wait, total or wait * 1.6, k, note)
+            return _round(parts, tokens, temp, light, quick, wait, total or wait * 1.6, k, note, read)
         except Out as e:
             if e.secs is None or time.time() + e.secs > late:
                 raise
             time.sleep(e.secs + .5)
 
 
-def _round(parts, tokens, temp, light, quick, wait, total, k, note):
+def _round(parts, tokens, temp, light, quick, wait, total, k, note, read=None):
     end, why, tried, ways = time.time() + total, "no model", set(), QUICK if quick else CALM
     while True:
         m = next((n for n in models(k, light) if n not in tried), None)
@@ -209,7 +209,7 @@ def _round(parts, tokens, temp, light, quick, wait, total, k, note):
             left = end - time.time()
             if left < 1.5:
                 raise RuntimeError("Gemini: " + why)
-            conf = {"temperature": temp, "responseMimeType": "application/json", **({"maxOutputTokens": tokens} if tokens else {}), **({"thinkingConfig": ways[i]} if ways[i] else {})}
+            conf = {"temperature": temp, **({} if read else {"responseMimeType": "application/json"}), **({"maxOutputTokens": tokens} if tokens else {}), **({"thinkingConfig": ways[i]} if ways[i] else {})}
             t0 = time.time()
             try:
                 r = web.post(f"{API}/{m}:generateContent", headers={"x-goog-api-key": k}, timeout=min(wait, left), json={"contents": [{"role": "user", "parts": parts}], "generationConfig": conf})
@@ -228,7 +228,9 @@ def _round(parts, tokens, temp, light, quick, wait, total, k, note):
                 break
             _S["way"][(m, quick)] = i
             try:
-                d = loads("".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought")))
+                d = (read or loads)("".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought")))
+                if d is None:
+                    raise ValueError("nothing that can be read")
             except (KeyError, IndexError, ValueError, TypeError, AttributeError) as e:
                 why = type(e).__name__
                 break

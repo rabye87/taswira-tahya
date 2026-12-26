@@ -277,8 +277,9 @@ def _today() -> dict:
     return d
 
 
-def ask(parts, name, n=3500) -> dict:
-    """one question, not too fast: the free share of a minute is small"""
+def ask(parts, name, n=3500, read=None) -> dict:
+    """one question, not too fast: the free share of a minute is small. read: see gem.ask"""
+    more = {"read": read} if read else {}
     import crew
     import gem
     import lipsync_agent as AG
@@ -294,7 +295,7 @@ def ask(parts, name, n=3500) -> dict:
         S["last"] = time.time()
         d["asked"][name] = d["asked"].get(name, 0) + 1
         try:
-            a = crew._gemma(parts, n, 90) if name == "Gemma" else gem.ask(parts, n, temp=.2, light=True, quick=True, wait=45, k=AG.GEMINI_KEY)
+            a = crew._gemma(parts, n, 90 if not read else 150, **more) if name == "Gemma" else gem.ask(parts, n, temp=.2, light=True, quick=True, wait=45 if not read else 90, k=AG.GEMINI_KEY, **more)
         except gem.Out:
             raise Away("the free share is used up")
         except Exception:  # noqa: BLE001  no answer, or no JSON in it

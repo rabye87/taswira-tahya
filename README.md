@@ -220,3 +220,11 @@ Telegram Mini App + installable PWA, no server, no build step (plain static file
 - The hands' school (`school_step` in `server/bot_sender.py`): when the server rests, lessons on the owner's last photos and voices, at most 12 a day (`SCHOOL_LESSONS`, `HANDS_SCHOOL=off`). Only data is learned (angles, sizes, times).
 - The team (`contractors.auto`) applies its own settings (one a day, taken back when the scores drop) and video fixes. New code always waits for the owner.
 - GPU engines are off: `LIPSYNC_GPU=1` and `GPU_DRAW=on` bring them back.
+
+### 7.0 The painter (server only, in Rabyebot)
+
+- `server/painter.py`: the owner writes «رسّام: ...», a model writes a drawing program, three moments of it are painted and looked at, it repairs, the best stays. It learns from his 👍 👎 (near drawings he liked are shown to it, their new parts join the library) and from short rules that stay only when the same exam orders get better marks with them. No model is trained.
+- `server/brush.js`, `server/brush_parts.js`: what a program can use: shapes with paper, grain and light, moves, writing in Cairo, and the parts drawn for the owner's four films. The land on the globe and the map is Natural Earth (public domain).
+- `server/brush.py`: **the wall**. A program a model wrote never runs in the server's process, in Node or in a browser. It runs in QuickJS (no files, no network, no modules in it), in a new process with an empty environment, its own seccomp list, memory, time and picture limits; before the first program the wall is tried from inside, and when anything gets through the painter stays off. Only pixels come out.
+- `server/painter_bot.py`: the owner's chat, and only his: stills first, the video after his word, `rassam-<day>.zip` every evening when something is new. That file sent back to the bot brings all of it back. It is read as data: names, sizes and types are checked, and the code in it goes behind the wall like any other.
+- `server/Cairo.ttf`: Cairo by the Cairo project authors, SIL Open Font License. `PAINTER=off` turns all of it off.

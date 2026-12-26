@@ -244,7 +244,7 @@ class Face:
 # made a change, and made the same one again; speed.json is what the drawing code learned about reusing a face's motion
 GLOBAL = (*(f"global/school/{i}.{e}" for i in range(3) for e in ("jpg", "wav")), "global/school/state.json", "index.json", "report.json",
           *(f"global/{n}" for n in ("watch.npz", "watched.json", "changelog.json", "prefs.json", "coach.json", "school.json", "team.json", "learned.json", "speed.json", "motion.json",
-                                    "orders.json", "gym.json", "library.json", "owner.json", "update.json", "avatar/avatar.bin", "avatar/kind.txt")))
+                                    "orders.json", "gym.json", "painter.json", "painter_stills.json", "library.json", "owner.json", "update.json", "avatar/avatar.bin", "avatar/kind.txt")))
 
 
 class DB:

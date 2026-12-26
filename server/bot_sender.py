@@ -2122,12 +2122,12 @@ def report_link(path: Path) -> str:
     return f"/dl/r/{name}/{guard.sign('report', name)}"
 
 
-@app.get("/dl/r/{name}/{sig}")
+@app.api_route("/dl/r/{name}/{sig}", methods=["GET", "HEAD"])
 def report_file(name: str, sig: str):
     p = report_files.get(name)
     if not BOT_TOKEN or not p or not guard.signed("report", name, sig) or not Path(p).exists():
         raise HTTPException(404, "no such file")
-    return FileResponse(p, media_type="image/png" if name.endswith(".png") else "application/zip", filename=name)
+    return FileResponse(p, media_type={".png": "image/png", ".mp4": "video/mp4"}.get(Path(name).suffix, "application/zip"), filename=name)
 
 
 def send_report(chat: int, asked: bool = False) -> bool:
@@ -2244,6 +2244,8 @@ def db_put_back(chat: int, data: bytes, stamp: str):
             n = brain_report.db_restore(db.folder, files)
             db.faces.clear()
         watch_learn.forget()
+        if "painter" in sys.modules:
+            sys.modules["painter"].forget()
         agent.db_push(list(db.index()), "database brought back from Telegram")
         tell(chat, f"✅ رجعت الداتا متاع {stamp}: {n} وجوه وكل اللي تعلّمو الـ agent.")
     except Exception as e:  # noqa: BLE001
@@ -3371,15 +3373,55 @@ def gym_day(d: dict) -> str:
     return "\n".join(l) + ("\n\nاللي تعلّمو:\n" + "\n".join("• " + x for x in new[:5]) if new else "")
 
 
+# 7.0 🎨 the painter (painter.py): the owner says what to draw, it writes the code of the drawing; that code runs behind the wall of brush.py and nowhere else
+def painter_on() -> bool:
+    return bool(GEMINI_KEY) and os.environ.get("PAINTER", "on").strip().lower() != "off"
+
+
+def start_painter():
+    try:
+        import brush
+        import painter_bot
+        painter_bot.wire(tell=tell, out=outbox, link=report_link, dir=report_files_dir, ffmpeg=ffmpeg())
+        if brush.missing():
+            import pkgs
+            pkgs.install("painter")
+        print("[painter]", brush.ready(again=True) or "ready, behind its wall", flush=True)
+    except Exception as e:  # noqa: BLE001
+        print("[painter] not started:", type(e).__name__, str(e)[:160], flush=True)
+
+
+if painter_on():
+    threading.Thread(target=start_painter, daemon=True).start()
+
+
+def painter_lesson(turn: int) -> dict:
+    """Every second lesson is the painter's; and once in the evening its copy goes to the owner's chat."""
+    if not painter_on():
+        return {}
+    import brush
+    import painter
+    import painter_bot
+    for c in report_chats()[:1] if bridge_ok() else []:
+        painter_bot.evening(c)
+    return painter.step(lambda: not gym_quiet() or painter.busy()) if turn % 2 and not brush.ready() else {}
+
+
 def gym_loop():
     time.sleep(500)
+    turn = 0
     while True:
         wait = 150
         try:
             import gym
             if gym_quiet():
-                r = gym.step(lambda: not gym_quiet())
-                gym_say(r)
+                turn += 1
+                p = painter_lesson(turn)
+                if not p or p.get("why") == "wall":
+                    r = gym.step(lambda: not gym_quiet())
+                    gym_say(r)
+                else:
+                    r = p
                 wait = 1800 if r.get("why") == "share" else 45
         except Exception as e:  # noqa: BLE001
             print("[gym]", str(e)[:200], flush=True)
@@ -4255,6 +4297,10 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         n = sessions.close_all()
         say(acts, cid, f"🔒 سكّرنا التطبيق في الأجهزة الكل ({n}). اللي كان محلول في Telegram: سكّرو وعاود حلّو. باش تدخل من متصفّح، ابعث /app.")
         return None
+    if is_owner(uid) and text and painter_on():                        # 7.0 🎨 «رسّام: ...», its four keys, «بدّل: ...»
+        import painter_bot
+        if painter_bot.on_text(cid, text, lambda t, markup=None: say(acts, cid, t, markup)):
+            return None
     if is_owner(uid) and (text.startswith("/library") or text in ("📚", "مكتبة", "المكتبة")):
         lib_wait[uid] = time.time()
         threading.Thread(target=lib_status, args=(cid, text), daemon=True).start()
@@ -4394,6 +4440,13 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         return {"file_id": photo["file_id"], "kind": "photo", "uid": uid, "chat": cid}
     doc = m.get("document") or {}
     if is_owner(uid) and doc.get("file_name"):
+        if painter_on() and re.fullmatch(r"rassam-\d{4}-\d\d-\d\d[\w() -]{0,12}\.zip", doc["file_name"]):
+            if (doc.get("file_size") or 0) > MAX_IN:
+                say(acts, cid, "⚠️ الملف أكبر من 15 MB والجسر ما يهبّطوش.")
+                return None
+            say(acts, cid, "💾 نسخة الرسّام وصلت، نثبّتو فيها ونرجّعوها...")
+            wanted[(uid, "rasfile")] = time.time()
+            return {"file_id": doc["file_id"], "kind": "rasfile", "uid": uid, "chat": cid}
         if (doc.get("file_size") or 0) <= MAX_IN and db_part(uid, doc, m.get("caption") or ""):
             wanted[(uid, "dbfile")] = time.time()
             return {"file_id": doc["file_id"], "kind": "dbfile", "uid": uid, "chat": cid}
@@ -4502,6 +4555,11 @@ def on_file(uid: int, cid: int, kind: str, data: bytes, acts: list):
     if kind == "dbfile":
         if is_owner(uid):
             db_back(uid, cid, data, acts)
+        return
+    if kind == "rasfile":
+        if is_owner(uid) and painter_on():
+            import painter_bot
+            threading.Thread(target=painter_bot.back, args=(cid, data), daemon=True).start()
         return
     if kind == "libfile":
         if is_owner(uid):
@@ -4676,7 +4734,7 @@ async def hook_file(request: Request, kind: str, uid: int, chat: int, ok: int = 
     check_hook(x_hook_key)
     acts: list = []
     if kind not in ("photo", "voice", "video", "talk", "avphoto", "avvideo", "enhphoto", "enhvid", "learnvid", "capvid", "copyvid",
-                    "vcref", "vcgo", "dbfile", "libfile"):
+                    "vcref", "vcgo", "dbfile", "libfile", "rasfile"):
         return {"actions": acts}
     data = await request.body() if ok else b""
     try:
@@ -4760,6 +4818,7 @@ def hook_setup(x_hook_key: str = Header("")):
                                                             {"command": "report", "description": "📊 شنوّة تعلّم الـ agent + نسخة الداتابيز"},
                                                             {"command": "team", "description": "🏗️ اجتماع المقاولين توّا، مرحلة بمرحلة"},
                                                             {"command": "work", "description": "📒 الورشة: شنوّة عملو، حكاو وحلّو"},
+                                                            {"command": "draw", "description": "🎨 الرسّام: قلّو شنوّة يرسم بالكود"},
                                                             {"command": "library", "description": "📚 المكتبة: زيد ملف وشوف قدّاش كبرت"},
                                                             {"command": "help", "description": "كيفاش"}]}},
         {"method": "setChatMenuButton", "params": {"menu_button": {"type": "web_app", "text": "🎬 تصويرة تحيا",
