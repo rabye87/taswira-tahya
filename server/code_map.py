@@ -234,6 +234,8 @@ HARD = {"system", "popen", "builtins", "modules", "execv", "execve", "execl", "e
         "__subclasses__", "__code__", "__dict__", "__class__", "__bases__", "__mro__", "__getattribute__", "f_globals", "f_locals", "f_back", "gi_frame", "tb_frame", "attrgetter", "methodcaller"}
 MAY_IMPORT = {"ast", "array", "base64", "bisect", "calendar", "collections", "contextlib", "copy", "dataclasses", "datetime", "decimal", "difflib", "enum", "fractions", "functools", "hashlib", "heapq", "html", "io", "itertools", "json", "math", "operator", "pathlib", "queue", "random", "re",
               "statistics", "string", "struct", "sys", "tempfile", "textwrap", "threading", "time", "traceback", "typing", "unicodedata", "uuid", "wave", "zipfile", "zoneinfo", "numpy", "PIL", "cv2", "scipy", "soundfile"}
+# places on the disk that a repair of this server has no business to read or write
+PLACE = re.compile(r"/proc\b|/etc/|/dev/(?!null)|/run/|/sys/|/root|/home/|\.ssh|\.netrc|(?:^|/)\.\.(?:/|$)|environ")
 HOST = re.compile(r"[a-z][a-z0-9+.-]{1,12}://|\b(?:\d{1,3}\.){3}\d{1,3}\b|\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|io|dev|app|co|ai|me|xyz|info|ru|cn|tn|fr|space|sh|gg|ly|link|site|online)\b", re.I)
 
 
@@ -265,12 +267,16 @@ def _powers(text: str) -> collections.Counter:
                 m = x.args[1] if len(x.args) > 1 else next(k.value for k in x.keywords if k.arg == "mode")
                 if not (isinstance(m, ast.Constant) and re.fullmatch(r"r?b?t?", str(m.value).replace("rb", "b"))):
                     c["it writes a file", "run"] += 1
+            elif isinstance(x.func, ast.Attribute) and x.func.attr == "open" and any(isinstance(k, ast.Constant) and re.search(r"[wax+]", str(k.value)) and len(str(k.value)) < 4 for k in [*x.args, *[k.value for k in x.keywords]]):
+                c["it writes a file", "run"] += 1
             elif d in ("getattr", "hasattr") and len(x.args) > 1 and not isinstance(x.args[1], ast.Constant):
                 c["it asks for a name that is only known when it runs", "run"] += 1
         elif isinstance(x, ast.Constant) and isinstance(x.value, (str, bytes)):
             v = x.value if isinstance(x.value, str) else x.value.decode("latin1")
             for h in HOST.findall(v):
                 c[f"a new address: {h[:40]}", "host"] += 1
+            for s in PLACE.findall(v):
+                c["it goes to a place on the disk: " + s, "run"] += 1
             if re.search(r"[A-Za-z0-9+/=_-]{120,}", v):
                 c["a long text that nobody can read", "run"] += 1
             for s in SECRET.findall(v):

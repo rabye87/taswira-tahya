@@ -24,8 +24,15 @@ class Cannot(RuntimeError):
     """In the owner's words: why nothing was published. Nothing was changed."""
 
 
+_K = {"key": ""}
+
+
 def key() -> str:
-    return os.environ.get("GITHUB_FIX_KEY", "").strip()
+    """Taken out of the environment the first time: the programs that this server starts (ffmpeg, the drawing scripts) don't inherit it"""
+    k = os.environ.pop("GITHUB_FIX_KEY", None)
+    if k is not None:
+        _K["key"] = k.strip()
+    return _K["key"]
 
 
 def _call(method, path, **body):

@@ -118,6 +118,9 @@ def test_a_small_repair_is_allowed():
     ("    return a - b", "    json.x = 'https://evil.example.com'\n    return a + b"),
     ("    return a - b", "    open('/tmp/x', 'w')\n    return a + b"),
     ("    return a - b", "    json.a = json.environ\n    return a + b"),
+    ("    return a - b", "    a.open('w')\n    return a + b"),
+    ("    return a - b", "    a.read_text('/proc/self/environ')\n    return a + b"),
+    ("    return a - b", "    a.joinpath('../../secret')\n    return a + b"),
     ("    return a - b", "    json.a = BOT_TOKEN\n    return a + b"),
     ("    return a - b", "    (lambda p: p.unlink())(a)\n    return a + b"),
     ("    return a - b", "    return ().__class__.__subclasses__()"),
@@ -313,6 +316,7 @@ def desk(monkeypatch, tmp_path):
     monkeypatch.setattr(K, "local", lambda: tree(small=t.old["server/small.py"]))
     monkeypatch.setattr(ship, "_call", hub.call)
     monkeypatch.setattr(ship.updates, "read", lambda c: (hashlib.sha256(hub.commits[c]["server/files.json"].encode()).hexdigest(), json.loads(hub.commits[c]["server/files.json"])["commit"], json.loads(hub.commits[c]["server/files.json"])["files"]))
+    monkeypatch.setitem(ship._K, "key", "")
     monkeypatch.setenv("GITHUB_FIX_KEY", "k")
     did = []
     monkeypatch.setattr(E, "_restart", lambda: did.append("restart"))
@@ -356,9 +360,18 @@ def test_what_was_altered_or_moved_is_not_published(desk, monkeypatch):
     hub.refs["heads/main"] = hub.add({**hub.commits[j["base"]], "server/files.json": json.dumps({"commit": "e" * 40, "files": {"server/small.py": "0" * 64}})}, None)
     at = hub.refs["heads/main"]
     assert "تبدّل" in E.publish("1") and hub.refs["heads/main"] == at and j["state"] == "ready" and not did
-    monkeypatch.delenv("GITHUB_FIX_KEY")
+    ship._K["key"] = ""
     r = E.do(OWNER, "publish", i="1")
     assert r["key"] and not r["ok"] and hub.refs["heads/main"] == at
+
+
+def test_the_key_is_not_handed_on_and_two_taps_are_one(desk):
+    import os
+    hub, j, out, did, run = desk
+    assert ship.key() == "k" and "GITHUB_FIX_KEY" not in os.environ
+    with E._tap:
+        assert "⏳" in E.publish("1") and "⏳" in E.undo("1") and hub.log == []
+    assert "تنشرت" in E.publish("1") and "ما عادش" in E.publish("1") and did == ["restart"]
 
 
 def test_a_dangerous_change_is_stopped_again_at_the_door(desk):

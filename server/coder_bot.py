@@ -19,12 +19,14 @@ ORDER = re.compile(r"^\s*(?:/fix(?:@\w+)?|👷|(?:يا\s+)?(?:ال)?مهندس)(
 KEY = re.compile(r"^(✅ انشر التصليحة|❌ لا التصليحة|📄 كود التصليحة|↩️ رجّع التصليحة|🔁 عاود التصليحة)\s+(\d{1,5})$")
 NEW = re.compile(r"^\s*(?:زيد|زيدلي|اعمل|اعمللي|ابني|ابنيلي|طو[ّ]?ر|نحب\s+(?:نزيد|حاجة\s+جديدة|يكون)|add\b|build\b)")
 OFF = {"remove_keyboard": True}
+_tap = threading.Lock()
 NO_KEY = ("التصليحة حاضرة، أما باش ينشرها المهندس وحدو يلزمو مفتاح من GitHub تعملو إنت مرّة وحدة:\n\n1. GitHub ← Settings ← Developer settings ← Fine-grained tokens ← Generate new token.\n2. Repository access: «Only select repositories» واختار taswira-tahya برك.\n"
           "3. Permissions ← Contents: «Read and write». الباقي الكل خلّيه كيف ما هو.\n4. حطّ المفتاح في الـ Space ← Settings ← Secrets باسم GITHUB_FIX_KEY. ما تبعثوش في الشات.\n\nبلا مفتاح، ملف التصليحة هذا تنجّم تعطيه لـ Claude ينشرو.")
 
 
 def wire(**k):
     W.update(k)
+    ship.key()
     K.S["commit"] = W["commit"]
     K.S["tell"] = _back
 
@@ -132,6 +134,15 @@ def build(p: dict) -> str:
 
 
 def publish(i) -> str:
+    if not _tap.acquire(blocking=False):                                             # two taps are one
+        return "⏳ ننشرو في وحدة توّا."
+    try:
+        return _publish(i)
+    finally:
+        _tap.release()
+
+
+def _publish(i) -> str:
     j = K.one(i)
     if not j or j["state"] != "ready":
         return "التصليحة هذي ما عادش تستنّى."
@@ -179,11 +190,20 @@ def _restart():
 
 
 def undo(i) -> str:
+    if not _tap.acquire(blocking=False):
+        return "⏳ ننشرو في وحدة توّا."
+    try:
+        return _undo(i)
+    finally:
+        _tap.release()
+
+
+def _undo(i) -> str:
     j = K.one(i)
     if not j or j["state"] != "live":
         return "التصليحة هذي موش منشورة."
     if not ship.key():
-        return NO_KEY.split("\n\n")[0]
+        return "⚠️ باش نرجّعها وحدي يلزمني مفتاح GitHub (GITHUB_FIX_KEY)، وما لقيتوش. قلّها لـ Claude يرجّعها."
     try:
         now = ship.head()
         if any(ship.old(n, now) != t for n, t in j["files"].items()):
