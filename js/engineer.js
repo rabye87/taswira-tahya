@@ -62,7 +62,7 @@ export function sheet(box, S, toast, ask, renew) {
     const l = el("ul", "en-p"); for (const p of j.proofs) { const i = el("li"); i.append(icon("check"), el("span", "", p)); l.append(i); } s.append(l);
     if (j.second?.seen && !j.second.good) s.append(el("p", "en-w", "المراجعة الثانية موش مقتنعة بيها. الأحسن Claude يشوفها قبل ما تنشرها."));
     const two = el("div", "pt-2"), yes = btn("btn", waits === "publish" + j.id ? "ننشرو..." : "انشرها", async () => { if (await ask(`ننشرو التصليحة ${j.id} في السرفار؟ يعاود يحلّ في دقيقتين، وتنجّم ترجّعها.`)) act("publish", j.id); }), no = btn("btn ghost", "لا", () => act("no", j.id)); yes.disabled = no.disabled = busy; two.append(yes, no); s.append(two);
-    if (j.doubt) s.append(el("p", "en-w", "ما هوش متأكّد اللي صلّح الحاجة اللي قلتها إنت بالضبط. شاور Claude قبل ما تنشرها."));
+    if (j.doubt) s.append(el("p", "en-w", "ما هوش متأكّد اللي صلّح السبب الصحيح. شاور Claude قبل ما تنشرها."), btn("btn ghost sm", talk === j.id ? "سكّر" : "شاور Claude", () => consult(j.id)), ...(talk === j.id ? [claude(j.id)] : []));
     if (j.by) s.append(el("p", "tl-n", j.by));
     if (key && !view.key) { const k = el("div", "en-k"); k.append(el("b", "", "ناقص مفتاح GitHub، تعملو إنت مرّة وحدة"), el("p", "", "الخطوات بعثناهملك في Telegram. تحطّو في الـ Space وحدك، وما تبعثوش في شات.")); s.append(k); }
     const [a, b] = j.size || [0, 0], see = btn("en-see", open === j.id ? "خبّي الكود" : `شوف الكود: ${a} سطر جديد، ${b} قديم`, () => { open = open === j.id ? 0 : j.id; was = ""; draw(); }); see.setAttribute("aria-expanded", open === j.id); s.append(see); if (open === j.id) { s.append(code(j.diff), btn("btn ghost sm", "ابعثهولي في Telegram", () => act("code", j.id))); }

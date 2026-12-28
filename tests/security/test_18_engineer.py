@@ -285,6 +285,19 @@ def test_the_owners_words_find_the_place(little, tmp_path, monkeypatch):
 
 
 @walled
+@pytest.mark.parametrize("lib,who,ok", [("", "gemma", False), ("sums/core.py add", "gemma", True), ("sums/core.py add", "gemini-4-hydrogen", False)])
+def test_an_imitated_error_is_never_a_sure_proof(little, tmp_path, monkeypatch, lib, who, ok):
+    monkeypatch.setitem(K.S, "who", who)
+    (little.root / "server" / "small.py").write_text("import sums\n\n\ndef add(a, b):\n    return sums.add(a, b, fast=True)\n")
+    (little.root / "server" / "sums.py").write_text("def add(a, b, fast=False):\n    return a + b\n")
+    t = C.Tree(little.root)
+    f = {**FAULT, "type": "TypeError", "said": "'x' is an invalid keyword argument for open()", "lib": lib, "steps": [{"file": "server/small.py", "fn": "add", "line": 5, "code": "return sums.add(a, b, fast=True)"}]}
+    bad = "WHY: fast\n```check\ndef check():\n    import small\n    def fake(a, b, fast=False):\n        if fast:\n            open('p', x=1)\n        return a + b\n    small.sums.add = fake\n    small.add(1, 2)\n```\n```edit server/small.py\n<<<<\n    return sums.add(a, b, fast=True)\n====\n    return sums.add(a, b)\n>>>>\n```"
+    r = K.repair(t, brain(bad, '{"ends": false, "why": "made for it"}'), tmp_path, fault=f, tries=1)
+    assert r["ok"] is ok and r["doubt"] is ok
+
+
+@walled
 def test_a_small_models_doubt_is_told_not_hidden(little, tmp_path, monkeypatch):
     monkeypatch.setitem(K.S, "who", "gemma")
     r = K.repair(little, brain('{"words": ["add"], "files": ["small.py"]}', '{"names": ["small.py:add"]}', FIX, '{"ends": false, "why": "x"}'), tmp_path, words="الحساب متاع الأرقام غالط")

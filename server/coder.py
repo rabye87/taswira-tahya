@@ -661,6 +661,9 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
                 raise C.Wrong("with the code as it is now your check fails for another reason than the mistake: " + _wrong(b))
             if fault and b["err"]["type"] not in ("AssertionError", fault["type"]):
                 raise C.Wrong(f"with the code as it is now your check breaks with something else than the error ({fault['type']}): " + _wrong(b))
+            fake = bool(fault and fault["type"] == b["err"]["type"] != "AssertionError" and re.match(r"check\.py:\d+ in (?!check:)", last))
+            if fake and not fault.get("lib"):
+                raise C.Wrong("your check stages the error: it comes out of a fake that you wrote, so it proves nothing. It must come out of the server's own code, as in the error above")
             kept = a["check"]
             no = C.may(tree, *(room or ((90, 2) if not build else (150, 2))))
             if no:
@@ -689,12 +692,12 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
                 w = bench.worse(base["tests"], bench.tests(copy))
                 if w:
                     raise C.Wrong("after your change these tests fail that passed before: " + ", ".join(w[:4]))
-            if not fault and not given:
+            if (not fault or fake) and not given:                               # words, or an error inside a library that the check can only imitate
                 on("يتأكّد اللي الامتحان متاعو على الحاجة الصحيحة")
-                v = _json(ask(REAL.format(words=words, code=code[:15000], uses=uses(tree, a["check"], files), diff=tree.diff()[:5000], check=a["check"][:2500]), 500, best=True))
-                r["doubt"] = v.get("ends") is False
-                if r["doubt"] and S["who"] not in ("", "gemma"):               # a small model refuses right ones too: its doubt is told to the owner, a strong one's sends it back
-                    kept = ""
+                v = _json(ask(REAL.format(words=words or f"{fault['type']}: {fault.get('said', '')}, inside the library: {fault['lib']}. The proof can only imitate the library: is the imitation true to what the library really does, or made so that this change passes?", code=code[:15000], uses=uses(tree, a["check"], files), diff=tree.diff()[:5000], check=a["check"][:2500]), 500, best=True))
+                r["doubt"] = v.get("ends") is False or fake and S["who"] in ("", "gemma")
+                if v.get("ends") is False and S["who"] not in ("", "gemma"):               # a small model refuses right ones too: its doubt is told to the owner, a strong one's sends it back
+                    kept, r["doubt"] = "", False
                     raise C.Wrong(f"your check and your change are about something else than what the owner means: the real place is {str(v.get('real_place'))[:120]}, yours is {str(v.get('proof_place'))[:120]}. {str(v.get('why'))[:300]}. Write another check() that puts the real place into that state")
             r["tried"].append({"step": "good", "said": ""})
             r.update(ok=True, why=a["why"], check=a["check"], diff=tree.diff(), files={n: tree.text[n] for n in tree.changed()}, before=_wrong(b)[:300], tests=len((base or {}).get("tests") or {}))
@@ -829,7 +832,7 @@ def _one(j, f, folder, ask, given=""):
             raise
         s = {"good": False, "seen": False, "risk": "", "broke": "", "change": ""}
     a, b = C.size(tree)
-    j.update(doubt=r["doubt"], files=r["files"], diff=r["diff"][:40000], check=r["check"], why=r["why"], proof={"before": r["before"], "tests": len([1 for v in base["tests"].values() if v == "passed"]), "start": True}, size=[a, b], second=s,
+    j.update(doubt=r["doubt"], saw=r["saw"] if r["doubt"] else {}, files=r["files"], diff=r["diff"][:40000], check=r["check"], why=r["why"], proof={"before": r["before"], "tests": len([1 for v in base["tests"].values() if v == "passed"]), "start": True}, size=[a, b], second=s,
              broke=s["broke"] or (j["words"][:170] if j["words"] else "غلطة في السرفار تعاودت " + str(f.get("n", 1)) + " مرّات."), change=s["change"] or "تصليحة صغيرة في الكود، والباقي كيف ما هو.")
     j.update(state="ready", say="")
     j["seal"] = seal(j)
@@ -868,7 +871,7 @@ def packet(i) -> str:
     """The question for Claude about a work that failed; '' when there is none"""
     import updates
     j = one(i)
-    if not j or j["state"] != "failed":
+    if not j or j["state"] != "failed" and not (j["state"] == "ready" and j.get("doubt")):
         return ""
     f = load()["faults"].get(j.get("fault"))
     if f:
@@ -960,7 +963,7 @@ def _sit(x: dict, folder: Path, ask) -> dict:
         for n, s in r["files"].items():
             (folder / "copy" / n).write_text(s, encoding="utf-8")
         right = bench.check(folder / "copy", x["hidden"])["ok"]
-    m = {"t": time.time(), "right": right, "claims": r["ok"], "who": S["who"], "asked": r.get("asked", ""), "turns": len(r["tried"]), "min": round((time.time() - t) / 60, 1), "rule": ""}
+    m = {"t": time.time(), "right": right, "claims": r["ok"] and not r["doubt"], "who": S["who"], "asked": r.get("asked", ""), "turns": len(r["tried"]), "min": round((time.time() - t) / 60, 1), "rule": ""}
     le = lesson_of(x["id"])
     if not right and le:
         f = x["fault"]

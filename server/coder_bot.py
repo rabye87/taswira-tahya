@@ -69,7 +69,7 @@ def text(j) -> str:
     if s.get("seen") and not s.get("good"):
         l.append("⚠️ المراجعة الثانية موش مقتنعة بيها. الأحسن Claude يشوفها قبل ما تنشرها.")
     if j.get("doubt"):
-        l.append("⚠️ ما هوش متأكّد اللي صلّح الحاجة اللي قلتها إنت بالضبط. شاور Claude قبل ما تنشرها.")
+        l.append("⚠️ ما هوش متأكّد اللي صلّح السبب الصحيح. شاور Claude قبل ما تنشرها.")
     if by(j):
         l.append("🧠 " + by(j))
     return "\n".join(l)
@@ -263,7 +263,7 @@ def answer(cid, i, t) -> tuple:
     except ValueError:
         return False, "⚠️ هذا موش جواب Claude كامل. انسخ البلوك الكل، من ANSWER حتى لـ END."
     j = K.one(i)
-    if not j or j["state"] != "failed" or n and str(n) != str(i):
+    if not j or j["state"] != "failed" and not (j["state"] == "ready" and j.get("doubt")) or n and str(n) != str(i):
         return False, "⚠️ الجواب هذا لسؤال آخر. انسخ السؤال من جديد."
     try:
         K.start(_done(cid), fault=j.get("fault", ""), words=j.get("words", ""), build=j["kind"] == "build", n=j.get("n"), given=given, of=j["id"])
