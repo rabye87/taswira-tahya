@@ -75,7 +75,7 @@ function dressed(m, live) {                                          // this pho
   if (q) drop(k); while (g.tex.size > 2) drop(g.tex.keys().next().value); const gl = g.gl, r = al.ready; if (!r) return null; q = { of: al, hand, photo: texture(gl, shrink(m.img, Math.min(g.max, 2048)), true), plate: texture(gl, r.plate, true), maps: texture(gl, r.maps), live: texture(gl, r.live), flow: texture(gl, r.flow), none: texture(gl, bare) }; q.h = hand ? texture(gl, painted(al, l)) : q.none; g.tex.set(k, q); return q;
 }
 function drop(k) { const q = G?.tex?.get(k); if (!q) return; for (const t of new Set([q.photo, q.plate, q.maps, q.live, q.flow, q.none, q.h])) G.gl.deleteTexture(t); G.tex.delete(k); }
-export const forget = k => drop(k);
+export const forget = k => drop(k), rest = () => { for (const k of [...G?.tex?.keys() || []]) drop(k); };
 
 // ---------------------------------------------------------------- what the server said about a photo, ready to draw
 // al: { v, w, h, kind, cam, much, can, people, maps, live, flow, plate (Blobs) }

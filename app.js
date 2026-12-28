@@ -517,10 +517,10 @@ async function handToServer(job) {
   } catch (e) {
     const m = String(e?.message || e); logErr("server", m);
     if (e?.status === 428) { localStorage.removeItem("consent"); askFace(); }
-    job.status = /fetch|network|Failed/i.test(m) ? "queued" : "failed";
-    job.error = job.status === "queued" ? null : "🖥️ سرفارك ما قبلهاش: " + m.slice(0, 120);
-    await db.put("jobs", job); delete srvLive[job.id];
-    toast(job.status === "queued" ? "🖥️ سرفارك ما جاوبش (ينجم يكون راقد ويفيق). الخدمة محفوظة، اضغط ▶️ بعد دقيقة." : job.error); haptic("warning");
+    const T = await import("./js/trouble.js"), r = T.read(e), wait = r.wait && r.k !== "busy" || /fetch|network|Failed/i.test(m);          // 8.0 what waiting can cure waits, and goes on by itself
+    job.status = wait ? "queued" : "failed"; job.error = wait ? null : r.text;
+    await db.put("jobs", job); delete srvLive[job.id]; const tries = Date.now() - (job.triedAt || 0) < 6e5 ? (job.tries || 0) + 1 : 1; if (wait) { job.tries = tries; job.triedAt = Date.now(); await db.put("jobs", job); }
+    toast(wait ? T.again("job" + job.id, () => processQueue(), { tries: tries - 1 }) ? `${r.text} الخدمة محفوظة.` : "السرفار ما فاقش بعد ثلاثة مرّات. الخدمة محفوظة، اضغط ▶️ بعد شويّة." : job.error); haptic("warning");
     busy.running = null; renderOutbox(); return "stop";
   }
   busy.running = null; renderOutbox(); srvPoll();
@@ -627,7 +627,7 @@ async function sendToBot(rec, { quiet = false } = {}) {
     return true;
   } catch (e) {
     const m = String(e?.message || e); logErr("bot", m);
-    toast("📨 ما وصلش للبوت: " + (/fetch|network/i.test(m) ? "السيرفر ما جاوبش (ينجم يكون راقد، عاود بعد دقيقة)" : m)); haptic("warning");
+    toast("📨 " + (await import("./js/trouble.js")).read(e, "ما وصلش للبوت").text); haptic("warning");
     return false;
   }
 }
