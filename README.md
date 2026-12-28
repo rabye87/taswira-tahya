@@ -221,6 +221,14 @@ Telegram Mini App + installable PWA, no server, no build step (plain static file
 - The team (`contractors.auto`) applies its own settings (one a day, taken back when the scores drop) and video fixes. New code always waits for the owner.
 - GPU engines are off: `LIPSYNC_GPU=1` and `GPU_DRAW=on` bring them back.
 
+### 9.2 An idea is enough (the app only: the server stays at 9.1)
+
+- `js/pilot.js`: an idea opens one card: three directions that move, the length, the shape, a voice, videos of the net, their own photos, the words. What is typed there is understood («15 ثانية», «سينمائي», «زيد مشهد ...»). It starts by itself after twelve seconds, or at once for whoever said «ما عادش تشاورني».
+- `js/maker.js`: the directions (`DIRS`), the camera that goes through each photo, own photos and videos spread over the film, own music, and drawn films («موشن غرافيك على ...»).
+- `library/deep/`: how near everything is in the app's own photos, worked out once with `server/alive.py`, so their camera needs no server.
+- `js/remixdesk.js` (`whole`): a copied video becomes the person's own in one tap: its words, the photos of its shots, and music that belongs to nobody.
+- `js/studio.js`: `polish` is the last look of every film (brand, faults, colours). `secondLook` asks the server's reviewer to watch it and repairs what it finds; their own files are not sent for it unless they agreed before.
+
 ### 8.2 The engineer (the server repairs its own code, with its owner's word)
 - `server/faults.py`: every error that our code prints in an `except`, or that nobody catches, is written down once: its kind, the lines of our code it went through, the kinds of the values there. The words of its message are kept only where Python or the code wrote them; what a stranger can write (a name, a file, a message) becomes `<text, 43 letters>` and never reaches the model.
 - `server/code_map.py`: finds functions, sees mistakes without any AI (names that exist nowhere, two functions with one name, calls with the wrong things), puts a change in, and refuses what is dangerous: the doors, keys, walls, releases and the engineer's own files are closed; no new package, address, program, secret or route without its owner's check.
