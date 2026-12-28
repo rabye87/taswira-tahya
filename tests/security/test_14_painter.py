@@ -308,3 +308,89 @@ def test_the_sheet_from_beginning_to_end(B, web, tmp_path, monkeypatch):
     painter_bot._seen.clear()
     assert wait(lambda: B.outbox) and "قمر" in B.outbox[0]["params"]["caption"]
     painter.forget()
+
+
+# ------------------------------------------------------------------ 7.1 in the middle of his video
+def jpg(size=(360, 640), color="#7a5a3a", fmt="JPEG"):
+    from PIL import Image
+    b = io.BytesIO()
+    Image.new("RGB", size, color).save(b, fmt)
+    return b.getvalue()
+
+
+def place(**k):
+    import base64
+    return json.dumps({"as": "over", "secs": 2, "ratio": "9:16", "words": "", "pics": [base64.b64encode(jpg()).decode()] * 3, **k})
+
+
+@pytest.mark.parametrize("bad", [{"as": "x"}, {"ratio": "9:99"}, {"secs": "nan"}, {"secs": -1}, {"secs": None}, {"pics": []}, {"pics": ["%%%"]}, {"pics": ["aGVsbG8="]}, {"pics": 7}, {"pics": [5]}, "png", "wide", "[]", "{"])
+def test_a_wrong_place_is_refused(B, P, web, bad):
+    import base64
+    raw = bad if isinstance(bad, str) and bad in "[]{" else place(pics=[base64.b64encode(jpg(fmt="PNG") if bad == "png" else jpg((4000, 20))).decode()]) if isinstance(bad, str) else place(**bad)
+    r = web().post("/painter", data={"init_data": signed(OWNER), "act": "draw", "text": "سهم", "place": raw})
+    assert r.status_code == 422 and not P[2]
+
+
+def test_ideas_only_for_the_owner(B, P, web, monkeypatch):
+    monkeypatch.setattr(P[0], "_owner_ask", lambda *a: {"ideas": ["سهم على الفنجان", "no arabic here", 7, "دايرة على الوجه", "بار اسم لوطى", "رابعة"]})
+    api = web()
+    assert api.post("/painter", data={"init_data": signed(ALICE), "act": "ideas", "place": place()}).status_code == 403
+    assert api.post("/painter", data={"init_data": signed(OWNER), "act": "ideas"}).status_code == 422
+    assert api.post("/painter", data={"init_data": signed(OWNER), "act": "ideas", "place": place()}).json()["ideas"] == ["سهم على الفنجان", "دايرة على الوجه", "بار اسم لوطى"]
+
+
+def test_the_film_that_goes_over_a_video(tmp_path):
+    """multiplied by its right half and with its left half added, it is the same picture as the still that he said yes to"""
+    import subprocess
+
+    import numpy as np
+    import painter
+    from PIL import Image
+    p = painter.place("over", 1, "9:16", "", [jpg()])
+    code = painter.fit('film({d:9,bg:"night",ratio:"1:1"});put("ring",{x:.5,y:.3,w:.6,t:0});put("label",{x:.5,y:.8,w:.8,text:"ربيع",sub:"قهواجي"});', p)
+    m = brush.movie(code, tmp_path / "o.mp4", fps=30, scale=2 / 3, clear=True)
+    assert (m["w"], m["hh"], m["d"], m["n"]) == (1440, 1280, 1, 30)
+    _, (a,) = brush.clear_stills(code, times=[.5], scale=2 / 3)
+    assert a[..., 3].min() == 0 and a[..., 3].max() == 255 and (a[..., :3] <= a[..., 3:4]).all()
+    want = np.asarray(brush.over(a, p["pics"][0]), np.float32)
+    raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(tmp_path / "o.mp4"), "-vf", "select=eq(n\\,15),scale=in_color_matrix=bt709", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+    f = np.frombuffer(raw, np.uint8).reshape(1280, 1440, 3).astype(np.float32)
+    under = np.asarray(Image.open(io.BytesIO(jpg())).convert("RGB").resize((720, 1280)), np.float32)
+    got = np.clip(under * f[:, 720:] / 255 + f[:, :720], 0, 255)
+    assert np.abs(got - want).mean() < 1.5 and np.percentile(np.abs(got - want), 99) < 24
+
+
+def test_a_drawing_in_a_video_from_beginning_to_end(B, web, tmp_path, monkeypatch):
+    import painter
+    import painter_bot
+    monkeypatch.setattr(painter, "_dir", lambda: tmp_path)
+    monkeypatch.setattr(B, "GEMINI_KEY", "x")
+    seen = []
+
+    def ask(parts, tokens, read):
+        seen.append(parts)
+        return read('```js\n// see: a ring\nfilm({d:2, bg:"night"});put("ring",{x:.5,y:.4,w:.7,t:.1});\n```') if read else {"missing": [], "wrong": [], "clean": 9}
+    monkeypatch.setattr(painter, "_owner_ask", ask)
+    painter.forget()
+    painter.jobs.clear()
+    painter_bot.wire(tell=B.tell, out=B.outbox, link=B.report_link, dir=lambda: tmp_path / "out")
+    B.outbox.clear()
+    api = web()
+    look = lambda: api.get("/painter", headers=head(OWNER)).json()  # noqa: E731
+    do = lambda **d: api.post("/painter", data={"init_data": signed(OWNER), **d}).json()  # noqa: E731
+    r = do(act="draw", text="دايرة على الفنجان", place=place(words="شوف الفنجان"))
+    assert r["ok"] and wait(lambda: not look()["now"])
+    v = look()
+    x = v["place"]
+    assert x["job"] == r["job"] and x["as"] == "over" and not v["drawn"]                          # it is the editor's: the sheet of the home page doesn't show it
+    assert "شوف الفنجان" in seen[0][0]["text"] and "SEE-THROUGH" in seen[0][0]["text"] and any("inlineData" in p for p in seen[0])
+    laid, kept = api.get(f"/painter/{x['id']}/jpg", headers=head(OWNER)).content, painter.still_of(x["id"])
+    assert laid[:2] == b"\xff\xd8" and laid != kept                         # what is written down has no picture of his video
+    assert do(act="film", id=x["id"])["ok"] and wait(lambda: look()["place"]["film"], 60)
+    assert api.get(f"/painter/{x['id']}/mp4", headers=head(OWNER)).content[4:8] == b"ftyp" and not B.outbox
+    assert api.post("/painter", data={"init_data": signed(OWNER), "act": "change", "id": x["id"], "text": "أصغر"}).status_code == 422       # a change needs its place
+    f = painter.pack(tmp_path / "c.zip")
+    painter.forget()
+    painter.unpack(f.read_bytes())
+    assert painter.one(x["id"])["over"] is True
+    painter.forget()

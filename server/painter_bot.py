@@ -6,6 +6,9 @@
   That zip sent back to the bot brings everything back.
 
 Every function here is called for the owner only: bot_sender.py asks is_owner() before."""
+import base64
+import binascii
+import json
 import re
 import subprocess
 import threading
@@ -112,16 +115,17 @@ def state() -> str:
 ANEW = "Draw it again from the beginning, in another way: another composition, another light, better shapes."
 
 
-def order(cid, text, say, of=None, wish="", done=None) -> bool:
+def order(cid, text, say, of=None, wish="", done=None, p=None) -> str:
+    """-> the name of its job, or nothing"""
     try:
-        P.start(text, done or _ready(cid), of=of, wish=wish)
+        i = P.start(text, done or _ready(cid), of=of, wish=wish, p=p)
         say("🔁 نبدّل فيها، ونبعثلك اللقطات." if wish else f"✍️ نرسم «{text[:80]}»: نكتب الكود، نشوف الرسمة ونصلّحها، ومبعد نبعثلك اللقطات.")
-        return True
+        return i
     except P.No:
         say("هذي ما نرسمهاش.")
     except RuntimeError as e:
         say("⏳ عندي رسمة قاعد نخدم فيها. كي تكمل ابعثلي الجديدة." if "busy" in str(e) else "⚠️ الرسّام مازال يحضّر في روحو في السرفار. عاود بعد دقيقتين.")
-    return False
+    return ""
 
 
 def on_text(cid: int, text: str, say) -> bool:
@@ -199,12 +203,35 @@ def view(uid) -> dict:
         x["film"] = _film_file(x["id"]).exists() and P.jobs.get("v" + x["id"], {}).get("state") != "film"
     j = next((j for s in (("draw", "film"), ("wait",)) for j in v["jobs"] if j["state"] in s), None)
     bad = next((j for j in v["jobs"] if j["state"] == "failed" and time.time() - P.jobs[j["id"]]["t"] < 900), None)
-    return {**{k: v[k] for k in ("on", "drawn", "all", "liked", "lib", "rules", "exam")}, "why": "" if v["on"] else "soon" if "module" in v["why"].lower() else "wall", "own": len(v["parts"]),
+    last = P.one((P.jobs.get(max(P.jobs, key=lambda k: P.jobs[k]["t"], default="")) or {}).get("drawing") or "")          # 7.1 the editor asks for the one it ordered
+    v["place"] = {"id": last["id"], "job": next((k for k, j in P.jobs.items() if j.get("drawing") == last["id"] and j["state"] == "ready"), ""), "order": last["order"], "rate": last.get("rate", 0), "as": "over" if last.get("over") else "scene", "film": _film_file(last["id"]).exists() and P.jobs.get("v" + last["id"], {}).get("state") != "film"} if last and (last.get("over") or last.get("scene")) else None
+    return {**{k: v[k] for k in ("on", "place", "drawn", "all", "liked", "lib", "rules", "exam")}, "why": "" if v["on"] else "soon" if "module" in v["why"].lower() else "wall", "own": len(v["parts"]),
             "now": j and {**j, "pic": bool(P.jobs[j["id"]].get("jpg"))}, "bad": bad and {"id": bad["id"], "say": bad["say"]}}
 
 
-def do(uid, act, text="", i="") -> dict:
+def where(raw: str):
+    """7.1 the place in his video that the editor sends: {as, secs, ratio, words, pics: [JPEG in base64], at, all, about}. ValueError when it isn't one"""
+    if not raw:
+        return None, {}
+    if len(raw) > 1_600_000:
+        raise ValueError("too big")
+    try:
+        q = json.loads(raw)
+        pics = [base64.b64decode(x, validate=True) for x in q.get("pics") or []]
+        return P.place(q.get("as"), q.get("secs"), q.get("ratio"), q.get("words") or "", pics), q
+    except (TypeError, AttributeError, binascii.Error) as e:
+        raise ValueError("not a place") from e
+
+
+def do(uid, act, text="", i="", place="") -> dict:
     """One tap in the app -> {ok, say}. KeyError: no such drawing; ValueError: no such act"""
+    p, q = where(place)
+    if act == "ideas":
+        if not p:
+            raise ValueError(act)
+        n = lambda k: float(q[k]) if isinstance(q.get(k), (int, float)) and 0 <= q[k] < 1e5 else 0.0  # noqa: E731
+        l = P.ideas(p, n("at"), n("all"), str(q.get("about") or ""))
+        return {"ok": bool(l), "ideas": l, "say": "" if l else "ما جاتنيش فكرة توّا. اكتبلي إنت شنوّة تحب."}
     said = []
     answer = lambda t, markup=None: said.append(t)  # noqa: E731
     _seen[uid] = time.time()
@@ -213,8 +240,8 @@ def do(uid, act, text="", i="") -> dict:
     if act == "draw":
         if not text.strip():
             raise ValueError(act)
-        ok = order(uid, text, answer, done=_app_ready(uid))
-        return {"ok": ok, "say": "" if ok else said[0]}
+        ok = order(uid, text, answer, done=_app_ready(uid, p), p=p)
+        return {"ok": bool(ok), "job": ok, "say": "" if ok else said[0]}
     x = P.one(i)
     if not x:
         raise KeyError(i)
@@ -223,21 +250,27 @@ def do(uid, act, text="", i="") -> dict:
             if not text.strip():
                 raise ValueError(act)
             P.said(i, text)
-        ok = order(uid, x["order"], answer, of=i, wish=text.strip() if act == "change" else ANEW, done=_app_ready(uid))
-        return {"ok": ok, "say": "" if ok else said[0]}
+        if bool(p) != bool(x.get("over") or x.get("scene")):
+            raise ValueError("its place in the video")
+        ok = order(uid, x["order"], answer, of=i, wish=text.strip() if act == "change" else ANEW, done=_app_ready(uid, p), p=p)
+        return {"ok": bool(ok), "job": ok, "say": "" if ok else said[0]}
     if act in ("up", "down"):
         return {"ok": True, "say": P.rate(i, act == "up")}
     if act == "film":
         if _film_file(i).exists():
             return {"ok": True, "say": ""}
-        P.film(i, _file(f"ras-film-{i}.mp4"), _app_film(uid), ffmpeg=W["ffmpeg"])
+        P.film(i, _file(f"ras-film-{i}.mp4"), (lambda j: None) if x.get("over") or x.get("scene") else _app_film(uid), ffmpeg=W["ffmpeg"])
         return {"ok": True, "say": ""}
     raise ValueError(act)
 
 
-def _app_ready(uid):
+def _app_ready(uid, p=None):
     """who left the app gets the pictures in Telegram, who is looking sees them there"""
     def done(j):
+        if p:                                                                        # it belongs to a video that is in the editor: only there can it be seen in its place
+            if not _there(uid):
+                W["tell"](uid, "🎨 الرسمة متاع الفيديو حاضرة. ارجع للمونتاج باش تشوفها." if j["state"] == "ready" else "⚠️ " + j["say"])
+            return
         if j["state"] == "ready":
             shown(uid, j["drawing"])
         if not _there(uid):
@@ -255,7 +288,7 @@ def _app_film(uid):
 def file(i: str, what: str):
     """-> the stills as bytes, the film's path, or None"""
     if what == "jpg":
-        return (P.jobs.get(i) or {}).get("jpg") or (P.still_of(i) if P.one(i) else None) or None
+        return (P.jobs.get(i) or {}).get("jpg") or P.laid.get(i) or (P.still_of(i) if P.one(i) else None) or None
     if what == "mp4" and P.one(i) and _film_file(i).exists() and P.jobs.get("v" + i, {}).get("state") != "film":
         return _film_file(i)
     return None

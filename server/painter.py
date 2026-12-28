@@ -27,6 +27,7 @@ _L, _work = threading.RLock(), threading.Lock()
 _D = {"d": None, "s": None, "lib": None}
 S = {"now": None, "stop": lambda: False}
 jobs: dict = {}
+laid: dict = {}                                         # the last drawings as they look on the video: here only, never written down
 
 # ------------------------------------------------------------------ the exam: orders that no lesson ever sees
 EXAM = [
@@ -106,6 +107,32 @@ You wrote this program:
 ```
 {wrong}
 Write the whole program again, better: keep what is good, repair what is wrong{redo}. Answer with the program only, in one ```js block."""
+OVER = """How good motion graphics over a video are made. This time the page is SEE-THROUGH: your drawing is laid on top of somebody's real video. The picture you get shows three moments of that video, where your drawing will be.
+1. The first line of the program is a comment: // see: the main thing in English, then every other thing of yours that must be seen
+2. The program starts with film({film}) and has one shot. No bg, no cam. Never a sky, a ground, a sea, stars or anything that fills the page: the video is the place.
+3. Look at the video first: where are the faces, the hands, the product, the words that are written already? Nothing of yours covers them. Use the places that are free: beside the head, over the head, the lower third (y .68 to .86). Everything stays inside x .06-.94 and y .08-.9. What points at something (arrow, ring) really ends on it: read its place in the picture.
+4. Few things, well made: 1 to 4. One main thing that is seen at once on a phone (w .45 to .9), the others support it. Take the signs from the library: label, arrow, ring, underline, chart, trend, steps, bubble, burst, badge, notice, counter, stamp, card, and every object, animal or person of it when the order asks for one.
+5. It lives: nothing is there from the start. Things come one after the other in the first half (t:.1, t:.6 ...; in:"pop", "up", "left", "right"), then move a little (loop). They leave by themselves at the end.
+6. It is read at once: strong colours against this video; words only on a panel (card, strip, label) or large and heavy with one behind them. The words come from the order or from what is said in the video, in the same language, at most 5 at a time. Never invent a name, a number or a price.
+7. Short: 5 to 40 lines.
+{more}
+An example, for «وريهم السوم 49 دينار ودايرة على الحذاء», the shoe is at the lower left of the picture:
+```js
+// see: a round price sticker, a hand drawn ring around the shoe
+film({d:4, ratio:"9:16"});
+put("ring", {x:.32, y:.66, w:.5, t:.2, in:"none", c:{main:"#ffd23f"}});
+put("burst", {x:.72, y:.3, w:.62, t:.9, in:"none"});
+put("badge", {x:.72, y:.3, w:.44, t:.9, in:"none", text:"49", sub:"دينار", loop:"pulse", every:2.4});
+```"""
+SCENE = """
+This film goes in the middle of somebody's video, between two of its pictures, as a scene of its own. It starts with film({film, bg:...}) and has one shot; it must look like it belongs there: colours that go with the video. The picture shows the video at that place."""
+SAID = "\nWhat is said in the video at this moment: «{words}»"
+CRITIC_OVER = """The picture shows three moments of a video with drawn motion graphics laid over it. The order was: «{order}». The designer wanted to show: {see}. Judge the drawn things only, not the video.
+Judge like a strict art director. Answer one JSON: {{"missing":["what the order asks for and nobody could recognise"],"clean":0 to 10 (10 = a professional motion designer made it; 7 = good; 5 = clumsy; 2 = hard to read),
+"wrong":["up to 3 worst mistakes, each at most 16 words: which thing, where, and what to do: covers a face, points at nothing, cut off at the edge, too small to read, too much at once, colour lost in the video"]}}"""
+IDEAS = """The picture shows three moments of a video that somebody is editing on a phone (at second {t} of {all}).{said}{about}
+You are a motion designer. Give 3 different ideas of drawn motion graphics to lay over this very moment, that make it clearer or stronger: a name bar, an arrow or a ring on the thing that matters, a chart or a counter for a number that was said, a list whose lines come one by one, a sticker, a bubble, a drawn object. Only from what you see and hear: no invented names, numbers or prices.
+Write each idea as an order to the designer, in Tunisian Arabic in Arabic letters, at most 12 words, clear about what and where. Answer one JSON: {{"ideas":["...","...","..."]}}"""
 CRITIC = """The picture shows three moments (early, middle, late) of a short drawn animation. The order was: «{order}». The painter wanted to show: {see}.
 Judge like a strict art director. Answer one JSON: {{"missing":["what the order asks for and nobody could recognise in the picture"],"clean":0 to 10 (10 = a professional made it; 7 = good; 5 = clumsy; 2 = hard to recognise),
 "wrong":["up to 3 worst mistakes of the drawing, each at most 16 words: which thing, where, and what to do: too small, floating, legs not joined, hidden behind, wrong proportions, empty place, nothing moves"]}}"""
@@ -201,21 +228,25 @@ def bag(t) -> set:
     return {w for w in gym.bag(re.sub(r"[؀-ۿ]*[*\"'`]", " ", str(t))) if len(w) > 2} - {"the", "and", "with", "في", "من", "علي", "متاع", "فوق", "تحت"}
 
 
-def book(order, d=None, without=()) -> dict:
+def book(order, d=None, without=(), over=False) -> dict:
     """What it is shown for this order: the parts it learned, the nearest drawing that the owner liked, its rules."""
     d, w = d if d is not None else load(), bag(order)
     near = lambda x: len(w & bag(x["order"] + " " + x.get("see", "")))  # noqa: E731
-    liked = [x for x in d["drawn"] if (x.get("rate", 0) > 0 or (x.get("self") and x.get("rate", 0) == 0 and x["mark"] >= .85)) and near(x) and len(x["code"]) < 5200]
+    liked = [x for x in d["drawn"] if (x.get("rate", 0) > 0 or (x.get("self") and x.get("rate", 0) == 0 and x["mark"] >= .85)) and near(x) and len(x["code"]) < 5200 and bool(x.get("over")) == over]
     liked.sort(key=lambda x: (-(x.get("rate", 0) > 0), -near(x), -x["mark"]))
     parts = sorted((p for p in d["parts"] if p.get("rate", 0) >= 0), key=lambda p: (-len(w & bag(p["en"])), -p.get("rate", 0), -p["at"]))[:18]
     return {"parts": parts, "like": liked[:1], "rules": [r["rule"] for r in d["rules"]]}
 
 
-def told(b: dict) -> str:
+def told(b: dict, place=None) -> str:
     lib = library() + "".join(f"\n{p['name']} ({p['w']}x{p['h']}): {p['en']}" for p in b["parts"])
     more = "".join("\n" + str(i) + ". " + r for i, r in enumerate(b["rules"], 6))
     ex = SAMPLE if not b["like"] else f"A film of yours that the owner liked, for «{b['like'][0]['order'][:120]}»:\n```js\n{b['like'][0]['code'][:5200]}\n```"
-    return HOW.replace("{lib}", lib).replace("{more}", more.lstrip("\n") + "\n" + ex)
+    if place and place["as"] == "over":
+        top = HOW[:HOW.index("How a good film is made:")].replace("BACKS: ", "(not here) BACKS: ")
+        more = "" if not b["like"] else f"\nA drawing of yours that the owner liked, for «{b['like'][0]['order'][:120]}»:\n```js\n{b['like'][0]['code'][:3000]}\n```"
+        return (top + OVER).replace("{lib}", lib).replace("{more}", more).replace("{film}", _film(place))
+    return HOW.replace("{lib}", lib).replace("{more}", more.lstrip("\n") + "\n" + ex) + (SCENE.replace("{film", _film(place)[:-1]) if place else "")
 
 
 # ------------------------------------------------------------------ the program
@@ -314,6 +345,88 @@ def no_words(code: str) -> str:
     return code
 
 
+# ------------------------------------------------------------------ 7.1 in the middle of somebody's video
+def _film(p) -> str:
+    return f'{{d:{p["secs"]:g}, ratio:"{p["ratio"]}"}}'
+
+
+END = "\n//= its place in the video\n"
+
+
+def fit(code: str, p) -> str:
+    """the film is as long and as wide as its place in the video, whatever the program says"""
+    code = code.split(END)[0].rstrip()
+    return code + END + (f';F.shots.length = Math.min(1, F.shots.length); if (F.shots[0]) F.shots[0].d = {float(p["secs"]):g}; F.ratio = "{p["ratio"]}"; H = RATIO[F.ratio];' if p else "")
+
+
+def place(kind, secs, ratio, words="", pics=()) -> dict:
+    """where a drawing goes: over the video or as a scene of its own, how long, the shape of the video, what is said there, and its pictures (JPEG). ValueError: not that"""
+    from PIL import Image
+    if kind not in ("over", "scene") or ratio not in ("9:16", "16:9", "1:1", "4:5"):
+        raise ValueError(kind)
+    got = []
+    for b in list(pics)[:3]:
+        if len(b) > 400_000:
+            raise ValueError("a picture that is too big")
+        try:
+            im = Image.open(io.BytesIO(b), formats=("JPEG",))
+            if max(im.size) > 1500:
+                raise ValueError("a picture that is too big")
+            got.append(im.convert("RGB"))
+        except (OSError, SyntaxError) as e:
+            raise ValueError("not a picture") from e
+    if kind == "over" and not got:
+        raise ValueError("no picture")
+    secs = float(secs)
+    if not 0 < secs < 1e4:
+        raise ValueError("how long?")
+    return {"as": kind, "secs": round(max(1.0, min(12.0, secs)), 2), "ratio": ratio, "words": re.sub(r"\s+", " ", str(words)).replace("»", "").strip()[:500], "pics": got}
+
+
+def under(p) -> bytes:
+    return picture(p["pics"]) if p and p["pics"] else b""
+
+
+def numbers_over(arr) -> tuple:
+    """what goes over a video, by numbers: it is there, it moves, it leaves the video to be seen, nothing is cut by the edge"""
+    import numpy as np
+    a = [x[..., 3].astype(np.float32) / 255 for x in arr]
+    wrong, mark, most, least = [], 1.0, max(float(x.mean()) for x in a), min(float(x.mean()) for x in a)
+    if most < .012:
+        return .0, ["nothing is seen over the video: put larger things, that come in the first second"]
+    if most > .55:
+        wrong.append(f"it hides {round(most * 100)}% of the video: no background, fewer and smaller things")
+        mark -= .5
+    elif least < .004:
+        wrong.append("at one of the three moments nothing is there: let things come in the first second and stay")
+        mark -= .2
+    if len(a) > 1 and max(float(np.abs(x.astype(np.int16) - y).mean()) for x, y in zip(arr, arr[1:])) < .25:
+        wrong.append("almost nothing moves")
+        mark -= .3
+    x = a[-1]
+    cut = [n for n, l in (("left", x[:, 1]), ("right", x[:, -2]), ("top", x[1]), ("bottom", x[-2])) if float((l > .6).mean()) > .03]
+    if cut:
+        wrong.append(f"something is cut off by the {' and the '.join(cut)} edge: move it inside or make it smaller")
+        mark -= .3
+    return max(0.0, mark), wrong
+
+
+def look_over(code: str, p, n=3, d=None, scale=.4):
+    m, arr = brush.clear_stills(whole(code, d), n=n, scale=scale)
+    from PIL import Image
+    pics = [brush.over(a, p["pics"][min(i, len(p["pics"]) - 1)]) for i, a in enumerate(arr)]
+    grey = Image.new("RGB", (8, 8), "#5b6472")
+    return (m, pics, *numbers_over(arr), picture([brush.over(a, grey) for a in arr]))
+
+
+def ideas(p, at=0.0, all_=0.0, about="", ask=None) -> list:
+    """three things to draw over this moment"""
+    a = (ask or _owner_ask)([_img(under(p)), {"text": IDEAS.format(t=f"{at:.0f}", all=f"{all_:.0f}", said=SAID.format(words=p["words"]) if p["words"] else "", about=f"\nThe video is about: «{about[:200]}»" if about else "")}], 700, None) or {}
+    l = [re.sub(r"\s+", " ", str(x)).strip()[:140] for x in a.get("ideas") or [] if isinstance(x, str)] if isinstance(a.get("ideas"), list) else []
+    import draw as DR
+    return [x for x in l if x and re.search(r"[\u0600-\u06ff]", x) and not DR.refused(x)][:3]
+
+
 def whole(code: str, d=None) -> str:
     """the program with the code of the learned parts it uses in front of it"""
     d = d if d is not None else load()
@@ -368,18 +481,22 @@ def _num(v):
     return max(0.0, min(10.0, float(v))) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
 
 
-def draw(order: str, ask, tries=3, wish="", code="", b=None, on=lambda t, jpg=None: None, d=None) -> dict:
+def draw(order: str, ask, tries=3, wish="", code="", b=None, on=lambda t, jpg=None: None, d=None, p=None) -> dict:
     """One order -> the best of a few versions: {code, see, jpg, mark 0-1, wrong, n}. ask(parts, tokens, read) -> dict or None.
-    code: a drawing that is there already, to be changed by the wish."""
-    how = told(b if b is not None else book(order, d))
+    code: a drawing that is there already, to be changed by the wish. p: its place in a video (place())."""
+    over = bool(p) and p["as"] == "over"
+    how = told(b if b is not None else book(order, d, over=over), p)
+    code, video = code.split(END)[0], under(p)
     ord_, wish = order.replace("»", "")[:400], f"\nWhat the owner says about it now, it comes before everything else: «{wish.replace('»', '')[:400]}»" if wish else ""
+    if p and p["words"]:
+        wish += SAID.format(words=p["words"])
     best, last, wrong, jpg, bads = None, code, "" if not code else "The owner looked at it and wants a change (above).", None, 0
     for k in range(tries + 2):
         if k - bads >= tries or bads > 3:
             break
         on("يكتب الكود" if not last else "يصلّح في الرسمة", None)
         t = ASK.replace("{how}", how).replace("{order}", ord_).replace("{wish}", wish) if not last else AGAIN.replace("{how}", how).replace("{order}", ord_).replace("{wish}", wish).replace("{code}", last[:9000]).replace("{wrong}", wrong).replace("{redo}", "; change only what is asked" if code and k == 0 else "")
-        a = ask([{"text": t}] + ([_img(jpg), {"text": "This is its picture now: the three moments."}] if jpg else []), 7000, program)      # the long part that is always the same comes first: it is read once
+        a = ask([{"text": t}] + ([_img(jpg), {"text": "This is its picture now: the three moments."}] if jpg else []) + ([_img(video), {"text": "And this is the video at that place, without your drawing."}] if video else []), 7000, program)      # the long part that is always the same comes first: it is read once
         if not a:
             if best or k - bads > 0:
                 break
@@ -387,29 +504,35 @@ def draw(order: str, ask, tries=3, wish="", code="", b=None, on=lambda t, jpg=No
             continue
         if a.get("no"):
             raise No()
-        last, _ = shelf_first(a["code"] if WORDS.search(order + wish) else no_words(a["code"]))
+        last, _ = shelf_first(a["code"] if over or WORDS.search(order + wish) else no_words(a["code"]))
+        plain = None
         try:
-            _, pics, num, faults = look(last, d=d)
+            if over:
+                _, pics, num, faults, plain = look_over(fit(last, p), p, d=d)
+            else:
+                _, pics, num, faults = look(fit(last, p) if p else last, d=d)
         except brush.Bad as e:
             bads += 1
             wrong, jpg = f"It doesn't run: {e}. Repair that first.", None
             if best is None:
-                best = {"code": last, "see": sees(last), "jpg": b"", "mark": 0.0, "wrong": [str(e)], "n": k + 1, "runs": False}
+                best = {"code": last, "see": sees(last), "jpg": b"", "mark": 0.0, "wrong": [str(e)], "n": k + 1, "runs": False, "plain": None}
             continue
         jpg = picture(pics)
         on("يتفرّج في الرسمة", jpg)
-        c = ask([_img(jpg), {"text": CRITIC.format(order=ord_, see=sees(last) or ord_)}], 900, None) or {}
+        c = ask([_img(jpg), {"text": (CRITIC_OVER if over else CRITIC).format(order=ord_, see=sees(last) or ord_)}], 900, None) or {}
         miss = [str(x)[:80] for x in c.get("missing") or [] if not re.fullmatch(r"\W*(?:nothing|none|n/?a|no)?\W*", str(x), re.I)][:4] if isinstance(c.get("missing"), list) else []
         faults = faults + [str(x)[:160] for x in c.get("wrong") or []][:3] if isinstance(c.get("wrong"), list) else faults
         mark = round(max(0.0, _num(c.get("clean")) / 10 * .7 + .15 * num + .15 - .15 * len(miss)), 3)
         if best is None or not best.get("runs") or mark > best["mark"]:
-            best = {"code": last, "see": sees(last), "jpg": jpg, "mark": mark, "wrong": faults, "missing": miss, "n": k + 1, "runs": True}
+            best = {"code": last, "see": sees(last), "jpg": jpg, "mark": mark, "wrong": faults, "missing": miss, "n": k + 1, "runs": True, "plain": plain}
         if mark >= GOOD or (code and k == 0 and mark >= .6):
             break
         l = [f"nobody can recognise: {x}" for x in miss] + faults
         wrong = "The picture shows what it looks like now. What is wrong with it:\n- " + "\n- ".join(l or ["it looks poor: more detail, better proportions, more depth"])
     if best is None:
         raise RuntimeError("no answer")
+    if p:
+        best["code"] = fit(best["code"], p)
     return best
 
 
@@ -473,15 +596,15 @@ def learn_parts(x: dict, rate: int) -> list:
     return [p["name"] for p in new]
 
 
-def keep(order, r, self=False, rate=0, of=None) -> dict:
+def keep(order, r, self=False, rate=0, of=None, p=None) -> dict:
     d = load()
     with _L:
         d["n"] += 1
         i = f"r{d['n']}x{int(time.time()) % 100000}"
-        x = {"id": i, "order": order[:300], "see": r["see"], "code": r["code"], "mark": r["mark"], "wrong": (r.get("wrong") or [])[:3], "rate": rate, "at": int(time.time()), **({"self": True} if self else {}), **({"of": of} if of else {})}
+        x = {"id": i, "order": order[:300], "see": r["see"], "code": r["code"], "mark": r["mark"], "wrong": (r.get("wrong") or [])[:3], "rate": rate, "at": int(time.time()), **({"self": True} if self else {}), **({"of": of} if of else {}), **({p["as"]: True} if p else {})}
         d["drawn"].append(x)
-        if r["jpg"]:
-            _D["s"][i] = base64.b64encode(r["jpg"]).decode()
+        if r["jpg"]:                                                    # the pictures of somebody's video aren't kept: only the drawing, on grey
+            _D["s"][i] = base64.b64encode(r.get("plain") or r["jpg"]).decode()
         d["faults"] = (d["faults"] + [w for w in r.get("wrong") or [] if len(w) > 8])[-30:]
     return x
 
@@ -559,7 +682,7 @@ def busy() -> bool:
     return any(j["state"] in ("wait", "draw", "film") for j in jobs.values())
 
 
-def start(order: str, done, of=None, wish="", ask=None) -> str:
+def start(order: str, done, of=None, wish="", ask=None, p=None) -> str:
     """The owner's order, in the background. done(job) when it is ready or failed. of + wish: a change of a drawing that is there"""
     import draw as DR
     order = re.sub(r"\s+", " ", order).strip()[:400]
@@ -582,10 +705,14 @@ def start(order: str, done, of=None, wish="", ask=None) -> str:
                     j["say"] = "✍️ " + t
                     if jpg:
                         j["jpg"] = jpg
-                r = draw(order, ask or _owner_ask, tries=2 if wish else 3, wish=wish, code=old["code"] if old else "", on=on)
+                r = draw(order, ask or _owner_ask, tries=2 if wish else 3, wish=wish, code=old["code"] if old else "", on=on, p=p)
                 if not r["runs"]:
                     raise RuntimeError("the program doesn't run: " + r["wrong"][0][:120])
-                x = keep(order, r, of=of)
+                x = keep(order, r, of=of, p=p)
+                if p:
+                    for k in list(laid)[:-11]:
+                        laid.pop(k, None)
+                    laid[x["id"]] = r["jpg"]
                 save(push=True, note="a drawing for the owner")
                 j.update(state="ready", say=STEPS["ready"], drawing=x["id"], sec=round(time.time() - j["t"]))
             except No:
@@ -609,7 +736,8 @@ def film(i: str, out: Path, done, ffmpeg="ffmpeg", fps=30):
         with _work:
             try:
                 part = Path(out).with_suffix(".part.mp4")                 # a film that broke off is never taken for a whole one
-                brush.movie(whole(x["code"]), part, fps=fps, ffmpeg=ffmpeg, on=lambda k: j.update(say=f"🎬 يعمل في الفيديو {round(k * 100)}%"))
+                size = {"clear": True, "scale": 8 / 9 if '"16:9"' in x["code"].split(END)[-1] else 2 / 3} if x.get("over") else {}
+                brush.movie(whole(x["code"]), part, fps=fps, ffmpeg=ffmpeg, **size, on=lambda k: j.update(say=f"🎬 يعمل في الفيديو {round(k * 100)}%"))
                 part.replace(out)
                 j.update(state="done", say=STEPS["done"], file=str(out), sec=round(time.time() - j["t"]))
             except Exception as e:  # noqa: BLE001
@@ -777,7 +905,7 @@ def unpack(data: bytes) -> dict:
             text = lambda v, most: isinstance(v, str) and len(v) <= most  # noqa: E731
             num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e11  # noqa: E731
             pick = lambda x, *k: {q: x[q] for q in k if q in x}  # noqa: E731
-            dr = [{**pick(x, "id", "order", "see", "code", "mark", "rate", "at"), "wrong": [str(w)[:160] for w in x.get("wrong") or []][:3], **({"self": True} if x.get("self") else {}), **({"why": x["why"][:200]} if text(x.get("why"), 400) else {})}
+            dr = [{**pick(x, "id", "order", "see", "code", "mark", "rate", "at"), "wrong": [str(w)[:160] for w in x.get("wrong") or []][:3], **{k: True for k in ("self", "over", "scene") if x.get(k)}, **({"why": x["why"][:200]} if text(x.get("why"), 400) else {})}
                   for x in n["drawn"] if re.fullmatch(r"r\d{1,9}x\d{1,5}", x["id"]) and text(x["order"], 300) and text(x["code"], 40000) and text(x["see"], 200) and num(x["mark"]) and num(x["at"]) and x.get("rate") in (-1, 0, 1)]
             pa = [pick(p, "name", "w", "h", "code", "en", "rate", "at", "of") for p in n["parts"] if re.fullmatch(r"\w{1,30}", p["name"]) and text(p["code"], 6500) and text(p["en"], 200) and all(num(p[k]) for k in ("w", "h", "at")) and p.get("rate", 0) in (-1, 0, 1) and text(p.get("of", ""), 20)]
             ru = [pick(r, "rule", "at", "was", "now") for r in n["rules"] if text(r["rule"], 240) and all(num(r.get(k, 0)) for k in ("at", "was", "now"))]
@@ -816,6 +944,6 @@ def stamp() -> str:
 def view(n=24) -> dict:
     d = load()
     ex = [t for t in d["tests"] if t["kind"] == "exam"]
-    return {"on": not brush.ready(), "why": brush.ready(), "drawn": [{k: x.get(k) for k in ("id", "order", "mark", "rate", "at", "self")} for x in reversed(d["drawn"][-n:])], "all": len(d["drawn"]), "liked": sum(x.get("rate", 0) > 0 for x in d["drawn"]),
+    return {"on": not brush.ready(), "why": brush.ready(), "drawn": [{k: x.get(k) for k in ("id", "order", "mark", "rate", "at", "self")} for x in [x for x in reversed(d["drawn"]) if not x.get("over") and not x.get("scene")][:n]], "all": len(d["drawn"]), "liked": sum(x.get("rate", 0) > 0 for x in d["drawn"]),
             "parts": [p["name"] for p in reversed(d["parts"])], "lib": len(names()), "rules": len(d["rules"]), "exam": [{"at": t["at"], "mark": round(t["now"] * 100)} for t in ex][-10:], "tests": [t for t in d["tests"] if t["kind"] == "rule"][-6:], "log": d["log"][:12], "now": S["now"],
             "jobs": [{k: j.get(k) for k in ("id", "order", "state", "say", "drawing", "sec")} for j in sorted(jobs.values(), key=lambda j: -j["t"])[:4]]}

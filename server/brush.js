@@ -102,7 +102,7 @@ function spat(g, x, y, n, R, col, seed, dir = null) { const r = rng(seed); g.fil
 
 // ---------------------------------------------------------------- a film: shots, parts put in them, words
 const PARTS = Object.create(null), F = { d: 0, shots: [], ratio: "9:16" };
-let S = null, NOW = 0, BEGUN = false;
+let S = null, NOW = 0, BEGUN = false, CLEAR = false;                                // CLEAR: the page has no ground, it goes over somebody's video
 const RATIO = { "9:16": 1920, "16:9": 608, "1:1": 1080, "4:5": 1350 };
 function film(o = {}) { F.ratio = RATIO[o.ratio] ? o.ratio : "9:16"; H = RATIO[F.ratio]; F.shots = []; F.pal = o; shot(o); }
 function shot(o = {}) { S = { d: clamp(+o.d || 5, 1, 15), bg: o.bg ?? F.pal?.bg ?? "night", cam: Array.isArray(o.cam) ? o.cam : null, l: [] }; if (F.shots.length === 1 && !F.shots[0].l.length) F.shots = []; F.shots.push(S); if (F.shots.length > 8) throw new Error("8 shots at most"); }
@@ -117,7 +117,7 @@ const nosed = (X, o) => { const z = tilt(X[0], X.at(-1), o), own = X.some(k => N
 const NOSE = new Set(["animal", "bird", "fish", "person", "car", "plane", "horse", "rider", "contrail", "dust"]), GROUND = new Set(["dune", "sea", "hills", "street"]), KEYS = ["x", "y", "s", "rot", "a"];
 function at(l, n, u, d) { const q = (Array.isArray(l.keys) ? l.keys : []).filter(z => z && Number.isFinite(+z[n]) && Number.isFinite(+z.t)).sort((a, b) => a.t - b.t); if (!q.length) return d; if (u <= q[0].t) return +q[0][n]; for (let i = 0; i < q.length - 1; i++) if (u < q[i + 1].t) return mix(+q[i][n], +q[i + 1][n], (l.even ? clamp : ease)((u - q[i].t) / Math.max(.01, q[i + 1].t - q[i].t))); return +q.at(-1)[n]; }
 function pose(l, u, d) {
-  const v = u - (+l.t || 0), end = l.out ? clamp((d - u) / .35) : 1;
+  const v = u - (+l.t || 0), end = l.out || CLEAR ? clamp((d - u) / .35) : 1;
   let x = at(l, "x", u, +l.x || (l.x === 0 ? 0 : .5)), y = at(l, "y", u, +l.y || (l.y === 0 ? 0 : .5)), s = at(l, "s", u, l.s == null ? 1 : +l.s), r = at(l, "rot", u, +l.rot || 0), a = at(l, "a", u, l.a == null ? 1 : +l.a);
   const how = l.in || (l.t > 0 ? "pop" : "none"), k = out(v / .6);
   if (how === "pop" || how === "grow") s *= Math.max(0, how === "pop" ? back(v / .5) : k); else if (how === "fade") a *= clamp(v / .5); else if (how === "up") { y += (1 - k) * .5; a *= clamp(v / .25); } else if (how === "down") { y -= (1 - k) * .5; a *= clamp(v / .25); } else if (how === "left" || how === "fromleft") x -= (1 - k) * 1.1; else if (how === "right" || how === "fromright") x += (1 - k) * 1.1;
@@ -143,7 +143,7 @@ function frame(t) {
   let i = 0; while (i < F.shots.length - 1 && t >= F.shots[i].d) t -= F.shots[i++].d;
   const s = F.shots[i], g = PAGE.getContext("2d"); PAGE.height = H; g._s = []; g._m = [1, 0, 0, 1, 0, 0]; Object.assign(g, FIRST);
   g.save(); const cam = { keys: s.cam }; if (s.cam) { const z = at(cam, "s", t, 1), x = at(cam, "x", t, .5), y = at(cam, "y", t, .5); g.translate(W / 2, H / 2); g.scale(z, z); g.rotate(at(cam, "rot", t, 0) * Math.PI / 180); g.translate(-x * W, -y * H); }
-  backdrop(g, s.bg, t);
+  if (!CLEAR) backdrop(g, s.bg, t);
   for (const l of s.l) {
     if (t < (+l.t || 0) || (l.for && t > (+l.t || 0) + +l.for)) continue;
     const q = pose(l, t, s.d); if (q.a <= .003 || q.s <= .002) continue;

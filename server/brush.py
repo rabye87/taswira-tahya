@@ -576,7 +576,7 @@ def told(e, before) -> str:
 
 
 def inside():
-    """The process that is shut: reads its job, answers in blocks: a letter, a length, the bytes. e: an error; m: what the film is; f: a frame (RGB)"""
+    """The process that is shut: reads its job, answers in blocks: a letter, a length, the bytes. e: an error; m: what the film is; f: a frame (RGB; RGBA when it is clear, the colours already multiplied)"""
     import resource
     job = json.loads(sys.stdin.buffer.read())
     out = sys.stdout.buffer
@@ -593,6 +593,9 @@ def inside():
     c.set_max_stack_size(1 << 20)
     c.add_callable("__measure", P.measure)
     c.eval(lib)
+    clear = job.get("clear") is True                                    # 7.1 over a video: no ground, and each point says how much it covers
+    if clear:
+        c.eval("CLEAR = true")
     cpu = int(job.get("cpu") or 60)
     resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu + 2))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -636,7 +639,7 @@ def inside():
             for i in [i for i in P.new if i not in keep]:
                 P.drop(i)
             a = P.arr[1]
-            tell(b"f", np.ascontiguousarray(a[..., :3]).tobytes())
+            tell(b"f", np.ascontiguousarray(a if clear else a[..., :3]).tobytes())
     except Bad as e:
         tell(b"e", str(e).encode())
     except (KeyError, ValueError, TypeError, IndexError, OverflowError, ZeroDivisionError, RuntimeError, MemoryError) as e:
@@ -731,6 +734,22 @@ def stills(code: str, times="auto", n=3, scale=.5, wall=45):
     return m, [Image.frombytes("RGB", (m["w"], m["hh"]), b) for b in g]
 
 
+def clear_stills(code: str, times="auto", n=3, scale=.5, wall=45):
+    """-> (what the film is, [arrays of RGBA, multiplied]): what goes over a video"""
+    import numpy as np
+    g = frames(code, wall=wall, times=times, n=n, scale=scale, clear=True)
+    m = next(g)
+    return m, [np.frombuffer(b, np.uint8).reshape(m["hh"], m["w"], 4) for b in g]
+
+
+def over(a, under):
+    """a clear picture laid on a picture of the video -> PIL. The video fills the page as it does in the app: what is too wide is cut at both sides"""
+    import numpy as np
+    from PIL import Image, ImageOps
+    u = np.asarray(ImageOps.fit(under.convert("RGB"), (a.shape[1], a.shape[0]), Image.BILINEAR), np.float32)
+    return Image.fromarray(np.clip(a[..., :3] + u * (1 - a[..., 3:4].astype(np.float32) / 255), 0, 255).astype(np.uint8))
+
+
 def sheet(pics, high=960, pad=12, bg=(14, 14, 18)):
     """the moments side by side, in one picture"""
     from PIL import Image
@@ -743,13 +762,25 @@ def sheet(pics, high=960, pad=12, bg=(14, 14, 18)):
     return o
 
 
-def movie(code: str, out, fps=30, scale=1.0, wall=1500, ffmpeg="ffmpeg", on=lambda k: None):
-    """The film as an mp4 (H.264, no sound)."""
-    g = frames(code, wall=wall, fps=fps, scale=scale)
+def movie(code: str, out, fps=30, scale=1.0, wall=1500, ffmpeg="ffmpeg", on=lambda k: None, clear=False):
+    """The film as an mp4 (H.264, no sound). clear: for the top of a video. No phone knows a see-through mp4, so the picture is twice as wide: on the left the
+    colours on black, on the right what is left of the video under them (white: all of it). The app multiplies by the right half, then adds the left one (js/pip.js)"""
+    g = frames(code, wall=wall, fps=fps, scale=scale, clear=clear)
     m = next(g)
+    if clear:
+        import numpy as np
+        w, h, one = m["w"] & ~1, m["hh"] & ~1, m["w"]
+        both = np.empty((h, w * 2, 3), np.uint8)
+
+        def pair(g=g, hh=m["hh"]):
+            for b in g:
+                a = np.frombuffer(b, np.uint8).reshape(hh, one, 4)[:h, :w]
+                both[:, :w], both[:, w:] = a[..., :3], 255 - a[..., 3:4]
+                yield both.tobytes()
+        g, m = pair(), {**m, "w": w * 2, "hh": h}
     rate = int(min(12000, 17e6 * 8 / 1000 / max(1, m["n"] / fps)))              # never over what Telegram takes from an address (20 MB)
     p = subprocess.Popen([ffmpeg, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{m['w']}x{m['hh']}", "-r", str(fps), "-i", "pipe:0", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-maxrate", f"{rate}k", "-bufsize", f"{rate * 2}k",
-                          "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-threads", "2", "-movflags", "+faststart", str(out)], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+                          "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2:out_color_matrix=bt709:out_range=tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-threads", "2", "-movflags", "+faststart", str(out)], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         for i, b in enumerate(g, 1):
             p.stdin.write(b)

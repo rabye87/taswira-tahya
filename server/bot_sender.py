@@ -72,7 +72,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "7.0"                    # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "7.1"                    # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -3416,14 +3416,14 @@ def painter_view(request: Request, x_init_data: str = Header("")):
 
 
 @app.post("/painter")
-def painter_do(request: Request, init_data: str = Form(...), act: str = Form(...), text: str = Form(""), id: str = Form("")):
+def painter_do(request: Request, init_data: str = Form(...), act: str = Form(...), text: str = Form(""), id: str = Form(""), place: str = Form("")):
     import painter_bot
     import studio
     uid = painter_owner(request, init_data)
-    if act in ("draw", "change", "again", "film") and not studio.allowed(("painter", uid), True, 80):
+    if act in ("draw", "change", "again", "film", "ideas") and not studio.allowed(("painter", uid), True, 80):
         raise HTTPException(429, "too many today")
     try:
-        return painter_bot.do(uid, act, text[:400], id[:30])
+        return painter_bot.do(uid, act, text[:400], id[:30], place)
     except KeyError:
         raise HTTPException(404, "no such drawing")
     except ValueError:

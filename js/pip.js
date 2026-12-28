@@ -26,6 +26,12 @@ let tmp; export function squeeze(g, W, H, half) {            // what is under go
   const [x, y, w, h] = zone(other[half], W, H), up = h < H ? H * .4 - h / 2 : (H - h) / 2; g.drawImage(tmp, (W - w) / 2, clamp(up, 0, H - h), w, h, x, y, w, h);
 }
 const cover = (g, f, fw, fh, x, y, w, h, z = 1) => { const s = Math.max(w / fw, h / fh) * z, a = w / s, b = h / s; g.drawImage(f, (fw - a) / 2, clamp((fh - b) * .4, 0, fh - b), a, b, x, y, w, h); };
+// 7.1 what the painter drew over the video (js/overdraw.js): its film is twice as wide, the colours on the left, on the right how much of the video stays
+// (white: all of it). No point is read: what is under is multiplied by the right half, then the left half is added
+export function laid(g, W, H, o, f, fw, fh, a) {
+  const half = fw / 2, w = W * (o.s || 1), h = w * fh / half, x = (o.x ?? .5) * W - w / 2, y = (o.y ?? .5) * H - h / 2; g.save(); g.globalAlpha = a;
+  g.globalCompositeOperation = "multiply"; g.drawImage(f, half + .5, 0, half - 1, fh, x, y, w, h); g.globalCompositeOperation = "lighter"; g.drawImage(f, .5, 0, half - 1, fh, x, y, w, h); g.restore();
+}
 // f: its picture now, fw x fh its size; alone: the person cut out of it, when its background is taken away
 export function draw(g, W, H, o, f, fw, fh, a, alone) {
   if (!f || !fw) return; g.save(); g.globalAlpha = a;
