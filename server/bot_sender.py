@@ -72,7 +72,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "8.2"                    # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "8.3"                    # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -3734,10 +3734,6 @@ def start_coder():
         time.sleep(300)
 
 
-if coder_on():
-    threading.Thread(target=start_coder, daemon=True).start()
-
-
 def coder_owner(request: Request, init_data: str) -> int:
     """8.2 the engineer's sheet in the app (js/engineer.js) is the owner's alone"""
     uid = owner_only(check_request(request, init_data))
@@ -5270,6 +5266,8 @@ def hook_setup(request: Request, x_hook_key: str = Header("")):
                                                                     "web_app": {"url": APP_URL}}}}]}
 
 
+if coder_on():                                                     # 👷 8.2 the engineer: only once everything it is wired to exists
+    threading.Thread(target=start_coder, daemon=True).start()
 if GEMINI_KEY and os.environ.get("GROW", "on") != "off":            # 🌱 8.1 new effects, passages and colours, a little every night
     def _grow_loop():
         import forge

@@ -467,7 +467,7 @@ def _frames(mp4: bytes, dur: float) -> list:
         a.write_bytes(mp4)
         for k in (.12, .5, .88):
             b = Path(t) / f"{k}.jpg"
-            subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-ss", f"{dur * k:.2f}", "-i", str(a), "-frames:v", "1", "-vf", "scale=400:-2", "-q:v", "5", str(b)], check=True, timeout=30)
+            media.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-ss", f"{dur * k:.2f}", "-i", str(a), "-frames:v", "1", "-vf", "scale=400:-2", "-q:v", "5", str(b)], check=True, timeout=30)
             out.append(b.read_bytes())
     return out
 

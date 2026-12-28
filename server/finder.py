@@ -63,6 +63,8 @@ def commons(c, q, video) -> list:
         time.sleep(int(r.headers["retry-after"]) + .5)
         r = ask()
     r.raise_for_status()
+    if r.json().get("error"):                                              # «too busy» comes as a good answer: it isn't «nothing found»
+        raise RuntimeError("commons: " + str(r.json()["error"].get("code"))[:40])
     out = []
     for x in sorted((r.json().get("query") or {}).get("pages", {}).values(), key=lambda v: v.get("index", 99)):
         i = (x.get(prop) or [{}])[0]
