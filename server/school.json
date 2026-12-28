@@ -1,0 +1,354 @@
+{
+ "lessons": [
+  {
+   "id": "e1",
+   "from": "claude",
+   "err": [
+    "TypeError"
+   ],
+   "files": [
+    "server/bot_sender.py"
+   ],
+   "words": "thread review name twice function defined missing argument",
+   "wrong": "A second function with the same name was written further down in the file. Python keeps only the last one, so the first caller got a function that takes other things.",
+   "right": "Give the newer function a name of its own, and change every place that means the new one (the Thread(target=...) too). Don't touch the arguments: the call was right.",
+   "code": "-def team_review(job: dict):\n+def agents_review(job: dict):\n-    threading.Thread(target=team_review, args=(job,)).start()\n+    threading.Thread(target=agents_review, args=(job,)).start()"
+  },
+  {
+   "id": "e2",
+   "from": "claude",
+   "err": [
+    "TypeError"
+   ],
+   "files": [
+    "server/captions.py"
+   ],
+   "words": "library version keyword open audio whisper reader read sound wav",
+   "wrong": "The error comes from inside a library whose parts have different versions on the server. Our call was right, and we can't repair the library.",
+   "right": "Go round the broken part: do the small thing ourselves (read the wav with the module wave into a float32 array at 16 kHz) and give the library the result instead of the path. Don't switch off options of the call that have nothing to do with it.",
+   "code": "-    segs, info = m.transcribe(str(wav), language=\"ar\", ...)\n+    audio = read16(wav)          # wave + numpy: int16 / 32768\n+    segs, info = m.transcribe(audio, language=\"ar\", ...)"
+  },
+  {
+   "id": "e3",
+   "from": "claude",
+   "err": [
+    "TypeError"
+   ],
+   "files": [
+    "server/mate.py",
+    "server/helper.py"
+   ],
+   "words": "path folder str divide json file memory global",
+   "wrong": "A folder came as a text from another module, and a text can't be joined with «/».",
+   "right": "Make it a path where it is used: Path(x) takes a text and a path alike. Look for the same mistake in the other places that use the same folder.",
+   "code": "-    return lipsync_agent.memory().folder / \"global\" / \"mate.json\"\n+    return Path(lipsync_agent.memory().folder) / \"global\" / \"mate.json\""
+  },
+  {
+   "id": "e4",
+   "from": "claude",
+   "err": [
+    "AttributeError"
+   ],
+   "files": [
+    "server/bot_sender.py"
+   ],
+   "words": "module loading sys.modules partially state health attribute thread start",
+   "wrong": "A module stands in sys.modules from the first moment of its import, before its names exist. Another thread looked at it in that second.",
+   "right": "Ask with getattr(module, name, None) and treat «not there yet» like «not started».",
+   "code": "-    if not wl or wl._W is None:\n+    if not wl or getattr(wl, \"_W\", None) is None:"
+  },
+  {
+   "id": "e5",
+   "from": "claude",
+   "err": [
+    "RuntimeError"
+   ],
+   "files": [
+    "motion/learn.py"
+   ],
+   "words": "gemini model names http 429 404 used up retired list fallback lesson key",
+   "wrong": "Two names of models were written in the code. One was used up for the day, the other no longer exists, so every question failed.",
+   "right": "Don't write the names down: use the one place that asks which ones answer today (gem.py). One that says 429 or 404 is left out and the next one is asked; only a refused key (401, 403) ends the work.",
+   "code": "-        for model in (\"gemini-flash-latest\", \"gemini-2.5-flash\"):\n+        for model in gem.models():          # asked from Google, the used up ones left out"
+  },
+  {
+   "id": "c1",
+   "from": "claude",
+   "err": [],
+   "files": [
+    "server/bot_sender.py"
+   ],
+   "words": "twice same video sent chat double duplicate send repeat",
+   "wrong": "The app asked twice for the same thing (two checks at once), and the server did it twice.",
+   "right": "Remember what was done for a while: a key made of the person and the SHA-256 of the file, with the time. The second time, answer with the first one's number. Throw old entries away.",
+   "code": "+    digest = hashlib.sha256(data).hexdigest()\n+    seen = _sent_same.get((uid, digest))\n+    if seen:\n+        return {\"ok\": True, \"queued\": True, \"id\": seen[0], \"again\": True}\n ...\n+    _sent_same[(uid, digest)] = (jid, now)"
+  },
+  {
+   "id": "c2",
+   "from": "claude",
+   "err": [],
+   "files": [
+    "server/bot_sender.py",
+    "server/painter.py"
+   ],
+   "words": "update restart idle busy wait drawing painter lost work middle",
+   "wrong": "The one function that says whether the server is free (server_idle) knew only about videos. The newer kind of work wasn't counted.",
+   "right": "Teach server_idle() the new work, not each place that asks it. Look at the module through sys.modules, so that it isn't loaded only for the question, and call its own busy().",
+   "code": "+    p = sys.modules.get(\"painter\")\n-    return not any(j[\"state\"] in (\"queued\", \"working\") for j in list(jobs.values()))\n+    return not any(j[\"state\"] in (\"queued\", \"working\") for j in list(jobs.values())) and not (p and p.busy())"
+  },
+  {
+   "id": "c3",
+   "from": "claude",
+   "err": [],
+   "files": [
+    "server/painter.py"
+   ],
+   "words": "model answer list nothing none empty mark missing count score",
+   "wrong": "A model that is asked for a list of what is missing answers [\"nothing\"], and the code counted that as one missing thing.",
+   "right": "Clean a model's answer before counting it: words like nothing, none, n/a, no, and empty ones are not an entry.",
+   "code": "-        miss = [str(x)[:80] for x in c.get(\"missing\") or []][:4]\n+        miss = [str(x)[:80] for x in c.get(\"missing\") or [] if not re.fullmatch(r\"\\W*(?:nothing|none|n/?a|no)?\\W*\", str(x), re.I)][:4]"
+  },
+  {
+   "id": "c4",
+   "from": "claude",
+   "err": [],
+   "files": [
+    "server/open_agent.py"
+   ],
+   "words": "slow threads cpu count cores processors speed llama minutes",
+   "wrong": "os.cpu_count() says how many processors the whole machine has, not how many this server may use. Sixteen threads on two processors fight each other.",
+   "right": "Count what the container really gets: the limit of the cgroup (cpu.max, or cfs_quota / cfs_period), then os.sched_getaffinity, never more than cpu_count, never less than one. Use that number everywhere.",
+   "code": "+def cpus():\n+    quota, period = open(\"/sys/fs/cgroup/cpu.max\").read().split()\n+    ...\n-    threads = os.cpu_count()\n+    threads = cpus()"
+  },
+  {
+   "id": "c5",
+   "from": "claude",
+   "err": [],
+   "files": [
+    "server/bot_sender.py"
+   ],
+   "words": "restart forgotten 404 kept video job memory lost vault",
+   "wrong": "The jobs live in memory and are gone after a restart, but the finished video is still kept in the library.",
+   "right": "Before saying 404, look in the lasting place (vault.has, vault.items) for this person and this number, and answer from there in the same form as before.",
+   "code": "+    kept = _kept(jid, uid)\n+    if kept is not None:\n+        return {\"state\": \"done\", \"progress\": 1.0, ..., \"kept\": True}\n     j = own(jid, uid)"
+  },
+  {
+   "id": "n1",
+   "from": "claude",
+   "err": [
+    "ImportError",
+    "AttributeError"
+   ],
+   "files": [
+    "server/bot_sender.py",
+    "server/vault.py"
+   ],
+   "words": "thread import circular partially initialized lazy library start",
+   "wrong": "A library that loads its parts late was loaded by two threads at the same time.",
+   "right": "Import it once, whole, before any thread starts. What failed to open is tried again after a minute instead of staying shut until the restart.",
+   "code": "+try:\n+    import huggingface_hub\n+    from huggingface_hub import HfApi, hf_hub_download\n+except Exception as e:\n+    print(...)"
+  },
+  {
+   "id": "n2",
+   "from": "claude",
+   "err": [
+    "KeyError",
+    "IndexError",
+    "JSONDecodeError",
+    "TypeError"
+   ],
+   "files": [],
+   "words": "model json answer gemini parse candidates parts",
+   "wrong": "What a model answers is not always what was asked: words around the JSON, an empty answer, a list in place of an object.",
+   "right": "Read it with the one reader that forgives (gem.loads), check the kind of each part with isinstance, and when nothing can be read go on to the next model or to the value without a model.",
+   "code": "-    d = json.loads(text)\n+    d = gem.loads(text)          # raises ValueError when it isn't an object"
+  }
+ ],
+ "exam": [
+  {
+   "id": "e1",
+   "base": "686a167eecc13c58342686f6ab39ca631a1bcba0",
+   "kind": "error",
+   "words": "",
+   "fault": {
+    "type": "TypeError",
+    "said": "team_review() takes 1 positional argument but 2 were given",
+    "steps": [
+     {
+      "file": "server/bot_sender.py",
+      "fn": "look_at",
+      "line": 828,
+      "code": "t = team_review(out, photo)"
+     }
+    ],
+    "at": {
+     "job": "dict of 5",
+     "out": "PosixPath",
+     "photo": "PosixPath",
+     "t": "dict of 0",
+     "g": "dict of 0"
+    },
+    "lib": "",
+    "kind": "bug"
+   },
+   "hidden": "def check():\n    import bot_sender as B, tempfile, pathlib\n    d=tempfile.mkdtemp(); B.TEAM=True; B.GEMINI_KEY=\"\"\n    B.eye=lambda v,p: {\"who\":\"eye\",\"score\":8.0,\"action\":\"accept\",\"note\":\"a\"}\n    B.measure=lambda v: {\"who\":\"measurer\",\"score\":7.0,\"action\":\"accept\",\"note\":\"b\"}\n    r=B.look_at({\"dir\":d,\"id\":\"x\",\"user\":7,\"log\":[]}, pathlib.Path(d)/\"out.mp4\")\n    assert r[\"action\"]==\"accept\" and r[\"score\"]>0\n    import ast,inspect\n    src=pathlib.Path(B.__file__).read_text(); t=ast.parse(src)\n    # the finished lip sync video still goes to the agents' own review, which takes the job alone\n    names=[k.value.id for x in ast.walk(t) if isinstance(x,ast.Call) for k in x.keywords if k.arg==\"target\" and isinstance(k.value,ast.Name) and any(q.arg==\"args\" and ast.unparse(q.value)==\"(job,)\" for q in x.keywords)]\n    ok=[n for n in names if hasattr(B,n) and len(inspect.signature(getattr(B,n)).parameters)==1 and \"agents_team\" in inspect.getsource(getattr(B,n))]\n    assert ok, \"the lip sync review is lost\"\n"
+  },
+  {
+   "id": "e2",
+   "base": "f4f41ac3a384337eafc13da241c0c3a3e961e998",
+   "kind": "error",
+   "words": "",
+   "fault": {
+    "type": "TypeError",
+    "said": "'metadata_errors' is an invalid keyword argument for open()",
+    "steps": [
+     {
+      "file": "server/captions.py",
+      "fn": "hear",
+      "line": 72,
+      "code": "segs, info = m.transcribe(str(wav), language=\"ar\", word_timestamps=True, vad_filter=True, beam_size=3,"
+     }
+    ],
+    "at": {
+     "wav": "str of 22",
+     "progress": "None",
+     "m": "WhisperModel"
+    },
+    "lib": "faster_whisper/audio.py decode_audio",
+    "kind": "bug"
+   },
+   "hidden": "def check():\n    import captions as C, tempfile, wave, types, numpy as np\n    w=tempfile.mkdtemp()+\"/v.wav\"\n    with wave.open(w,\"wb\") as f: f.setnchannels(1); f.setsampwidth(2); f.setframerate(16000); f.writeframes((np.full(16000,16384,\"<i2\")).tobytes())\n    got={}\n    class M:\n        def transcribe(self, audio, **k):\n            if not isinstance(audio, np.ndarray): raise TypeError(\"open() got an unexpected keyword argument 'metadata_errors'\")\n            got[\"a\"]=audio\n            W=lambda s,e,t: types.SimpleNamespace(start=s,end=e,word=t)\n            return iter([types.SimpleNamespace(end=1.0,words=[W(0,.5,\"اهلا\"),W(.5,1,\"بيك\")])]), types.SimpleNamespace(duration=1.0)\n    C._whisper=lambda: M()\n    r=C.hear(w)\n    assert r and r[0][\"t\"]==\"اهلا بيك\", r\n    a=got[\"a\"]; assert a.dtype==np.float32 and a.ndim==1 and len(a)==16000 and abs(a.mean()-.5)<.01, (a.dtype,a.shape,a.mean())\n"
+  },
+  {
+   "id": "e3",
+   "base": "cc3580a716e2b09abbcd01dc2ba00b85b6654f64",
+   "kind": "error",
+   "words": "",
+   "fault": {
+    "type": "TypeError",
+    "said": "unsupported operand type(s) for /: 'str' and 'str'",
+    "steps": [
+     {
+      "file": "server/mate.py",
+      "fn": "note",
+      "line": 113,
+      "code": "_save(d, \"the owner's agent remembers\")"
+     },
+     {
+      "file": "server/mate.py",
+      "fn": "_save",
+      "line": 81,
+      "code": "p = _file()"
+     },
+     {
+      "file": "server/mate.py",
+      "fn": "_file",
+      "line": 68,
+      "code": "return lipsync_agent.memory().folder / \"global\" / \"mate.json\""
+     }
+    ],
+    "at": {
+     "lipsync_agent": "SimpleNamespace"
+    },
+    "lib": "",
+    "kind": "bug"
+   },
+   "hidden": "def check():\n    import mate, sys, types, tempfile, pathlib\n    for f in (tempfile.mkdtemp(), pathlib.Path(tempfile.mkdtemp())):\n        sys.modules[\"lipsync_agent\"]=types.SimpleNamespace(memory=lambda: types.SimpleNamespace(folder=f), db_push=lambda *a: None)\n        assert mate.note([\"he works in a coffee shop\"])[0]==[\"he works in a coffee shop\"]\n        assert mate.me()[\"notes\"][0][\"t\"]==\"he works in a coffee shop\"\n"
+  },
+  {
+   "id": "e4",
+   "base": "c5068dd2c0b6253ec81c7e0f6baa225d21d43b71",
+   "kind": "error",
+   "words": "",
+   "fault": {
+    "type": "AttributeError",
+    "said": "module 'watch_learn' has no attribute '_W'",
+    "steps": [
+     {
+      "file": "server/bot_sender.py",
+      "fn": "watch_state",
+      "line": 113,
+      "code": "if not wl or wl._W is None:"
+     }
+    ],
+    "at": {
+     "wl": "module"
+    },
+    "lib": "",
+    "kind": "bug"
+   },
+   "hidden": "def check():\n    import bot_sender as B, sys, types\n    B._watcher.clear(); B._watcher[\"state\"]=\"starting\"\n    sys.modules[\"watch_learn\"]=types.ModuleType(\"watch_learn\")\n    assert B.watch_state()==\"starting\"\n    m=types.ModuleType(\"watch_learn\"); m._W=types.SimpleNamespace(summary=lambda: {\"films\":3}); sys.modules[\"watch_learn\"]=m\n    B._watcher[\"t\"]=types.SimpleNamespace(state=\"on\")\n    assert B.watch_state()=={\"films\":3,\"state\":\"on\"}\n"
+  },
+  {
+   "id": "e5",
+   "base": "82143913894f1ec29a9164c075218062f4190e33",
+   "kind": "error",
+   "words": "",
+   "fault": {
+    "type": "RuntimeError",
+    "said": "Gemini ما جاوبش: HTTP 404",
+    "steps": [
+     {
+      "file": "motion/learn.py",
+      "fn": "ask",
+      "line": 118,
+      "code": "raise RuntimeError(\"Gemini ما جاوبش: \" + err)"
+     }
+    ],
+    "at": {
+     "self": "Gemini",
+     "parts": "list of 1",
+     "temperature": "float",
+     "body": "bytes of 144",
+     "err": "str of 8",
+     "wait": "int",
+     "m": "str of 16",
+     "rq": "Request"
+    },
+    "lib": "",
+    "kind": "maybe"
+   },
+   "hidden": "def check():\n    import learn, io, json, urllib.error, contextlib, time\n    time.sleep=lambda s: None\n    def op(rq, timeout=0):\n        u=rq.full_url\n        if \"flash-lite\" in u and \"generateContent\" in u: return contextlib.nullcontext(io.BytesIO(json.dumps({\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{\\\"a\\\": 1}\"}]}}]}).encode()))\n        if \"generateContent\" not in u: return contextlib.nullcontext(io.BytesIO(json.dumps({\"models\":[{\"name\":\"models/gemini-flash-lite-latest\",\"supportedGenerationMethods\":[\"generateContent\"]}]}).encode()))\n        raise urllib.error.HTTPError(u, 429 if \"latest\" in u else 404, \"x\", {}, io.BytesIO(b\"{}\"))\n    learn.urllib.request.urlopen=op\n    assert learn.Gemini(\"k\").ask([{\"text\":\"hello\"}])=={\"a\":1}\n"
+  },
+  {
+   "id": "c1",
+   "base": "bcc2ff26f2963afca52373b94fc5716c1819e809",
+   "kind": "words",
+   "words": "كي نبعث فيديو من التطبيق للشات في Telegram، مرّات يوصلني نفس الفيديو مرّتين. التطبيق يطلب الإرسال مرّتين ورا بعضهم لنفس الفيديو. نحبّو يوصل مرّة وحدة",
+   "fault": null,
+   "hidden": "def check():\n    import bot_sender as B, time\n    from fastapi.testclient import TestClient\n    B.check_request=lambda r,i: 7 if i==\"me\" else 8\n    B.bridge_ok=lambda: True\n    B.keep_video=lambda j: None\n    c=TestClient(B.app, client=(\"10.0.0.5\",4000)); B.outbox.clear()\n    v=b\"\\0\\0\\0\\x18ftypisom\"+b\"a\"*3000; w=b\"\\0\\0\\0\\x18ftypisom\"+b\"b\"*3000\n    s=lambda who,x: c.post(\"/send\",data={\"init_data\":who,\"caption\":\"c\"},files={\"video\":(\"v.mp4\",x,\"video/mp4\")})\n    n=lambda: sum(1 for a in B.outbox if a[\"method\"]==\"sendVideo\")\n    a,b=s(\"me\",v),s(\"me\",v)\n    assert a.status_code==200 and b.status_code<300, (a.status_code,b.status_code)\n    assert n()==1, n()\n    assert s(\"me\",w).status_code==200 and n()==2\n    assert s(\"other\",v).status_code==200 and n()==3\n"
+  },
+  {
+   "id": "c2",
+   "base": "86307b899aa19352e92fa376704c6350070bdc4f",
+   "kind": "words",
+   "words": "كي نبعث /update وقت اللي الرسّام قاعد يرسم، السرفار يعاود يحلّ والرسمة تضيع. لازم التحديث يستنّى الرسّام يكمّل كيف ما يستنّى الفيديو",
+   "fault": null,
+   "hidden": "def check():\n    import bot_sender as B, sys, types\n    B.jobs.clear(); busy=[True]\n    sys.modules[\"painter\"]=types.SimpleNamespace(busy=lambda: busy[0], jobs={\"a\":{\"state\":\"draw\"}})\n    assert B.server_idle() is False\n    busy[0]=False; sys.modules[\"painter\"].jobs[\"a\"][\"state\"]=\"ready\"\n    assert B.server_idle() is True\n    del sys.modules[\"painter\"]\n    assert B.server_idle() is True\n    B.jobs[\"x\"]={\"state\":\"queued\"}\n    assert B.server_idle() is False\n"
+  },
+  {
+   "id": "c3",
+   "base": "b5506578b4618da9381cab4dfa691563a8f7858d",
+   "kind": "words",
+   "words": "الرسّام ينقّص في النقطة متاع الرسمة بلا سبب: كي يسأل شنوّة ناقص في الرسمة والجواب يكون «nothing» ولا «none»، يحسبها حاجة ناقصة وينقّص عليها",
+   "fault": null,
+   "hidden": "def check():\n    import painter as P, brush\n    P.look=lambda *a,**k: (None,[1,2,3],1.0,[]); P.picture=lambda p,**k: b\"x\"; P.shelf_first=lambda c: (c,[]); P._img=lambda j: {\"img\":1}; P.told=lambda b: \"\"; P.book=lambda *a,**k: {}\n    def run(missing):\n        ask=lambda parts,n,read: {\"code\":\"// see: a\\nput('sun')\"} if read else {\"missing\":missing,\"clean\":6,\"wrong\":[]}\n        return P.draw(\"x\",ask,tries=1)\n    full=run([])[\"mark\"]\n    for w in ([\"nothing\"],[\"None\"],[\"none.\"],[\"Nothing\"]): assert run(w)[\"mark\"]==full, w\n    assert run([\"the camel\"])[\"mark\"]<full and run([\"the camel\"])[\"missing\"]==[\"the camel\"]\n    assert run([\"no moon\"])[\"missing\"]==[\"no moon\"]\n"
+  },
+  {
+   "id": "c4",
+   "base": "aaa4db95d3922a62aa9c5cc01a228e5c9cf27b48",
+   "kind": "words",
+   "words": "الـ agent المفتوح اللي في السرفار (Qwen) يبطى دقايق باش يجاوب. السجل يقول الماشينة فيها 16 cpu والسرفار متاعنا عندو 2 برك (الحد مكتوب في /sys/fs/cgroup/cpu.max كيف «200000 100000»)، والموديل يخدم بـ 16 threads",
+   "fault": null,
+   "hidden": "def check():\n    import open_agent as A, os, sys, types, io, builtins\n    got={}\n    class L:\n        def __init__(self, **k): got.update(k)\n    sys.modules[\"llama_cpp\"]=types.SimpleNamespace(Llama=L); sys.modules[\"huggingface_hub\"]=types.SimpleNamespace(hf_hub_download=lambda *a,**k: \"m\")\n    A.folder=lambda: \"/tmp\"; os.cpu_count=lambda: 16; os.sched_getaffinity=lambda p: set(range(16))\n    if hasattr(os,\"process_cpu_count\"): os.process_cpu_count=lambda: 16\n    real=builtins.open; txt=[\"200000 100000\\n\"]\n    def op(f,*a,**k):\n        if \"cpu.max\" in str(f): return io.StringIO(txt[0])\n        if \"cfs\" in str(f): raise FileNotFoundError(f)\n        return real(f,*a,**k)\n    builtins.open=op; io.open=op\n    A._setup(); assert got.get(\"n_threads\")==2, got\n    got.clear(); txt[0]=\"max 100000\\n\"; A._setup(); assert got.get(\"n_threads\")==16, got\n"
+  },
+  {
+   "id": "c5",
+   "base": "bcc2ff26f2963afca52373b94fc5716c1819e809",
+   "kind": "words",
+   "words": "كي السرفار يعاود يحلّ، التطبيق يقول الفيديو ما عادش موجود (404 في /render) مع أنّو محفوظ في «خدماتي» متاعي. لازم الفيديو المحفوظ في vault يتلقى زادة بعد ما السرفار يعاود يحلّ",
+   "fault": null,
+   "hidden": "def check():\n    import bot_sender as B, sys, types, tempfile, pathlib\n    from fastapi.testclient import TestClient\n    p=pathlib.Path(tempfile.mkdtemp())/\"out.mp4\"; p.write_bytes(b\"\\0\\0\\0\\x18ftypisom\"+b\"k\"*500)\n    V=types.SimpleNamespace(has=lambda u,j: (u,j)==(7,\"kept\"), items=lambda u: {\"kept\":{\"file\":\"out.mp4\",\"t\":1}} if u==7 else {}, local=lambda u,j,n=\"out.mp4\": p if (u,j)==(7,\"kept\") else None, S={\"started\":True,\"repo\":\"x\"}, start=lambda: None, find=lambda j: (7,{\"file\":\"out.mp4\"}) if j==\"kept\" else None, state=lambda: \"on\")\n    sys.modules[\"vault\"]=V; B.jobs.clear()\n    B.check_request=lambda r,i: 7 if i==\"me\" else 8\n    c=TestClient(B.app, client=(\"10.0.0.5\",4000), raise_server_exceptions=False); g=lambda u,who=\"me\": c.get(u,headers={\"X-Init-Data\":who})\n    r=g(\"/render/kept\"); assert r.status_code==200 and r.json()[\"state\"]==\"done\", (r.status_code,r.text[:200])\n    v=g(\"/render/kept/video\"); assert v.status_code==200 and v.content==p.read_bytes(), v.status_code\n    assert g(\"/render/kept\",\"other\").status_code==404 and g(\"/render/none\").status_code==404\n"
+  }
+ ]
+}

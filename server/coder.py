@@ -7,9 +7,16 @@
   5. tries     everything in the cage of bench.py: the check passes now, the whole server starts, the attack tests are as good as before
   6. shows     a second look by the model at the change alone, then two plain sentences for the owner: what was broken, what changes
   7. waits     nothing goes out by itself: only the owner's word publishes it (ship.py), and his word takes it back
+  8. learns    8.3 from those who are stronger: the past repairs of this server (school.json, written by Claude), the answers that proved right, and what a
+               later version changed where it had failed itself. Three that fit are shown to it with each new work
+  9. asks      the strongest free model writes; after two wrong answers another one gives advice (elders.py); what nobody could do goes to Claude through the
+               owner (packet), and Claude's answer is tried in the same cage, under the same rules, and waits for the same word
+
+school: past mistakes of this server with a proof that it never sees. It repairs them first alone, that is the number that is told; only then it reads how it was done.
 
 What it can't do is said as it is. Everything that a model reads here is our code and the owner's words; an error's text comes as its shape only (faults.py)."""
 import ast
+import difflib
 import hashlib
 import hmac
 import json
@@ -24,13 +31,14 @@ from pathlib import Path
 
 import bench
 import code_map as C
+import elders
 import faults
 
 HERE = Path(__file__).resolve().parent
 _L, _work = threading.RLock(), threading.Lock()
 _D = {"d": None}
-S = {"now": None, "stop": lambda: False, "commit": lambda: "", "tell": None}
-FRESH = {"n": 0, "faults": {}, "jobs": [], "did": [], "looked": ""}
+S = {"now": None, "stop": lambda: False, "commit": lambda: "", "tell": None, "who": ""}
+FRESH = {"n": 0, "faults": {}, "jobs": [], "did": [], "looked": "", "lessons": [], "school": {}, "rules": []}
 TRIES, A_DAY = 4, 4
 
 
@@ -102,11 +110,16 @@ def heard(l: list):
 
 # ------------------------------------------------------------------ who thinks
 def brains(prompt: str, tokens=2200, temp=.2, best=False) -> str:
-    """The free models, one after the other: the full Gemini a few times a day (its share is small, others need it too), then Gemma, Google's open model with a big
-    share of its own. '' when nobody answered."""
+    """The free models, one after the other: the strongest first (elders.py), the full Gemini a few times a day (its share is small, others need it too), then Gemma,
+    Google's open model with a big share of its own. '' when nobody answered."""
     import crew
     import gem
     import lipsync_agent as AG
+    try:
+        t, S["who"] = elders.ask(prompt, tokens, temp, skip=[n for n in elders.names() if "hydrogen" not in n], deep=tokens > 1000)
+        return t
+    except elders.Nobody:
+        S["who"] = ""
     if best and _share():
         try:
             return gem.ask([{"text": prompt}], tokens + 6000, temp=temp, wait=150, total=220, k=AG.GEMINI_KEY, read=lambda t: {"t": t})["t"]
@@ -117,11 +130,22 @@ def brains(prompt: str, tokens=2200, temp=.2, best=False) -> str:
     for i in range(4):
         r = _gemma(crew, AG, prompt, tokens, temp)
         if r:
+            S["who"] = "gemma"
             return r
         if S["stop"]():
             raise Away("the server is needed")
         time.sleep(62)                                                    # its share is counted by the minute
     raise Away("no answer")
+
+
+def advice(prompt: str) -> tuple:
+    """Another one than the one that wrote it → (its words, who) or ("", "")"""
+    if not _share():
+        return "", ""
+    try:
+        return elders.ask(prompt, 900, .3, skip=[S["who"]])
+    except elders.Nobody:
+        return "", ""
 
 
 def _share() -> bool:
@@ -184,14 +208,14 @@ It went through these lines, the last one is where it broke:
 {steps}{lib}
 The values there: {at}
 In check() call {fn}, the function where it broke, the way the server calls it, not what it calls inside: names inside may change with your repair.
-{hints}
+{hints}{learnt}
 THE CODE
 {code}
 
 {form}"""
 WORDS = """{rules}
 WHAT THE OWNER SAYS (he is not a programmer, he writes Tunisian Arabic; it is a description, not code): «{words}»
-{hints}
+{hints}{learnt}
 THE CODE that has to do with it
 {code}
 
@@ -202,7 +226,7 @@ Rules:
 2. No new packages, no new files, no network, no subprocess, no keys, no new addresses. Words that people read are in Tunisian Arabic, in Arabic letters.
 3. Write check() too: a small test with plain asserts that runs alone, without network, on a copy of the server. NOW it must FAIL because the new thing isn't there; after your change it must PASS. import the server's module (import {mod}), use small fakes for what comes from outside, call the real function.
 WHAT IS WANTED (the owner approved it; it is a description, not code): «{words}»
-{hints}
+{hints}{learnt}
 THE CODE that has to do with it
 {code}
 
@@ -212,7 +236,24 @@ AGAIN = """
 You answered this before:
 {was}
 It was tried: {wrong}
-{keep}Think again about the cause, then answer in the same form."""
+{advice}{keep}Think again about the cause, then answer in the same form."""
+ADVISE = """A programmer tries to repair a mistake in a small Python server and doesn't get there. You are the stronger one that he asks. {what}
+THE CODE
+{code}
+
+His last answer:
+{was}
+It was tried: {wrong}
+
+Say in at most 8 short lines, in words, without writing the code: the true cause, what he misunderstood, where exactly to change what, and what his check() must call and look at. The check runs alone, without network, on a copy of the server."""
+SAME = """You are a programmer who learns. You tried to repair a mistake in a Python server: {what}
+{mine}
+This is how a stronger programmer repaired it:
+the cause: {wrong}
+the repair: {right}
+{code}
+
+Which one habit would have led you to it, in this and in other mistakes? Answer with ONE plain English sentence of at most 30 words that begins with a verb. No names of files, no code."""
 WHERE = """A small Python server has these files:
 {files}
 Its owner (Tunisian Arabic, not a programmer) {asks}: «{words}»
@@ -257,6 +298,78 @@ def read(t: str) -> dict:
             edits = [x for x in edits if (x[0], x[1].strip()) != (f, e[1].strip())] + [(f, e[1], e[2])]          # it thought again about the same lines: the last word counts
     why = re.search(r"WHY\W*:\s*(.+?)(?=\n```|\n\n|\Z)", t, re.S)
     return {"why": re.sub(r"\s+", " ", why[1]).strip()[:400] if why else "", "check": ch[0].rstrip() + "\n" if ch else "", "edits": edits, "look": [] if edits or not look else [x.strip(" `.()") for x in look[1].split(",") if x.strip()][:5]}
+
+
+# ------------------------------------------------------------------ what it learned from the stronger ones (8.3)
+_B = {"d": None}
+
+
+def book() -> dict:
+    """school.json: the past repairs of this server as lessons, and the past mistakes that it practises on"""
+    if _B["d"] is None:
+        try:
+            _B["d"] = json.loads((HERE / "school.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            _B["d"] = {"lessons": [], "exam": []}
+    return _B["d"]
+
+
+def lessons(fault=None, words="", files=(), code="", skip=(), most=3) -> list:
+    """The past repairs that are nearest to this work, the nearest first; [] when none has anything to do with it"""
+    want = _stem(" ".join([words, (fault or {}).get("said") or "", *[s["fn"] + " " + s["code"] for s in (fault or {}).get("steps", [])[-2:]]]))
+    near = _stem(code[:9000])
+    l = []
+    for x in [*load()["lessons"], *book()["lessons"]]:
+        if x["id"] in skip:
+            continue
+        w = _stem(x["words"])
+        p = 2.5 * bool(fault and fault["type"] in x["err"]) + 1.2 * len(w & want) + .35 * min(6, len(w & near)) + 1.5 * bool(set(x["files"]) & set(files))
+        if p >= 3:
+            l.append((p, x))
+    return [x for _, x in sorted(l, key=lambda px: -px[0])[:most]]
+
+
+def told(l: list, alone=False) -> str:
+    """as it stands in the question"""
+    rules = [] if alone else load()["rules"][-8:]
+    if not l and not rules:
+        return ""
+    return "\nPAST REPAIRS of this server by a stronger programmer. Learn the way of thinking from them; this mistake is another one, so copy nothing that doesn't fit:\n" * bool(l) + "\n".join(f"- It was wrong: {x['wrong'][:400]}\n  The right way: {x['right'][:500]}\n" + "\n".join("    " + c[:200] for c in x["code"].split("\n")[:12]) for x in l) \
+        + ("\nWHAT YOU LEARNED from your own mistakes:\n" + "\n".join("- " + r for r in rules) if rules else "") + "\n"
+
+
+def learn(who: str, err: list, files, wrong: str, right: str, code: str, words="") -> bool:
+    """One more past repair to learn from. Only what was proved in the cage, or what a published version changed, comes here"""
+    e = lambda t, n: re.sub(r"\s+", " ", str(t or "")).strip()[:n]  # noqa: E731
+    x = {"id": "l" + hashlib.sha256((wrong + code).encode()).hexdigest()[:10], "from": who[:40], "err": [str(k)[:40] for k in err if k][:3], "files": sorted(files)[:3], "words": " ".join(sorted(_stem(words + " " + wrong + " " + right)))[:300],
+         "wrong": e(wrong, 400), "right": e(right, 500), "code": "\n".join([l[:200] for l in code.split("\n") if re.match(r"[+-](?![+-]{2} )", l)][:14]), "t": time.time()}
+    with _L:
+        d = load()
+        if not x["code"] or any(y["id"] == x["id"] for y in d["lessons"]):
+            return False
+        d["lessons"] = (d["lessons"] + [x])[-60:]
+        save()
+    return True
+
+
+def later(tree) -> int:
+    """After a new version: where it had failed itself, and somebody changed just that place since, the change is a lesson"""
+    n = 0
+    for j in load()["jobs"]:
+        if j["state"] != "failed" or not j.get("saw") or j.get("taught") or j["base"] == S["commit"]():
+            continue
+        for key, src in j["saw"].items():
+            file, _, name = key.partition(":")
+            f = next(iter(tree.named(name, file)), None) if file in tree.text else None
+            if f is None or f.src == src:
+                continue
+            d = "".join(difflib.unified_diff(src.splitlines(True), f.src.splitlines(True), n=1))
+            fl = load()["faults"].get(j.get("fault")) or {}
+            n += learn("claude", [fl.get("type")], [file], (j.get("why") or fl.get("type") or j["words"])[:300], "A later version changed exactly this place, where your own tries had failed.", d, j["words"])
+            j["taught"] = True
+    if n:
+        save()
+    return n
 
 
 # ------------------------------------------------------------------ what it is shown
@@ -341,6 +454,18 @@ def places(tree, words: str, ask, build=False) -> list:
     return got[:6] or top[:4]
 
 
+def spots(tree, answer: str) -> list:
+    """the functions that an answer changes"""
+    l = []
+    for f, old, _ in read(answer)["edits"]:
+        a = next((x.strip() for x in old.split("\n") if x.strip()), "")
+        for n, x in enumerate(tree.text.get(f, "").split("\n"), 1):
+            g = tree.at(f, n) if a and x.strip() == a else None
+            if g and g not in l:
+                l.append(g)
+    return l[:6] or tree.every()[:1]
+
+
 def helpers(tree, fns: list, most=6) -> list:
     """The short functions of ours that these call: a small model changes the caller when it can't see what is called"""
     more = []
@@ -409,15 +534,16 @@ def _staged(check: str, fault: dict) -> bool:
 
 def _honest(check: str, error=False) -> str:
     """'' when the check tests what the code does, else why it doesn't count"""
-    if re.search(r"getsource|read_text|open\(|__file__|inspect\b|ast\.parse|co_code|co_consts", check):
+    if re.search(r"getsource|__file__|\binspect\.|ast\.parse|co_code|co_consts|linecache|\.py\b[\"']|(?:server|motion)/[\"']", check):
         return "your check reads the text of the code. Call the function and look at what it does"
     if not error and not re.search(r"\bassert\b", check):                # for an error it is enough that the call goes through
         return "your check asserts nothing"
     return ""
 
 
-def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, base=None, on=lambda t: None, tries=TRIES) -> dict:
+def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, base=None, on=lambda t: None, tries=TRIES, advise=None, skip=(), room=None, alone=False, given="") -> dict:
     """The whole work on one thing. tree: the code; folder: an empty folder for the copies; ask(prompt, tokens) → text.
+    advise(prompt) → (text, who): somebody stronger, asked after two wrong answers. skip: lessons that are not shown; alone: its own rules neither. room: (lines, files) that may change
     → {"ok", "why", "check", "diff", "files": {name: text}, "tried": [...], "say": why it stopped}"""
     copy = Path(folder) / "copy"
     if not copy.exists():
@@ -428,7 +554,10 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
         for n in tree.changed():
             (copy / n).write_text(tree.old[n] if old else tree.text[n], encoding="utf-8")
     r = {"ok": False, "why": "", "check": "", "diff": "", "files": {}, "tried": [], "say": ""}
-    if fault:
+    if given:
+        on("يقرا جواب Claude")
+        fns, marks = spots(tree, given), {}
+    elif fault:
         on("يقرا الكود اللي طاح")
         fns, marks = around(tree, fault)
     else:
@@ -438,7 +567,8 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
     if not fns:
         r["say"] = "place"
         return r
-    looked, was, wrong, kept = 0, "", "", ""
+    looked, was, wrong, kept, adv = 0, "", "", "", ""
+    r["saw"] = {} if given else {f"{f.file}:{f.name}": f.src for f in fns[:2] if len(f.src) < 9000}
     for i in range(tries):
         if S["stop"]():
             raise Away("the server is needed")
@@ -446,13 +576,23 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
         files = list(dict.fromkeys(f.file for f in seen))
         h = hints(tree, files)
         k = {"rules": RULES.replace("{mod}", Path(files[0]).stem), "form": FORM.replace("{file}", files[0]), "code": code, "hints": "Seen without any AI:\n" + "\n".join(h[:5]) if h else ""}
+        les = lessons(fault, words, files, code, skip)
+        r["lessons"] = [x["id"] for x in les]
+        k["learnt"] = told(les, alone)
         if fault:
             p = ERROR.format(fn=fault["steps"][-1]["fn"] if fault["steps"][-1]["fn"] != "<module>" else "the program", n=fault.get("n", 1), type=fault["type"], said=": " + fault["said"] if fault.get("said") else "", steps="\n".join(f"  {s['file']} line {s['line']}, in {s['fn']}: {s['code']}" for s in fault["steps"]), lib=f"\n  then outside our code: {fault['lib']}" if fault.get("lib") else "",
                              at=", ".join(f"{a}: {b}" for a, b in (fault.get("at") or {}).items())[:700] or "not known", **k)
         else:
             p = (BUILD.replace("{mod}", Path(files[0]).stem) if build else WORDS).format(words=words, **{x: v for x, v in k.items() if x != "rules" or not build})
+        if advise and wrong and i == 2:
+            on("حصل، يشاور اللي أقوى منّو")
+            what = f"The error: {fault['type']}: {fault.get('said', '')}" if fault else f"What the owner says: «{words}»"
+            adv, who = advise(ADVISE.format(what=what, code=code[:16000], was=was[-3000:], wrong=wrong[:1200]))
+            if adv:
+                r["asked"] = who
+                r["tried"].append({"step": "advice", "said": who})
         on("يكتب التصليحة" if not i else "يعاود من جديد: الأولى ما نجحتش")
-        t = ask(p + (AGAIN.format(was=was[-3200:], wrong=wrong[:1500], keep="Your check is good and is kept: leave it out, send only WHY and every edit again. " if kept and "check" not in wrong[:60] else "") if wrong else ""), 2200, best=i in (0, 2))
+        t = ask(p + (AGAIN.format(was=was[-3200:], wrong=wrong[:1500], advice="A stronger programmer looked at it and says:\n" + adv[:1800] + "\n" if adv else "", keep="Your check is good and is kept: leave it out, send only WHY and every edit again. " if kept and "check" not in wrong[:60] else "") if wrong else ""), 2200, best=i in (0, 2))
         a = read(t)
         if a["look"] and looked < 2:
             looked += 1
@@ -496,7 +636,7 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
             if fault and b["err"]["type"] not in ("AssertionError", fault["type"]):
                 raise C.Wrong(f"with the code as it is now your check breaks with something else than the error ({fault['type']}): " + _wrong(b))
             kept = a["check"]
-            no = C.may(tree, *((90, 2) if not build else (150, 2)))
+            no = C.may(tree, *(room or ((90, 2) if not build else (150, 2))))
             if no:
                 raise C.Wrong("this change is not allowed: " + "; ".join(no))
             on("يجرّب التصليحة")
@@ -573,8 +713,8 @@ def busy() -> bool:
     return _work.locked()
 
 
-def start(done, fault="", words="", build=False, src="owner", ask=None, n=None, stop=None) -> str:
-    """One work begins (RuntimeError when another one is going on). done(job) when it is over. → its number"""
+def start(done, fault="", words="", build=False, src="owner", ask=None, n=None, stop=None, given="", of=None) -> str:
+    """One work begins (RuntimeError when another one is going on). done(job) when it is over. → its number. given: the answer that Claude gave to packet(of)"""
     why = bench.walls()
     if why:
         raise RuntimeError("wall: " + why)
@@ -584,7 +724,7 @@ def start(done, fault="", words="", build=False, src="owner", ask=None, n=None, 
         d = load()
         d["n"] += 1
         f = d["faults"].get(fault)
-        j = {"id": d["n"], "t": time.time(), "state": "work", "say": "يبدا", "src": src, "kind": "build" if build else "fault" if f else "words", "words": words[:600], "fault": fault if f else "", "base": S["commit"](), "files": {}, **({"n": n} if n else {})}
+        j = {"id": d["n"], "t": time.time(), "state": "work", "say": "يبدا", "src": src, "kind": "build" if build else "fault" if f else "words", "words": words[:600], "fault": fault if f else "", "base": S["commit"](), "files": {}, **({"n": n} if n else {}), **({"of": of} if of else {})}
         d["jobs"].append(j)
         if f:
             f.update(state="work", tried=f.get("tried", 0) + 1)
@@ -594,7 +734,7 @@ def start(done, fault="", words="", build=False, src="owner", ask=None, n=None, 
         folder = Path(tempfile.mkdtemp(prefix="coder-"))
         S["now"], S["stop"] = j["id"], stop or (lambda: False)             # what he asked for goes on while he works; what it does by itself gives way
         try:
-            _one(j, f, folder, ask or brains)
+            _one(j, f, folder, ask or brains, given)
         except Away as e:
             j.update(state="wait", say="الحصّة المجانية متاع الذكاء كملت توّا، نكمّلوها وحدنا مبعد." if "answer" in str(e) else "السرفار يلزمك إنت توّا، نكمّلوها مبعد.")
         except Exception as e:  # noqa: BLE001
@@ -616,7 +756,11 @@ def start(done, fault="", words="", build=False, src="owner", ask=None, n=None, 
     return str(j["id"])
 
 
-def _one(j, f, folder, ask):
+def _one(j, f, folder, ask, given=""):
+    if given:
+        g = given
+        ask = lambda p, *a, **k: g  # noqa: E731
+
     def on(t):
         j["say"] = t
     on("يجيب نسخة من الكود")
@@ -624,19 +768,165 @@ def _one(j, f, folder, ask):
     on("يشوف السرفار كيفاش يخدم قبل ما يبدّل")
     base = bench.start(tree.root)
     base["tests"] = bench.tests(tree.root) if _pytest() else {}
-    r = repair(tree, ask, folder, fault=f, words=j["words"], build=j["kind"] == "build", base=base, on=on)
-    j.update(tried=[x["said"][:200] for x in r["tried"] if x["step"] == "wrong"], turns=len(r["tried"]))
+    S["who"] = ""
+    r = repair(tree, ask, folder, fault=f, words=j["words"], build=j["kind"] == "build", base=base, on=on, **({"tries": 1, "room": (260, 3), "given": given} if given else {"advise": advice if ask is brains else None}))
+    j.update(tried=[x["said"][:200] for x in r["tried"] if x["step"] == "wrong"], turns=len(r["tried"]), who="claude" if given else S["who"], asked=r.get("asked", ""), lessons=r.get("lessons", []))
+    if not r["ok"] and given:
+        j.update(state="failed", why=(r.get("last") or {}).get("why", ""), saw=(one(j.get("of")) or {}).get("saw", {}), wrong=(r["tried"] or [{"said": ""}])[-1]["said"], say="جواب Claude ما عدّاش الامتحان. انسخ السؤال من جديد، فيه توّا علاش ما خدمش.")
+        return
     if not r["ok"]:
-        j.update(state="failed", say="ما لقيتش البلاصة في الكود. فسّرهالي أكثر." if r["say"] == "place" else f"جرّبت {len(r['tried'])} مرّات وما نجّمتش نثبّت تصليحة صحيحة. هذي تلزمها Claude.")
+        j.update(why=(r.get("last") or {}).get("why", ""), saw=r.get("saw", {}), wrong=(r["tried"] or [{"said": ""}])[-1]["said"])
+        j.update(state="failed", say="ما لقيتش البلاصة في الكود. فسّرهالي أكثر." if r["say"] == "place" else f"جرّبت {len(r['tried'])} مرّات وما نجّمتش نثبّت تصليحة صحيحة. نشاورو Claude.")
         return
     on("يراجع التصليحة بعين جديدة")
     what = ("The error was: " + f["type"] + (": " + f["said"] if f.get("said") else "")) if f else ("He built: " if j["kind"] == "build" else "The owner said: ") + j["words"]
-    s = second(r, what + ". What he says about the cause: " + r["why"], ask, " / ".join(_about(tree.old[n]) for n in r["files"]))
+    try:
+        s = second(r, what + ". What he says about the cause: " + r["why"], brains if given else ask, " / ".join(_about(tree.old[n]) for n in r["files"]))
+    except Away:
+        if not given:
+            raise
+        s = {"good": False, "seen": False, "risk": "", "broke": "", "change": ""}
     a, b = C.size(tree)
     j.update(files=r["files"], diff=r["diff"][:40000], check=r["check"], why=r["why"], proof={"before": r["before"], "tests": len([1 for v in base["tests"].values() if v == "passed"]), "start": True}, size=[a, b], second=s,
              broke=s["broke"] or (j["words"][:170] if j["words"] else "غلطة في السرفار تعاودت " + str(f.get("n", 1)) + " مرّات."), change=s["change"] or "تصليحة صغيرة في الكود، والباقي كيف ما هو.")
     j.update(state="ready", say="")
     j["seal"] = seal(j)
+
+
+# ------------------------------------------------------------------ Claude, through the owner (8.3): a question that he copies, an answer that he brings back
+PACKET = """The free engineer of my platform (a small Python server, https://github.com/{repo}, version {base}) could not {do} this by itself. Please do it.
+
+{what}
+{tried}
+THE CODE that it looked at (there is more in the repository, at that version)
+{code}
+
+RULES, the engineer refuses anything else:
+- the smallest change that repairs the cause; at most 3 files and 260 lines, only server/*.py and motion/*.py that exist. These are closed: app, guard, sessions, updates, pin, weights, pkgs, cage, surf, brush, and the engineer's own files.
+- no new package, address, program that is started, key or environment name, no route without its check of the owner.
+- check() proves it: it runs alone on a copy of the server, without network and models, imports the server's module, puts small fakes in the place of what comes from outside and calls the real function. It must FAIL with the code as it is, because of this mistake, and PASS afterwards. It never raises the error by hand and never reads the text of the code.
+
+ANSWER WITH ONE SINGLE CODE BLOCK, exactly in this form, so that I can copy it as it is:
+ANSWER {id}
+WHY: the cause, in one or two sentences
+=== CHECK
+def check():
+    ...
+=== EDIT server/name.py
+<<<<
+the old lines, copied exactly
+====
+the new lines
+>>>>
+=== END
+(more than one <<<< ==== >>>> and more than one === EDIT are allowed)"""
+
+
+def packet(i) -> str:
+    """The question for Claude about a work that failed; '' when there is none"""
+    import updates
+    j = one(i)
+    if not j or j["state"] != "failed":
+        return ""
+    f = load()["faults"].get(j.get("fault"))
+    if f:
+        what = f"THE ERROR, met {f['n']} times: {f['type']}" + (": " + f["said"] if f.get("said") else "") + "\nIt went through:\n" + "\n".join(f"  {s['file']} line {s['line']}, in {s['fn']}: {s['code']}" for s in f["steps"]) + (f"\n  then outside our code: {f['lib']}" if f.get("lib") else "") + f"\nThe values there: {json.dumps(f.get('at') or {}, ensure_ascii=False)[:600]}"
+    else:
+        what = ("WHAT IS WANTED" if j["kind"] == "build" else "WHAT I SEE") + f" (in Tunisian Arabic): {j['words']}"
+    code = "\n\n".join(f"### {k}\n{v}" for k, v in (j.get("saw") or {}).items()) or "(it didn't find the place)"
+    tried = "\n".join(f"  {n + 1}. {t}" for n, t in enumerate((j.get("tried") or [])[-3:]))
+    return PACKET.format(repo=updates.REPO, base=j["base"][:12] or "main", do="build" if j["kind"] == "build" else "repair", what=what, tried="What it tried, and why it was refused:\n" + tried + "\n" if tried else "", code=code[:14000], id=j["id"])
+
+
+def unpack(t: str) -> tuple:
+    """Claude's answer as it was pasted → (its number or '', the same in the form that read() knows); ValueError when it isn't one"""
+    t = (t or "").replace("\r\n", "\n").replace("\u00a0", " ")
+    n = re.search(r"^\W*ANSWER\s+(\d{1,5})", t, re.M)
+    c = re.search(r"^=== ?CHECK[^\n]*\n(.*?)(?=^=== ?(?:EDIT|END)|\Z)", t, re.S | re.M)
+    e = re.findall(r"^=== ?EDIT[ \t]+([\w/.-]+\.py)[^\n]*\n(.*?)(?=^=== ?(?:EDIT|END|CHECK)|\Z)", t, re.S | re.M)
+    if not c or not e:
+        if re.search(r"```check", t) and re.search(r"```edit", t):              # it answered in the engineer's own form
+            return n[1] if n else "", t
+        raise ValueError("not an answer")
+    w = re.search(r"^WHY\W*:\s*(.+?)(?=^===)", t, re.S | re.M)
+    bare = lambda x: re.sub(r"^```[^\n]*\n|\n```[ \t]*$", "", x.strip("\n"))  # noqa: E731
+    return n[1] if n else "", f"WHY: {re.sub(chr(10), ' ', w[1]).strip() if w else ''}\n\n```check\n{bare(c[1])}\n```\n" + "\n".join(f"```edit {f}\n{bare(b)}\n```" for f, b in e)
+
+
+# ------------------------------------------------------------------ the school (8.3)
+def lesson_of(i):
+    return next((x for x in book()["lessons"] if x["id"] == i), None)
+
+
+def school() -> dict:
+    """{all, sat, right, next, items}: how many past mistakes it repaired alone, before it was shown how"""
+    d, l = load()["school"], [x["id"] for x in book()["exam"]]
+    sat = [i for i in l if i in d]
+    return {"all": len(l), "sat": len(sat), "right": sum(bool(d[i]["right"]) for i in sat), "wrong": sum(bool(d[i]["claims"] and not d[i]["right"]) for i in sat), "next": next((i for i in l if i not in d), "")}
+
+
+def study(done, stop=None, ask=None, most=1) -> bool:
+    """The next past mistakes: alone first (that is the mark), then it reads the real repair and keeps one habit. RuntimeError like start()"""
+    why = bench.walls()
+    if why:
+        raise RuntimeError("wall: " + why)
+    if not school()["next"]:
+        return False
+    if not _work.acquire(blocking=False):
+        raise RuntimeError("busy")
+
+    def go():
+        S["now"], S["stop"], sat = "school", stop or (lambda: False), 0
+        try:
+            while sat < most and school()["next"]:
+                x = next(x for x in book()["exam"] if x["id"] == school()["next"])
+                folder = Path(tempfile.mkdtemp(prefix="coder-"))
+                try:
+                    m = _sit(x, folder, ask or brains)
+                finally:
+                    shutil.rmtree(folder, ignore_errors=True)
+                with _L:
+                    load()["school"][x["id"]] = m
+                    if m.get("rule"):
+                        load()["rules"] = (load()["rules"] + [m["rule"]])[-12:]
+                    save(push=True)
+                sat += 1
+        except Away:
+            pass
+        except Exception as e:  # noqa: BLE001
+            print("[engineer] school:", type(e).__name__, str(e)[:160], flush=True)
+        finally:
+            S["now"] = None
+            _work.release()
+        try:
+            done(sat)
+        except Exception as e:  # noqa: BLE001
+            print("[engineer] not told:", type(e).__name__, flush=True)
+    threading.Thread(target=go, daemon=True, name="coder").start()
+    return True
+
+
+def _sit(x: dict, folder: Path, ask) -> dict:
+    tree, t = source(x["base"], folder), time.time()
+    if not (tree.root / ".git").exists() and ask is brains:
+        raise Away("the old version didn't come")
+    base = bench.start(tree.root)
+    S["who"] = ""
+    r = repair(tree, ask, folder, fault=x["fault"], words=x["words"], base=base, skip=[x["id"]], alone=True, advise=advice if ask is brains else None)
+    right = False
+    if r["ok"]:
+        for n, s in r["files"].items():
+            (folder / "copy" / n).write_text(s, encoding="utf-8")
+        right = bench.check(folder / "copy", x["hidden"])["ok"]
+    m = {"t": time.time(), "right": right, "claims": r["ok"], "who": S["who"], "asked": r.get("asked", ""), "turns": len(r["tried"]), "min": round((time.time() - t) / 60, 1), "rule": ""}
+    le = lesson_of(x["id"])
+    if not right and le:
+        f = x["fault"]
+        mine = "Your tries were refused: " + "; ".join(a["said"][:200] for a in r["tried"][-3:]) if not r["ok"] else "Your repair passed your own check, but not the real one:\n" + r["diff"][:1500]
+        w = ask(SAME.format(what=f"{f['type']}: {f.get('said', '')}" if f else x["words"], mine=mine[:1800], wrong=le["wrong"], right=le["right"], code=le["code"]), 200, .3)
+        w = re.sub(r"\s+", " ", (w or "").strip().split("\n")[-1]).strip(" -*\"`")
+        m["rule"] = w if 15 < len(w) < 260 and re.fullmatch(r"[A-Z][A-Za-z0-9 ,.;:'’()/%-]+", w) and not C.HOST.search(w) else ""
+    return m
 
 
 def _pytest() -> bool:
@@ -664,7 +954,13 @@ def next_fault():
 
 def step(done, stop=None) -> str:
     k = next_fault()
-    if not k or bench.walls():
+    if bench.walls():
+        return ""
+    if not k:                                                          # nothing is broken: one past mistake a day at school
+        d = load()
+        if school()["next"] and not busy() and time.time() - max([0, *[x["t"] for x in d["school"].values()], d.get("sat", 0)]) > 86400:
+            d["sat"] = time.time()
+            return "school" if study(lambda n: None, stop) else ""
         return ""
     with _L:
         d = load()
@@ -674,6 +970,6 @@ def step(done, stop=None) -> str:
 
 def view(most=20) -> dict:
     d = load()
-    js = [{k: j.get(k) for k in ("id", "t", "state", "say", "src", "kind", "words", "broke", "change", "size", "proof", "second", "why", "at", "n")} | {"diff": j.get("diff", "") if j["state"] in ("ready", "live") else ""} for j in reversed(d["jobs"][-most:])]
+    js = [{k: j.get(k) for k in ("id", "t", "state", "say", "src", "kind", "words", "broke", "change", "size", "proof", "second", "why", "at", "n", "who", "asked", "of")} | {"diff": j.get("diff", "") if j["state"] in ("ready", "live") else ""} for j in reversed(d["jobs"][-most:])]
     fl = sorted(d["faults"].items(), key=lambda kx: (kx[1]["state"] in ("repaired", "gone"), kx[1]["kind"] != "bug", -kx[1]["last"]))[:12]
-    return {"on": not bench.S["why"], "why": bench.S["why"], "now": S["now"], "jobs": js, "faults": [{"id": k, "type": x["type"], "file": x["steps"][-1]["file"].split("/")[-1], "n": x["n"], "last": x["last"], "state": x["state"], "kind": x["kind"]} for k, x in fl]}
+    return {"school": {**school(), "now": S["now"] == "school", "lessons": len(book()["lessons"]) + len(d["lessons"]), "rules": len(d["rules"])}, "on": not bench.S["why"], "why": bench.S["why"], "now": S["now"], "jobs": js, "faults": [{"id": k, "type": x["type"], "file": x["steps"][-1]["file"].split("/")[-1], "n": x["n"], "last": x["last"], "state": x["state"], "kind": x["kind"]} for k, x in fl]}

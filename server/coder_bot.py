@@ -55,12 +55,21 @@ def part(files) -> str:
     return "، ".join(dict.fromkeys(PART[Path(n).stem] for n in files or {} if Path(n).stem in PART))
 
 
+def by(j) -> str:
+    """who wrote it, and who was asked"""
+    import elders
+    w, a = elders.plain(j.get("who") or ""), elders.plain(j.get("asked") or "")
+    return (f"كتبها {w}" + (f"، وشاور {a}" if a else "") + ".") if w else ""
+
+
 def text(j) -> str:
     a, b = j.get("size") or (0, 0)
     s = j.get("second") or {}
     l = [f"👷 {'حاجة جديدة' if j['kind'] == 'build' else 'تصليحة'} {j['id']} حاضرة، تستنّى كلمتك.", "", ("🧱 شنوّة طلبت: " if j["kind"] == "build" else "🩺 شنوّة كان خاسر" + (f" ({part(j['files'])})" if part(j["files"]) else "") + ": ") + j["broke"], "🔧 شنوّة يتبدّل: " + j["change"], "", *["✅ " + x for x in proof(j)], f"✏️ {a} سطر جديد و {b} قديم، في {'، '.join(n.split('/')[-1] for n in j['files'])}"]
     if s.get("seen") and not s.get("good"):
         l.append("⚠️ المراجعة الثانية موش مقتنعة بيها. الأحسن Claude يشوفها قبل ما تنشرها.")
+    if by(j):
+        l.append("🧠 " + by(j))
     return "\n".join(l)
 
 
@@ -109,6 +118,7 @@ def state() -> str:
         l.append(f"• {plain(x)} · {x['n']} مرّة · {STATE.get(x['state'], x['state'])}")
     if not v["faults"]:
         l.append("• ما سمعت حتى غلطة مازال.")
+    l += ["🎓 " + school_line(), "", "كي نحصل في حاجة، افتح «المهندس» في التطبيق واضغط «شاور Claude»."]
     l += ["", "اكتبلي «مهندس: ...» وقلّي شنوّة خاسر، ولا «مهندس: زيد ...» لحاجة جديدة صغيرة."]
     return "\n".join(l)
 
@@ -227,6 +237,41 @@ def _undo(i) -> str:
     return f"↩️ رجّعنا الكود كيف ما كان قبل التصليحة {i}. السرفار يعاود يحلّ توّا (دقيقتين)."
 
 
+def study(cid, say=None) -> str:
+    """8.3 the past mistakes that it hasn't seen yet, one after the other"""
+    s = K.school()
+    if not s["next"]:
+        return school_line()
+    try:
+        K.study(lambda n: _say(cid, "🎓 " + school_line()) if n else _say(cid, "🎓 الحصّة المجانية كملت توّا، نكمّلو الدروس مبعد."), most=99)
+        return "🎓 بدا يقرا: يصلّح أخطاء قدم وحدو، ومبعد يشوف Claude كيفاش صلّحهم. نقولك كي يكمّل."
+    except RuntimeError as e:
+        return "⏳ عندي خدمة أخرى توّا. كي نكمّل عاود اضغط." if "busy" in str(e) else "👷 المهندس موقّف في السرفار هذا."
+
+
+def school_line() -> str:
+    s = K.school()
+    return "المدرسة: مازال ما بداش." if not s["sat"] else f"المدرسة: صلّح {s['right']} من {s['sat']} أخطاء قدم وحدو" + (f"، ومازالو {s['all'] - s['sat']}." if s["next"] else ".")
+
+
+def answer(cid, i, t) -> tuple:
+    """8.3 what Claude answered, brought back by the owner: tried like everything else → (ok, what to say)"""
+    try:
+        n, given = K.unpack(t)
+    except ValueError:
+        return False, "⚠️ هذا موش جواب Claude كامل. انسخ البلوك الكل، من ANSWER حتى لـ END."
+    j = K.one(i)
+    if not j or j["state"] != "failed" or n and str(n) != str(i):
+        return False, "⚠️ الجواب هذا لسؤال آخر. انسخ السؤال من جديد."
+    try:
+        K.start(_done(cid), fault=j.get("fault", ""), words=j.get("words", ""), build=j["kind"] == "build", n=j.get("n"), given=given, of=j["id"])
+    except RuntimeError as e:
+        return False, "⏳ عندي خدمة أخرى توّا. كي نكمّل عاود اضغط." if "busy" in str(e) else "👷 المهندس موقّف في السرفار هذا."
+    j.update(state="no", say="جاوب عليها Claude")
+    K.save()
+    return True, "🧠 نجرّبو جواب Claude في البلاصة المسكّرة. ياخذ دقيقة ولا زوز."
+
+
 def no(i) -> str:
     j = K.one(i)
     if not j or j["state"] != "ready":
@@ -297,7 +342,7 @@ def view() -> dict:
     v = K.view()
     for j in v["jobs"]:
         j["proofs"] = proof(j) if j["state"] in ("ready", "live") else []
-        j["say"] = str(j.get("say") or "")
+        j["say"], j["by"] = str(j.get("say") or ""), by(j)
         j["part"] = part((K.one(j["id"]) or {}).get("files"))
     for x in v["faults"]:
         x["plain"] = plain(x)
@@ -317,6 +362,16 @@ def do(cid, act, text_="", i="") -> dict:
             return {"ok": False, "say": "", "key": True}
     elif act == "code":
         t = code(cid, i) or "بعثتهولك في Telegram."
+    elif act == "packet":
+        t = K.packet(i)
+        if not t:
+            raise KeyError(i)
+        return {"ok": True, "say": "", "text": t}
+    elif act == "answer":
+        ok, t = answer(cid, i, text_)
+        return {"ok": ok, "say": t}
+    elif act == "study":
+        t = study(cid)
     elif act == "try":
         f = K.load()["faults"].get(i)
         if not f:
@@ -346,6 +401,8 @@ def hello(cid):
             here = K.local().text
             if j.get("commit") and (j["commit"] == run or all(here.get(n) == t for n, t in j["files"].items())):
                 j.update(state="live", say="تخدم")
+                if j.get("who") not in (None, "", "gemma"):                          # 8.3 somebody stronger wrote it, it was proved, and he published it: a lesson
+                    K.learn(j["who"], [(d["faults"].get(j.get("fault")) or {}).get("type")], j["files"], j.get("why", ""), "The repair that was proved and published.", j.get("diff", ""), j.get("words", ""))
                 f = d["faults"].get(j.get("fault"))
                 if f:
                     f.update(state="repaired", at=time.time())
@@ -354,6 +411,12 @@ def hello(cid):
             else:
                 j.update(state="ready", say="")
                 _say(cid, f"👷 التصليحة {j['id']} ما دخلتش للسرفار. مازالت حاضرة، تنجّم تعاود تنشرها.", keys(j))
+    try:
+        n = K.later(K.local())
+        if n:
+            W["log"]("👷", f"المهندس تعلّم من النسخة الجديدة: {n} درس")
+    except Exception as e:  # noqa: BLE001
+        print("[engineer] nothing learned:", type(e).__name__, flush=True)
     for f in d["faults"].values():
         if f["state"] == "work":
             f["state"] = "new"

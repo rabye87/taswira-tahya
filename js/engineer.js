@@ -1,5 +1,5 @@
 // 👷 8.2 the engineer's sheet, for its owner: what waits for his word (what was broken, what changes, how it was proved, the code itself), what it is doing,
-// the errors that the server met, and what was published, with the way back. The work is the server's (server/coder.py): nothing goes out without his tap here or in Telegram.
+// the errors that the server met, what was published, with the way back; 8.3 its school, and the question for Claude with the place for the answer. The work is the server's (server/coder.py): nothing goes out without his tap here or in Telegram.
 const el = (n, c, t) => { const e = document.createElement(n); if (c) e.className = c; if (t != null) e.textContent = t; return e; };
 const btn = (c, t, f) => { const b = el("button", c, t); b.type = "button"; b.onclick = f; return b; };
 const icon = n => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), u = document.createElementNS("http://www.w3.org/2000/svg", "use"); s.setAttribute("class", "ico"); s.setAttribute("aria-hidden", "true"); u.setAttribute("href", "#i-" + n); s.append(u); return s; };
@@ -10,8 +10,9 @@ const STATE = { new: "جديدة", back: "عاودت", work: "نخدمو فيه�
 
 // box: where it is written; S: js/server.js; toast: a short line; ask: a yes or no; renew: the server is an old one
 export function sheet(box, S, toast, ask, renew) {
-  let live = true, timer = 0, view = null, was = "", waits = "", open = 0, key = false;
-  const form = el("form", "gy-f"), say = el("input"), go = el("button", "", "ابعث"), top = el("div"), list = el("div"), rest = el("section", "tl"), done = el("section", "tl"), foot = el("p", "tl-n");
+  let live = true, timer = 0, view = null, was = "", waits = "", open = 0, key = false, talk = 0, packet = "", byHand = false;
+  const paste = el("textarea", "en-t"); paste.dir = "ltr"; paste.rows = 5; paste.placeholder = "ANSWER ..."; paste.setAttribute("aria-label", "الصق جواب Claude هنا"); paste.spellcheck = false;
+  const form = el("form", "gy-f"), say = el("input"), go = el("button", "", "ابعث"), top = el("div"), list = el("div"), rest = el("section", "tl"), done = el("section", "tl"), learn = el("section", "tl"), foot = el("p", "tl-n");
   say.placeholder = "شنوّة خاسر؟ ولا زيد..."; say.maxLength = 500; say.dir = "rtl"; say.enterKeyHint = "send"; say.setAttribute("aria-label", "قول للمهندس شنوّة خاسر ولا شنوّة تحب تزيد"); go.type = "submit"; form.append(say, go);
   form.onsubmit = e => { e.preventDefault(); const t = say.value.trim(); if (t.length < 6) return say.focus(); say.blur(); act("order", "", t).then(ok => { if (ok) say.value = ""; }); };
   box.replaceChildren(el("p", "tl-n", "نشوفو المهندس وين..."));
@@ -37,6 +38,22 @@ export function sheet(box, S, toast, ask, renew) {
     for (const l of diff.trimEnd().split("\n")) { if (/^(---|\+\+\+) /.test(l)) { if (l[0] === "+") p.append(el("b", "", l.replace(/^\+\+\+ b?\//, ""))); continue; } p.append(el("span", l[0] === "+" ? "add" : l[0] === "-" ? "out" : l[0] === "@" ? "at" : "", l || " ")); }
     return p;
   }
+  // 8.3 Claude, through him: the question is copied, the answer is brought back
+  async function consult(id) {
+    talk = talk === id ? 0 : id; packet = ""; byHand = false; paste.value = ""; was = ""; draw(true); if (!talk) return;
+    try { const r = await S.engineerDo("packet", id); if (talk === id) { packet = r.text || ""; draw(true); } } catch (e) { toast(e.message || "السرفار ما جاوبش"); talk = 0; draw(true); }
+  }
+  async function copy() {
+    try { await navigator.clipboard.writeText(packet); } catch { const a = el("textarea"); a.value = packet; a.style.cssText = "position:fixed;opacity:0"; document.body.append(a); a.select(); const ok = document.execCommand("copy"); a.remove(); if (!ok) { byHand = true; draw(true); return toast("انسخو بيدك من الخانة"); } }
+    toast("السؤال تنسخ. الصقو في Claude");
+  }
+  function claude(id) {
+    const s = el("section", "en-1 en-c"), l = el("ol"), c = btn("btn", packet ? "انسخ السؤال" : "نحضّرو السؤال...", copy), t = btn("btn", waits === "answer" + id ? "نبعثو..." : "جرّب الجواب", async () => { if (paste.value.trim().length < 40) return paste.focus(); if (await act("answer", id, paste.value)) { talk = 0; paste.value = ""; was = ""; draw(true); } });
+    c.disabled = !packet; t.disabled = !!waits || !!view.now; const li = (...x) => { const i = el("li"); i.append(...x); return i; };
+    l.append(li(el("p", "", "انسخ السؤال، فيه الغلطة والكود وشنوّة جرّب المهندس."), c), li(el("p", "", "الصقو في Claude، وانسخ البلوك اللي يجاوبك بيه كيف ما هو.")), li(el("p", "", "الصق الجواب هوني. يتجرّب في البلاصة المسكّرة، ويستنّى كلمتك كيف العادة."), paste, t));
+    if (byHand) { const a = el("textarea", "en-t"); a.dir = "ltr"; a.rows = 5; a.readOnly = true; a.value = packet; a.onclick = () => a.select(); a.setAttribute("aria-label", "السؤال"); l.firstChild.append(a); }
+    s.append(l); return s;
+  }
   // one repair that waits: the two sentences, the proofs, his word
   function one(j) {
     const s = el("section", "en-1"), h = el("h3", "", (j.kind === "build" ? "حاجة جديدة" : "تصليحة") + " " + j.id), busy = !!waits; h.append(el("i", "", "تستنّى كلمتك")); s.append(h);
@@ -45,22 +62,26 @@ export function sheet(box, S, toast, ask, renew) {
     const l = el("ul", "en-p"); for (const p of j.proofs) { const i = el("li"); i.append(icon("check"), el("span", "", p)); l.append(i); } s.append(l);
     if (j.second?.seen && !j.second.good) s.append(el("p", "en-w", "المراجعة الثانية موش مقتنعة بيها. الأحسن Claude يشوفها قبل ما تنشرها."));
     const two = el("div", "pt-2"), yes = btn("btn", waits === "publish" + j.id ? "ننشرو..." : "انشرها", async () => { if (await ask(`ننشرو التصليحة ${j.id} في السرفار؟ يعاود يحلّ في دقيقتين، وتنجّم ترجّعها.`)) act("publish", j.id); }), no = btn("btn ghost", "لا", () => act("no", j.id)); yes.disabled = no.disabled = busy; two.append(yes, no); s.append(two);
+    if (j.by) s.append(el("p", "tl-n", j.by));
     if (key && !view.key) { const k = el("div", "en-k"); k.append(el("b", "", "ناقص مفتاح GitHub، تعملو إنت مرّة وحدة"), el("p", "", "الخطوات بعثناهملك في Telegram. تحطّو في الـ Space وحدك، وما تبعثوش في شات.")); s.append(k); }
     const [a, b] = j.size || [0, 0], see = btn("en-see", open === j.id ? "خبّي الكود" : `شوف الكود: ${a} سطر جديد، ${b} قديم`, () => { open = open === j.id ? 0 : j.id; was = ""; draw(); }); see.setAttribute("aria-expanded", open === j.id); s.append(see); if (open === j.id) { s.append(code(j.diff), btn("btn ghost sm", "ابعثهولي في Telegram", () => act("code", j.id))); }
     return s;
   }
   function draw(force) {
-    if (!live || !view) return; const j = view, typing = box.contains(document.activeElement) && document.activeElement === say && say.value;
-    const k = JSON.stringify([j.jobs, j.faults, j.on, j.queue, waits, open, key]); if (!force && k === was) return; was = k; if (!form.isConnected) box.replaceChildren(form, top, list, rest, done, foot); if (typing) say.focus();
+    if (!live || !view) return; const j = view, typing = box.contains(document.activeElement) && document.activeElement === say && say.value; if (!force && document.activeElement === paste) return;
+    const k = JSON.stringify([j.jobs, j.faults, j.on, j.queue, j.school, waits, open, key, talk, packet.length]); if (!force && k === was) return; was = k; if (!form.isConnected) box.replaceChildren(form, top, list, rest, done, learn, foot); if (typing) say.focus();
     go.disabled = !!waits || !j.on; const now = j.jobs.find(x => x.id === j.now), wait = j.jobs.filter(x => x.state === "ready" || x.state === "going"), out = j.jobs.filter(x => x.state === "live"), sad = j.jobs.filter(x => x.state === "failed" || x.state === "wait").slice(0, 3);
     const t = []; if (!j.on) t.push(el("p", "tl-n pt-bad", "المهندس موقّف: البلاصة المسكّرة اللي يجرّب فيها ما تحلّتش في السرفار هذا."));
     if (now) { const s = el("section", "pt-w"), p = el("div", "gy-now"); p.setAttribute("role", "status"); p.append(el("span", "gy-s"), el("span", "", now.say)); s.append(p); if (now.words) { const q = el("p", "tl-n"); q.append(quote(now.words)); s.append(q); } if (j.queue) s.append(el("p", "tl-n", `وراها ${j.queue} في الصف.`)); t.push(s); }
+    if (j.now === "school") { const s = el("section", "pt-w"), p = el("div", "gy-now"); p.setAttribute("role", "status"); p.append(el("span", "gy-s"), el("span", "", "يقرا في المدرسة: يصلّح أخطاء قدم وحدو")); s.append(p); t.push(s); }
     top.replaceChildren(...t); list.replaceChildren(...wait.map(x => x.state === "going" ? el("p", "tl-n", `التصليحة ${x.id} تتنشر توّا، والسرفار يعاود يحلّ.`) : one(x)));
     const f = j.faults.filter(x => x.state !== "repaired" && x.state !== "gone"), row = (a, b, c) => { const r = el("div", "en-r"), s = el("span"); s.append(el("b", "", a), el("small", "", b)); r.append(s); if (c) r.append(c); return r; };
     rest.classList.toggle("hidden", !f.length && !sad.length); rest.replaceChildren(...(f.length ? [el("h3", "", "أخطاء سمعها في السرفار"), ...f.map(x => { const b = ["new", "back", "hard"].includes(x.state) && j.on ? btn("en-b", "صلّحها", () => act("try", x.id)) : null; if (b) b.disabled = !!waits || !!j.now; return row(x.plain, `${x.n === 1 ? "مرّة" : x.n + " مرّات"} · ${ago(x.last)} · ${STATE[x.state] || ""}`, b); })] : []),
-      ...(sad.length ? [el("h3", "", "ما نجّمش عليها"), ...sad.map(x => { const b = btn("en-b", "عاود", () => act("again", x.id)); b.disabled = !!waits || !!j.now; return row(x.words || "غلطة في السرفار", x.say, b); })] : []));
+      ...(sad.length ? [el("h3", "", "ما نجّمش عليها"), ...sad.flatMap(x => { const c = x.state === "failed", b = c ? btn("en-b", talk === x.id ? "سكّر" : "شاور Claude", () => consult(x.id)) : btn("en-b", "عاود", () => act("again", x.id)); if (!c) b.disabled = !!waits || !!j.now; if (c) b.setAttribute("aria-expanded", talk === x.id); return [row(x.words || "غلطة في السرفار", x.say, b), ...(talk === x.id ? [claude(x.id)] : [])]; })] : []));
+    const q = j.school, b = q?.next && j.on ? btn("en-b", "خلّيه يقرا", () => act("study")) : null; if (b) b.disabled = !!waits || !!j.now;
+    learn.replaceChildren(...(q?.all ? [el("h3", "", "المدرسة"), row(q.sat ? `صلّح ${q.right} من ${q.sat} أخطاء قدم وحدو` : "أخطاء قدم يتعلّم منهم", `${q.next && q.sat ? `مازالو ${q.all - q.sat} · ` : ""}${q.lessons} درس من اللي أقوى منّو`, b)] : []));
     done.classList.toggle("hidden", !out.length); done.replaceChildren(...(out.length ? [el("h3", "", "تنشرو"), ...out.map(x => { const b = btn("en-b", "رجّعها", async () => { if (await ask(`نرجّعو الكود كيف ما كان قبل التصليحة ${x.id}؟`)) act("undo", x.id); }); b.disabled = !!waits; return row(x.change, `تصليحة ${x.id} · ${ago(x.at || x.t)}`, b); })] : []));
-    foot.textContent = (!f.length && !wait.length && !now ? "ما سمع حتى غلطة مازال. " : "") + "يخدم بموديلات بلاش: يصلّح الأخطاء الصغار، والكبار يخلّيهم لـ Claude. ما ينشر شي بلا كلمتك.";
+    foot.textContent = (!f.length && !wait.length && !now ? "ما سمع حتى غلطة مازال. " : "") + "يخدم بموديلات بلاش، وكي يحصل يشاور اللي أقوى منّو. ما ينشر شي بلا كلمتك.";
   }
   turn(); return () => { live = false; clearTimeout(timer); };
 }

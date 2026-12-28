@@ -229,6 +229,8 @@ Telegram Mini App + installable PWA, no server, no build step (plain static file
 - `server/coder_bot.py`, `js/engineer.js`: «مهندس: ...» or `/fix` in Rabyebot, and the sheet «المهندس» in the app, for the owner alone. The contractors' build proposals that he approves come here too.
 - `server/ship.py`: only after his tap: the three commits of a release, compared with what was tried, then `main` moves forward and the server takes it like any version. «رجّع» makes the opposite release. Needs the Space secret `GITHUB_FIX_KEY` (a fine-grained key, this repository only, Contents: read and write). Without it the repair is given as a file.
 - Only `server/*.py` and `motion/*.py` are repaired here, not the app's pages.
+- 8.3 it learns from the stronger ones and asks them. `server/elders.py`: the strongest model that costs nothing writes (Gemini 4 Hydrogen, then the full flash ones; names that cost money are never asked), another one gives advice after two wrong answers. `server/school.json`: past repairs of this server as lessons (the three nearest are shown with each work) and ten past mistakes with a hidden proof: it repairs them alone first, that is the mark, then it reads the real repair and keeps one habit. An answer that was proved and published, and what a later version changed where it had failed, become lessons too.
+- «شاور Claude» in the sheet: what it couldn't do becomes a question that the owner copies into Claude; the answer that he pastes goes through the same rules, the same cage and the same tap (`coder.packet`, `coder.unpack`).
 
 ### 7.0 The painter (server only, in Rabyebot)
 

@@ -221,7 +221,7 @@ def look(tree: Tree, files=None) -> list:
 
 # ------------------------------------------------------------------ what may never be changed, whoever asks
 # the doors, the keys, the walls, the releases, and the engineer itself: a mistake there is repaired by a person
-SHUT = re.compile(r"server/(?:app|pin|csp|ahead|updates|guard|sessions|weights|pkgs|cage|way|surf|brush|faults|code_map|bench|coder|coder_bot|ship|chatdb|forge)\.py")
+SHUT = re.compile(r"server/(?:app|pin|csp|ahead|updates|guard|sessions|weights|pkgs|cage|way|surf|brush|faults|code_map|bench|coder|coder_bot|ship|elders|chatdb|forge)\.py")
 DOORS = {"check_request", "owner_only", "is_owner", "painter_owner", "coder_owner", "check_hook", "own", "signed", "sign", "same", "compare_digest", "allowed", "fullmatch", "relative_to", "resolve", "raise HTTPException"}
 SECRET = re.compile(r"\b(?:BOT_TOKEN|HF_TOKEN|GEMINI_KEY|GEMINI_API_KEY|GITHUB\w*|\w*SECRET\w*|\w*PASSWORD\w*|OWNER_IDS?|ALLOWED_USERS|ALLOWED_ORIGIN|SURF_ALLOW_UNSANDBOXED|hook_key|SPACE_ID|approved|_token)\b")
 RUNS = {"eval", "exec", "compile", "__import__", "breakpoint", "globals", "vars", "setattr", "delattr", "input"}
@@ -246,9 +246,11 @@ def _dots(x) -> str:
         return "?"
 
 
-def _powers(text: str) -> collections.Counter:
-    """everything in a file that can do harm, counted: what a change adds is what is there more often afterwards"""
+def _powers(text: str, ours=()) -> collections.Counter:
+    """everything in a file that can do harm, counted: what a change adds is what is there more often afterwards. ours: modules of this server that may be looked at
+    with sys.modules.get("name"), the way this server asks one that may not be loaded yet"""
     c, t = collections.Counter(), ast.parse(text)
+    fine = {id(x.func.value) for x in ast.walk(t) if isinstance(x, ast.Call) and _dots(x.func) == "sys.modules.get" and len(x.args) == 1 and not x.keywords and isinstance(x.args[0], ast.Constant) and x.args[0].value in ours}
     for x in ast.walk(t):
         if isinstance(x, ast.Import):
             for a in x.names:
@@ -285,7 +287,7 @@ def _powers(text: str) -> collections.Counter:
             c["it touches " + (x.id if isinstance(x, ast.Name) else x.attr), "secret"] += 1
         elif isinstance(x, ast.Attribute) and x.attr in ("environ", "environb", "getenv"):
             c["it touches " + x.attr, "secret"] += 1
-        if isinstance(x, ast.Attribute) and x.attr in HARD:
+        if isinstance(x, ast.Attribute) and x.attr in HARD and id(x) not in fine:
             c[f"it reaches for {x.attr}", "run"] += 1
         elif isinstance(x, ast.Name) and isinstance(x.ctx, ast.Load) and x.id in RUNS:
             c[f"it uses {x.id}", "run"] += 1
@@ -330,7 +332,8 @@ def may(tree: Tree, most=90, files=2) -> list:  # noqa: C901
         if n not in tree.old:
             no.append(f"{n} is a new file: write inside the files that are there")
             continue
-        a, b = _powers(tree.old[n]), _powers(tree.text[n])
+        ours = {Path(m).stem for m in tree.old if m.endswith(".py") and not SHUT.fullmatch(m)}
+        a, b = _powers(tree.old[n], ours), _powers(tree.text[n], ours)
         for (what, sort), k in b.items():
             if k > a.get((what, sort), 0) and not (sort == "import" and (what.split()[-1] in MAY_IMPORT or a.get((what, sort)) or f"server/{what.split()[-1]}.py" in tree.old)):
                 no.append(f"{n}: {what}")

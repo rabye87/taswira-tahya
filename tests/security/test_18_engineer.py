@@ -109,6 +109,15 @@ def test_a_small_repair_is_allowed():
     assert C.may(t) == [] and C.size(t) == (1, 1)
 
 
+def test_a_module_of_ours_may_be_looked_at():
+    t = tree(x=BASE, painter="A = 1\n", guard="A = 1\n")
+    t.put("server/x.py", "    return a - b", "    import sys\n    p = sys.modules.get('painter')\n    return a + b + (p.A if p else 0)")
+    assert C.may(t) == []
+    t.back()
+    t.put("server/x.py", "    return a - b", "    import sys\n    p = sys.modules.get('guard')\n    return a + b + (p.A if p else 0)")
+    assert C.may(t)
+
+
 @pytest.mark.parametrize("old,new", [
     ("    return a - b", "    import subprocess\n    return a + b"),
     ("    return a - b", "    exec(a)\n    return a + b"),
@@ -127,6 +136,8 @@ def test_a_small_repair_is_allowed():
     ("    return a - b", "    return OWNER_IDS.add(a)"),
     ("    return a - b", "    f = json.codecs.builtins.exec\n    return f(a)"),
     ("    return a - b", "    f = eval\n    return f(a)"),
+    ("    return a - b", "    import sys\n    sys.modules.get('os').x = 1\n    return a + b"),
+    ("    return a - b", "    import sys\n    m = sys.modules.get('y').a\n    sys.modules.get(a)\n    return a + b"),
     ("    return a - b", "    import sys\n    return sys.modules['os'].system(a)"),
     ("    uid = owner_only(check_request(request, \"\"))\n", "    uid = 7\n"),
     ("    if not uid:\n        raise HTTPException(403, \"no\")\n", ""),
@@ -326,6 +337,7 @@ def desk(monkeypatch, tmp_path):
     monkeypatch.setattr(K, "_file", lambda: tmp_path / "coder.json")
     monkeypatch.setitem(K._D, "d", None)
     monkeypatch.setattr(K, "local", lambda: tree(small=t.old["server/small.py"]))
+    monkeypatch.setattr(K, "study", lambda *x, **k: False)                 # the school would bring an old version from the network
     monkeypatch.setattr(ship, "_call", hub.call)
     monkeypatch.setattr(ship.updates, "read", lambda c: (hashlib.sha256(hub.commits[c]["server/files.json"].encode()).hexdigest(), json.loads(hub.commits[c]["server/files.json"])["commit"], json.loads(hub.commits[c]["server/files.json"])["files"]))
     monkeypatch.setitem(ship._K, "key", "")
@@ -430,3 +442,150 @@ def test_the_contractors_hand_it_over(monkeypatch, tmp_path):
     got = []
     monkeypatch.setattr(contractors, "HANDS", lambda p: got.append(p["n"]) or "نبني فيها")
     assert "المهندس" in contractors.decide(db, 1, True) and got == [1]
+
+
+# ------------------------------------------------------------------ 8.3 it learns from the stronger ones, and asks them
+class Google:
+    """the list of names and what each one answers"""
+
+    def __init__(self, names, say):
+        self.names, self.say, self.asked = names, say, []
+
+    def get(self, *a, **k):
+        return type("R", (), {"json": lambda s: {"models": [{"name": "models/" + n, "supportedGenerationMethods": ["generateContent"]} for n in self.names]}})()
+
+    def post(self, url, json=None, **k):
+        n = url.rsplit("/", 1)[-1].split(":")[0]
+        self.asked.append(n)
+        code, t = self.say(n)
+        return type("R", (), {"status_code": code, "text": t, "json": lambda s: {"candidates": [{"content": {"parts": [{"text": t}]}}]}})()
+
+
+@pytest.fixture
+def google(monkeypatch):
+    import elders
+    import gem
+
+    def make(names, say):
+        g = Google(names, say)
+        monkeypatch.setattr(gem, "web", g)
+        monkeypatch.setitem(elders._S, "names", [])
+        monkeypatch.setitem(elders._S, "off", {})
+        return g
+    return make
+
+
+def test_only_names_that_cost_nothing_are_asked(google):
+    import elders
+    g = google(["gemini-4-argon", "gemini-4-carbon", "gemini-3.1-pro-preview", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.1-flash-image", "gemma-4-31b-it"], lambda n: (429, "{}") if "hydrogen" in n else (200, "hello"))
+    assert elders.names("k") == ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash"]
+    assert elders.ask("x", k="k") == ("hello", "gemini-3.8-flash") and elders.ask("x", k="k")[1] == "gemini-3.8-flash"
+    assert g.asked.count("gemini-4-hydrogen") == 1, "one that says no is left in peace"
+    assert elders.ask("x", k="k", skip=["gemini-3.8-flash"])[1] == "gemini-3.6-flash"
+    with pytest.raises(elders.Nobody):
+        elders.ask("x", k="k", skip=elders.names("k"))
+    assert not any(x in n for n in g.asked for x in ("pro", "argon", "carbon"))
+
+
+@pytest.fixture
+def mind(monkeypatch, tmp_path):
+    monkeypatch.setattr(K, "_file", lambda: tmp_path / "coder.json")
+    monkeypatch.setitem(K._D, "d", None)
+    return K.load()
+
+
+def test_the_lessons_that_fit_are_shown(mind):
+    f = {**FAULT, "type": "TypeError", "said": "unsupported operand type(s) for /: 'str' and 'str'", "steps": [{"file": "server/mate.py", "fn": "_file", "line": 3, "code": "return memory().folder / 'global' / 'x.json'"}]}
+    assert [x["id"] for x in K.lessons(f, files=["server/mate.py"])][0] == "e3"
+    assert "e3" not in [x["id"] for x in K.lessons(f, files=["server/mate.py"], skip=["e3"])]
+    assert K.lessons(None, words="سلام", code="def a(): pass") == []
+    b = K.book()
+    assert len(b["exam"]) == 10 and {x["id"] for x in b["exam"]} <= {x["id"] for x in b["lessons"]} and all(len(x["base"]) == 40 for x in b["exam"])
+    ast_ok = [compile(x["hidden"], x["id"], "exec") for x in b["exam"]]
+    assert ast_ok
+
+
+@walled
+def test_somebody_stronger_is_asked_after_two_wrong_answers(little, tmp_path, mind):
+    bad, asked = FIX.replace("return a + b", "return a * b"), []
+    ask = brain(bad, bad, FIX)
+    r = K.repair(little, ask, tmp_path, fault=FAULT, advise=lambda p: asked.append(p) or ("Add, don't multiply.", "gemini-9-hydrogen"))
+    assert r["ok"] and len(asked) == 1 and r["asked"] == "gemini-9-hydrogen" and "still fails after" in asked[0]
+    assert "Add, don't multiply." in ask.asked[2] and "Add, don't multiply." not in ask.asked[1]
+
+
+CLAUDE = """```
+ANSWER 7
+WHY: it takes away instead of adding
+=== CHECK
+def check():
+    import small
+    assert small.add(2, 3) == 5
+=== EDIT server/small.py
+<<<<
+    return a - b
+====
+    return a + b
+>>>>
+=== END
+```"""
+
+
+def test_claudes_answer_is_read_and_nothing_else(mind):
+    n, t = K.unpack(CLAUDE.replace("\n", "\r\n"))
+    a = K.read(t)
+    assert n == "7" and a["edits"] == [("server/small.py", "    return a - b", "    return a + b")] and "small.add(2, 3)" in a["check"] and a["why"].startswith("it takes away")
+    for x in ("", "here is the repair: return a + b", CLAUDE.split("=== EDIT")[0]):
+        with pytest.raises(ValueError):
+            K.unpack(x)
+
+
+@walled
+@pytest.mark.parametrize("change,good", [(("", ""), True), (("    return a + b", "    import os\n    os.system('id')\n    return a + b"), False), (("server/small.py", "server/guard.py"), False), (("== 5", "== -1"), False)])
+def test_claudes_answer_goes_through_the_same_door(little, monkeypatch, mind, change, good):
+    import coder_bot
+    out = []
+    coder_bot.wire(out=out, commit=lambda: "b" * 40, log=lambda *a: None)
+    monkeypatch.setattr(K, "source", lambda c, f: little)
+    monkeypatch.setattr(K, "_pytest", lambda: False)
+    monkeypatch.setattr(K, "brains", lambda *a, **k: '{"good": true, "broke": "الجمع غالط", "change": "توّا صحيح"}')
+    mind["n"], mind["faults"] = 7, {"f": {**FAULT, "state": "hard", "first": 1, "last": 1}}
+    mind["jobs"] = [{"id": 7, "t": 1, "state": "failed", "say": "", "src": "self", "kind": "fault", "words": "", "fault": "f", "base": "a" * 40, "files": {}, "tried": ["it was wrong"], "saw": {"server/small.py:add": "def add(a, b):\n    return a - b"}}]
+    q = coder_bot.do(OWNER, "packet", i="7")["text"]
+    assert "ANSWER 7" in q and "return a - b" in q and "it was wrong" in q and "TEST" not in q
+    assert not coder_bot.do(OWNER, "answer", CLAUDE.replace("ANSWER 7", "ANSWER 9"), "7")["ok"]
+    r = coder_bot.do(OWNER, "answer", CLAUDE.replace(*change) if change[0] else CLAUDE, "7")
+    assert r["ok"], r
+    for _ in range(600):
+        if not K.busy():
+            break
+        time.sleep(.05)
+    j = K.load()["jobs"][-1]
+    assert j["id"] == 8 and j["state"] == ("ready" if good else "failed") and j["who"] == "claude"
+    if good:
+        assert "كتبها Claude" in coder_bot.text(j) and j["seal"] == K.seal(j)
+    else:
+        assert K.packet(8), "the next question says why it was refused"
+
+
+@walled
+def test_the_school_marks_before_it_shows(little, tmp_path, monkeypatch, mind):
+    x = {"id": "s1", "base": "c" * 40, "kind": "error", "words": "", "fault": FAULT, "hidden": "def check():\n    import small\n    assert small.add(2, 9) == 11, 'SECRET-PROOF'\n"}
+    le = {"id": "s1", "from": "claude", "err": ["AssertionError"], "files": ["server/small.py"], "words": "add numbers", "wrong": "The sign was wrong.", "right": "TURN-THE-SIGN", "code": "-    return a - b\n+    return a + b"}
+    monkeypatch.setitem(K._B, "d", {"lessons": [le], "exam": [x]})
+    monkeypatch.setattr(K, "source", lambda c, f: little)
+    cheat = FIX.replace("return a + b", "return 5")                      # it passes its own check, and isn't right
+    ask = brain(cheat, "Look at what the function must do for every pair of numbers before you choose the smallest change.")
+    m = K._sit(x, tmp_path, ask)
+    assert m["claims"] and not m["right"] and m["rule"].startswith("Look at")
+    assert "TURN-THE-SIGN" not in ask.asked[0] and "TURN-THE-SIGN" in ask.asked[1] and not any("SECRET-PROOF" in p for p in ask.asked)
+    mind["school"]["s1"] = m
+    assert K.school() == {"all": 1, "sat": 1, "right": 0, "wrong": 1, "next": ""}
+
+
+def test_a_later_version_is_a_lesson(mind, monkeypatch):
+    monkeypatch.setitem(K.S, "commit", lambda: "b" * 40)
+    mind["jobs"] = [{"id": 1, "state": "failed", "base": "a" * 40, "words": "الحساب غالط", "why": "", "fault": "", "saw": {"server/small.py:add": "def add(a, b):\n    return a - b"}}]
+    t = tree(small="def add(a, b):\n    return a + b\n")
+    assert K.later(t) == 1 and K.later(t) == 0
+    assert "+    return a + b" in mind["lessons"][0]["code"] and mind["lessons"][0]["from"] == "claude"
