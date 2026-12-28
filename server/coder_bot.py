@@ -317,7 +317,8 @@ def hello(cid):
             if j["src"] != "self":
                 d.setdefault("queue", []).insert(0, {"words": j["words"], "build": j["kind"] == "build", "src": j["src"], "n": j.get("n"), "fault": j.get("fault", "")})
         if j["state"] == "going":
-            if j.get("commit") and j["commit"] == run:
+            here = K.local().text
+            if j.get("commit") and (j["commit"] == run or all(here.get(n) == t for n, t in j["files"].items())):
                 j.update(state="live", say="تخدم")
                 f = d["faults"].get(j.get("fault"))
                 if f:

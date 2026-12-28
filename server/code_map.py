@@ -310,7 +310,7 @@ def _routes(text: str) -> dict:
     return res
 
 
-def may(tree: Tree, most=90, files=2) -> list:
+def may(tree: Tree, most=90, files=2) -> list:  # noqa: C901
     """Why this change is not allowed: [] when it is. No model is asked."""
     no, ch = [], tree.changed()
     if not ch:
@@ -342,7 +342,7 @@ def may(tree: Tree, most=90, files=2) -> list:
     if lines > most:
         no.append(f"{lines} lines are changed, at most {most}")
     was = {(x["file"], x["what"].split(" (")[0], x["name"]) for x in look(_Old(tree))}
-    no += [f"{x['file']} line {x['line']}: {x['name']}: {x['what']}" for x in look(tree, ch) if (x["file"], x["what"].split(" (")[0], x["name"]) not in was]
+    no += [f"{x['file']} line {x['line']}: {x['name']}: {x['what']}, here: {tree.text[x['file']].split(chr(10))[x['line'] - 1].strip()[:160]}" for x in look(tree, ch) if (x["file"], x["what"].split(" (")[0], x["name"]) not in was]
     return no[:8]
 
 

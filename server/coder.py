@@ -161,7 +161,8 @@ Rules:
 1. Repair the cause, with the smallest change of lines. Never only hide the error in a try/except, never return something invented, never remove a feature.
 2. Change only code that you see here. Keep the way it is written. No new packages, no new files, no network, no subprocess, no keys, no new addresses.
 3. First prove the mistake: write check(), a small test with plain asserts. It runs alone, without network, without models, on a copy of the server. With the code as it is NOW it must FAIL because of this mistake; after your change it must PASS.
-   Inside check(): import the server's module (import {mod}), put small fakes in the place of what it needs from outside (module.name = fake), call the real function that is wrong, assert what must be true afterwards. Don't catch the error: a check() that raises is a check that fails, and that is what must happen now. Never test the text of the code. Never write a copy of the function in the check. Use only names that exist before AND after your change.
+   Inside check(): import the server's module (import {mod}), put small fakes in the place of what it needs from outside (module.name = fake), call the real function that is wrong, assert what must be true afterwards. Don't catch the error: a check() that raises is a check that fails, and that is what must happen now. For example, when shop.total(l) breaks on an empty list, check() is only this: «import shop» and «assert shop.total([]) == 0»: it breaks today, it passes when the function is right.
+   Never test the text of the code. Never write a copy of the function in the check. Use only names that exist before AND after your change.
 """
 FORM = """Answer exactly in this form:
 WHY: the cause, in one or two sentences
@@ -210,7 +211,7 @@ AGAIN = """
 You answered this before:
 {was}
 It was tried: {wrong}
-Think again about the cause, then answer in the same form, whole (WHY, check, edit)."""
+{keep}Think again about the cause, then answer in the same form."""
 WHERE = """A small Python server has these files:
 {files}
 Its owner (Tunisian Arabic, not a programmer) {asks}: «{words}»
@@ -356,11 +357,37 @@ def _wrong(r: dict) -> str:
     return f"{e.get('type')}: {str(e.get('said'))[:300]}" + ("\n  " + "\n  ".join(e.get("steps") or []) if e.get("steps") else "")
 
 
-def _honest(check: str) -> str:
+class _Upright(ast.NodeTransformer):
+    def visit_Try(self, x):                                              # try: call() except TypeError: "reproduced" → call()
+        self.generic_visit(x)
+        self.turned = True
+        return [b for b in x.body if not isinstance(b, (ast.Raise, ast.Pass)) and not (isinstance(b, ast.Assert) and isinstance(b.test, ast.Constant) and not b.test.value)] or [ast.Pass()]
+
+
+def upright(check: str) -> str:
+    """The free models love to write a check that is glad when the error comes («except TypeError: return»). What it calls is right, only the signs are the wrong
+    way round: the walls around the call are taken away, and what stands outside of check() is not run"""
+    try:
+        t = ast.parse(check)
+    except (SyntaxError, ValueError):
+        return check
+    t.body = [x for x in t.body if isinstance(x, (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Assign))]
+    f = next((x for x in t.body if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)) and x.name == "check"), None)
+    if f is None:
+        return check
+    u = _Upright()
+    u.turned = False
+    u.visit(f)
+    if u.turned:                                                         # «raise Exception("not reproduced")» behind it belonged to the walls
+        f.body = [x for x in f.body if not isinstance(x, (ast.Raise, ast.Pass))] or [ast.Pass()]
+    return ast.unparse(ast.fix_missing_locations(t)) + "\n"
+
+
+def _honest(check: str, error=False) -> str:
     """'' when the check tests what the code does, else why it doesn't count"""
     if re.search(r"getsource|read_text|open\(|__file__|inspect\b|ast\.parse|co_code|co_consts", check):
         return "your check reads the text of the code. Call the function and look at what it does"
-    if not re.search(r"\bassert\b|\braise\b", check):
+    if not error and not re.search(r"\bassert\b", check):                # for an error it is enough that the call goes through
         return "your check asserts nothing"
     return ""
 
@@ -400,7 +427,7 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
         else:
             p = (BUILD.replace("{mod}", Path(files[0]).stem) if build else WORDS).format(words=words, **{x: v for x, v in k.items() if x != "rules" or not build})
         on("يكتب التصليحة" if not i else "يعاود من جديد: الأولى ما نجحتش")
-        t = ask(p + (AGAIN.format(was=was[-3200:], wrong=wrong[:1500]) if wrong else ""), 2200, best=i in (0, 2))
+        t = ask(p + (AGAIN.format(was=was[-3200:], wrong=wrong[:1500], keep="Your check is good and is kept: leave it out, send only WHY and every edit again. " if kept and "check" not in wrong[:60] else "") if wrong else ""), 2200, best=i in (0, 2))
         a = read(t)
         if a["look"] and looked < 2:
             looked += 1
@@ -412,24 +439,26 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
         was = t
         tree.back()
         try:
+            a["check"] = a["check"] or kept
             if not a["edits"]:
                 raise C.Wrong("there was no edit block in your answer")
             for f, o, n in a["edits"]:
                 tree.put(f or files[0], o, n, seen)
-            a["check"] = a["check"] or kept
             if not a["check"]:
                 raise C.Wrong("there was no check block with def check() in your answer")
-            no = _honest(a["check"])
+            a["check"] = upright(a["check"])
+            no = _honest(a["check"], bool(fault))
             if no:
                 raise C.Wrong(no)
-            no = C.may(tree, *((90, 2) if not build else (150, 2)))
-            if no:
-                raise C.Wrong("this change is not allowed: " + "; ".join(no))
             on("يجرّبها في البلاصة المسكّرة")
             lay(old=True)
             b = bench.check(copy, a["check"])
             if b["ok"]:
-                raise C.Wrong("your check passes with the code as it is now, so it doesn't show the mistake. It must fail before your change, because of the mistake itself")
+                lay()
+                g = bench.check(copy, a["check"])
+                lay(old=True)
+                raise C.Wrong("your check is upside down: it passes with the wrong code and fails with yours. Take out every try/except and every sign that the error is there: only call the function and assert the right result" if not g["ok"] else
+                              "your check passes with the code as it is now, so it doesn't show the mistake. It must fail before your change, because of the mistake itself")
             new = set(re.findall(r"def (\w+)", "\n".join(n for _, _, n in a["edits"]))) - {f.name.rsplit(".", 1)[-1] for f in tree.every() if f.src in tree.old.get(f.file, "")}
             said = str((b["err"] or {}).get("said"))
             if not build and (b["err"]["type"] in ("ImportError", "ModuleNotFoundError", "SyntaxError", "NameError", "Timeout", "Stopped") and (fault or {}).get("type") != b["err"]["type"] or b["err"]["type"] == "AttributeError" and any(f"'{x}'" in said for x in new)):
@@ -437,6 +466,10 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
             if fault and b["err"]["type"] not in ("AssertionError", fault["type"]):
                 raise C.Wrong(f"with the code as it is now your check breaks with something else than the error ({fault['type']}): " + _wrong(b))
             kept = a["check"]
+            no = C.may(tree, *((90, 2) if not build else (150, 2)))
+            if no:
+                raise C.Wrong("this change is not allowed: " + "; ".join(no))
+            on("يجرّب التصليحة")
             lay()
             g = bench.check(copy, a["check"])
             if not g["ok"]:
