@@ -1,5 +1,5 @@
 {
- "commit": "45ee2ced3cdec2ee18006472dbdd971565d810ec",
+ "commit": "3a24d75dbb98d6e607fee15a7578d035c2f31c53",
  "files": {
   "motion/engine.py": "1a5a391cd3a7ac791c52ceff24b896324e3856467e3037f9de8a8c35809898d8",
   "motion/learn.py": "a3048398e1746c4da4ec2784b2b77c3471f4304884431e64e2fdf89f98feac43",
@@ -10,7 +10,7 @@
   "server/agents_team.py": "df74a97b452ed503912d10e738a900cb45f5e2083f74af45c50233b601432838",
   "server/alive.py": "7031e97c9279225af0cef968bad80306ba282458450864dc02abb29877753397",
   "server/bench.py": "a6d7cbef2ef02694e15265eaedfc5732f56ae77f687ec645ac7d443c73dd9455",
-  "server/bot_sender.py": "56ac1bcedd6a3dfc25cc218ead49f644e51024d1cf0a4a24e7cc378f74487db1",
+  "server/bot_sender.py": "16b08e6fce224807fddbb13865379e20d2a4de4ae5f4bd2bd183a74049cb6ccb",
   "server/brain_report.py": "29655065d6dafa8cbadf08b85b5088775c32f9de136d8a80a6f1951354bf93b6",
   "server/brush.js": "5e5740b4708a9f9a321e3562808b42ed0c6ece7702c3d4d342d7f38fcdb33a18",
   "server/brush.py": "38985b489680a5e7ed102434f09dd5bc33ff5539a5ce31a9aa6150a6819e5532",
@@ -30,7 +30,7 @@
   "server/enc.py": "224ee1b13bc10f63b2ae4ad81bc63afb67b7fbfd77219055f581e5c4dd18ee3f",
   "server/enhance.py": "4b17283b893416349768f7d6cb8ae376546e98c6d694ba83e927ab5b6feb41ed",
   "server/faults.py": "ef039fdb949143d285cb8fb2a476e53b7e44a1c875ab49e5edae73315225f12e",
-  "server/finder.py": "e0c0d5e4ec7b8f62f9248b9af9cdbda3979aa88f49c4d69474cf253d40b916a0",
+  "server/finder.py": "5240439668dfbac1e681fbb6117d1d108330eb103f372cb98fff43d56407f5d7",
   "server/forge.py": "f7f91b3f5b354230d7c8e45b5d24b4505c618e6548e94260f378cada090e3ada",
   "server/gem.py": "f03b5a79bba079c4728d544436a0e621337e0520e386eeb0f637f38791103d91",
   "server/gpu_draw.py": "aba0b7e01b653569d832eab6377418f3c13a85d0a6b2614841d57546f0bafa22",
@@ -74,7 +74,7 @@
   "server/remake.py": "50277efab0b00df3046d1a96e69e294aaad5607c9a410bb79e8c30d8a6038344",
   "server/self_tune.py": "559ee9ac77357d85df12f673b3cf33637ec77d634cafdce9cffbee61588f95fd",
   "server/sessions.py": "da6ba6fe8429afecde0eafbf72c4320d8055a4897b41a13f004bcb9039f1f814",
-  "server/shelf.py": "d258de6a3be02a23df1afc76e518adb2dd0a75d6a184123a2e2953d87f3b1468",
+  "server/shelf.py": "e9db8c27cdb16d0e7ca794ac16c9d45605151d9e7218a8a9f2ab725fcae7701b",
   "server/ship.py": "ef5d12a743ce7579ae0e9000b3de79f1c5ba0125908904f6a5b7380593f4357e",
   "server/studio.py": "ee3625f19814af3bf702c39472a12a43802e27da8433b0f7a2bc52827d6af2ad",
   "server/surf.py": "d5fcb2c6add6a0a10cb7bb6e54f12407c24c7b848974662dba04374fd7ed1650",
