@@ -1,11 +1,12 @@
 // تصويرة تحيا — main app
 import { wants, SUGGEST } from "./js/maker.js";
+import { wants as talker } from "./js/talker.js";
 import { prepImage, toWav, videoInfo, thumbOf, fmtSec } from "./js/media.js";
 import * as db from "./js/db.js";
 import { MOVES } from "./js/moves.js";
 import * as keys from "./js/keys.js";
 
-const VERSION = "9.3";
+const VERSION = "9.4";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
@@ -1406,7 +1407,7 @@ $("toAlive").onclick = () => { haptic(); $("liveFile").click(); };
 $("liveFile").onchange = async e => { const l = [...e.target.files].filter(f => /^image\//.test(f.type)).slice(0, 12); e.target.value = ""; if (!l.length) return; toast(l.length > 1 ? "نحلّو التصاور..." : "نحلّو التصويرة..."); try { await (await PJ()).pass({ what: "alive", files: l }); location.href = "studio.html#in"; } catch (x) { logErr("alive", x?.message || x); toast("التلفون ما عندوش بلاصة كافية للتصاور"); } };
 $("toCopy").onclick = () => { haptic(); $("copyFile").click(); };
 // 🎬 6.11 one sentence -> a whole video (js/maker.js in the editor)
-const mkGo = t => { t = (t || "").trim(); if (!t) return $("mkSay").focus(); haptic(); const w = wants(t) || (t.length < 70 ? wants("فيديو على " + t) : null); sessionStorage.setItem("studio_in", JSON.stringify({ file: false, ask: w && !wants(t) ? "فيديو على " + t : t })); location.href = "studio.html"; };
+const mkGo = t => { t = (t || "").trim(); if (!t) return $("mkSay").focus(); haptic(); const w = wants(t) || (!talker(t) && t.length < 70 ? wants("فيديو على " + t) : null); sessionStorage.setItem("studio_in", JSON.stringify({ file: false, ask: w && !wants(t) ? "فيديو على " + t : t })); location.href = "studio.html"; };
 $("mk").onsubmit = e => { e.preventDefault(); mkGo($("mkSay").value); }; $("mkTry").replaceChildren(...SUGGEST.slice(0, 5).map(t => { const b = document.createElement("button"); b.type = "button"; b.textContent = t.replace(/^فيديو (على )?/, ""); b.onclick = () => mkGo(t); return b; }));
 $("copyFile").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; toast("نحلّو الفيديو..."); try { await (await PJ()).pass({ what: "copy", file: f }); location.href = "studio.html#in"; } catch (x) { logErr("copy", x?.message || x); toast("التلفون ما عندوش بلاصة كافية للفيديو هذا"); } };
 // what the app learned from the person: said on the home page, seen and taken out in its sheet

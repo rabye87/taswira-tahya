@@ -23,7 +23,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 S = {"walls": None, "why": ""}
 _L = threading.Lock()
-FAKE = {"BOT_TOKEN": "123456:TEST-not-a-real-token-000000000000000", "OWNER_ID": "7", "GEMINI_API_KEY": "", "AGENT_REPORT": "off", "FAKE_RENDER": "1", "HF_HUB_OFFLINE": "1", "TEAM": "off", "VAULT": "off", "OPEN_AGENT": "off", "LIPSYNC": "off", "VOICE": "off", "CAPTIONS_WARM": "0",
+FAKE = {"BOT_TOKEN": "123456:TEST-not-a-real-token-000000000000000", "OWNER_ID": "7", "GEMINI_API_KEY": "", "AGENT_REPORT": "off", "FAKE_RENDER": "1", "HF_HUB_OFFLINE": "1", "TEAM": "off", "VAULT": "off", "OPEN_AGENT": "off", "LIPSYNC": "off", "VOICE": "off", "CAPTIONS_WARM": "0", "SAYERS_WARM": "0",
         "NEWS": "off", "CODER": "off", "PAINTER": "off", "HANDS_SCHOOL": "off", "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8", "PYTHONNOUSERSITE": "1"}
 
 # what runs first in there: it closes the last things that the cage leaves open for a browser, then does one job

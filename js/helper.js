@@ -2,6 +2,7 @@
 // Plain orders are understood here on the phone; the rest goes to the quick agents of the server (server/helper.py).
 import { place, SAY } from "./places.js";
 import { wants, alone, SUGGEST } from "./maker.js";
+import { wants as talker } from "./talker.js";
 import * as Ideas from "./ideas.js";
 import { popup } from "./chat.js";
 import { plain } from "./library.js";
@@ -54,6 +55,7 @@ export function start(app) {
     { const m = text && Bring.more(text), w = m?.want && !m.put ? m.want : text && !m && Bring.wants(text); if (m?.put) { ag.keep(text); return Bring.send(m.list, m.want.then, m.want.over); } if (w && !(w.ai && Mate.able())) { ag.keep(text); return fetchAll(w); } }
     { const w = text && place(text); if (w && w !== "home") { ag.keep(text); ag.log("", SAY[w]); ag.keep(SAY[w], true); return w === "library" ? app.studio("none", "", "sound") : app.place(w); } }
     { const ix = text && Ideas.pick(text, Ideas.near(ag.talk)); if (ix && !(Bring.since() > Ideas.at() && Bring.more(text))) { ag.keep(text); return apply(ix); } const q = text && Ideas.asks(text); if (q) return ideas(text, q); }
+    { const a = text && talker(text); if (a && (!a.photo || a.say || a.topic)) { ag.keep(text); ag.log("", "باهي، نحلّو المونتاج: صوت، فم وحركات."); return app.studio(a.photo ? "file" : "none", text); } }
     { const w = text && (wants(text) || alone(text)); if (w && !(w.bare && !w.free)) { ag.keep(text); ag.log("", "باهي، نحلّو المونتاج ونخدمو الفيديو كامل."); return app.studio("none", wants(text) ? text : "فيديو على " + text); } if (w) { ag.keep(text); ag.log("", "على شنوّة تحب الفيديو؟"); ag.keep("على شنوّة تحب الفيديو؟", true); about = true; return ag.buttons([...SUGGEST.map(t => [t.replace(/^فيديو /, ""), () => ask(t), true]), ["إنت اختار", () => ask("اعمللي فيديو على كيفك")]]); }
       if (text && about && text.length < 90 && !order(text) && wants("فيديو على " + text)) { about = false; ag.keep(text); return app.studio("none", "فيديو على " + text); } about = false; }
     let r = text && order(text);

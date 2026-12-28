@@ -20,7 +20,7 @@ _home = tempfile.mkdtemp(prefix="sec-")
 tempfile.tempdir = _home
 for k in ("HF_TOKEN", "SPACE_ID", "SPACE_HOST", "TRUSTED_PROXY_HOPS", "TRUSTED_PROXIES", "SERVER_COMMIT", "SERVER_MANIFEST_SHA256", "SURF_LOCAL", "SURF_ALLOW_UNSANDBOXED"):
     os.environ.pop(k, None)
-os.environ.update(no_proxy="127.0.0.1,localhost", NO_PROXY="127.0.0.1,localhost", BOT_TOKEN=TOKEN, OWNER_ID=str(OWNER), GEMINI_API_KEY="", HOME=_home, AGENT_REPORT="off", FAKE_RENDER="1", HF_HUB_OFFLINE="1", TEAM="off", VAULT="off", OPEN_AGENT="off", LIPSYNC="off", VOICE="off", CAPTIONS_WARM="0")
+os.environ.update(no_proxy="127.0.0.1,localhost", NO_PROXY="127.0.0.1,localhost", BOT_TOKEN=TOKEN, OWNER_ID=str(OWNER), GEMINI_API_KEY="", HOME=_home, AGENT_REPORT="off", FAKE_RENDER="1", HF_HUB_OFFLINE="1", TEAM="off", VAULT="off", OPEN_AGENT="off", LIPSYNC="off", VOICE="off", CAPTIONS_WARM="0", SAYERS_WARM="0")
 sys.path.insert(0, str(ROOT / "server"))
 
 

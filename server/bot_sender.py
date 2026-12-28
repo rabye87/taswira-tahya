@@ -72,7 +72,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "9.3"                    # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "9.4"                    # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -2077,6 +2077,24 @@ if os.environ.get("CAPTIONS_WARM", "1") != "0":
     threading.Thread(target=start_captions, daemon=True).start()
 
 
+def start_sayers():
+    """🗣️ 9.4: the ten voices are brought when the server is free, so that the first line doesn't wait for them."""
+    try:
+        import light
+        light.low()
+        import voices
+        time.sleep(90)
+        while not watch_idle():
+            time.sleep(20)
+        voices.warm()
+    except Exception as e:  # noqa: BLE001
+        print("voices: not started:", str(e)[:120], flush=True)
+
+
+if os.environ.get("SAYERS_WARM", "1") != "0":
+    threading.Thread(target=start_sayers, daemon=True).start()
+
+
 def start_voice():
     """🎙️ 3.6: torch and the voice model get ready in the background when the server is free."""
     try:
@@ -3411,14 +3429,24 @@ async def studio_words(request: Request, init_data: str = Form(...), to: str = F
 
 
 @app.post("/studio/say")
-async def studio_say(request: Request, init_data: str = Form(...), text: str = Form(...), speed: float = Form(1.0)):
-    """🗣️ 4.9 a written line read aloud (reader.py) -> a wav; no key needed"""
+async def studio_say(request: Request, init_data: str = Form(...), text: str = Form(...), speed: float = Form(1.0), voice: str = Form("")):
+    """🗣️ 4.9 a written line read aloud (reader.py) -> a wav; no key needed. 9.4 voice: one of the ten of voices.py, else the first one reads"""
     import reader
+    import voices
     from starlette.concurrency import run_in_threadpool
     uid = check_request(request, init_data)
     await ai_turn(request, uid, ("say", uid), 400, 40)
     try:
-        snd = await run_in_threadpool(reader.say, text[:reader.MOST], speed if 0.6 <= speed <= 1.6 else 1.0)
+        speed = speed if 0.6 <= speed <= 1.6 else 1.0
+        snd = b""
+        if voice in voices.NAMES:
+            try:
+                snd = await run_in_threadpool(voices.say, text[:voices.MOST], voice, speed)
+            except ValueError:
+                raise
+            except Exception as e:  # noqa: BLE001
+                print("voices:", str(e)[:200], flush=True)
+        snd = snd or await run_in_threadpool(reader.say, text[:reader.MOST], speed)
     except ValueError:
         raise HTTPException(400, "nothing to read")
     except Exception as e:  # noqa: BLE001

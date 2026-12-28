@@ -46,6 +46,7 @@ export const MG = {
   follow: { n: "زرّ تابعني", d: 3.5, f: ["text"], x: .5, y: .72, snd: ["click", 1.25], w: "تابعني تابعوني اشترك فولو ابوني زر follow subscribe" }, progress: { n: "شريط الوقت", d: 0, f: [], x: .5, y: .5, w: "شريط وقت تقدم بروغريس progress", full: 1 },
   quote: { n: "كلمة كبيرة", d: 4, f: ["text", "sub"], x: .5, y: .45, snd: ["whoosh", 0], w: "مقولة قولة حكمة كوتة quote" }, wipe: { n: "دخلة أشكال", d: 1, f: [], x: .5, y: .5, snd: ["whoosh", 0], w: "انتقال اشكال wipe", full: 1 },
   intro: { n: "مقدّمة", d: 3, f: ["text", "sub"], x: .5, y: .5, snd: ["boom", .15], w: "مقدمة بداية انترو افتتاح intro", full: 1 }, outro: { n: "خاتمة", d: 3.5, f: ["text", "sub"], x: .5, y: .5, snd: ["whoosh", 0], w: "خاتمة نهاية اوترو outro", full: 1 },
+  actor: { n: "شخص يحكي", d: 6, f: [], x: .5, y: 1, w: "" },
   slate: { n: "مشهد بكتابة", d: 3.2, f: ["text", "sub"], x: .5, y: .5, w: "", full: 1 },
 };
 // openings and endings: a dark page that comes as a circle, with shapes flying out of its middle

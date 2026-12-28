@@ -178,8 +178,8 @@ export async function words(sound, to = "", { signal } = {}) {
   return r.json();
 }
 // 🗣️ 4.9 a written line read aloud by the server -> a wav
-export async function say(text, speed = 1) {
-  const r = await ask("/studio/say", { text, speed }, 170000);
+export async function say(text, speed = 1, voice = "") {        // 9.4 voice: one of the ten (js/voices.js); an older server reads with its own
+  const r = await ask("/studio/say", { text, speed, ...(voice && { voice }) }, 170000);
   if (!r.ok) throw await wrong(r, { 400: "ما ثمّا حتى كلمة تتقرا", 429: "كمّلت القراية متاع اليوم، عاود غدوة", 502: "الصوت مازال يتحضّر، عاود بعد دقيقة" }); return r.blob();
 }
 // 👀 6.4 one file is watched once by the server -> { about, mood, shots, said, best, weak }, in seconds of the file
