@@ -250,12 +250,20 @@ def told(b: dict, place=None) -> str:
 
 
 # ------------------------------------------------------------------ the program
+def _closed(m) -> str:
+    """put("x", {c:{main:"#fff"}); on one line: the brace that was forgotten is put back"""
+    bare = re.sub(r"\"[^\"]*\"|'[^']*'|`[^`]*`", "", m[1])
+    n = bare.count("{") - bare.count("}")
+    return m[1] + "}" * n + ");" if 0 < n < 3 and bare.count("[") == bare.count("]") else m[0]
+
+
 def program(t: str):
     """the program in an answer; {"no": True} when it says no. A dict, because that is what the ones who ask expect"""
     t = re.sub(r"<think>.*?</think>|<\|channel>.*?<channel\|>", "", t or "", flags=re.S)
     m = re.findall(r"```(?:js|javascript|ts)?\s*\n(.*?)(?:```|\Z)", t, re.S)
     c = max(m, key=len).strip() if m else t.strip()
     c = re.sub(r"(?<=[:,(\[\s])\.(\d)\.(?=\d)", r"\1.", c)                 # .0.8: a slip that is seen often
+    c = re.sub(r"^([ \t]*(?:put|say|film|shot)\s*\(.*?)\)\s*;?[ \t]*$", _closed, c, flags=re.M)
     if re.match(r"//\s*no\b", c, re.I) and "film(" not in c:
         return {"no": True}
     return {"code": c[:40000]} if re.search(r"\b(?:film|put)\s*\(", c) else None
@@ -384,6 +392,19 @@ def place(kind, secs, ratio, words="", pics=()) -> dict:
     return {"as": kind, "secs": round(max(1.0, min(12.0, secs)), 2), "ratio": ratio, "words": re.sub(r"\s+", " ", str(words)).replace("»", "").strip()[:500], "pics": got}
 
 
+def _faces(im) -> list:
+    """the faces of a picture: [(x, y, w, h)] in parts of it. [] when there is none, or nothing here can tell"""
+    try:
+        import cv2
+        import numpy as np
+        g = cv2.cvtColor(np.asarray(im.convert("RGB")), cv2.COLOR_RGB2GRAY)
+        m = max(24, g.shape[1] // 9)
+        l = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml").detectMultiScale(g, 1.1, 6, minSize=(m, m))
+        return [(x / g.shape[1], y / g.shape[0], w / g.shape[1], h / g.shape[0]) for x, y, w, h in sorted(l, key=lambda f: -f[2])[:3]]
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def under(p) -> bytes:
     return picture(p["pics"]) if p and p["pics"] else b""
 
@@ -441,6 +462,14 @@ def look_over(code: str, p, n=3, d=None, scale=.4):
     grey = Image.new("RGB", (8, 8), "#5b6472")
     num, wrong = numbers_over(arr)
     over = crossing(code.split(END)[0], p["ratio"])
+    for i, a in enumerate(arr):
+        for x, y, w, h in (p.get("faces") or [[]] * 9)[min(i, len(p["pics"]) - 1)]:
+            b = a[int(y * a.shape[0]):int((y + h) * a.shape[0]), int(x * a.shape[1]):int((x + w) * a.shape[1]), 3]
+            if b.size and float((b > 90).mean()) > .12:
+                over = [f"something covers the face at x {x + w / 2:.2f}, y {y + h / 2:.2f}: move it away from it, over the head or under the chin"] + over
+                break
+        if over and "face" in over[0]:
+            break
     return m, pics, max(0.0, num - .4 * bool(over)), over + wrong, picture([brush.over(a, grey) for a in arr])
 
 
@@ -513,6 +542,10 @@ def draw(order: str, ask, tries=3, wish="", code="", b=None, on=lambda t, jpg=No
     how = told(b if b is not None else book(order, d, over=over), p)
     code, video = code.split(END)[0], under(p)
     ord_, wish = order.replace("»", "")[:400], f"\nWhat the owner says about it now, it comes before everything else: «{wish.replace('»', '')[:400]}»" if wish else ""
+    if over:
+        p["faces"] = [_faces(im) for im in p["pics"]]
+        f = [f"moment {i + 1}: x {x + w / 2:.2f}, y {y + h / 2:.2f}, {w:.2f} wide" for i, l in enumerate(p["faces"]) for x, y, w, h in l]
+        wish += "\nFaces that nothing may cover: " + "; ".join(f) if f else ""
     if p and p["words"]:
         wish += SAID.format(words=p["words"])
     best, last, wrong, jpg, bads = None, code, "" if not code else "The owner looked at it and wants a change (above).", None, 0

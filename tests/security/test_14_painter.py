@@ -394,3 +394,19 @@ def test_a_drawing_in_a_video_from_beginning_to_end(B, web, tmp_path, monkeypatc
     painter.unpack(f.read_bytes())
     assert painter.one(x["id"])["over"] is True
     painter.forget()
+
+
+def test_no_drawing_lies_on_a_face(P, monkeypatch):
+    p = P[0].place("over", 2, "9:16", "", [jpg()] * 3)
+    p["faces"] = [[(.35, .2, .3, .17)]] * 3
+    on, off = 'film({d:2});put("badge",{x:.5,y:.28,w:.5,t:0,text:"50"});', 'film({d:2});put("badge",{x:.5,y:.75,w:.5,t:0,text:"50"});'
+    assert "covers the face" in P[0].look_over(P[0].fit(on, p), p)[3][0] and P[0].look_over(P[0].fit(off, p), p)[3] == []
+    asked = []
+    monkeypatch.setattr(P[0], "_faces", lambda im: [(.35, .2, .3, .17)])
+    P[0].draw("سوم", lambda parts, n, read: asked.append(parts[0].get("text", "")) or (read(f"```js\n{off}\n```") if read else {"clean": 9}), p=p, d=json.loads(json.dumps(P[0].FRESH)))
+    assert "x 0.50, y 0.2" in asked[0]
+
+
+@pytest.mark.parametrize("a,b", [('put("ring", {x:.5, c:{main:"#fff"});', 'put("ring", {x:.5, c:{main:"#fff"}});'), ('put("sun", {x:.5, t:.0.8});', 'put("sun", {x:.5, t:0.8});'), ('say("a { b", {x:.5});', 'say("a { b", {x:.5});')])
+def test_small_slips_are_repaired(P, a, b):
+    assert P[0].program(f"```js\nfilm({{d:3}});\n{a}\n```")["code"].split("\n")[1] == b
