@@ -56,6 +56,13 @@ export async function refresh(now) {
   try { const d = await (await server()).library(); if (d?.items) { try { localStorage.setItem("library_new", JSON.stringify(d)); } catch {} if (list) join(d); grown = d; } } catch {} return grown;
 }
 export const news = () => grown;
+// 🖼️ 8.2 the pictures and the short clips of the library, the newest first; q: in the words of here or in English, every word has to be there
+export function pictures(q = "", what = "") {
+  const l = (grown?.items || []).filter(x => x.kind !== "sound" && x.by !== "back" && (!what || x.kind === what)), ws = plain(q).split(" ").map(bare).filter(w => w.length > 1 && !/^(?:تصويره|تصاور|صوره|صور|فيديو|فيديوهات|متاع|في|علي|the|of|a|photo|picture|video)$/.test(w)); if (!ws.length) return q.trim() ? [] : l;
+  return l.filter(x => { const t = plain(x.tags).split(" "), n = plain(x.name).split(" ").map(bare); return ws.every(w => n.includes(w) || [w, w.replace(/s$/, ""), w + "s", ...(AR[w] || []).slice(0, 3)].some(e => t.includes(e))); });
+}
+// what came by itself today: { sounds, pics } (null: nothing, or an older server)
+export function came() { const g = grown?.grew, p = grown?.pics, d = grown?.day; if (!d) return null; const s = g?.day === d ? g.n || 0 : 0, n = p?.day === d ? (p.n || 0) + (p.clips || 0) : 0; return s || n ? { sounds: s, pics: n, day: d } : null; }
 // 6.12 the addresses of the server's files end after a week: the new one of a thing, when the kept one is too old
 export const latest = async (id, src = "") => { await refresh(true); return grown?.items?.find(x => x.id === id || (src && x.src === src))?.url || ""; };
 export function look4(q, cat = "") {              // the best first; words said here or in English

@@ -2587,7 +2587,8 @@ async def library_do(request: Request, init_data: str = Form(...), what: str = F
     from starlette.concurrency import run_in_threadpool
     if not is_owner(check_request(request, init_data)):
         return {"ok": False}
-    f = {"del": lambda: shelf.remove(a[:20]), "skill": lambda: bool(shelf.skill(a, b)), "wish": lambda: shelf.wish(a[:80], b[:60]) is None}.get(what)
+    f = {"del": lambda: shelf.remove(a[:20]), "skill": lambda: bool(shelf.skill(a, b)), "wish": lambda: shelf.wish(a[:80], b[:60]) is None,
+         "look": lambda: shelf.looked(a[:80], b[:60]) is None, "watch": lambda: shelf.looked(a[:80], b[:60], "video") is None}.get(what)
     if not f:
         raise HTTPException(422, "what?")
     return {"ok": bool(await run_in_threadpool(f))}
