@@ -20,8 +20,9 @@ const key = w => { const b = bare(w); return b.replace(/^(?:و|ب|ل)(?=ال)/, 
 const EN = new Map(); for (const e of SAY.split(/[;\n]/)) { const [en, v] = e.trim().split("="); for (const w of (v || "").split(" ")) { const k = plain(w.replace(/\+/g, " ")).split(" ").map(key).join(" "); if (k && !EN.has(k)) EN.set(k, en); } }
 const FILL = /^(?:متاع|متاعي|متاعنا|على|علي|في|من|عن|مع|و|هذا|هذي|حاجه|حاجات|شويه|برشا|فيها|فيه|ال|نحب|هات|تصويره|تصاور|صور|صوره|يكون|تكون|جديد|جديده|مزيان|مزيانه|باهي|باهيه|عربي|تونسي|تونسيه|مجانيه|بلاش)$/;
 // "" when none of its words is known (then somebody has to translate it)
+const WHO = /(^|[^\u0600-\u06ff])(?:ليلى|هدى)(?![\u0600-\u06ff])/g;   // 9.4.2: a person's name is not the night, nor a gift
 export function english(text) {
-  const t = plain(text); if (!t) return ""; if (!/[\u0600-\u06ff]/.test(t)) return t.slice(0, 60); const w = t.split(" ").filter(x => !FILL.test(x)).map(key), out = [];
+  const t = plain(String(text ?? "").replace(WHO, "$1")); if (!t) return ""; if (!/[\u0600-\u06ff]/.test(t)) return t.slice(0, 60); const w = t.split(" ").filter(x => !FILL.test(x)).map(key), out = [];
   for (let i = 0; i < w.length;) { let n = Math.min(3, w.length - i); for (; n; n--) { const e = EN.get(w.slice(i, i + n).join(" ")) || n === 1 && (EN.get(w[i].replace(/(?:ات|ين|ه|ي)$/, "")) || EN.get(w[i] + "ه") || EN.get(w[i].replace(/^[وبل]/, ""))); if (e) { out.push(e); break; } } if (!n && /^[a-z]/.test(w[i])) out.push(w[i]); i += n || 1; }
   return [...new Set(out)].slice(0, 2).join(" ");
 }
