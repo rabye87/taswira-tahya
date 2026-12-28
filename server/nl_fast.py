@@ -39,6 +39,48 @@ LOWER = [205, 36, 142, 203, 98, 97, 2, 326, 327, 423, 371, 266, 425, 411, 416, 4
 STEADY = float(os.environ.get("NL_STEADY", "0.2"))    # how much of the last frame (moved along the flow) each frame keeps
 FIX = float(os.environ.get("NL_BANK_FIX", "0.5"))     # how much of GFPGAN's redrawn mouth each bank shape keeps
 OVAL_LOW = [234, 93, 132, 58, 172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397, 288, 361, 323, 454]
+# 7.2, the contractors' proposal 21 (and the same wish in 10, 12, 14 ... 50): the mouth as sharp as his own lips, never sharper.
+# The mouth laid on a frame comes from a shape moved by the flow and mixed with the last frame, which softens the lips and teeth;
+# each frame, the detail inside the new lips is measured against the detail of the real lips of that same frame, and only
+# what is missing is given back (no new mouth is drawn: the mouth's own lines are made as crisp as the camera's). 0 turns it off.
+DETAIL = float(os.environ.get("NL_MOUTH_DETAIL", "0.9"))
+LIPS = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185]
+
+
+def _zone(pts, h, w, grow=1.2):
+    z = np.zeros((h, w), np.uint8)
+    c = pts.mean(0)
+    cv2.fillPoly(z, [np.round(c + (pts - c) * grow).astype(np.int32)], 1)
+    return z > 0
+
+
+def _detail(x, zone):
+    g = cv2.cvtColor(np.clip(x, 0, 255).astype(np.uint8), cv2.COLOR_BGR2GRAY)
+    lap = cv2.Laplacian(g, cv2.CV_32F)
+    return float(lap[zone].var()) if zone.sum() > 40 else 0.0
+
+
+def crisp(m, own, lips_new, lips_own, bank, fw):
+    """The new mouth's lips and teeth given back the camera's detail: as much as the real lips of this frame have, no more."""
+    if DETAIL <= 0:
+        return m
+    h, w = m.shape[:2]
+    zn, zo = _zone(lips_new, h, w), _zone(lips_own, h, w)
+    dn, do = _detail(m, zn), _detail(own, zo)
+    if dn <= 0 or do <= 0:
+        return m
+    amt = float(np.clip(np.sqrt(DETAIL * do / dn) - 1.0, 0.0, 1.0))     # an unsharp mask of a lifts the detail ~(1+a)^2
+    last = getattr(bank, "_crisp", None)
+    amt = amt if last is None else 0.85 * last + 0.15 * amt               # steady in time: no pumping
+    bank._crisp = amt
+    bank._crisp_log = getattr(bank, "_crisp_log", []) + [round(dn / do, 3)]
+    if amt < 0.02:
+        return m
+    s = max(0.8, 0.006 * fw)
+    hp = m - cv2.GaussianBlur(m, (0, 0), s)
+    hp = np.clip(np.sign(hp) * np.maximum(np.abs(hp) - 2.5, 0), -28, 28)  # the mouth's own lines, not its grain (grain would flicker)
+    soft = cv2.GaussianBlur(zn.astype(np.float32), (0, 0), max(1.5, 0.012 * fw))[..., None]
+    return m + amt * hp * soft
 
 
 def kmeans(X, k, it=30, seed=0):
@@ -262,7 +304,7 @@ def compose(img, lm, bank, a, b, w, prev=None):
         return img
     bw, bh = x1 - x0, y1 - y0
     lk = lm - [x0, y0]
-    moved, masks = [], []
+    moved, masks, lips = [], [], []
     for j in ([a] if a == b else [a, b]):
         pic, l_al, l_m = bank.source(j)
         M, _ = cv2.estimateAffinePartial2D(l_al[STABLE].astype(np.float32), lk[STABLE].astype(np.float32))
@@ -270,6 +312,7 @@ def compose(img, lm, bank, a, b, w, prev=None):
             return img
         moved.append(cv2.warpAffine(pic, M, (bw, bh), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE).astype(np.float32))
         masks.append(lower_mask(l_m @ M[:, :2].T + M[:, 2], bh, bw))
+        lips.append((l_m @ M[:, :2].T + M[:, 2])[LIPS])
     m = moved[0]
     if len(moved) == 2:
         ga = cv2.cvtColor(np.clip(moved[0], 0, 255).astype(np.uint8), cv2.COLOR_BGR2GRAY)
@@ -293,6 +336,8 @@ def compose(img, lm, bank, a, b, w, prev=None):
         gx, gy = np.meshgrid(np.arange(bw, dtype=np.float32), np.arange(bh, dtype=np.float32))
         pw = cv2.remap(pr, gx + f[..., 0], gy + f[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         m = m * (1 - STEADY) + pw * STEADY
+    lip_new = lips[0] if len(lips) == 1 else (1 - w) * lips[0] + w * lips[1]
+    m = crisp(m, own.astype(np.float32), lip_new, lk[LIPS], bank, fw)
     out = img.copy()
     out[y0:y1, x0:x1] = np.clip(own.astype(np.float32) * (1 - mask[..., None]) + m * mask[..., None], 0, 255).astype(np.uint8)
     return out
@@ -368,6 +413,8 @@ def main(tl, voice, out, live=None, lmk=None):
     enc.close()
     print(f"STEP frames {time.time() - t0:.0f} ({(time.time() - t1) / max(n, 1) * 1000:.0f} ms a frame)", flush=True)
     rep = {"frames": n, "talking": int(draw.sum()), "bank": k, "real": bank.real, "ref": kr, "seconds": round(time.time() - t0)}
+    if getattr(bank, "_crisp_log", None):                 # 7.2: how soft the mouth was against his real lips, before the detail came back
+        rep["lips_detail"] = round(float(np.median(bank._crisp_log)), 3)
     print("DONE", json.dumps(rep), flush=True)
     return rep
 
