@@ -1,6 +1,7 @@
 // 🎞️ 5.2 motion graphics, drawn by code: titles, name bars, counters, charts, arrows, buttons, openings and endings, and free designs made of
 // layers with key moments (the agent composes those itself). The same moment always gives the same drawing, so the preview is the export.
 import { dirOf, visual } from "./captions.js";
+import * as Pen from "./pen.js";
 import { slate } from "./slate.js";
 import { FONTS, bold, ready, need } from "./letters.js";
 export const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), TAU = Math.PI * 2, h = (i, k = 0) => { const v = Math.sin(i * 127.1 + k * 311.7 + 7) * 43758.5453; return v - Math.floor(v); };
@@ -142,6 +143,7 @@ export function layer(g, W, H, S, l, u, d) {
 // o = { mg, at, d, x, y, s, text... } on the timeline; t = now. sq: 6.5 a drawing made in a square page (js/gym.js): it keeps its form in every format
 export function motion(g, W, H, o, t) {
   const u = t - o.at, k = clamp((o.d - u) / .4), S = Math.min(W, H), c = hex(o.color) || ACCENT; if (u < 0 || u >= o.d) return; g.save(); g.filter = "none";
+  if (o.mg === "pen") { try { Pen.draw(g, W, H, o, u, o.d); } finally { g.restore(); } return; }
   try { if (o.mg === "free") { const s = o.s ?? 1; g.translate(W * (o.x ?? .5), H * (o.y ?? .5)); g.scale(s, s); g.translate(-W / 2, -H / 2); if (o.sq) { g.translate((W - S) / 2, (H - S) / 2); for (const l of o.layers || []) layer(g, S, S, S, l, u, o.d); } else for (const l of o.layers || []) layer(g, W, H, S, l, u, o.d); } else if (MG[o.mg]) { if (!MG[o.mg].full) { g.translate(W * (o.x ?? MG[o.mg].x), H * (o.y ?? MG[o.mg].y)); g.scale(o.s ?? 1, o.s ?? 1); } DRAW[o.mg](g, W, H, o, u, k, S, c, o.d); } } finally { g.restore(); }
 }
 // ---------------------------------------------------------------- a page that moves by itself, for a video made only of drawing

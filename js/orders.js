@@ -108,7 +108,7 @@ function word(w, i) {                            // one written word -> the word
 
 // ------------------------------------------------------------------ what was learned from the person's corrections
 // «that was wrong» without saying what was meant only counts for this version of the app: a newer one may do it right
-export const EDITION = "8.0"; export const lessons = () => { try { return JSON.parse(localStorage.getItem("orders_learned") || "[]").filter(x => x.meant || x.v === EDITION); } catch { return []; } };
+export const EDITION = "8.1"; export const lessons = () => { try { return JSON.parse(localStorage.getItem("orders_learned") || "[]").filter(x => x.meant || x.v === EDITION); } catch { return []; } };
 export const teach = l => { const k = plain(l.said); if (k) try { localStorage.setItem("orders_learned", JSON.stringify([{ ...l, k, v: EDITION }, ...lessons().filter(x => x.k !== k)].slice(0, 60))); } catch {} };
 
 // ------------------------------------------------------------------ the order
@@ -121,9 +121,20 @@ function rid(k, st) {
 }
 // 5.4 «ولّد تصويرة قطوس»: a new picture is painted (a real one is «زيد تصويرة»); «تعلّم موشن»; «راجع الفيديو»
 const NEWP = "(?:ولد|تولد|نولد|ولدلي|ارسم|ارسملي|ترسم|ترسملي|رسم|رسملي|تخيل|تخيلي|اخلق|اخلقلي|generi|generili|genere|generer|generate|dessine|draw|imagine|walled|walledli|wallad|waladli)", PIC = "(?:(?:ال)?(?:تصويره|صوره|تصاور|صور|رسمه)|taswira|tsawer|image|images|photo|picture)", PRE = "(?:(?:نحب|نحبك|حبيت|تنجم|ممكن|اي|ايا|باهي) )?";
+// 8.1 «صلّح الأخطاء» however it is said: a verb that repairs with the word «mistakes» anywhere, a verb alone («صلّحو», «عاود صلّح»), the whole picture or
+// video as its object; «ما صلحتش», «مازال فما أخطاء»: it isn't right yet -> "mend", "mend2" (looked at harder), or nothing
+const FIXV = /^(?:و|ف|باش |نحبك |تنجم )?[تينا]?(?:صلح|سقم|ريقل|ادوي|داوي|عالج|رقع|زبط|ضبط|اضبط|اصلح|عدل|fix|corrige|repare|sala7|sale7|sallah|salla7)(?:و|ه|ها|هم|لي|لنا|هولي|هوملي|هملي|هالي|ولي|وا|ني)?$/, ERRS = /^(?:و|ب|ف|في|من|ل)?(?:ال|هال|ل)?(?:غلطات|غلطه|اغلاط|اخطاء|اخطا|خطا|غلط|مشاكل|مشكله|مشكل|عيوب|عيب|خلل|errors?|erreurs?|fautes?|bugs?|problemes?|problems?|8altat|aghlat|akhta2?|a5ta2?|mochkl[ae]?|machekel)$/, NOTYET = /^(?:و)?(?:[تي]?(?:تصلح|صلح|سقم|ريقل|تسقم|تريقل))(?:ت|و|وا|تو|تهم|تها|تلي|هم|ها)?ش(?:ي)?$|^(?:و)?(?:[تي])?(?:تصلح|صلح|يصلح|تتصلح|يتصلح)(?:ت|و|هم|ها|تهم|تها|تو)?ش$/;
+const SOFT = new Set("ايا هيا باهي اي يا توا فيسع برك عيشك يعيشك من فضلك الكل كل كلهم كلو كلها وحدك وحدو ليا لي لنا مره اخري اخرى عاود زيد مليح بالباهي بالكل راجع شوف و ثم اللي فيه الي فيهم لقيتهم لقيتها هاذم هاذوما هذوما نحب نحبك تنجم ممكن حبيت باش انا انت هو قتلك قلتلك راك لازم يلزمك please stp svp جمله جملو كامل".split(" "));
+export function fixing(k) {
+  const w = k.split(" ").filter(Boolean); if (!w.length || w.length > 16) return ""; const v = w.findIndex(x => FIXV.test(x)), e = w.findIndex(x => ERRS.test(x)), no = w.findIndex((x, i) => NOTYET.test(x) && /^(?:و)?(?:ما|م|لا|مش|موش)$/.test(w[i - 1] || "")), still = w.some(x => /^(?:و)?(?:مازال|مازالو|مازالت|مزال|مزالو|مزالت|باقي|باقين|لتوا|encore|still)$/.test(x));
+  if (w.some(x => /^(?:ال)?(?:كلام|كتابه|كتيبه|حروف|املاء|نطق|ترجمه|لهجه)$/.test(x)) && !w.some(x => /^(?:ال)?(?:فيديو|مونتاج|الكل|كل)$/.test(x)) || /^(?:كيفاش|علاش|وقتاش|شكون)$/.test(w[0])) return ""; if (no > 0 && w.length < 9) return "mend2"; if (e >= 0 && still) return "mend2"; const rid1 = e > 0 && /^(?:نحي|فسخ|حيد|زول|طيش|نظف|نحيلي|فسخلي)$/.test(w[e - 1].replace(/^كل$/, w[e - 2] || "")); if (rid1) return "mend"; if (e >= 0 && v >= 0 && Math.abs(e - v) < 9) return "mend";
+  if (e >= 0 && w.some(x => /^(?:برشا|كلها|كلو|كلهم|معبي|مليان|ياسر|بالكل)$/.test(x)) && w.some(x => /^(?:فما|ثما|فيه|فيها|بيه|عندو|خرج|طلع|لقيت)$/.test(x))) return "mend";
+  if (v < 0) return ""; const rest = w.filter((x, i) => i !== v && !SOFT.has(x)); return !rest.length || rest.every(x => /^(?:و)?(?:ال|هال|ل|لل)?(?:فيديو|فيدو|فديو|مونتاج|صوره|تصويره|تصاور|صور|مقطع|مقاطع|خدمه|مشروع|فيلم|حاجات|حاجه|شي|موسيقي|غنايه|video|montage)$/.test(x)) && !/^(?:عدل|ضبط|اضبط|زبط)/.test(w[v]) ? "mend" : "";
+}
 function made(text, k, st) {
   if (new RegExp(`^${PRE}(?:نتعلم|تعلم|تتعلم|يتعلم|لوج|لوجلي|جيب|جيبلي|وريني|زيد|زيدني)(?: علي)? (?:ال)?(?:موشن|حركات|موشن غرافيك|انيميشن|motion)(?: (?:جديد|جديده|جداد|اخرين|اخري|من (?:ال)?(?:نات|انترنات|انترنت|مواقع)(?: (?:ال)?مفتوحه)?|من مواقع مفتوحه))*$`).test(k) && !/^(زيد|جيب|جيبلي) (موشن|انيميشن|motion|موشن غرافيك)$/.test(k)) return { runs: ["learn"] };
   if (/^(?:قلي )?(?:شنوه|شنوا|اش|شني|وريني (?:شنوه|اش)) ?(?:اللي )?(?:تعلمت|تعلمتو|تعرف حركات)(?: (?:جديد|توا|اليوم|من النات))?$|^(?:ال)?حركات (?:اللي )?(?:تعلمتهم|تعلمتها|عجبوني)$/.test(k)) return { runs: ["learned"] };
+  { const m = fixing(k); if (m) return { runs: [m] }; }
   { const BAD = "(?:ال)?(?:غلطات|اغلاط|اخطاء|اخطا|غلط|غلطه|مشاكل|مشكله|مشكل|عيوب|فيديو من (?:ال)?(?:اخطاء|غلطات|اغلاط))", ALL = "(?: (?:الكل|كل|كلهم|متاعو|متاع (?:ال)?(?:فيديو|مونتاج)|وحدك|وحدو|لكل|توا|اللي فيه|الي فيه|في (?:ال)?(?:فيديو|مونتاج)))*";      // 8.0 the doctor
     if (new RegExp(`^${PRE}(?:صلح|صلحلي|نظف|نظفلي|سقم|سقملي|ريقل|ريقلي|عدل|ادوي|داوي|fix|corrige|repare)(?: لي)? ${BAD}${ALL}$|^${PRE}(?:صلح|سقم|ريقل)(?:هم|لي)? (?:(?:ال)?(?:فيديو|مونتاج)|كل شي|الكل|كلهم)${ALL}$|^(?:صلحهم|سقمهم|ريقلهم)(?: الكل| كلهم| وحدك)*$|^${PRE}(?:نظف|نظفلي) (?:ال)?(?:فيديو|مونتاج)$`).test(k)) return { runs: ["mend"] };
     if (/^(?:ال)?(?:كلام|كتابه|كتيبه|عنوان|نص)(?: \S+)? (?:خارج|خرج|طالع|هارب|مقصوص|يخرج)(?: (?:من|علي|عن))?(?: (?:ال)?(?:شاشه|صوره|فيديو|كادر))?$|^(?:ال)?(?:كلام|كتابه|عنوان|نص)(?: \S+)? (?:فوق|علي) (?:ال)?(?:وجه|وجهي|وجهو|وجهها|راس|بعضو|بعضهم|بعضها)$|^(?:ال)?(?:موسيقي|غنايه|موزيكا) (?:اعلي|اقوي|عاليه|مغطيه|تغطي|غالبه)(?: برشا)?(?: (?:من|علي))? (?:ال)?(?:صوت|صوتي|كلام|كلامي)$|^ما (?:نسمعش|يتسمعش|نسمعوش) (?:ال)?(?:صوت|كلام|صوتي|كلامي)(?: مليح)?(?: (?:بال|من ال|علي ال)(?:موسيقي|غنايه))?$/.test(k)) return { runs: ["mend"] };

@@ -5,11 +5,15 @@
 // Set up: paste this file, add the secret BOT_TOKEN (Rabyebot's key), add a Cron Trigger "* * * * *",
 // then open the Worker's address once: it connects Telegram to it.
 // The Worker and the Space prove themselves with keys made from BOT_TOKEN; nothing else is shared.
+// 2 (8.1): each person's own chat is their database. The Worker tells the Space which file a message holds, brings a file of
+// the chat back when the Space asks for it, keeps the index pinned, and comes at once when it is called (POST /poke).
 
 const SPACE = "https://rabye-taswira-bot.hf.space"; // the Space's direct address (variable SPACE_URL changes it)
 const METHODS = new Set(["sendMessage", "editMessageText", "sendVideo", "sendDocument", "sendChatAction",
-  "setMyCommands", "setChatMenuButton"]); // the only Telegram calls the Space may ask for
-const MAX_FILE = 15 * 1024 * 1024;
+  "setMyCommands", "setChatMenuButton", "editMessageMedia", "pinChatMessage", "getChat"]); // the only Telegram calls the Space may ask for
+const MAX_FILE = 15 * 1024 * 1024, MOST = 20 * 1024 * 1024; // MOST: what Telegram gives back to a bot
+const VERSION = "2";
+let here = ""; // this Worker's own address, once somebody called it
 const enc = new TextEncoder();
 
 async function keyed(env, what) { // hex HMAC-SHA256(BOT_TOKEN, what)
@@ -27,13 +31,14 @@ async function telegram(env, method, params) {
 
 async function toSpace(env, key, path, init = {}) {
   try {
-    const r = await fetch(space(env) + path, { ...init, headers: { ...(init.headers || {}), "x-hook-key": key } });
+    const r = await fetch(space(env) + path, { ...init, headers: { ...(init.headers || {}), "x-hook-key": key, "x-bridge": VERSION, "x-bridge-at": here } });
     return r.ok ? await r.json() : {};
   } catch { return {}; } // the Space may be asleep or restarting: the next message or minute tries again
 }
 
 async function run(env, key, out) { // the Telegram calls the Space asked for, then their answers back to the Space
   for (const a of (out?.actions || []).slice(0, 20)) {
+    if (a && (a.bring || a.bring_message) && a.ack) { await bringBack(env, key, a); continue; }
     if (!a || !METHODS.has(a.method) || typeof a.params !== "object" || !a.params) continue;
     const p = { ...a.params };
     let ok = true;
@@ -41,14 +46,41 @@ async function run(env, key, out) { // the Telegram calls the Space asked for, t
       if (typeof p[f] === "string" && p[f].startsWith("/dl/")) p[f] = space(env) + p[f]; // only the Space's own videos
       else ok = false;
     }
+    if (p.media && typeof p.media === "object") { // a file of ours takes the place of the one in the message
+      if (p.media.type === "document" && typeof p.media.media === "string" && p.media.media.startsWith("/dl/")) p.media = { ...p.media, media: space(env) + p.media.media };
+      else ok = false;
+    }
     if (!ok) continue;
-    const j = await telegram(env, a.method, p);
+    const j = await telegram(env, a.method, p), pin = a.method === "getChat" ? j.result?.pinned_message : null;
     if (a.ack) await toSpace(env, key, "/hook/ack", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ack: a.ack, ok: !!j.ok, message_id: j.result?.message_id ?? null,
+      body: JSON.stringify({ ack: a.ack, ok: !!j.ok, message_id: j.result?.message_id ?? null, file_id: (j.result?.document || j.result?.video)?.file_id ?? null,
+        ...(pin?.document && { pinned: { file_id: pin.document.file_id, name: pin.document.file_name, bot: !!pin.from?.is_bot } }),
         description: j.ok ? null : String(j.description || "").slice(0, 200) }),
     });
   }
+}
+
+async function bringBack(env, key, a) { // a file that stands in the chat, for the Space: by its number, or by its message
+  let id = a.bring, body = null, copy = null;
+  if (!id) { // a message says its file only when it is sent once more: a silent copy, taken away at once
+    const r = await telegram(env, "forwardMessage", { chat_id: a.chat_id, from_chat_id: a.chat_id, message_id: a.bring_message, disable_notification: true });
+    id = r.result?.document?.file_id; copy = r.result?.message_id;
+  }
+  if (id) {
+    const g = await telegram(env, "getFile", { file_id: String(id) }), path = g.result?.file_path;
+    if (g.ok && path && (g.result.file_size || 0) <= MOST) {
+      const r = await fetch(`https://api.telegram.org/file/bot${env.BOT_TOKEN}/${path}`);
+      if (r.ok) body = await r.arrayBuffer();
+    }
+  }
+  if (copy) await telegram(env, "deleteMessage", { chat_id: a.chat_id, message_id: copy }); // only the copy made here
+  await toSpace(env, key, "/hook/db?" + new URLSearchParams({ ack: String(a.ack), ok: body ? "1" : "0" }), {
+    method: "POST", headers: { "content-type": "application/octet-stream", ...(id && { "x-file-id": String(id) }) }, body: body || "" });
+}
+
+async function rounds(env, key, n) { // what waits in the Space, and what our own answers made it ask for
+  for (let i = 0; i < n; i++) { const out = await toSpace(env, key, "/hook/outbox"); if (!out.actions?.length) return; await run(env, key, out); }
 }
 
 async function bringFile(env, key, f) { // a photo or voice someone sent: from Telegram to the Space
@@ -64,10 +96,18 @@ async function bringFile(env, key, f) { // a photo or voice someone sent: from T
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const u = new URL(req.url);
     if (!env.BOT_TOKEN) return new Response("taswira bridge: add the secret BOT_TOKEN", { status: 503 });
     const tgSecret = (await keyed(env, "taswira-telegram")).slice(0, 64);
+    if (u.protocol === "https:") here = u.origin;
+    if (req.method === "POST" && u.pathname === "/poke") { // the Space has something now: don't wait for the minute
+      const key = await keyed(env, "taswira-hook"), said = req.headers.get("x-hook-key") || "";
+      let bad = said.length ^ key.length; for (let i = 0; i < key.length; i++) bad |= key.charCodeAt(i) ^ (said.charCodeAt(i) || 0);
+      if (bad) return new Response("not allowed", { status: 403 });
+      ctx.waitUntil(rounds(env, key, 2));
+      return new Response("ok");
+    }
     if (req.method === "POST" && u.pathname === "/telegram") { // a chat message, from Telegram
       if (req.headers.get("x-telegram-bot-api-secret-token") !== tgSecret) return new Response("not allowed", { status: 403 });
       const update = await req.json().catch(() => null);
@@ -90,7 +130,7 @@ export default {
       await run(env, key, setup);
       const msg = !set.ok ? "⚠️ Telegram: " + (set.description || "no answer")
         : !setup.actions ? "⚠️ Telegram ✅ · the Space didn't answer (asleep? BOT_TOKEN the same in both?)"
-        : "✅ taswira bridge: Telegram ⇄ bridge ⇄ Space";
+        : "✅ taswira bridge 2: Telegram ⇄ bridge ⇄ Space";
       return new Response(msg, { headers: { "content-type": "text/plain; charset=utf-8" } });
     }
     return new Response("taswira bridge", { status: 404 });
@@ -98,6 +138,6 @@ export default {
   async scheduled(event, env, ctx) { // every minute: finished videos and progress
     if (!env.BOT_TOKEN) return;
     const key = await keyed(env, "taswira-hook");
-    ctx.waitUntil(toSpace(env, key, "/hook/outbox").then(out => run(env, key, out)));
+    ctx.waitUntil(rounds(env, key, 2));
   },
 };

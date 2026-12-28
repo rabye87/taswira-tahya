@@ -72,7 +72,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "8.0"                    # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "8.1"                    # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -2185,12 +2185,14 @@ def send_report(chat: int, asked: bool = False) -> bool:
         with db.lock:
             parts, size = brain_report.db_zip(db.folder, stamp)
             sch.copied(brain_report.folder_size(db.folder))
+        import chatdb
+        acks = chatdb.brain(chat, stamp, parts)
         for i, p in enumerate(parts):
             cap = f"💾 الداتابيز متاع الـ agent · {stamp} · {size / 1e6:.1f} MB"
             if len(parts) > 1:
                 cap += f" · جزء {i + 1} من {len(parts)}"
-            outbox.append({"method": "sendDocument", "params": {"chat_id": chat, "document": report_link(p),
-                                                                "caption": cap}})
+            outbox.append({"method": "sendDocument", "ack": acks[i], "params": {"chat_id": chat, "document": report_link(p),
+                                                                                "caption": cap}})
         return True
     except Exception as e:  # noqa: BLE001
         print("[report] not sent:", e, flush=True)
@@ -2299,6 +2301,163 @@ def reporter():
 
 if REPORT and LIPSYNC:
     threading.Thread(target=reporter, daemon=True).start()
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 🗄️ 8.1 the person's own chat is the database (chatdb.py): the app sends its projects and files, the bridge puts them in the chat and brings them back
+# ---------------------------------------------------------------------------------------------------------------
+def chat_send(uid: int, act: dict, key: str):
+    """An action for the bridge; a file of ours becomes its signed address"""
+    p = act.get("params") or {}
+    if isinstance(p.get("document"), Path):
+        p["document"] = report_link(p["document"])
+    if isinstance((p.get("media") or {}).get("media"), Path):
+        p["media"]["media"] = report_link(p["media"]["media"])
+    if key:
+        for a in [a for a in list(outbox) if a.get("ack") and a["ack"] == act.get("ack")]:      # the same thing asked twice goes once
+            try:
+                outbox.remove(a)
+            except ValueError:
+                pass
+    outbox.append(act)
+    poke()
+
+
+_poked = [0.0]
+
+
+def poke():
+    """The new bridge comes at once when it is called; else it comes by itself every minute"""
+    import chatdb
+    at = chatdb.bridge["at"]
+    if not at or time.time() - _poked[0] < 6:
+        return
+    _poked[0] = time.time()
+
+    def go():
+        time.sleep(1.5)
+        try:
+            import httpx
+            r = httpx.post(at + "/poke", headers={"x-hook-key": hook_key()}, timeout=20)
+            if r.status_code != 200:
+                raise RuntimeError(f"HTTP {r.status_code}")
+            _poked[0] = 0.0
+        except Exception as e:  # noqa: BLE001
+            chatdb.bridge["at"] = ""                 # it can't be reached from here: every minute then
+            print("[chatdb] the bridge isn't reached from here:", type(e).__name__, flush=True)
+    threading.Thread(target=go, daemon=True).start()
+
+
+def bridge_said(request: Request):
+    """What the bridge says of itself on every call (its key was checked): its version and its own address"""
+    import chatdb
+    v = request.headers.get("x-bridge", "1")
+    chatdb.bridge["v"] = int(v) if re.fullmatch(r"\d{1,2}", v) else 1
+    at = request.headers.get("x-bridge-at", "")
+    if re.fullmatch(r"https://[a-z0-9.-]{3,120}\.workers\.dev", at):
+        chatdb.bridge["at"] = at
+
+
+def chat_person(request: Request, init_data: str) -> int:
+    uid = check_request(request, init_data)
+    if uid < 0:
+        raise HTTPException(403, "open the app from the bot")
+    return uid
+
+
+def _brain_home():
+    """The private copy on Hugging Face couldn't be read and this disk is empty: what the agent learned comes back from the owner's chat"""
+    time.sleep(90)
+    try:
+        import chatdb
+        import lipsync_agent as agent
+        db = agent.memory()
+        if db.pulled or db.index() or not report_chats():
+            return
+        data = chatdb.brain_back(report_chats()[0])
+        if data and not db.index():
+            db_put_back(report_chats()[0], data, "")
+    except Exception as e:  # noqa: BLE001
+        print("[chatdb] the learned data wasn't brought back:", type(e).__name__, flush=True)
+
+
+@app.post("/db/open")
+async def db_open(request: Request, init_data: str = Form(...), index: str = Form("")):
+    """The phone shows the index that it keeps in the person's own Telegram; what is new in it is learned, and the whole list is given back"""
+    import chatdb
+    from starlette.concurrency import run_in_threadpool
+    uid = chat_person(request, init_data)
+
+    def go():
+        d = chatdb.unseal(uid, index) if index else None
+        if d:
+            chatdb.merge(uid, d)
+        elif not chatdb.index(uid)["items"]:
+            chatdb.look(uid)
+        return {"on": bridge_ok(), "reads": chatdb.bridge["v"] >= 2, "n": chatdb.index(uid)["n"], "items": chatdb.view(uid), "index": chatdb.seal(uid),
+                "bad": next((p["bad"] for p in chatdb.index(uid)["packs"].values() if p.get("bad")), "")}
+    return JSONResponse(await run_in_threadpool(go), headers={"Cache-Control": "no-store"})
+
+
+@app.post("/db/put")
+async def db_put(request: Request, init_data: str = Form(...), id: str = Form(...), kind: str = Form(...), name: str = Form(""), i: int = Form(0), n: int = Form(1),
+                 sha: str = Form(...), about: str = Form("{}"), last: int = Form(0), file: UploadFile = File(...)):
+    import chatdb
+    from starlette.concurrency import run_in_threadpool
+    uid = chat_person(request, init_data)
+    if not bridge_ok():
+        raise HTTPException(503, "the bot's bridge is away")
+    data = await file.read(chatdb.PIECE + 4097)
+    try:
+        r = await run_in_threadpool(lambda: chatdb.put(uid, id, kind, name, i, n, sha, data, json.loads(about[:9000]), is_owner(uid)))
+    except OverflowError as e:
+        raise HTTPException(429, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e)[:60])
+    if last:
+        chatdb.go(uid)
+    return r
+
+
+@app.get("/db/get/{iid}/{i}")
+def db_get(iid: str, i: int, request: Request, x_init_data: str = Header("")):
+    """One piece of one thing, from the person's chat. 202: the bridge is bringing it, ask again; 409: the person forwards that file to the bot"""
+    import chatdb
+    data, why = chatdb.piece(chat_person(request, x_init_data), iid, i)
+    if data is not None:
+        return Response(data, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
+    if why == "none":
+        raise HTTPException(404, "not in the chat")
+    return JSONResponse({"wait": True} if why == "wait" else why, status_code=202 if why == "wait" else 409)
+
+
+@app.post("/db/gone")
+def db_gone(request: Request, init_data: str = Form(...), ids: str = Form(...)):
+    import chatdb
+    try:
+        l = json.loads(ids[:20000])
+    except ValueError:
+        l = []
+    return {"n": chatdb.forget(chat_person(request, init_data), l if isinstance(l, list) else [])}
+
+
+@app.post("/hook/db")
+async def hook_db(request: Request, ack: str, ok: int = 1, x_hook_key: str = Header("")):
+    """A file of the chat that this server asked for, brought by the bridge"""
+    check_hook(x_hook_key)
+    bridge_said(request)
+    import chatdb
+    from starlette.concurrency import run_in_threadpool
+    m = re.fullmatch(r"(dbpack|dbindex):(\d{1,20}):([0-9a-fx]{1,16})", ack)
+    if not m:
+        return {"ok": False}
+    uid, data = int(m[2]), await request.body() if ok else b""
+    if m[1] == "dbindex":
+        return {"ok": await run_in_threadpool(chatdb.index_back, uid, data)}
+    n = await run_in_threadpool(chatdb.arrived, uid, data, request.headers.get("x-file-id", "")[:300]) if data else 0
+    if not n:
+        chatdb.not_brought(uid, m[3])
+    return {"ok": bool(n)}
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -3204,6 +3363,15 @@ async def studio_invent(request: Request, init_data: str = Form(...), text: str 
     if not l:
         raise HTTPException(502, "nobody answered")
     return {"items": l}
+
+
+@app.get("/grown")
+def grown_list(request: Request, x_init_data: str = Header("")):
+    """🌱 8.1 what the server invented by itself, the newest first: programs that the phone reads, tries and measures before it keeps them"""
+    import forge
+    import lipsync_agent
+    mine = is_owner(check_request(request, x_init_data))
+    return {"items": [{k: v for k, v in x.items() if k != "for" or mine} for x in forge.grown(lipsync_agent.memory())["l"][:12]]}
 
 
 @app.post("/wish")
@@ -4596,6 +4764,9 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         wanted[(uid, "photo")] = time.time()
         return {"file_id": photo["file_id"], "kind": "photo", "uid": uid, "chat": cid}
     doc = m.get("document") or {}
+    if re.fullmatch(r"taswira-data-[0-9a-f]{16}\.zip", doc.get("file_name") or "") and (doc.get("file_size") or 0) <= MAX_IN:
+        wanted[(uid, "dbpack")] = time.time()                # 8.1 a pack of the person's own data comes back
+        return {"file_id": doc["file_id"], "kind": "dbpack", "uid": uid, "chat": cid}
     if is_owner(uid) and doc.get("file_name"):
         if painter_on() and re.fullmatch(r"rassam-\d{4}-\d\d-\d\d[\w() -]{0,12}\.zip", doc["file_name"]):
             if (doc.get("file_size") or 0) > MAX_IN:
@@ -4708,6 +4879,11 @@ def on_file(uid: int, cid: int, kind: str, data: bytes, acts: list):
         return
     if not data or len(data) > MAX_IN:
         say(acts, cid, "⚠️ ما نجّمتش نهبّط الملف من Telegram. ابعثو مرّة أخرى.")
+        return
+    if kind == "dbpack":
+        import chatdb
+        n = chatdb.arrived(uid, data)
+        say(acts, cid, f"✅ رجعو {n} حاجات. عاود حلّ المشروع في التطبيق." if n else "⚠️ حلّ التطبيق قبل (من الزرّ لوطى)، ومبعد عاود ابعث الملف هذا.", None if n else app_button())
         return
     if kind == "dbfile":
         if is_owner(uid):
@@ -4863,6 +5039,7 @@ def progress_text(j: dict) -> str:
 @app.post("/hook/update")
 async def hook_update(request: Request, x_hook_key: str = Header("")):
     check_hook(x_hook_key)
+    bridge_said(request)
     acts: list = []
     try:
         u = await request.json()
@@ -4891,7 +5068,7 @@ async def hook_file(request: Request, kind: str, uid: int, chat: int, ok: int = 
     check_hook(x_hook_key)
     acts: list = []
     if kind not in ("photo", "voice", "video", "talk", "avphoto", "avvideo", "enhphoto", "enhvid", "learnvid", "capvid", "copyvid",
-                    "vcref", "vcgo", "dbfile", "libfile", "rasfile"):
+                    "vcref", "vcgo", "dbfile", "dbpack", "libfile", "rasfile"):
         return {"actions": acts}
     data = await request.body() if ok else b""
     try:
@@ -4915,6 +5092,14 @@ async def hook_ack(request: Request, x_hook_key: str = Header("")):
     except ValueError:
         return {"ok": True}
     what, _, jid = str(a.get("ack", "")).partition(":")
+    if what in ("db", "dbpin", "dblook"):                # 8.1 the person's data in their chat
+        import chatdb
+        from starlette.concurrency import run_in_threadpool
+        u, _, key = jid.partition(":")
+        if u.isdigit():
+            f = {"db": lambda: chatdb.acked(int(u), key, bool(a.get("ok")), a), "dbpin": lambda: chatdb.pinned(int(u), key, bool(a.get("ok")), a), "dblook": lambda: chatdb.looked(int(u), a)}[what]
+            await run_in_threadpool(f)
+        return {"ok": True}
     if what == "lib":                                    # 4.5 a pack of the library is in Telegram (or was refused)
         import shelf
         from starlette.concurrency import run_in_threadpool
@@ -4952,9 +5137,10 @@ async def hook_link(request: Request):
 
 
 @app.get("/hook/outbox")
-def hook_outbox(x_hook_key: str = Header("")):
+def hook_outbox(request: Request, x_hook_key: str = Header("")):
     """Every minute: finished videos to send, and the progress messages to bring up to date."""
     check_hook(x_hook_key)
+    bridge_said(request)
     sweep()
     acts = []
     while outbox and len(acts) < 10:
@@ -5001,13 +5187,26 @@ if BOT_TOKEN and BOT_CHAT:
 
 
 @app.post("/hook/setup")
-def hook_setup(x_hook_key: str = Header("")):
+def hook_setup(request: Request, x_hook_key: str = Header("")):
     """The bot's commands and its menu button that opens the app; the bridge sets them when it starts."""
     check_hook(x_hook_key)
+    bridge_said(request)
     return {"actions": [
         {"method": "setMyCommands", "params": {"commands": COMMANDS}}, *owner_commands(),
         {"method": "setChatMenuButton", "params": {"menu_button": {"type": "web_app", "text": "🎬 تصويرة تحيا",
                                                                     "web_app": {"url": APP_URL}}}}]}
 
 
+if GEMINI_KEY and os.environ.get("GROW", "on") != "off":            # 🌱 8.1 new effects, passages and colours, a little every night
+    def _grow_loop():
+        import forge
+        import lipsync_agent
+        import painter
+        forge.loop(lipsync_agent.memory, painter._owner_ask, lib_gem, watch_idle, lambda: lipsync_agent.db_push([], "it grew by itself"))
+    threading.Thread(target=_grow_loop, daemon=True).start()
+if BOT_TOKEN and os.environ.get("CHATDB", "on") != "off":          # 8.1
+    import chatdb as _cd
+    _cd.send = chat_send
+    threading.Thread(target=_cd.loop, args=(bridge_ok,), daemon=True).start()
+    threading.Thread(target=_brain_home, daemon=True).start()
 whole.set()

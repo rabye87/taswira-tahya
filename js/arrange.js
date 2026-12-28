@@ -7,7 +7,7 @@ export function area(x, ratio) {
   if ("text" in x) { const s = x.size || 1, per = Math.max(6, 17 / s * (W / m)), n = Math.min(4, Math.ceil(x.text.length / per)), h = .1 * s * n * m / H, w = Math.min(.94, x.text.length / per + .1), y = x.py ?? N[x.pos] ?? .8, c = x.px ?? .5; return [c - w / 2, c + w / 2, y - h / 2, y + h / 2]; }
   const s = (x.s || .2) * (x.e ? 1 : .95), w = s * m / W, h = s * m / H; return [x.x - w / 2, x.x + w / 2, x.y - h / 2, x.y + h / 2];
 }
-const things = P => [...P.texts.filter(x => !x.off && !x.behind), ...P.over.filter(x => !x.fx && !x.behind)];
+const things = P => [...P.texts.filter(x => !x.off && !x.behind), ...P.over.filter(x => !x.fx && !x.behind && x.mg !== "pen")];      // what the finger drew was put there on purpose
 const cross = (a, b) => Math.max(0, Math.min(a[1], b[1]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[2], b[2]));
 const share = (x, y) => Math.min(x.at + x.d, y.at + y.d) - Math.max(x.at, y.at);
 const hits = (x, P, l, r = area(x, P.ratio)) => !r ? 0 : l.reduce((t, y) => { if (y === x || share(x, y) < .2 || x.cap && y.cap) return t; const q = area(y, P.ratio); return q ? t + cross(r, q) : t; }, 0);
@@ -21,6 +21,20 @@ export function free(P, ids, total) {
     if (best[0] > .003 && word && by && !by.cap) { const t = by.at + by.d + .05; if (t + Math.min(x.d, 1.5) <= total) { Object.assign(x, was); if (was.py == null) delete x.py, delete x.px; delete x.x; delete x.y; x.at = t; x.d = Math.min(x.d, total - t); best = [0, { t }]; } }      // no room beside it: right after it
     if (best[1]) moved.push([name(x), by ? by.cap ? "الكلام المكتوب" : name(by) : "الأخرى", !!best[1].t]);
   } return moved;
+}
+// 8.1 do these two get in each other's way? A page that fills the screen does with everything; a thread at the edge with nothing
+const full = x => /^(intro|outro|wipe)$/.test(x.mg || ""), thread = x => /^(progress|film)$/.test(x.mg || ""), need = x => x.text ? Math.min(3, .7 + x.text.split(/\s+/).length * .28) : 1;
+export const clash = (x, y, P) => { if (x === y || thread(x) || thread(y) || share(x, y) < .2 || x.cap && y.cap || x.cp != null && y.cp != null) return false; if (full(x) || full(y)) return true; const a = area(x, P.ratio), b = area(y, P.ratio); return !!a && !!b && cross(a, b) > .003; };
+// one after the other: the first stops when the second comes, or the second waits, or each has its half. A caption never moves
+export function turns(x, y, total) {
+  if (x.cap && y.cap) return false; const [a, b] = x.at < y.at || x.at === y.at && (full(x) || y.cap) ? [x, y] : [y, x]; if (!a.cap && b.at - a.at - .04 >= need(a)) { a.d = b.at - a.at - .04; return true; } if (!b.cap) { const t = a.at + a.d + .04; if (t + Math.min(b.d, need(b)) <= total) { b.at = t; b.d = Math.min(b.d, total - t); return true; } }
+  const from = a.at, L = Math.min(total, Math.max(a.at + a.d, b.at + b.d)) - from; if (!a.cap && !b.cap && L >= 1.2) { a.d = L / 2 - .02; b.at = from + L / 2 + .02; b.d = L / 2 - .02; return true; } const m = a.cap ? b : a, c = a.cap ? a : b; if (c.at - m.at > .5) { m.d = c.at - m.at - .02; return true; } const e = c.at + c.d + .02; if (e + .5 < total) { const d = m.at + m.d; m.at = e; m.d = clamp1(d - e, .5, total - e); return true; } return false;
+}
+const clamp1 = (v, a, b) => Math.min(b, Math.max(a, v));
+// what is on top of something else gets a place of its own: elsewhere on the picture, else its own time, else smaller -> was it done
+export function apart(P, id, total) {
+  const x = things(P).find(q => q.id === id), hit = () => things(P).filter(y => clash(x, y, P)); if (!x) return false; if (!full(x) && !hit().some(full)) free(P, [id], total);
+  for (let n = 0, y; n < 6 && (y = hit()[0]); n++) if (!turns(x, y, total)) break; for (let n = 0; n < 3 && hit().length && !full(x); n++) { if ("text" in x && !x.mg) x.size = (x.size || 1) * .8; else x.s = (x.s || .5) * .8; free(P, [id], total); } return !hit().length;
 }
 const most = l => { const n = {}; l.forEach(v => { n[v] = (n[v] || 0) + 1; }); return Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0]; };
 // the whole edit put in order -> what was done, in words

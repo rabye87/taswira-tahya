@@ -138,6 +138,12 @@ async function free(d, jobs, me = null, side = null) {
   try { await Promise.all([next(), next()]); } finally { d.ag.wait(false); if (later === me) later = null; } if (signal.aborted && !ok) { if (side?.isConnected) side.note(""); return; } const left = holes(d.P()).length, lost = [...none].filter(x => /[\u0600-\u06ff]/.test(x)).slice(0, 3).map(x => `«${x}»`).join(" و ");
   const end = (ok ? `ركّبت ${many(ok, "تصويرة", "تصاور")} مجانية${left ? `، ومازالت ${left} تستنّى فيك` : ""}. اللي ما عجبتكش، اضغط عليها و«بدّل التصويرة».` : "ما لقيتش تصاور توّا. عاود ولا حطّ متاعك.") + (lost ? ` على ${lost} ما لقيت شي بلاش، قولها بكلمة أخرى.` : bad ? ` (${bad})` : ""); if (near()) return side.note(end); if (side?.isConnected) side.note(""); d.log("", end); offer(d);
 }
+// 8.1 one empty place filled without a question: what its scene says is looked for in the open libraries, else one of the person's own pictures, else its page stays, without the frame that waits
+export async function fill(d, c) {
+  const P = d.P(), i = P.clips.indexOf(c); let at = 0; for (const x of P.clips.slice(0, i)) at += (x.out - x.in) / (x.speed || 1); const L = (c.out - c.in) / (c.speed || 1), near = P.texts.filter(x => !x.off && x.at < at + L && x.at + x.d > at).map(x => x.text), more = P.over.filter(x => x.text && x.at < at + L && x.at + x.d > at).map(x => x.text.replace(/\*/g, "")), seen = [], used = new Set(P.clips.map(x => x.m));
+  for (const q of [c.q, ...near, ...more, P.brief?.title, ...P.clips.map(x => x.q)].filter(Boolean).slice(0, 4)) try { const got = await d.search(q, seen); if (!got) continue; const m = await d.addMedia(got.blob, got.about.title || q); d.credit(m, got.about); into(d, c, m); return "pic"; } catch (e) { console.warn(e); }
+  const own = [...d.media.values()].filter(m => /image|video/.test(m.kind) && !m.ov && m.name !== "اللوغو"), m = own.find(m => !used.has(m.id)) || own[i % Math.max(1, own.length)]; if (m) { into(d, c, m); return "own"; } delete c.own.slot; delete c.q; return "page";
+}
 let waits = "", which = null; export function askFree(d, c = null) { d.openAi(); const jobs = c ? [c] : holes(d.P()); if (!jobs.length) return; if (!c && jobs.every(x => x.q)) return free(d, jobs.map(x => [x, x.q])); waits = "free"; which = c?.id || null; d.log("", c ? "تصويرة على شنوّة؟ مثلاً: «قهوة»." : "تصاور على شنوّة؟ اكتبلي حاجة ولا أكثر، مثلاً: «قهوة، مطعم، بحر»."); }
 
 // ---------------------------------------------------------------- the words, the colour, the logo

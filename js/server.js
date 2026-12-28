@@ -79,7 +79,7 @@ export async function check(timeoutMs = 60000, strict = false) {      // strict:
 
 const LATE = "السرفار يلزمو آخر نسخة", old = r => { if (r.status === 404 || r.status === 405) setTimeout(() => dispatchEvent(new Event("server-old"))); };
 // 5.8 the edition that this app needs; an older server still does all the rest
-const NEED = "8.0", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
+const NEED = "8.1", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
 export const late = (than = NEED) => localStorage.getItem("server_ed") != null && num(localStorage.getItem("server_ed")) < num(than);
 export const chat = () => { const u = "https://t.me/humanorbit360_bot?text=" + encodeURIComponent("/update"), w = window.Telegram?.WebApp; if (tgData() && w?.openTelegramLink) w.openTelegramLink(u); else window.open(u, "_blank") || (location.href = u); };
 // the owner's tap: "asked" (it restarts), "busy", "off" (no answer), "chat" (a server that can't be asked yet: its message is ready in the bot)
@@ -169,6 +169,7 @@ export async function alive(photo, signal) {
 }
 // 🧪 8.0 effects, passages and colours that the AI writes (server/forge.py) -> [{ n, say, gl }]; bad: { code, why } = write that one again. js/forge.js reads and tries them before anything is shown
 export async function invent(text, kind, like = [], bad = null) { const r = await ask("/studio/invent", { text, kind, like: JSON.stringify(like), code: bad?.code || "", why: bad?.why || "" }, 150000); if (!r.ok) throw await wrong(r, { 429: "اخترعنا برشا اليوم، نكمّلو غدوة", 502: "الـAI ما جاوبش توّا" }); return ((await r.json()).items || []).filter(x => typeof x?.gl === "string").slice(0, 4); }
+export async function grown() { const r = await fetch(base() + "/grown", { headers: { "X-Init-Data": initData() }, cache: "no-store", signal: AbortSignal.timeout(30000) }); return r.ok ? (await r.json()).items : []; }      // 🌱 8.1 what the server invented by itself
 export async function wish(text, near = "") { const r = await ask("/wish", { text, near }, 20000); return r.ok ? r.json() : null; }
 // ✍️ 4.6 what is said in a sound, each word with its time -> { lang, how, lines: [{ s, e, w: [[s, e, word]] }] }
 export async function words(sound, to = "", { signal } = {}) {
@@ -361,3 +362,8 @@ export async function render(photo, voice, { signal, seed = 1, head = 1, onStage
   const blob = await r.blob();
   return { blob, mime: blob.type || "video/mp4" };
 }
+// 🗄️ 8.1 the person's own Telegram chat as the database (js/cloud.js, server/chatdb.py)
+export const hasChat = () => !!(tgData() || keys.get("owner_key"));
+const dbPost = async (path, fields, ms = 180000) => { const fd = new FormData(); fd.append("init_data", initData()); for (const [k, v] of Object.entries(fields)) v instanceof Blob ? fd.append(k, v, k + ".bin") : fd.append(k, v); const r = await fetch(base() + path, { method: "POST", body: fd, signal: AbortSignal.timeout(ms) }); if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status }); return r.json(); };
+export const dbOpen = index => dbPost("/db/open", { index: index || "" }, 60000), dbPut = f => dbPost("/db/put", f), dbGone = ids => dbPost("/db/gone", { ids: JSON.stringify(ids) }, 30000);
+export async function dbGet(id, i) { const r = await fetch(`${base()}/db/get/${id}/${i}`, { headers: { "X-Init-Data": initData() }, cache: "no-store", signal: AbortSignal.timeout(180000) }); if (r.status === 202) return { wait: true }; if (r.status === 409) return r.json(); if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status }); return { blob: await r.blob() }; }

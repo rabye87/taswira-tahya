@@ -399,3 +399,6 @@ button.kv{width:100%;border:0;border-bottom:1px solid var(--line);background:non
 /* 8.0 a real photo that moves, first on the home page; the owner's own tools together at the end */
 .alive-in{display:flex;align-items:center;gap:12px;width:100%;margin-top:10px;padding:14px 16px;min-height:72px;border:1px solid var(--acc);border-radius:18px;background:var(--card2);color:var(--fg);font:inherit;text-align:start}.alive-in span{flex:1;min-width:0}.alive-in b{display:block;font-size:16px}.alive-in small{display:block;color:var(--hint);font-size:13px;line-height:1.500}.alive-in .ico{flex:none;color:var(--acc)}.alive-in .go{width:18px;height:18px;color:inherit;opacity:.6}
 .own:not(:has(.learnt:not(.hidden))){display:none}.own .learnt{margin-top:10px}
+/* 🗄️ 8.1 the projects that stand in the person's own discussion */
+.pcloud{display:flex;align-items:center;gap:10px;margin:10px 0 0;font-size:13px;opacity:.85}.pcloud.hidden{display:none}.pcloud span{flex:1;min-width:0}.pcloud button{flex:none;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid currentColor;background:none;color:inherit;font:inherit;font-weight:700}
+.pj.far>button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;width:100%}.pj.far img,.pj.far>button>span{opacity:.6}.pj.far>button:disabled{cursor:progress}

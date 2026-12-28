@@ -52,8 +52,10 @@ function run(code, src, b, W, H, t, e, s) {
 // ------------------------------------------------------------------ tried on a picture and measured
 const small = document.createElement("canvas"); small.width = 40; small.height = 60; const dots = c => { const g = small.getContext("2d", { willReadFrequently: true }); g.drawImage(c, 0, 0, 40, 60); return g.getImageData(0, 0, 40, 60).data; };
 const far = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) if (i % 4 < 3) s += Math.abs(a[i] - b[i]); return s / (a.length * .75); }, spread = a => { let m = 0, n = 0, q = 0; for (let i = 1; i < a.length; i += 4) { m += a[i]; n++; q += a[i] * a[i]; } m /= n; return Math.sqrt(Math.max(0, q / n - m * m)); };
+// what the picture looks like after the same way through the chip, untouched: only what the program itself does is measured
+const SAME = "vec3 fx(vec2 uv, float t) { return tex(uv); }";
 export function trial(x, pic, other = null) {
-  const q = cook(x.gl); if (!q.p) return { ok: false, why: q.bad, more: q.why || "" }; const W = 180, H = Math.round(180 * pic.height / pic.width) || 320, a = dots(pic); let act = 0, live = 0, last = null, flat = 0, some = 0; const ts = x.pass ? [.25, .5, .75] : [.35, .9, 1.7, 2.6];
+  const q = cook(x.gl); if (!q.p) return { ok: false, why: q.bad, more: q.why || "" }; const W = 180, H = Math.round(180 * pic.height / pic.width) || 320, a = dots(run(SAME, pic, other || pic, W, H, 0, 1, .6) || pic); let act = 0, live = 0, last = null, flat = 0, some = 0; const ts = x.pass ? [.25, .5, .75] : [.35, .9, 1.7, 2.6];
   for (const t of ts) { const c = run(x.gl, pic, other || pic, W, H, t, 1, x.s ?? .6); if (!c) return { ok: false, why: "run" }; const d = dots(c); act = Math.max(act, far(a, d)); let n = 0; for (let i = 1; i < d.length; i += 4) if (Math.abs(a[i] - d[i]) > 26) n++; some = Math.max(some, n); if (last) live = Math.max(live, far(last, d)); if (spread(d) < 4 && spread(a) > 10) flat++; last = d; }
   if (x.pass) { const a0 = dots(run(x.gl, pic, other || pic, W, H, 0, 1, .6)), a1 = dots(run(x.gl, pic, other || pic, W, H, 1, 1, .6)); if (other && (far(a0, dots(other)) > 16 || far(a1, a) > 16)) return { ok: false, why: "ends" }; }
   const { gl } = chip(), px = new Uint8Array(4), t0 = performance.now(); for (let i = 0; i < 3; i++) { run(x.gl, pic, other || pic, 540, 960, 1 + i * .2, 1, .6); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); } const ms = (performance.now() - t0) / 3;
@@ -155,6 +157,8 @@ export function setUp(l) { for (const x of l || []) if (x?.id && /^mk\w{1,24}$/.
 export const plainOf = x => ({ id: x.id, n: x.n, gl: x.gl, ...(x.pass && { pass: 1 }), ...(x.w && { w: x.w }), ...(x.of && { of: x.of }) });
 export function keep(x) { const l = mine(), old = l.find(q => q.gl === x.gl); if (old) { x.id = old.id; setUp([old]); return old; } x.id ??= "mk" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36); put(BOX, [{ ...plainOf(x), at: Date.now() }, ...l].slice(0, MOST)); setUp([x]); return x; }
 export function drop(id) { const x = mine().find(q => q.id === id); put(BOX, mine().filter(q => q.id !== id)); if (x) learn(x, -1); return x; }
+// one that came by itself and was never used: it goes without a word about taste (js/grown.js)
+export function forget(id) { put(BOX, mine().filter(q => q.id !== id)); delete FX[id]; delete PASS[id]; delete extra[id]; delete madeOf[id]; }
 export function rename(id, n) { put(BOX, mine().map(q => q.id === id ? { ...q, n: String(n).slice(0, 34) } : q)); setUp(mine()); }
 // one a day, by itself, after what the person likes: it waits at the top of the effects
 export function today() { const day = Math.floor(Date.now() / 864e5), had = mine().map(x => x.of?.join()).filter(Boolean); return { ...invent("", { seed: day * 977 + 13, n: 1, not: had })[0], day }; }

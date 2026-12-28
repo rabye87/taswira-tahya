@@ -5,7 +5,7 @@ import * as db from "./js/db.js";
 import { MOVES } from "./js/moves.js";
 import * as keys from "./js/keys.js";
 
-const VERSION = "8.0";
+const VERSION = "8.1";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
@@ -1389,15 +1389,18 @@ $("tabHome").onclick = () => { haptic(); window.scrollTo({ top: 0, behavior: "sm
 const PJ = () => import("./js/projects.js"), dur = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 const when = t => { const d = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5); return d <= 0 ? "اليوم" : d === 1 ? "البارح" : d < 7 ? `عندو ${d} أيام` : new Date(t).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }); };
 async function renderProjects() {
-  const l = await PJ().then(P => P.list()).catch(() => []); $("myProj").classList.toggle("hidden", !l.length);
-  $("projs").replaceChildren(...l.slice(0, 40).map(x => { const d = document.createElement("div"), a = document.createElement("a"), p = document.createElement(x.pic ? "img" : "span"), b = document.createElement("b"), s = document.createElement("small"), m = document.createElement("button"); d.className = "pj"; a.href = "studio.html#p=" + x.id; if (x.pic) { p.src = x.pic; p.alt = ""; } else p.innerHTML = ico("film"); b.textContent = x.n || (x.k === "copy" ? "نسخة من فيديو" : "مونتاج"); s.textContent = `${dur(x.d || 0)} · ${when(x.at)}`; a.append(p, b, s); m.innerHTML = ico("dots"); m.setAttribute("aria-label", `أكثر على ${b.textContent}`); m.onclick = () => { haptic(); openProj(x, b.textContent); }; d.append(a, m); return d; }));
+  const l = await PJ().then(P => P.list()).catch(() => []), far = CL ? CL.away(l) : []; $("myProj").classList.toggle("hidden", !l.length && !far.length);
+  $("projs").replaceChildren(...l.slice(0, 40).map(x => { const d = document.createElement("div"), a = document.createElement("a"), p = document.createElement(x.pic ? "img" : "span"), b = document.createElement("b"), s = document.createElement("small"), m = document.createElement("button"); d.className = "pj"; a.href = "studio.html#p=" + x.id; if (x.pic) { p.src = x.pic; p.alt = ""; } else p.innerHTML = ico("film"); b.textContent = x.n || (x.k === "copy" ? "نسخة من فيديو" : "مونتاج"); s.textContent = `${dur(x.d || 0)} · ${when(x.at)}`; a.append(p, b, s); m.innerHTML = ico("dots"); m.setAttribute("aria-label", `أكثر على ${b.textContent}`); m.onclick = () => { haptic(); openProj(x, b.textContent); }; d.append(a, m); return d; }), ...far.slice(0, 40).map(x => { const d = document.createElement("div"), a = document.createElement("button"), p = document.createElement(x.pic ? "img" : "span"), b = document.createElement("b"), s = document.createElement("small"); d.className = "pj far"; a.type = "button"; if (x.pic) { p.src = x.pic; p.alt = ""; } else p.innerHTML = ico("send"); b.textContent = x.n || "مونتاج"; s.textContent = "في Telegram، اضغط يرجع"; a.append(p, b, s); a.onclick = async () => { if (a.disabled) return; haptic(); a.disabled = true; try { await CL.bring(x.id, t => { s.textContent = t; }); location.href = "studio.html#p=" + x.id; } catch (e) { s.textContent = e.message; a.disabled = false; toast(e.message, 7000); } }; d.append(a); return d; }));
 }
+// 🗄️ 8.1 the projects are kept in the person's own discussion with the bot (js/cloud.js)
+let CL = null; const cloudUI = st => { const n = $("projCloud"), b = n.querySelector("button"), t = CL.line(st); n.classList.toggle("hidden", !t); n.querySelector("span").textContent = t?.text || ""; b.classList.toggle("hidden", !t?.act); b.textContent = t?.act || ""; b.onclick = () => { haptic(); CL.press(st, cloudUI); }; };
+async function cloudGo() { const [C, S] = await Promise.all([import("./js/cloud.js"), import("./js/server.js")]); if (!S.hasChat()) return; CL = C; await C.wake(cloudUI, renderProjects); }
 let pj = null;
 function openProj(x, n) { pj = x; $("pjTitle").textContent = n; $("pjName").value = x.n || ""; $("pjName").placeholder = n; openSheet("projSheet"); }
 $("pjName").onchange = async () => { const n = $("pjName").value.trim(); if (pj && n) { await (await PJ()).rename(pj.id, n); $("pjTitle").textContent = n; renderProjects(); } };
 $("pjOpen").onclick = () => { location.href = "studio.html#p=" + pj.id; };
 $("pjTwin").onclick = async () => { const id = await (await PJ()).twin(pj.id); if (id) location.href = "studio.html#p=" + id; };
-$("pjDel").onclick = async () => { if (!(await ask(`نمسحو «${$("pjTitle").textContent}»؟ ما يرجعش.`))) return; await (await PJ()).remove(pj.id); closeSheet(); renderProjects(); toast("تمسح"); };
+$("pjDel").onclick = async () => { if (!(await ask(`نمسحو «${$("pjTitle").textContent}»؟ ما يرجعش.`))) return; const gone = await PJ().then(P => P.read(pj.id)); await (await PJ()).remove(pj.id); CL?.gone(pj.id, gone); closeSheet(); renderProjects(); toast("تمسح"); };
 // 🌊 8.0 real photos -> the editor, where they move at once (js/alive.js)
 $("toAlive").onclick = () => { haptic(); $("liveFile").click(); };
 $("liveFile").onchange = async e => { const l = [...e.target.files].filter(f => /^image\//.test(f.type)).slice(0, 12); e.target.value = ""; if (!l.length) return; toast(l.length > 1 ? "نحلّو التصاور..." : "نحلّو التصويرة..."); try { await (await PJ()).pass({ what: "alive", files: l }); location.href = "studio.html#in"; } catch (x) { logErr("alive", x?.message || x); toast("التلفون ما عندوش بلاصة كافية للتصاور"); } };
@@ -1420,5 +1423,5 @@ gymUI();
 let paintEnd = null; const paintUI = () => $("toPaint").classList.toggle("hidden", !meNow().owner);
 $("toPaint").onclick = async () => { haptic(); openSheet("paintSheet"); paintEnd?.(); const [P, S] = await Promise.all([import("./js/painter.js"), import("./js/server.js")]); paintEnd = P.sheet($("paintBox"), S, toast, async () => { (await import("./js/renew.js")).offer(true, true); closeSheet(); }); };
 paintUI();
-renderProjects(); renderLearnt(); addEventListener("pageshow", e => { if (e.persisted) { renderProjects(); renderLearnt(); } });
+renderProjects(); renderLearnt(); setTimeout(() => cloudGo().catch(e => logErr("cloud", e?.message || e)), 1500); addEventListener("pageshow", e => { if (e.persisted) { renderProjects(); renderLearnt(); } });
 window.appReady?.();
