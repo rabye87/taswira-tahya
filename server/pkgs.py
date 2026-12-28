@@ -34,6 +34,11 @@ PINS = {
     # 7.0 the painter (brush.py): a small JavaScript engine for the drawing programs, and the painter's hand. Only behind the wall of brush.py
     "painter": (["quickjs-ng==0.18.0.2" + _H + "46f6d9e0340a00e091b07b34000ad88fcc647e39f65302b74bbfb3603e96f378",
                  "skia-python==144.1" + _H + "b8d0b6995f95308edbf0ef57e1f31ee9bb5ac5d428c1e0ab8e5e9deda2783698" + _H + "a008767c16671f3704ea5e1a8cee99854047044632c0d71a37105d6b632b816a"], ()),
+    # 7.2 the engineer (bench.py): runs the attack tests on a copy of the server, inside the cage only
+    "tests": (["pytest==9.2.0" + _H + "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
+               "pluggy==1.7.0" + _H + "7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec",
+               "iniconfig==2.3.1" + _H + "9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7",
+               "pygments==2.21.1" + _H + "25abec17e464ad42ce80606a0f2f9d9097c59868e168ec41f28620c1d74f15e6"], ()),
 }
 _lock = threading.Lock()
 

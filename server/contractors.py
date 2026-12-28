@@ -16,8 +16,9 @@ summaries only; look at how the last videos went) and, 2.24, whenever he writes 
   ⚙️ a setting proposal (mouth size, sharpness, timing: the engine's own knobs, one step, inside their limits) is
      applied to every face he has only when he answers «✅ موافق N».
   🎬 a video proposal (make that video again with a fix) starts only on «✅ موافق N».
-  🧱 a build proposal (new code, a new feature) is written out for him; «✅ موافق N» files it as approved, and the code
-     itself is written and checked by Claude before it goes into the bot (a small model can't be trusted to write it).
+  🧱 a build proposal (new code, a new feature) is written out for him; «✅ موافق N» files it as approved. 7.2: the engineer
+     (coder.py) then tries to write it, in its cage, with a test; what it proves still waits for his word before it is
+     published, and what is too big for a free model is left to Claude.
 What the web says is only material for their talk: it is never run, and it can't change anything by itself.
   /team         a meeting now     /team <words>   talk to them     /work   the workshop     CONTRACTORS=off   no meetings"""
 import json
@@ -32,6 +33,7 @@ import director_agent as DA
 import open_agent as OA
 
 ON = os.environ.get("CONTRACTORS", "on").strip().lower() != "off"
+HANDS = None                     # 7.2 the engineer (coder_bot.build): what the owner approved becomes code there; None: it is only written down
 KNOBS = {"gain": "فتحة الفم", "sharp": "الوضوح", "sync": "التوقيت"}
 
 
@@ -259,6 +261,7 @@ def roster():
          "brain": "Gemini بلاش" if AG.GEMINI_KEY else "ناقص المفتاح", "on": bool(AG.GEMINI_KEY)},
         {"id": "measurer", "icon": "📏", "name": "القيّاس", "job": "يثبّت كل فكرة بالأرقام والحدود والبلاش",
          "brain": "كود، ما يخترعش", "on": True},
+        *([{"id": "engineer", "icon": "👷", "name": "المهندس", "job": "يصلّح الأخطاء ويبني اللي توافق عليه، وما ينشر شي بلا كلمتك", "brain": "Gemini و Gemma بلاش", "on": True}] if HANDS else []),
     ]
 
 
@@ -693,6 +696,11 @@ def decide(db, n, yes, on_video=None, alone=False):
     elif yes:
         reply = (f"✅ الاقتراح {p['n']} مقبول ومحفوظ. الكود متاعو يكتبو Claude ويراجعو قبل ما يدخل للبوت: "
                  "قلّو في Claude Duet «ابني اقتراح المقاولين " + str(p["n"]) + "».")
+        if HANDS:
+            try:
+                reply = f"✅ الاقتراح {p['n']} مقبول. 👷 المهندس: " + HANDS(p) + "\nكان طلع كبير عليه نقولك، ووقتها يبنيه Claude."
+            except Exception as e:  # noqa: BLE001
+                print("[team] engineer:", type(e).__name__, flush=True)
     _log_safe(db, "✅" if reply.startswith("✅") else "❌" if reply.startswith("❌") else "⚠️", reply[2:200])
     return reply
 

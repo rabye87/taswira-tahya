@@ -72,7 +72,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "7.1"                    # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "7.2"                    # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -3443,6 +3443,73 @@ def painter_file(i: str, what: str, request: Request, x_init_data: str = Header(
     return FileResponse(got, media_type="video/mp4", headers={"Cache-Control": "no-store"})
 
 
+# 7.2 👷 the engineer (coder.py): it hears this server's errors, repairs the code in a cage, and waits for the owner's word (coder_bot.py, ship.py)
+def coder_on() -> bool:
+    return bool(GEMINI_KEY) and bool(OWNER_IDS) and os.environ.get("CODER", "on").strip().lower() != "off"
+
+
+def start_coder():
+    import bench
+    import coder
+    import coder_bot
+    import faults
+    faults.listen(coder.heard)
+
+    def log(icon, text):
+        import contractors
+        import lipsync_agent as agent
+        contractors.log_event(agent.memory(), icon, text)
+    coder_bot.wire(tell=tell, out=outbox, link=report_link, dir=report_files_dir, update=take_update, restart=restart, commit=updates.running, idle=server_idle, log=log, free=gym_quiet)
+    print("[engineer]", bench.walls() or "ready, behind its walls", flush=True)
+    for c in report_chats()[:1]:
+        coder_bot.hello(c)
+    import contractors
+    contractors.HANDS = coder_bot.build
+    time.sleep(420)
+    while True:
+        try:
+            if gym_quiet() and not coder.busy():
+                for c in report_chats()[:1]:
+                    coder_bot.turn(c)
+        except Exception as e:  # noqa: BLE001
+            print("[engineer]", type(e).__name__, str(e)[:160], flush=True)
+        time.sleep(300)
+
+
+if coder_on():
+    threading.Thread(target=start_coder, daemon=True).start()
+
+
+def coder_owner(request: Request, init_data: str) -> int:
+    """7.2 the engineer's sheet in the app (js/engineer.js) is the owner's alone"""
+    uid = owner_only(check_request(request, init_data))
+    if not coder_on():
+        raise HTTPException(503, "the engineer needs Gemini's key")
+    return uid
+
+
+@app.get("/engineer")
+def coder_view(request: Request, x_init_data: str = Header("")):
+    import coder_bot
+    coder_owner(request, x_init_data)
+    return coder_bot.view()
+
+
+@app.post("/engineer")
+def coder_do(request: Request, init_data: str = Form(...), act: str = Form(...), text: str = Form(""), id: str = Form("")):
+    import coder_bot
+    import studio
+    uid = coder_owner(request, init_data)
+    if act in ("order", "try", "again") and not studio.allowed(("coder", uid), True, 40):
+        raise HTTPException(429, "too many today")
+    try:
+        return coder_bot.do(uid, act, text[:600], id[:20])
+    except KeyError:
+        raise HTTPException(404, "no such thing")
+    except ValueError:
+        raise HTTPException(422, "what?")
+
+
 def painter_lesson(turn: int) -> dict:
     """Every second lesson is the painter's; and once in the evening its copy goes to the owner's chat."""
     if not painter_on():
@@ -4351,6 +4418,10 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         import painter_bot
         if painter_bot.on_text(cid, text, lambda t, markup=None: say(acts, cid, t, markup)):
             return None
+    if is_owner(uid) and text and coder_on():                          # 7.2 👷 «مهندس: ...», his keys under a repair
+        import coder_bot
+        if coder_bot.on_text(cid, text, lambda t, markup=None: say(acts, cid, t, markup)):
+            return None
     if is_owner(uid) and (text.startswith("/library") or text in ("📚", "مكتبة", "المكتبة")):
         lib_wait[uid] = time.time()
         threading.Thread(target=lib_status, args=(cid, text), daemon=True).start()
@@ -4870,6 +4941,7 @@ COMMANDS = [{"command": "start", "description": "ابدا"},
 def owner_commands() -> list:
     """7.1 The owner's own list, in his chat alone: the painter first. The others don't see what they can't use"""
     more = [{"command": "draw", "description": "🎨 الرسّام: قلّو شنوّة يرسم بالكود"}] if painter_on() else []
+    more += [{"command": "fix", "description": "👷 المهندس: شنوّة خسر وشنوّة تصلّح"}] if coder_on() else []
     return [{"method": "setMyCommands", "params": {"commands": more + COMMANDS, "scope": {"type": "chat", "chat_id": o}}} for o in sorted(OWNER_IDS)]
 
 

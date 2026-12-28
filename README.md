@@ -221,6 +221,15 @@ Telegram Mini App + installable PWA, no server, no build step (plain static file
 - The team (`contractors.auto`) applies its own settings (one a day, taken back when the scores drop) and video fixes. New code always waits for the owner.
 - GPU engines are off: `LIPSYNC_GPU=1` and `GPU_DRAW=on` bring them back.
 
+### 7.2 The engineer (the server repairs its own code, with its owner's word)
+- `server/faults.py`: every error that our code prints in an `except`, or that nobody catches, is written down once: its kind, the lines of our code it went through, the kinds of the values there. The words of its message are kept only where Python or the code wrote them; what a stranger can write (a name, a file, a message) becomes `<text, 43 letters>` and never reaches the model.
+- `server/code_map.py`: finds functions, sees mistakes without any AI (names that exist nowhere, two functions with one name, calls with the wrong things), puts a change in, and refuses what is dangerous: the doors, keys, walls, releases and the engineer's own files are closed; no new package, address, program, secret or route without its owner's check.
+- `server/bench.py`: a copy of the server in the kernel's cage (`cage.py`), without keys, network, or the owner's files. It tries to escape first; if it can, nothing is tried on that machine.
+- `server/coder.py`: error or owner's words → the functions around it → a `check()` that must fail now → the smallest change → the check passes, the whole server starts, `tests/security` is as good as before → a second look → two sentences for the owner. Free models only (Gemini, then Gemma). At most four errors a day by itself, when the server rests.
+- `server/coder_bot.py`, `js/engineer.js`: «مهندس: ...» or `/fix` in Rabyebot, and the sheet «المهندس» in the app, for the owner alone. The contractors' build proposals that he approves come here too.
+- `server/ship.py`: only after his tap: the three commits of a release, compared with what was tried, then `main` moves forward and the server takes it like any version. «رجّع» makes the opposite release. Needs the Space secret `GITHUB_FIX_KEY` (a fine-grained key, this repository only, Contents: read and write). Without it the repair is given as a file.
+- Only `server/*.py` and `motion/*.py` are repaired here, not the app's pages.
+
 ### 7.0 The painter (server only, in Rabyebot)
 
 - `server/painter.py`: the owner writes «رسّام: ...», a model writes a drawing program, three moments of it are painted and looked at, it repairs, the best stays. It learns from his 👍 👎 (near drawings he liked are shown to it, their new parts join the library) and from short rules that stay only when the same exam orders get better pictures with them. No model is trained.

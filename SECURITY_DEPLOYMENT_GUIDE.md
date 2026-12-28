@@ -42,6 +42,9 @@ Nothing has to be added. The secrets `BOT_TOKEN`, `GEMINI_API_KEY`, `HF_TOKEN` s
 | `OPEN_MODEL_*`, `DIRECTOR_MODEL_*` | the reviewed models | another model: repo, file, **and** full commit **and** SHA-256, or it is refused |
 | `SURF_ALLOW_UNSANDBOXED` | not set | `1` lets the agent's browser run without walls. **Do not set it** |
 
+| `GITHUB_FIX_KEY` (secret) | not set | 7.2: lets the engineer publish a repair after the owner's tap. A fine-grained GitHub key, for `taswira-tahya` only, «Contents: read and write» and nothing else, with an end date. Whoever has it can write in the repository: only in the Space's secrets, never in a chat. Without it repairs are given as a file |
+| `CODER` | `on` | `off`: the engineer doesn't work and doesn't listen |
+
 | Gone | Instead |
 |---|---|
 | `VOICE_REPO`, `CAPTIONS_MODEL`, `LLAMA_WHEELS`, `OPEN_MODEL_REPO`/`DIRECTOR_MODEL_REPO` alone | they could name any file on the internet; the models are now fixed in `server/weights.py` |
