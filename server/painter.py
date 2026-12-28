@@ -111,7 +111,7 @@ OVER = """How good motion graphics over a video are made. This time the page is 
 1. The first line of the program is a comment: // see: the main thing in English, then every other thing of yours that must be seen
 2. The program starts with film({film}) and has one shot. No bg, no cam. Never a sky, a ground, a sea, stars or anything that fills the page: the video is the place.
 3. Look at the video first: where are the faces, the hands, the product, the words that are written already? Nothing of yours covers them. Use the places that are free: beside the head, over the head, the lower third (y .68 to .86). Everything stays inside x .06-.94 and y .08-.9. What shows something really is on it: read its place and its size in the picture (each of the three moments goes from 0 to 1). An arrow starts in a free place and its to:[x,y] is the edge of the thing; a ring has the centre of the thing and is a quarter wider than it.
-4. Only what the order asks for: nothing that is in the video already (its cup, its steam, its people) is drawn again, and no decoration of your own but a burst or an underline. Few things, well made: 1 to 4. One main thing that is seen at once on a phone (w .45 to .9), the others support it. Take the signs from the library: label, arrow, ring, underline, chart, trend, steps, bubble, burst, badge, notice, counter, stamp, card, and every object, animal or person of it when the order asks for one.
+4. Only what the order asks for: nothing that is in the video already (its cup, its steam, its people) is drawn again, and there is no decoration of your own. Few things, well made: 1 to 4. One main thing that is seen at once on a phone (w .45 to .9), the others support it. Take the signs from the library: label, arrow, ring, underline, chart, trend, steps, bubble, burst, badge, notice, counter, stamp, card, and every object, animal or person of it when the order asks for one.
 5. It lives: nothing is there from the start. Things come one after the other in the first half (t:.1, t:.6 ...; in:"pop", "up", "left", "right"), then move a little (loop). They leave by themselves at the end.
 6. It is read at once: strong colours against this video; words only on a panel (card, strip, label) or large and heavy with one behind them. The words come from the order or from what is said in the video, in the same language, at most 5 at a time. Never invent a name, a number or a price.
 7. Short: 5 to 40 lines.
@@ -441,7 +441,7 @@ def crossing(code: str, ratio: str) -> list:
     size = {m[1]: (int(m[2]), int(m[3])) for m in re.finditer(r"^(\w+) \((\d+)x(\d+)\)", library(), re.M)}
     tall, boxes = {"9:16": 1920, "16:9": 608, "1:1": 1080, "4:5": 1350}[ratio] / 1080, []
     for m in re.finditer(r"""\bput\s*\(\s*["'`](\w+)["'`]\s*,\s*\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}""", code):
-        if m[1] not in size or m[1] in ("arrow", "ring", "burst", "glow", "underline", "steam", "rays") or "keys" in m[2]:
+        if m[1] not in size or m[1] in ("arrow", "ring", "burst", "glow", "steam", "rays") or "keys" in m[2]:
             continue
         v = {k: float(x) for k, x in re.findall(r"\b([xyw])\s*:\s*(-?\d*\.?\d+)", re.sub(r"\{[^{}]*\}", "", m[2]))}
         w = v.get("w", .5) * .86

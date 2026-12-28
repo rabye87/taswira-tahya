@@ -122,7 +122,7 @@ function pose(l, u, d) {
   const how = l.in || (l.t > 0 ? "pop" : "none"), k = out(v / .6);
   if (how === "pop" || how === "grow") s *= Math.max(0, how === "pop" ? back(v / .5) : k); else if (how === "fade") a *= clamp(v / .5); else if (how === "up") { y += (1 - k) * .5; a *= clamp(v / .25); } else if (how === "down") { y -= (1 - k) * .5; a *= clamp(v / .25); } else if (how === "left" || how === "fromleft") x -= (1 - k) * 1.1; else if (how === "right" || how === "fromright") x += (1 - k) * 1.1;
   const p = l.loop, w = l.every ? clamp(+l.every, .2, 60) : 0, by = l.by == null ? 1 : +l.by || 0;
-  if (p === "float") y += wave(v, w || 3.2, .012 * by, x); else if (p === "swing") r += wave(v, w || 2.4, 5 * by); else if (p === "pulse") s *= 1 + wave(v, w || 1.4, .045 * by); else if (p === "spin") r += v / (w || 6) * 360 * (by < 0 ? -1 : 1); else if (p === "shake") { r += wave(v, w || .25, 2 * by); }
+  if (p === "float") y += wave(v, w || 3.2, .012 * by, x); else if (p === "swing") r += wave(v, w || 2.4, 5 * by); else if (p === "pulse") s *= 1 + wave(v, w || 1.4, .045 * by); else if (p === "spin") r += v / (w || 6) * 360 * (by < 0 ? -1 : 1); else if (p === "shake") { r += wave(v, w || .25, 2 * by); } else if (CLEAR && !p && !l.keys && /^(?:label|badge|steps|notice|bubble|chart|trend|card|strip|stamp)$/.test(l.n || "strip")) y += wave(v, 3.4, .0045, 0);       // over a video a sign is never quite still
   return { x, y, s, r, a: clamp(a) * end, v };
 }
 function paintPart(p, name, t, o) {
