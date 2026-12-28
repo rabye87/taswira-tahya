@@ -151,9 +151,17 @@ function frame(t) {
     if (l.n === "contrail") { const m = s.l.find(z => z.n === "plane" && !PARTS.plane.own); if (m) { const z = pose(m, t, s.d), k = (m.flip ? 1 : -1) * ((clamp(+m.w || .5, .01, 4) * z.s) * .47 + (clamp(+l.w || .5, .01, 4) * q.s) * .5), a = z.r * Math.PI / 180; l.flip = m.flip; q.x = z.x + Math.cos(a) * k; q.y = z.y + Math.sin(a) * k * W / H; q.r = z.r; } }       // the trails are always behind their plane
     const p = PARTS[l.n], c = paintPart(p, l.n, l.speed ? q.v * +l.speed : q.v, l), w = clamp(+l.w || .5, .01, 4) * W * q.s, h = w * c.height / c.width;
     if (GROUND.has(l.n) && !p.own) q.y = Math.min(q.y, (s.cam ? at(cam, "y", t, .5) + .3 / Math.max(.5, at(cam, "s", t, 1)) : .8) + h / 2 / H);                     // the ground is always seen
+    let hw = w, hh2 = h;
+    if (l.n === "arrow" && !p.own && Array.isArray(l.to) && l.to.length > 1) {                    // x, y: where it starts; to: what it points at, its point ends exactly there
+      const tx = clamp(+l.to[0] || 0) * W, ty = clamp(+l.to[1] || 0) * H, far = Math.max(1, Math.hypot(tx - q.x * W, ty - q.y * H)), z0 = Math.max(1, W * .34 / far), X = clamp(tx + (q.x * W - tx) * z0, 40, W - 40), Y = clamp(ty + (q.y * H - ty) * z0, 40, H - 40), dx = tx - X, dy = ty - Y, m = dx < 0 ? -1 : 1, k = Math.max(40, Math.hypot(dx, dy)) / Math.hypot(630, 450), z = Math.atan2(dy, dx * m) - Math.atan2(450, 630), v = [(450 - 70) * k, (350 - 110) * k];
+      l.flip = m < 0; q.r = z * m * 180 / Math.PI; q.x = (X + m * (v[0] * Math.cos(z) - v[1] * Math.sin(z))) / W; q.y = (Y + v[0] * Math.sin(z) + v[1] * Math.cos(z)) / H; hw = 900 * k; hh2 = 700 * k;
+    } else if (CLEAR && !Array.isArray(l.keys)) {                                                 // over a video nothing is cut off by the edge
+      const a = Math.abs(q.r % 180) * Math.PI / 180, ex = (Math.abs(Math.cos(a)) * w + Math.sin(a) * h) / 2 / W * .94, ey = (Math.abs(Math.cos(a)) * h + Math.sin(a) * w) / 2 / H * .94, bx = +l.x || (l.x === 0 ? 0 : .5), by = +l.y || (l.y === 0 ? 0 : .5);
+      if (ex < .48) q.x += clamp(bx, ex + .02, .98 - ex) - bx; if (ey < .48) q.y += clamp(by, ey + .02, .98 - ey) - by;
+    }
     g.save(); g.translate(q.x * W, q.y * H); g.rotate(q.r * Math.PI / 180); if (l.flip) g.scale(-1, 1); g.globalAlpha = q.a; if (l.blend) g.globalCompositeOperation = l.blend;
     if (l.tint || l.hue) g._w(["ti", l.tint ? full(String(l.tint)) : "", num(l.hue || 0)]);
-    g.drawImage(c, l.n === "beam" && !p.own ? 0 : -w / 2, -h / 2, w, h); if (GROUND.has(l.n) && !p.own && !q.r) { const z = Math.round(c.height * .1), hh = z * w / c.width; for (let y = h / 2 - 1, i = 0; y + q.y * H < H * 1.1 && i < 40; y += hh - 2, i++) { g.save(); g.translate(0, y + (i % 2 ? 0 : hh)); g.scale(1, i % 2 ? 1 : -1); g.drawImage(c, 0, c.height - z, c.width, z, -w / 2, 0, w, hh); g.restore(); } } g.restore();       // the ground goes on to the bottom of the page
+    g.drawImage(c, l.n === "beam" && !p.own ? 0 : -hw / 2, -hh2 / 2, hw, hh2); if (GROUND.has(l.n) && !p.own && !q.r) { const z = Math.round(c.height * .1), hh = z * w / c.width; for (let y = h / 2 - 1, i = 0; y + q.y * H < H * 1.1 && i < 40; y += hh - 2, i++) { g.save(); g.translate(0, y + (i % 2 ? 0 : hh)); g.scale(1, i % 2 ? 1 : -1); g.drawImage(c, 0, c.height - z, c.width, z, -w / 2, 0, w, hh); g.restore(); } } g.restore();       // the ground goes on to the bottom of the page
   }
   g.restore();
   const r = JSON.stringify([OUT, KEEP]); OUT = []; KEEP = []; ON = -1; return r;

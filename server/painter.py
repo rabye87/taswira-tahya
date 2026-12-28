@@ -110,8 +110,8 @@ Write the whole program again, better: keep what is good, repair what is wrong{r
 OVER = """How good motion graphics over a video are made. This time the page is SEE-THROUGH: your drawing is laid on top of somebody's real video. The picture you get shows three moments of that video, where your drawing will be.
 1. The first line of the program is a comment: // see: the main thing in English, then every other thing of yours that must be seen
 2. The program starts with film({film}) and has one shot. No bg, no cam. Never a sky, a ground, a sea, stars or anything that fills the page: the video is the place.
-3. Look at the video first: where are the faces, the hands, the product, the words that are written already? Nothing of yours covers them. Use the places that are free: beside the head, over the head, the lower third (y .68 to .86). Everything stays inside x .06-.94 and y .08-.9. What points at something (arrow, ring) really ends on it: read its place in the picture.
-4. Few things, well made: 1 to 4. One main thing that is seen at once on a phone (w .45 to .9), the others support it. Take the signs from the library: label, arrow, ring, underline, chart, trend, steps, bubble, burst, badge, notice, counter, stamp, card, and every object, animal or person of it when the order asks for one.
+3. Look at the video first: where are the faces, the hands, the product, the words that are written already? Nothing of yours covers them. Use the places that are free: beside the head, over the head, the lower third (y .68 to .86). Everything stays inside x .06-.94 and y .08-.9. What shows something really is on it: read its place and its size in the picture (each of the three moments goes from 0 to 1). An arrow starts in a free place and its to:[x,y] is the edge of the thing; a ring has the centre of the thing and is a quarter wider than it.
+4. Only what the order asks for: nothing that is in the video already (its cup, its steam, its people) is drawn again, and no decoration of your own but a burst or an underline. Few things, well made: 1 to 4. One main thing that is seen at once on a phone (w .45 to .9), the others support it. Take the signs from the library: label, arrow, ring, underline, chart, trend, steps, bubble, burst, badge, notice, counter, stamp, card, and every object, animal or person of it when the order asks for one.
 5. It lives: nothing is there from the start. Things come one after the other in the first half (t:.1, t:.6 ...; in:"pop", "up", "left", "right"), then move a little (loop). They leave by themselves at the end.
 6. It is read at once: strong colours against this video; words only on a panel (card, strip, label) or large and heavy with one behind them. The words come from the order or from what is said in the video, in the same language, at most 5 at a time. Never invent a name, a number or a price.
 7. Short: 5 to 40 lines.
@@ -255,6 +255,7 @@ def program(t: str):
     t = re.sub(r"<think>.*?</think>|<\|channel>.*?<channel\|>", "", t or "", flags=re.S)
     m = re.findall(r"```(?:js|javascript|ts)?\s*\n(.*?)(?:```|\Z)", t, re.S)
     c = max(m, key=len).strip() if m else t.strip()
+    c = re.sub(r"(?<=[:,(\[\s])\.(\d)\.(?=\d)", r"\1.", c)                 # .0.8: a slip that is seen often
     if re.match(r"//\s*no\b", c, re.I) and "film(" not in c:
         return {"no": True}
     return {"code": c[:40000]} if re.search(r"\b(?:film|put)\s*\(", c) else None
@@ -392,23 +393,45 @@ def numbers_over(arr) -> tuple:
     import numpy as np
     a = [x[..., 3].astype(np.float32) / 255 for x in arr]
     wrong, mark, most, least = [], 1.0, max(float(x.mean()) for x in a), min(float(x.mean()) for x in a)
-    if most < .012:
+    if most < .003:
         return .0, ["nothing is seen over the video: put larger things, that come in the first second"]
     if most > .55:
         wrong.append(f"it hides {round(most * 100)}% of the video: no background, fewer and smaller things")
         mark -= .5
-    elif least < .004:
+    elif least < .0012:
         wrong.append("at one of the three moments nothing is there: let things come in the first second and stay")
         mark -= .2
-    if len(a) > 1 and max(float(np.abs(x.astype(np.int16) - y).mean()) for x, y in zip(arr, arr[1:])) < .25:
+    if len(a) > 1 and max(float(np.abs(x.astype(np.int16) - y).mean()) for x, y in zip(arr, arr[1:])) < .1:
         wrong.append("almost nothing moves")
         mark -= .3
     x = a[-1]
-    cut = [n for n, l in (("left", x[:, 1]), ("right", x[:, -2]), ("top", x[1]), ("bottom", x[-2])) if float((l > .6).mean()) > .03]
+    cut = [n for n, l in (("left", x[:, 1]), ("right", x[:, -2]), ("top", x[1]), ("bottom", x[-2])) if float((l > .6).mean()) > .008]
     if cut:
         wrong.append(f"something is cut off by the {' and the '.join(cut)} edge: move it inside or make it smaller")
         mark -= .3
     return max(0.0, mark), wrong
+
+
+_READ = {"label", "badge", "notice", "chart", "steps", "trend", "bubble", "counter", "stamp", "card", "strip"}
+
+
+def crossing(code: str, ratio: str) -> list:
+    """something is put on top of what has to be read"""
+    size = {m[1]: (int(m[2]), int(m[3])) for m in re.finditer(r"^(\w+) \((\d+)x(\d+)\)", library(), re.M)}
+    tall, boxes = {"9:16": 1920, "16:9": 608, "1:1": 1080, "4:5": 1350}[ratio] / 1080, []
+    for m in re.finditer(r"""\bput\s*\(\s*["'`](\w+)["'`]\s*,\s*\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}""", code):
+        if m[1] not in size or m[1] in ("arrow", "ring", "burst", "glow", "underline", "steam", "rays") or "keys" in m[2]:
+            continue
+        v = {k: float(x) for k, x in re.findall(r"\b([xyw])\s*:\s*(-?\d*\.?\d+)", re.sub(r"\{[^{}]*\}", "", m[2]))}
+        w = v.get("w", .5) * .86
+        boxes.append((m[1], v.get("x", .5), v.get("y", .5), w, w * size[m[1]][1] / size[m[1]][0] / tall))
+    out = []
+    for i, (a, ax, ay, aw, ah) in enumerate(boxes):
+        for b, bx, by, bw, bh in boxes[i + 1:]:
+            x, y = min(ax + aw / 2, bx + bw / 2) - max(ax - aw / 2, bx - bw / 2), min(ay + ah / 2, by + bh / 2) - max(ay - ah / 2, by - bh / 2)
+            if a in _READ and a not in ("card", "strip") and x > 0 and y > 0 and x * y > .06 * aw * ah:
+                out.append(f"«{b}» lies on «{a}», which can't be read any more: put it beside or above it, or leave it out")
+    return out[:2]
 
 
 def look_over(code: str, p, n=3, d=None, scale=.4):
@@ -416,7 +439,9 @@ def look_over(code: str, p, n=3, d=None, scale=.4):
     from PIL import Image
     pics = [brush.over(a, p["pics"][min(i, len(p["pics"]) - 1)]) for i, a in enumerate(arr)]
     grey = Image.new("RGB", (8, 8), "#5b6472")
-    return (m, pics, *numbers_over(arr), picture([brush.over(a, grey) for a in arr]))
+    num, wrong = numbers_over(arr)
+    over = crossing(code.split(END)[0], p["ratio"])
+    return m, pics, max(0.0, num - .4 * bool(over)), over + wrong, picture([brush.over(a, grey) for a in arr])
 
 
 def ideas(p, at=0.0, all_=0.0, about="", ask=None) -> list:
