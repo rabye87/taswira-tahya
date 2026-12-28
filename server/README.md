@@ -30,6 +30,11 @@ One Space does three jobs:
    the answers, and every minute it takes finished videos and progress (one chat message with the steps and the share
    done). Without the bridge the app still gets each video: it downloads to the phone when you open the app.
 
+   **Moving to Telegram's own free server** ([Telegram Serverless](https://core.telegram.org/bots/serverless), a beta with a waiting list): `telegram/` is the same
+   bridge for it. When BotFather opens it for the bot: write `/telegram` to the bot (the Space makes a word that works once, for an hour), then in `telegram/`
+   `npm install`, `npx tgcloud push` with the CLI token in `TGCLOUD_TOKEN` (never in a file), then write `/start` to the bot: it gets its own key by itself and
+   answers. While the Space sleeps no message is lost, it is tried again. Going back: open the Cloudflare Worker's address once.
+
 A free Space sleeps after 48 hours with no use; the next request wakes it (about a minute).
 (`Dockerfile` is the same server for a Docker Space: put `app.py` and `requirements.txt` next to it.)
 All the variables, moving to 6.12 and going back: [`SECURITY_DEPLOYMENT_GUIDE.md`](../SECURITY_DEPLOYMENT_GUIDE.md).

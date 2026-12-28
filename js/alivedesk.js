@@ -1,0 +1,26 @@
+// ☝️ 8.0 the panel and the page of the photo that moves (js/alive.js draws it): its camera, what runs in it, how strong; and a page where the person paints with a
+// finger where it should move and which way, seeing it move under the finger.
+import * as Alive from "./alive.js";
+const el = (n, c, t) => { const e = document.createElement(n); if (c) e.className = c; if (t != null) e.textContent = t; return e; };
+const BIG = { water: .015, sky: .04, plant: .02, fire: .002, lamp: .004 };
+export const moves = (al, k) => (al?.can?.[k] || 0) > (BIG[k] ?? 1), on = (al, v, k) => +(v.n?.[k] ?? (k === "lamp" ? al.kind === "night" : BIG[k] != null && k !== "lamp" && moves(al, k))) > 0;
+// o: where the buttons go. d: { set(change), say(k), pick(cam), other(), mark(), like(yes), paint(), off(), size() }
+export function panel(o0, m, v, d) {
+  const [o1, o2] = [el("div", "al-r"), el("div", "al-r")]; o0.classList.add("al"); o0.append(o1, o2); let o = o1; const al = m.al, b = (t, f, c = "") => { const x = el("button", c, t); x.onclick = f; o.append(x); return x; }, s = t => o.append(el("span", "", t));
+  s("الكاميرا:"); for (const c of [...Alive.rank(al), "still"]) b(Alive.CAMS[c], () => d.pick(c), v.cam === c ? "on" : "");
+  const l = Object.keys(Alive.LIFE).filter(k => k === "fog" || k === "focus" ? !al.rough || k === "focus" : moves(al, k)); o = o2; if (l.length) s("يتحرّك:"); for (const k of l) b(Alive.LIFE[k], () => d.set({ n: { ...v.n, [k]: on(al, v, k) ? 0 : k === "focus" ? .8 : 1 } }), on(al, v, k) ? "on" : "");
+  b("ارسم بصبعك", d.paint, v.hand?.l?.length ? "on" : ""); s("القوّة:"); const r = el("input"), out = el("output"); Object.assign(r, { type: "range", min: .3, max: 2, step: .05, value: v.asked ?? v.a ?? 1 }); out.textContent = Math.round((v.asked ?? v.a ?? 1) * 100) + "%"; r.onpointerdown = d.mark; r.oninput = () => { out.textContent = Math.round(r.value * 100) + "%"; d.size(+r.value); }; r.onchange = () => d.size(+r.value, true); o.append(r, out);
+  b("حركة أخرى", d.other); b("👍", () => d.like(true)).setAttribute("aria-label", "عجبتني"); b("👎", () => d.like(false)).setAttribute("aria-label", "ما عجبتنيش"); b("بطّل الحركة", d.off);
+}
+
+let box = null; export const isOpen = () => !!box; export function close() { box?.remove(); box = null; }
+// d: { m, live, l: seconds, done(strokes) }
+export function paint(d) {
+  close(); const m = d.m, al = m.al; let l = JSON.parse(JSON.stringify(d.live.hand?.l || [])), stop = false, cur = null, n = 0; const t0 = performance.now();
+  box = el("section"); box.id = "adesk"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "ارسم الحركة"); const cv = el("canvas"), wrap = el("div", "ad-pic"), row = el("div", "ad-row"), say = el("p", "", "عدّي صبعك على البلاصة اللي تحبّها تتحرّك، في الجهة اللي تمشي فيها.");
+  const B = (t, f, c = "") => { const b = el("button", c, t); b.type = "button"; b.onclick = f; return b; }, go = B("يمشي", () => kind(false), "on"), no = B("يقعد واقف", () => kind(true)), kind = s => { stop = s; go.classList.toggle("on", !s); no.classList.toggle("on", s); say.textContent = s ? "عدّي صبعك على اللي ما تحبّوش يتحرّك." : "عدّي صبعك على البلاصة اللي تحبّها تتحرّك، في الجهة اللي تمشي فيها."; };
+  row.append(go, no, B("رجّع", () => { l.pop(); n++; }), B("تمّ", () => { const r = l; close(); d.done(r); }, "cta")); wrap.append(cv); box.append(say, wrap, row); document.body.append(box); const g = cv.getContext("2d"), W = Math.min(900, m.w), H = Math.round(W * al.h / al.w); cv.width = W; cv.height = H; cv.style.aspectRatio = `${W} / ${H}`;
+  const at = e => { const r = cv.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))].map(v => +v.toFixed(3)); };
+  cv.onpointerdown = e => { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch {} if (l.length > 23) l.shift(); cur = { p: [at(e)], r: .075, ...(stop && { stop: 1 }) }; }; cv.onpointermove = e => { if (!cur) return; const p = at(e), q = cur.p.at(-1); if (Math.hypot(p[0] - q[0], p[1] - q[1]) > .015 && cur.p.length < 80) cur.p.push(p); }; cv.onpointerup = cv.onpointercancel = () => { if (!cur) return; if (cur.p.length > 1 || cur.stop) { l.push(cur); n++; } cur = null; };
+  const draw = () => { if (!box?.contains(cv)) return; const t = (performance.now() - t0) / 1000, f = Alive.frame(m, { ...d.live, cam: "still", hand: { k: "d" + n, l } }, t % d.l, d.l, W); g.drawImage(f || m.img, 0, 0, W, H); for (const s of [...l, cur].filter(Boolean)) { g.lineWidth = Math.max(2, W * .008); g.strokeStyle = s.stop ? "#ff6b6b" : "#fff"; g.globalAlpha = s === cur ? 1 : .55; g.lineCap = g.lineJoin = "round"; g.beginPath(); s.p.forEach(([x, y], i) => i ? g.lineTo(x * W, y * H) : g.moveTo(x * W, y * H)); g.stroke(); if (!s.stop && s.p.length > 1) { const [a, b] = [s.p[Math.max(0, s.p.length - 4)], s.p.at(-1)], q = Math.atan2((b[1] - a[1]) * H, (b[0] - a[0]) * W), z = W * .03; g.beginPath(); for (const w of [2.6, -2.6]) { g.moveTo(b[0] * W, b[1] * H); g.lineTo(b[0] * W + Math.cos(q + w) * z, b[1] * H + Math.sin(q + w) * z); } g.stroke(); } g.globalAlpha = 1; } requestAnimationFrame(draw); }; requestAnimationFrame(draw);
+}

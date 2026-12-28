@@ -27,6 +27,13 @@ FILES = {
         "unet/openvino_model.bin": "5502e0cd53ac86125bbce5fd950592342f9e12ad02c429c137bd2c211dc231cf",
         "vae_decoder/openvino_model.xml": "e2ecdeba4a9ead4d63386108bee9e866b2cffaaacbf0ddefeb3a7e075c0bc6be",
         "vae_decoder/openvino_model.bin": "fd96c8fece425f22239b8c328ed3e3d580b506352d6f8b3192a17b9a85f03f7b"}),
+    # 8.0 a photo comes alive (alive.py): how near things are, what they are, what is behind them
+    "depth": ("onnx-community/depth-anything-v2-small", "4472b7362082ad9968fee890ca0f1e5aca36b93d", {
+        "onnx/model.onnx": "afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c"}),
+    "scene": ("Xenova/detr-resnet-50-panoptic", "ea24b2d4e0bfae31f0a1299ba3fb892a2df064de", {
+        "onnx/model.onnx": "f41a80cd659d1ae2e4981f2423955d983d28657d747e965ddc980b7768042de1"}),
+    "behind": ("Carve/LaMa-ONNX", "c3c0c9e468934d62e79c329e35d82dd09ff8c444", {
+        "lama_fp32.onnx": "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6"}),
     "safe": ("onnx-community/nsfw_image_detection-ONNX", "1ceb3c7fe1e9f3f2507e6df577437f23a9149fd5", {
         "onnx/model_int8.onnx": "bdc941491cd09ae75c5f40b038a5cd64482fa4e2b5297747323c5cda31303920"}),
 }

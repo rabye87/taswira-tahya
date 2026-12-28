@@ -40,7 +40,7 @@ addEventListener("unhandledrejection", e => logErr("promise", e.reason?.message 
 const MODES = {
   hands: { ic: "hand", e: "👐", name: "يحكي بيديه", sub: "بصوتك، ويديه يتحرّكو", needs: ["img", "audio"], remote: true, kind: "video", tag: "جديد",
            tip: "تصويرتك تحكي بصوتك، ويديها وبدنها يتحرّكو مع الكلام. خير تصويرة: من الوسط لفوق، اليدين هابطين وباينين." },
-  move:  { ic: "play", e: "🎬", name: "حرّك تصويرة", sub: "اختار الحركة، بلا صوت", needs: ["img"], remote: true, kind: "video", tag: "جديد",
+  move:  { ic: "play", e: "🎬", name: "شخص يتحرّك", sub: "اختار الحركة، بلا صوت", needs: ["img"], remote: true, kind: "video", tag: "جديد",
            tip: "تصويرتك تتحرّك: تسلّم، تصفّق، تشطح، ولا الكاميرا تقرّب. لحركة اليدين، لازم اليدين يبانو في التصويرة." },
   body:  { ic: "body", e: "🕺", name: "يقلّد البدن", sub: "البدن واليدين كيف الفيديو", needs: ["img", "video"], remote: true, kind: "video", tag: "جديد",
            vid: "فيديو الحركة", vidHint: "شخص واحد، بدنو ويديه يبانو",
@@ -69,7 +69,7 @@ const MODES = {
 };
 // 6.0: the tools on the home page, in two short lists; each opens a screen of its own
 const GROUPS = {
-  photo: { name: "تصويرة تحكي وتتحرّك", modes: ["talk", "hands", "move", "body", "avatar", "lite"] },
+  photo: { name: "شخص في تصويرة", modes: ["talk", "hands", "move", "body", "avatar", "lite"] },
   video: { name: "فيديو وصوت", modes: ["sync", "cap", "enh", "voice"] },
 };
 const kindOf = m => MODES[m] || (m === "studio" ? { ic: "film", e: "🎬", name: "المونتاج" } : MODES.talk);      // of a finished one
@@ -1398,6 +1398,9 @@ $("pjName").onchange = async () => { const n = $("pjName").value.trim(); if (pj 
 $("pjOpen").onclick = () => { location.href = "studio.html#p=" + pj.id; };
 $("pjTwin").onclick = async () => { const id = await (await PJ()).twin(pj.id); if (id) location.href = "studio.html#p=" + id; };
 $("pjDel").onclick = async () => { if (!(await ask(`نمسحو «${$("pjTitle").textContent}»؟ ما يرجعش.`))) return; await (await PJ()).remove(pj.id); closeSheet(); renderProjects(); toast("تمسح"); };
+// 🌊 8.0 real photos -> the editor, where they move at once (js/alive.js)
+$("toAlive").onclick = () => { haptic(); $("liveFile").click(); };
+$("liveFile").onchange = async e => { const l = [...e.target.files].filter(f => /^image\//.test(f.type)).slice(0, 12); e.target.value = ""; if (!l.length) return; toast(l.length > 1 ? "نحلّو التصاور..." : "نحلّو التصويرة..."); try { await (await PJ()).pass({ what: "alive", files: l }); location.href = "studio.html#in"; } catch (x) { logErr("alive", x?.message || x); toast("التلفون ما عندوش بلاصة كافية للتصاور"); } };
 $("toCopy").onclick = () => { haptic(); $("copyFile").click(); };
 // 🎬 6.11 one sentence -> a whole video (js/maker.js in the editor)
 const mkGo = t => { t = (t || "").trim(); if (!t) return $("mkSay").focus(); haptic(); const w = wants(t) || (t.length < 70 ? wants("فيديو على " + t) : null); sessionStorage.setItem("studio_in", JSON.stringify({ file: false, ask: w && !wants(t) ? "فيديو على " + t : t })); location.href = "studio.html"; };

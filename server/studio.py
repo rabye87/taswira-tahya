@@ -14,6 +14,7 @@ import gym
 LOOKS = ("none", "warm", "cinema", "cool", "bw", "vivid")
 ZOOMS = ("none", "in", "out")
 TRANS = ("none", "fade", "white", "zoom", "blur", "shake")
+CAMS, LIFE = ("auto", "push", "pull", "orbit", "slide", "rise", "float", "dive", "hand", "still", "none"), ("water", "sky", "plant", "fire", "lamp", "fog", "focus")      # 8.0 js/alive.js
 MUSIC = ("calm", "hype", "trap", "cinema", "darb")
 SFX = ("whoosh", "pop", "ding", "boom", "click", "rise")
 ANIM = ("pop", "words", "type", "none", "one")
@@ -34,7 +35,9 @@ last = {"t": 0.0}                                       # when somebody last ask
 OPS = """{"op":"cut","a":s,"b":s} removes that stretch | {"op":"text","t":s,"d":s,"text":"...","pos":"top|mid|low","style":"bold|gold|box|neon","anim":"pop|words|type|none"} (words: each word lights up as it is said, best for captions of 2 to 6 words)
 | {"op":"music","kind":"calm|hype|trap|cinema|darb"} (one piece under everything, it goes down under speech by itself; darb = darbouka) | {"op":"beat"} (clips end on its beat)
 | {"op":"sfx","t":s,"kind":"whoosh|pop|ding|boom|click|rise"} | {"op":"sticker","t":s,"d":s,"e":"one emoji","x":0-1,"y":0-1,"anim":"bounce|shake|pulse|none"} (never over a face; few)
-| {"op":"zoom","clip":id,"kind":"in|out|none"} | {"op":"look","clip":id or "all","look":"none|warm|cinema|cool|bw|vivid"}
+| {"op":"zoom","clip":id,"kind":"in|out|none"} | {"op":"live","clip":id or "all","cam":"auto|push|pull|orbit|slide|rise|float|dive|hand|still|none","k":"more|less","on":["water|sky|plant|fire|lamp|fog|focus"],"off":[...]}
+(PICTURES only: the photo comes alive with real depth, the camera goes through it and its water, clouds, trees, fire move; far better than zoom for a photo. cam auto = what suits it, float for people,
+dive = vertigo, still = only nature moves, none = stops it; k, on, off only when asked) | {"op":"look","clip":id or "all","look":"none|warm|cinema|cool|bw|vivid"}
 | {"op":"speed","clip":id,"x":0.5-2} | {"op":"volume","id":clip or audio id,"v":0-2} | {"op":"trans","clip":id,"kind":"none|fade|white|zoom|blur|shake"} (how that clip begins)
 | {"op":"length","clip":id,"d":seconds} (pictures only) | {"op":"move","clip":id,"to":index} | {"op":"ratio","r":"9:16|1:1|16:9|4:5"}
 | {"op":"fx","t":s,"d":s,"kind":"shake|pulse|flash|glitch|vhs|film|rain|lightning|snow|confetti|hearts|petals|stars|sparks|fire|smoke|leak|focus|bars|mirror|split|invert"} (an effect over the picture: leak = warm light, focus = dark
@@ -386,6 +389,21 @@ def clean(ops, project) -> list:
                 if o["r"] not in RATIOS:
                     continue
                 r = {"r": o["r"]}
+            elif k == "live":
+                pic = {i for i, c in clips.items() if c.get("type") == "image"}
+                if o["clip"] != "all" and o["clip"] not in pic or not pic:
+                    continue
+                r = {"clip": o["clip"]}
+                if o.get("cam") in CAMS:
+                    r["cam"] = o["cam"]
+                if o.get("k") in ("more", "less"):
+                    r["k"] = o["k"]
+                for q in ("on", "off"):
+                    w = [x for x in o.get(q) or [] if x in LIFE][:7] if isinstance(o.get(q), list) else []
+                    if w:
+                        r[q] = w
+                if len(r) < 2:
+                    r["cam"] = "auto"
             elif k in ("zoom", "look", "speed", "trans", "length", "move", "tool"):
                 if o["clip"] not in clips and not (k == "look" and o["clip"] == "all"):
                     continue
@@ -442,7 +460,7 @@ def allowed(uid, owner: bool, most: int = 200, guests: int = 8) -> bool:
     return True
 
 
-EARS, EYES = ("read", "nudge", "clean", "voice", "cut", "text", "captions", "sfx", "volume", "music", "beat", "find", "remove", "drop", "set"), ("bg", "wear", "copy", "track", "turn", "freeze", "reverse", "adjust", "zoom", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio", "motion", "scene")
+EARS, EYES = ("read", "nudge", "clean", "voice", "cut", "text", "captions", "sfx", "volume", "music", "beat", "find", "remove", "drop", "set"), ("bg", "wear", "copy", "track", "turn", "freeze", "reverse", "adjust", "zoom", "live", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio", "motion", "scene")
 
 
 def half(gem, who: str, project: dict, ask: str, pics: list, times: list, sound: bytes) -> dict:
@@ -492,7 +510,7 @@ def see(key, pics: list, times: list, sound: bytes, dur: float) -> dict:
 
 # ------------------------------------------------------------------ 📋 5.2 a long brief: understood whole, done in steps, then checked
 STEPS = {"cut": ("cut", "move", "speed", "length", "copy", "freeze", "reverse", "turn", "ratio", "drop", "scene", "find"), "sound": ("clean", "voice", "music", "beat", "volume", "sfx", "read", "find", "drop", "set"),
-         "picture": ("bg", "wear", "track", "adjust", "look", "zoom", "trans", "fx", "find", "draw", "sticker", "drop", "set"), "words": ("captions", "text", "motion", "move_style", "nudge", "set", "drop", "remove")}
+         "picture": ("bg", "wear", "track", "adjust", "look", "zoom", "live", "trans", "fx", "find", "draw", "sticker", "drop", "set"), "words": ("captions", "text", "motion", "move_style", "nudge", "set", "drop", "remove")}
 NEVER = ("learn", "skill", "auto", "tool")
 BRIEF = """You lead a professional video editing team that works inside a phone editor like CapCut. A client gives you material (pictures of the timeline in order, at {times} s, and its sound) and a brief. Nothing is edited yet: first understand
 the WHOLE brief, slowly, sentence by sentence. The timeline as JSON (audio with music true = the client's own song: it is used, no other music):

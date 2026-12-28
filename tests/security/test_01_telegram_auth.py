@@ -2,7 +2,7 @@
 import time
 
 import pytest
-from conftest import ALICE, TOKEN, signed
+from conftest import ALICE, OWNER, TOKEN, signed
 
 
 def me(api, data):
@@ -54,6 +54,26 @@ def test_only_our_bridge_brings_messages(api, B, how, path):
         assert getattr(api, how)(path, headers={"X-Hook-Key": bad}).status_code == 403
     assert getattr(api, how)(path).status_code == 403
     assert not B.jobs
+
+
+def test_the_key_of_telegrams_own_server(api, B):
+    """6.13 it is given once, for a word that the owner's order made and only the bot can read; a wrong, old or used word gets nothing"""
+    link = lambda w: api.post("/hook/link", json={"word": w})  # noqa: E731
+    assert link("").status_code == link(None).status_code == link("x" * 43).status_code == api.post("/hook/link", content=b"[1]").status_code == 403
+    say = lambda uid, n: api.post("/hook/update", headers={"X-Hook-Key": B.hook_key()}, json={"update_id": n, "message": {"from": {"id": uid}, "chat": {"id": uid, "type": "private"}, "text": "/telegram"}}).json()["actions"]  # noqa: E731
+    assert not [a for a in say(ALICE, 9001) if a["method"] == "setMyCommands"]
+    a = next(a for a in say(OWNER, 9002) if a["method"] == "setMyCommands")
+    assert a["params"]["scope"] == {"type": "chat", "chat_id": OWNER}                 # nobody else's list
+    w = a["params"]["commands"][0]["description"]
+    assert link(w[:-1]).status_code == 403
+    k = link(w).json()["key"]
+    assert k == B.hook_key2() != B.hook_key() and link(w).status_code == 403
+    assert api.get("/hook/outbox", headers={"X-Hook-Key": k}).status_code == 200
+    w = B.link_word()
+    assert [link("wrong").status_code for _ in range(5)] == [403] * 5 and link(w).status_code == 403
+    w = B.link_word()
+    B._link["end"] = 1
+    assert link(w).status_code == 403
 
 
 def test_a_message_that_says_it_is_the_owner(api, B):

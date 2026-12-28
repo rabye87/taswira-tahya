@@ -163,6 +163,10 @@ export async function remake(step, job, pics = [], sound = null, { signal } = {}
   const r = await fetch(base() + "/studio/remake", { method: "POST", body: fd, signal: signal && AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(175000)]) : signal });
   if (!r.ok) throw await wrong(r, { 422: LATE, 429: "كمّلت التقليد متاع اليوم، عاود غدوة", 502: "Gemini ما جاوبش توّا، عاود بعد شوية" }); return r.json();
 }
+// 🌊 8.0 a photo -> how near things are in it, what moves by itself, what is behind (server/alive.py), for js/alive.js
+export async function alive(photo, signal) {
+  const r = await ask("/studio/alive", { photo }, 120000, signal); if (!r.ok) throw await wrong(r, { 429: "حرّكت برشا تصاور اليوم، عاود غدوة", 502: "ما نجّمتش نقرا التصويرة", 503: "السرفار مازال يتحضّر للتصاور، عاود بعد دقيقتين" }); return r.json();
+}
 // ✍️ 4.6 what is said in a sound, each word with its time -> { lang, how, lines: [{ s, e, w: [[s, e, word]] }] }
 export async function words(sound, to = "", { signal } = {}) {
   const r = await ask("/studio/words", { to, sound }, 170000, signal);

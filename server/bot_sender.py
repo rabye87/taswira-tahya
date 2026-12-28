@@ -162,7 +162,27 @@ def health():
     """3.2: the public page says only what the app needs (which tools are on); the owner's numbers are in /me."""
     return {"edition": EDITION, "ok": bool(BOT_TOKEN), "engine": bool(BOT_TOKEN) and engine_ok(), "service": "taswira-tahya server",
             "agent": bool(GEMINI_KEY), "mate": bool(GEMINI_KEY) and mate_on(), "lipsync": bool(BOT_TOKEN) and lipsync_ok(), "enhance": bool(BOT_TOKEN) and enhance_ok(),
-            "captions": bool(BOT_TOKEN) and cap_ok(), "voice": bool(BOT_TOKEN) and voice_ok(), "team": TEAM, "chat": BOT_CHAT and bridge_ok(), "telegram": bridge_ok()}
+            "captions": bool(BOT_TOKEN) and cap_ok(), "voice": bool(BOT_TOKEN) and voice_ok(), "alive": alive_on() and _alive["ready"], "team": TEAM, "chat": BOT_CHAT and bridge_ok(), "telegram": bridge_ok()}
+
+
+_alive = {"ready": False}
+
+
+def alive_on() -> bool:
+    return os.environ.get("ALIVE", "on").strip().lower() != "off"
+
+
+def start_alive():
+    """🌊 8.0 the three small models that see depth come once, in the background, long after the start."""
+    try:
+        import alive
+        if not alive.ready():
+            time.sleep(float(os.environ.get("ALIVE_WAIT", "45")))
+            alive.fetch()
+        _alive["ready"] = alive.ready()
+        print("[alive]", "ready" if _alive["ready"] else "not whole", flush=True)
+    except Exception as e:  # noqa: BLE001
+        print("[alive] not ready:", type(e).__name__, str(e)[:160], flush=True)
 
 
 def mate_on() -> bool:
@@ -3133,6 +3153,34 @@ def draw_jpg(jid: str, request: Request, x_init_data: str = Header("")):
     return Response(j["jpg"], media_type="image/jpeg")
 
 
+@app.post("/studio/alive")
+async def studio_alive(request: Request, init_data: str = Form(...), photo: UploadFile = File(...)):
+    """🌊 8.0 a photo -> how near everything in it is, what in it moves by itself, and what stands behind the near things (alive.py). No key, nothing kept."""
+    from starlette.concurrency import run_in_threadpool
+    uid = check_request(request, init_data)
+    if not alive_on() or not _alive["ready"]:
+        raise HTTPException(503, "the eye is still coming")
+    import alive
+    import media
+    data = await photo.read(MAX_IN + 1)
+    if len(data) > MAX_IN:
+        raise HTTPException(413, "too big")
+    try:
+        media.kind(data, media.PHOTO)
+    except media.Bad as e:
+        raise HTTPException(e.code, str(e)[:80])
+    await ai_turn(request, uid, ("alive", uid), 300, 40)
+    try:
+        return await run_in_threadpool(alive.make, data)
+    except media.Bad as e:
+        raise HTTPException(e.code, str(e)[:80])
+    except alive.Busy:
+        raise HTTPException(503, "busy")
+    except Exception as e:  # noqa: BLE001
+        print("alive:", type(e).__name__, str(e)[:200], flush=True)
+        raise HTTPException(502, "the photo could not be read")
+
+
 @app.post("/studio/words")
 async def studio_words(request: Request, init_data: str = Form(...), to: str = Form(""), sound: UploadFile = File(...)):
     """✍️ 4.6 what is said in the timeline's sound, word by word with its time (captions.py); to = a language to translate it into"""
@@ -3399,6 +3447,8 @@ def start_painter():
 
 if painter_on():
     threading.Thread(target=start_painter, daemon=True).start()
+if alive_on() and BOT_TOKEN and os.environ.get("FAKE_RENDER") != "1":
+    threading.Thread(target=start_alive, daemon=True).start()
 
 
 def painter_owner(request: Request, init_data: str) -> int:
@@ -4117,12 +4167,26 @@ def hook_key() -> str:
     return hmac.new(BOT_TOKEN.encode(), b"taswira-hook", hashlib.sha256).hexdigest()
 
 
+def hook_key2() -> str:
+    """The same for Telegram's own server (telegram/): another key, which that project gets by itself, once (/hook/link)."""
+    return hmac.new(BOT_TOKEN.encode(), b"taswira-hook-telegram", hashlib.sha256).hexdigest()
+
+
+_link = {"h": "", "end": 0.0, "bad": 0}                 # the word that opens /hook/link: its SHA-256, until when, how many wrong ones came
+
+
+def link_word() -> str:
+    w = secrets.token_urlsafe(32)
+    _link.update(h=hashlib.sha256(w.encode()).hexdigest(), end=time.time() + 3600, bad=0)
+    return w
+
+
 def bridge_ok() -> bool:
     return bool(BOT_TOKEN) and time.time() - bot_state["seen"] < 180
 
 
 def check_hook(key: str):
-    if not BOT_TOKEN or not same(key or "", hook_key()):
+    if not BOT_TOKEN or not (same(key or "", hook_key()) or same(key or "", hook_key2())):
         raise HTTPException(403, "not allowed")
     bot_state["seen"] = time.time()
 
@@ -4342,6 +4406,10 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
                        "(الفريق، الحدود متاعك، وكل فيديو يوصلك هوني). ما تبعثوش لحد.\n\n"
                        "⏱️ يخدم مرّة وحدة وفي ربع ساعة. تحب متصفّح آخر؟ عاود ابعث /app. تحب تسكّر كل الأجهزة؟ ابعث /logout.",
             {"inline_keyboard": [[{"text": "🔑 حلّ التطبيق", "url": url}]]})
+        return None
+    if is_owner(uid) and cid == uid and text.startswith("/telegram"):       # the move to Telegram's free server (telegram/tgcloud/lib/space.js)
+        acts.append({"method": "setMyCommands", "params": {"scope": {"type": "chat", "chat_id": cid}, "language_code": "eo", "commands": [{"command": "link", "description": link_word()}]}})
+        say(acts, cid, "✈️ حاضر. البوت مستعدّ يتنقل لسرفار Telegram. عندنا ساعة، قول لـ Claude: «بعثت /telegram».")
         return None
     if is_owner(uid) and text.startswith("/logout"):
         n = sessions.close_all()
@@ -4827,6 +4895,21 @@ async def hook_ack(request: Request, x_hook_key: str = Header("")):
         else:  # Telegram's description is safe to keep; it never has the key
             j["send_error"] = str(a.get("description") or "telegram refused")[:200]
     return {"ok": True}
+
+
+@app.post("/hook/link")
+async def hook_link(request: Request):
+    """Telegram's own server asks for its key, with the word that only the bot could read. Once, within the hour; five wrong words and it is over."""
+    try:
+        w = (await request.json()).get("word")
+    except (ValueError, AttributeError):
+        w = None
+    ok = bool(BOT_TOKEN) and isinstance(w, str) and len(w) < 100 and time.time() < _link["end"] and _link["bad"] < 5 and same(hashlib.sha256(w.encode()).hexdigest(), _link["h"])
+    if not ok:
+        _link["bad"] += 1
+        raise HTTPException(403, "not allowed")
+    _link.update(h="", end=0.0)
+    return {"key": hook_key2()}
 
 
 @app.get("/hook/outbox")
