@@ -277,6 +277,7 @@ body.ag-open .toast{bottom:auto;top:calc(14px + var(--safe-t))}   /* the agent's
 .tab{gap:4px;font-size:12px;font-weight:600;color:var(--hint)}
 .tab .ico{width:24px;height:24px;padding:4px 20px;box-sizing:content-box;border-radius:16px;transition:background .2s}
 .tab.on{color:var(--fg)}
+@media (max-width:345px){.tabbar{padding-inline:2px}.tab{font-size:11px}.tab .ico{padding:4px 14px}}
 .tab.on .ico{background:var(--accs);color:var(--acc2)}
 .badge{top:0;right:calc(50% - 30px)}
 /* sheets: Google-style lists */

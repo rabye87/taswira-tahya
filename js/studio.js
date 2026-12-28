@@ -293,7 +293,7 @@ function seek(t) {                              // paused: show this moment
 function follow() { $("scroll").scrollLeft = T * PX; }
 let last = 0, waited = 0, drawn = 0;
 function tick(n) {
-  if (!playing) return; const dt = Math.min(0.1, (n - last) / 1000); last = n;
+  if (!playing) return; const dt = Math.max(0, Math.min(0.1, (n - last) / 1000)); last = n;      // the first picture's own time can be a little before «play»
   const h = at(T), used = new Set(); let hold = false;
   if (h) {
     const m = media.get(h.c.m), el = m?.el, w = Pace.sec(h.c, h.x), sp = Pace.rate(h.c, h.x), bed = h.c.bed, bm = bed && media.get(bed.m);
@@ -581,11 +581,11 @@ async function inspect(v) {
   if (!localStorage.getItem("review_told")) { localStorage.setItem("review_told", "1"); A.log("", "باش نثبّتو فيه، تصاور صغار من الفيديو والصوت متاعو يمشيو للسرفار متاعك و Gemini."); } A.wait(true, () => me.abort()); A.step("نثبّتو في الصورة والصوت"); let m, r = null, why = "";
   try {
     const { measure } = await import("./review.js"); m = await measure(v, { total: total(), ratio: RATIOS[P.ratio], shot, mix: () => mix(16000, 1, { to: Math.min(total(), 90) }) }); if (gone()) throw 0; A.step("نقارنو بالطلبات متاعك");
-    const q = [...checks(P, total, P.brief?.facts, media).filter(x => !/^(short|gap|over)$/.test(x.k)), ...await Doctor.scan(dx, true)], facts = [...m.out, ...q]; const text = l.length ? "This is everything the client asked, in order. A later order can change or cancel an earlier one: then the earlier one is ok.\n" + l.map((x, i) => `${i + 1}. ${x.t}${x.did ? ` (the app answered: ${x.did})` : ""}`).join("\n") : "راجع الفيديو";
+    const q = [...checks(P, total, P.brief?.facts, media).filter(x => !/^(short|gap|over)$/.test(x.k)), ...await Doctor.scan(dx, true)], tip = q.filter(x => x.go && !x.fix && !(x.sev > 1)), facts = [...m.out, ...q.filter(x => !tip.includes(x))]; const text = l.length ? "This is everything the client asked, in order. A later order can change or cancel an earlier one: then the earlier one is ok.\n" + l.map((x, i) => `${i + 1}. ${x.t}${x.did ? ` (the app answered: ${x.did})` : ""}`).join("\n") : "راجع الفيديو";
     try { if (!(await S.ensureId())) throw new Error("السرفار ما جاوبش"); r = await S.plan(text.slice(0, 5900), { ...slim(describe(null)), brief: { items: l.map(x => ({ do: x.t, step: x.step || "picture" })), checks: facts.map(x => x.en) } }, m.pics, m.ts, m.snd, { who: "review", signal: AbortSignal.any ? AbortSignal.any([me.signal, AbortSignal.timeout(150000)]) : me.signal }); } catch (e) { if (gone()) throw 0; why = e.name === "TimeoutError" ? "السرفار طوّل برشا" : e.message || String(e); }
     A.wait(false); if (busy || was !== JSON.stringify([P.clips, P.over, P.texts, P.audio])) return A.log("", "بدّلت الفيديو في وسط المراجعة. كي تكمّل قلّي «راجع الفيديو».");
     const box = document.createElement("div"), line = (c, t, w) => { const p = document.createElement("p"), i = document.createElement("i"), d = document.createElement("span"); p.className = c; d.textContent = t; if (w) { const s = document.createElement("small"); s.textContent = w; d.append(s); } p.append(i, d); box.append(p); }, h = document.createElement("b"); box.className = "brief"; h.textContent = "المراجعة"; box.append(h);
-    const got = l.map((x, i) => r?.items?.find(z => z.n === i + 1)), no = got.filter(z => z?.ok === false).length, yes = got.filter(z => z?.ok).length, found = r?.found || []; if (r) l.forEach((x, i) => got[i] ? line(got[i].ok ? "ok" : "no", x.t, got[i].why) : line("", x.t, "ما نجّمش نتأكّد منها")); for (const x of facts) line("no", x.ar); for (const x of found) line("no", `${fmt(x.t)} · ${x.what}`); if (box.children.length > 1) A.put(box);
+    const got = l.map((x, i) => r?.items?.find(z => z.n === i + 1)), no = got.filter(z => z?.ok === false).length, yes = got.filter(z => z?.ok).length, found = r?.found || []; if (r) l.forEach((x, i) => got[i] ? line(got[i].ok ? "ok" : "no", x.t, got[i].why) : line("", x.t, "ما نجّمش نتأكّد منها")); for (const x of facts) line("no", x.ar); for (const x of tip) line("", x.ar, x.go === "up" ? "نصيحة: «كبّرو 2K» يصفّيه" : "نصيحة"); for (const x of found) line("no", `${fmt(x.t)} · ${x.what}`); if (box.children.length > 1) A.put(box);
     const bad = no + facts.length + found.length, say = [r && l.length ? `عملت ${yes} من ${l.length} اللي طلبتهم.` : "", bad ? `لقيت ${bad === 1 ? "حاجة" : bad + " حاجات"} لازمها تصليح.` : r ? "ما لقيت حتى غلطة، الفيديو حاضر." : "الصورة والصوت مريقلين.", why && `أما ما نجّمتش نقارن بالطلبات متاعك: ${why}.`].filter(Boolean).join(" "); if (A === ag) log("", say); else if (gone()) return; else A.log("", say); ag.keep(say, true);
     const ops = r?.ops || [], mine = facts.filter(x => x.fix); if (bad && (ops.length || mine.length)) row1 = A.buttons([["صلّحهم", () => mend(ops, mine, !!v)], ["خلّيه هكا", (b, q) => q.remove(), true]]); else if (why) row1 = A.buttons([["عاود راجع", () => inspect(v), true]]); if (!A.isOpen) ag.dot(true);
   } catch (e) { A.wait(false); if (gone()) { if (look2 === me && !busy && A === ag) ag.log("", "بطّلت المراجعة."); } else if (A === ag) log("", "ما كمّلتش المراجعة: " + (e.message || e)); } finally { if (look2 === me) look2 = null; }
@@ -605,10 +605,15 @@ function health() { clearTimeout(dxAt); dxAt = setTimeout(async () => {
   await dxLight(); const own = dxNow.filter(x => x.fix && !x.slow && Doctor.sure(x.k) && !dxTried.has(P.id + x.key)); if (own.length) { own.forEach(x => dxTried.add(P.id + x.key)); const was = JSON.stringify(P), r = await dxFix(own, true); if (r?.did.length) { dxAuto = { was, l: r.did }; toast("صلّحت وحدي: " + r.did.map(x => x.s).slice(0, 2).join("، ")); } } dxChip();
 }, 1300); }
 function dxChip() { const b = $("dx"), n = dxNow.length; b.classList.toggle("hide", !n || !P.clips.length); b.classList.toggle("bad", dxNow.some(x => x.sev > 1)); b.lastElementChild.textContent = n; b.setAttribute("aria-label", `الأخطاء: ${n}`); }
-// what is to be repaired is looked for again just before: the timeline may have changed since
+// what is to be repaired is looked for again just before: the timeline may have changed since. One repair can disturb another (a silence cut out
+// takes its time from the words above it): it looks once more
+async function heal(keys, deep) {
+  const a = await Doctor.scan(dx, deep), was = new Set(a.map(x => x.key)), r = await Doctor.repair(dx, a.filter(x => keys.has(x.key))); if (!r.did.length) return r;
+  const b = (await Doctor.scan(dx)).filter(x => x.fix && !x.slow && (keys.has(x.key) || !was.has(x.key))); if (b.length) r.did.push(...(await Doctor.repair(dx, b)).did.filter(x => !r.did.some(q => q.key === x.key))); return r;
+}
 async function dxFix(l, alone) {
   if (busy) { toast("نكمّل اللي في يدّي ومبعد"); return null; } const keys = new Set(l.map(x => x.key)), slow = l.some(x => x.slow), was = JSON.stringify(P); let r = { did: [], no: [] }; stop(); busy = true; if (slow) live({ t: "نصلّحو", p: .1 });
-  try { r = await Doctor.repair(dx, (await Doctor.scan(dx, l.some(x => DEEP.test(x.k)))).filter(x => keys.has(x.key))); } catch (e) { toast(e.message || String(e)); } finally { busy = false; if (slow) live(null); }
+  try { r = await heal(keys, l.some(x => DEEP.test(x.k))); } catch (e) { toast(e.message || String(e)); } finally { busy = false; if (slow) live(null); }
   if (JSON.stringify(P) !== was) { undoS.push(was); if (undoS.length > 80) undoS.shift(); redoS.length = 0; changed(); if (!alone) r.did.forEach(x => Doctor.learn(x.k, true)); } if (!alone && r.no.length && !r.did.length) toast(r.no[0].e || "هذي ما تتصلّحش وحدها، بدّلها بيدك"); await dxLight(); dxChip(); return r;
 }
 async function doctor(deep = true) {
@@ -623,7 +628,7 @@ async function doctorSay() {
 }
 async function mend(ops, mine, out) {
   if (busy) return toast("نكمّل اللي في يدّي ومبعد"); if (fin) { const f = fin; fin = null; f.close(true); } row1?.remove(); row1 = null; stop(); busy = true; const depth = undoS.length; let ok = true;
-  try { if (ops.length) await apply(ops); else mark(); const keys = new Set(mine.map(x => x.key)); if (keys.size) await Doctor.repair(dx, (await Doctor.scan(dx, true)).filter(x => keys.has(x.key))); lastDid = { text: "صلّحهم", did: "صلّحت", depth, jobs: P.jobs.map(j => j.id), designs: [] }; }
+  try { if (ops.length) await apply(ops); else mark(); const keys = new Set(mine.map(x => x.key)); if (keys.size) await heal(keys, true); lastDid = { text: "صلّحهم", did: "صلّحت", depth, jobs: P.jobs.map(j => j.id), designs: [] }; }
   catch (e) { ok = false; log("", Trouble.read(e, "ما كمّلش").text); } finally { busy = false; ag.wait(false); ag.mini(false); $("cursor").classList.add("hide"); changed(); }
   if (!ok) return; openAi(); log("", out ? "صلّحت. نخرّجو من جديد ونثبّت مرّة أخرى." : "صلّحت. نثبّت مرّة أخرى."); if (out) { closeAi(); await exportAll(); } else await inspect(null);
 }
@@ -856,7 +861,8 @@ async function ask(text, voice, again = false, ans = null) {
     const q = Mem.about(text); if (q) { stop(); openAi(); log("", text, true); if (q.what === "card") return Mem.card(ag); if (q.what === "clear") return Mem.wipe(ag); if (q.what === "done") return recall(); const l = Mem.forget(q.of); return log("", l.length ? `نسيت: ${l.map(f => `«${f.t}»`).join("، ")}.` : "هذي ما كنتش حافظها."); }
     const w = Mem.wish(text), f = w && Mem.add(w.fact); if (f) { stop(); openAi(); log("", text, true); ag.keep(text); Mem.saved(ag, f); ag.keep(`حفظتها: ${f.t}`, true); if (!P.clips.length) return; const st = describe(), out = Mem.unwanted(f.p || {}, st); if (out.length) { row1?.remove(); row1 = ag.buttons([["نحّيها توّا من الفيديو", () => ask(text, null, true, { ops: out, say: "نحّيتها." }), true]]); return; } const now = Mem.atOnce(f.p || {}, st); return now.length ? ask(text, null, true, { ops: now, say: "وعملتها توّا في الفيديو هذا." }) : undefined; }
     { const w = where(text); if (w && w !== "studio") { stop(); openAi(); log("", text, true); ag.keep(text); return goTo(w); } }
-    { const b = Forge.button(text); if (b) return makeButton(text, b, again); const iv = Forge.more(text) ? {} : Forge.asks(text); if (iv) return inventIt(text, iv, iv.text == null, again); }
+    if (/^(?:(?:وريني|وينهم|وين|هات|حل|حللي|افتح|شوف) )?(?:ادواتي|ازراري|اختراعاتي|موثراتي|مؤثراتي|(?:ال)?(?:ادوات|ازرار|اختراعات|موثرات|مؤثرات) متاعي)$/.test(Lib.plain(text).trim())) { stop(); openAi(); log("", text, true); ag.keep(text); row1?.remove(); row1 = null; const l = [...Forge.mine().slice(0, 12).map(x => [x.n, () => useMade(x)]), ...Lib.mine().slice(0, 8).map(s => [s.n, () => ask(s.ask)])]; log("", l.length ? "هاو اللي عندك. اضغط على واحد نحطّوه توّا، ولا نخترعو جديد." : "مازال ما عندكش أدوات متاعك. نخترعو الأول؟"); row1 = ag.buttons([...l, ["اخترعلي مؤثر جديد", () => ask("اخترعلي مؤثر جديد"), true], ["زيد زر", () => ask("زيد زر"), true]]); return; }
+    { const b = Forge.button(text); if (b) return makeButton(text, b, again); const iv = Forge.more(text) ? {} : Forge.asks(text); if (iv && (iv.text == null || Forge.firm(text) || !grasp(text)?.ops)) return inventIt(text, iv, iv.text == null, again); }
     if (!isBrief(text, null) && (Remix.heard(desk, text) || Desk.heard(desk, text))) { stop(); return; }
     { const ix = Ideas.pick(text, Ideas.near(ag.talk)); if (ix && !(Bring.since() > Ideas.at() && Bring.more(text))) { stop(); openAi(); log("", text, true); ag.keep(text); return doIdeas(ix); } const q = Ideas.asks(text); if (q) return giveIdeas(text, q); }
     { const sub = about && text.length < 90 ? Maker.wants(text) || Maker.wants("فيديو على " + text) : null, w = P.clips.length && /(?:^| )(?:انترو|اوترو|intro|outro|مقدمه|خاتمه)(?: |$)/.test(Lib.plain(text)) ? null : sub || Maker.wants(text) || Maker.alone(text, !!P.clips.length), m = P.maker && P.clips.length && AGAIN.find(([r]) => r.test(Lib.plain(text)))?.[1]; if (m) { stop(); openAi(); log("", text, true); ag.keep(text); return remake(m); } const d = !isBrief(text, null) && direct(text); if (d) { stop(); openAi(); row1?.remove(); row1 = null; log("", text, true); ag.keep(text); return redo(d); }
@@ -909,7 +915,7 @@ async function ask(text, voice, again = false, ans = null) {
 // 🧪 8.0 «ننجّم» in every case: the nearest things are offered, one of them always invented from the person's own words; what really doesn't exist is kept to be built
 function near(text, say = "", later = false) {
   const g = Hear.guess(text, describe()), cant = !!say && !later; if (cant) { g.picks = g.picks.filter(p => p[0] !== "نحّي الفيديو"); say = say.split(/(?<=[.!؟\n])\s*/).filter(s => !Hear.cant(s)).join(" ").trim(); } const n = cant ? Forge.wish(S, text, g.picks[0]?.[0]) : 0;
-  which(later ? `${say ? say + " " : ""}ولا نعملو وحدة من هاذم توّا بالتلفون:` : cant ? `${say ? say + " " : ""}ننجّم نقرّبلك منها توّا، اختار:${n ? " (والكاملة كتبتها في قائمة البناء.)" : ""}` : g.ask, [...g.picks.slice(0, 4), ["اخترعلي حاجة قريبة", { go: () => inventIt(text, { text }, false, true) }]], text);
+  which(later && say ? `${say} ولا نعملو وحدة من هاذم توّا بالتلفون:` : cant ? `${say ? say + " " : ""}ننجّم نقرّبلك منها توّا، اختار:${n ? " (والكاملة كتبتها في قائمة البناء.)" : ""}` : g.ask, [...g.picks.slice(0, 4), ["اخترعلي حاجة قريبة", { go: () => inventIt(text, { text }, false, true) }]], text);
 }
 // the pictures that an invention is tried on: the moment on the screen; for a passage, both sides of the nearest cut
 function pairOf(pass) {

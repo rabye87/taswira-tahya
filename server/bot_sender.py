@@ -72,7 +72,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "7.2"                    # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "8.0"                    # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -3462,7 +3462,11 @@ def painter_on() -> bool:
     return bool(GEMINI_KEY) and os.environ.get("PAINTER", "on").strip().lower() != "off"
 
 
+whole = threading.Event()                              # set on the last line of this file: a thread started above must not run ahead of it
+
+
 def start_painter():
+    whole.wait(120)
     try:
         import brush
         import painter_bot
@@ -5004,3 +5008,6 @@ def hook_setup(x_hook_key: str = Header("")):
         {"method": "setMyCommands", "params": {"commands": COMMANDS}}, *owner_commands(),
         {"method": "setChatMenuButton", "params": {"menu_button": {"type": "web_app", "text": "🎬 تصويرة تحيا",
                                                                     "web_app": {"url": APP_URL}}}}]}
+
+
+whole.set()

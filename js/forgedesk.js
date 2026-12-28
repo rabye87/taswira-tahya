@@ -3,12 +3,12 @@
 // Beside it the maker of buttons: «زيد زر ينحّي السكوت ويزيد موسيقى». And what can't be made yet: the nearest thing is done, and the wish is kept.
 import * as F from "./forge.js";
 import { FX } from "./effects.js";
-import { PASS } from "./pass.js";
+import { LOOKS, PASS } from "./pass.js";
 import * as Lib from "./library.js";
 const plain = Lib.plain;
 let last = null, seq = 0;
-export const mine = F.mine, setUp = F.setUp, plainOf = F.plainOf, today = F.today, can = F.can, drop = F.drop, rename = F.rename, keep = x => { const n = F.mine().length, y = F.keep(x); if (F.mine().length > n) F.learn(y, 1); return y; }, known = q => { const p = plain(q).split(" ").map(Lib.bare).join(" "); return [...Object.values(FX).flatMap(v => [v.n, ...String(v.w || "").split(" ")]), ...Object.values(PASS)].some(x => plain(x).split(" ").map(Lib.bare).join(" ") === p); };
-export const asks = text => F.asks(text, known);
+export const mine = F.mine, setUp = F.setUp, plainOf = F.plainOf, today = F.today, can = F.can, drop = F.drop, rename = F.rename, keep = x => { const n = F.mine().length, y = F.keep(x); if (F.mine().length > n) F.learn(y, 1); return y; }, known = q => { const p = plain(q).split(" ").map(Lib.bare).join(" "); return [...Object.values(FX).flatMap(v => [v.n, ...String(v.w || "").split(" ")]), ...Object.values(PASS), ...Object.values(LOOKS).map(l => Array.isArray(l) ? l[0] : l?.n || "")].some(x => plain(x).split(" ").map(Lib.bare).join(" ") === p); };
+export const asks = text => F.asks(text, known); export const firm = F.firm;
 // «غيرهم», «وحدة أخرى», «زيد اخترع»: about the last inventions, while they are what is being talked about
 export function more(text) { const k = plain(text); return !!last && Date.now() - last.at < 15 * 6e4 && last.talk() && /^(?:(?:و|لا|باهي|زيد|زيدلي|زيدني|هات|هاتلي|وريني|اعطيني|عاود|نحب) )*(?:غيرهم|غيرها|غيرو|اخرين|حاجه اخري|حاجه غيرها|وحده اخري|واحد اخر|ثلاثه اخرين|اخترع|اخترعلي|اخترع اخرين|عاود اخترع|ما عجبونيش|ما عجبتنيش|ما عجبنيش|ما عجبوني(?:ش)?)$/.test(k); }
 
