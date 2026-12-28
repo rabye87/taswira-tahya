@@ -1,5 +1,5 @@
 {
- "commit": "5258320bc6b8623b81484427495c4a1e6d158f08",
+ "commit": "d35e4825d2b49cbfe7394c7d698f8697a0208cba",
  "files": {
   "motion/engine.py": "1a5a391cd3a7ac791c52ceff24b896324e3856467e3037f9de8a8c35809898d8",
   "motion/learn.py": "a3048398e1746c4da4ec2784b2b77c3471f4304884431e64e2fdf89f98feac43",
@@ -8,7 +8,7 @@
   "server/Cairo.ttf": "667c987182391c91f4e57a2f455b1794fb5e3ee6ca4ef3383e86bb690fa9c964",
   "server/OPENVOICE_LICENSE.txt": "bb3541f421e6273d3a3e3dd5bdba2bd3b79a3c2eadca65cde9c62c2467903ac0",
   "server/agents_team.py": "df74a97b452ed503912d10e738a900cb45f5e2083f74af45c50233b601432838",
-  "server/bot_sender.py": "fd9337d739c959b250faddb9cd40e4d83592f0b476441327a2500455275bc027",
+  "server/bot_sender.py": "e750bf038a4d54b32429dc9828afef4fef220750a2fd08054a3ff4a229f0000a",
   "server/brain_report.py": "29655065d6dafa8cbadf08b85b5088775c32f9de136d8a80a6f1951354bf93b6",
   "server/brush.js": "5e5740b4708a9f9a321e3562808b42ed0c6ece7702c3d4d342d7f38fcdb33a18",
   "server/brush.py": "38985b489680a5e7ed102434f09dd5bc33ff5539a5ce31a9aa6150a6819e5532",
@@ -42,7 +42,7 @@
   "server/mouth_school.py": "f45ba37eb453e54c138f2edbf812c16addba090382c2195444330f2c00308970",
   "server/neural_lipsync.py": "e6573c77ece0c4c12e05d2eb2bbc7637193f036dc9bdedbbbe6efe3bc2ee0d38",
   "server/nl_bank.py": "1cea39492a3b0550f008ce7b138dfe83b17c8dd9dd91f6f723ad6b9ab5586734",
-  "server/nl_fast.py": "31c96aedec878d852d460e97f0d5c987eb902f0484bd49c016beec80ef6b6927",
+  "server/nl_fast.py": "53b17cb76d2a65e99ffb965d915588c9c9f64e89e9c3f8efb293bdc2934da3d0",
   "server/nl_finish.py": "ae03f84a87ed7c366cd88d51236dc59128b930aca0699660e3e95842d6b853bc",
   "server/nl_lmk.py": "bcb8d6b1e67ea5e97491b28ba6ec68f65e2a64120f3c636aef440b9c71b21d37",
   "server/nl_lp.py": "a6218592cf96987368655718793ecf1d76df5e73a51eec86d9923e1b309fffaf",
