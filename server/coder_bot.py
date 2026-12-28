@@ -50,10 +50,15 @@ def proof(j) -> list:
     return ["امتحان صغير يوري الغلطة: قبل يطيح، وتوّا يعدّي" if j["kind"] != "build" else "امتحان صغير للحاجة الجديدة: قبل يطيح، وتوّا يعدّي", "السرفار الكل يحلّ ويجاوب في البلاصة المسكّرة"] + ([f"{p['tests']} امتحان أمان عدّاو كيف قبل"] if p.get("tests") else [])
 
 
+def part(files) -> str:
+    """where in the platform, in his words"""
+    return "، ".join(dict.fromkeys(PART[Path(n).stem] for n in files or {} if Path(n).stem in PART))
+
+
 def text(j) -> str:
     a, b = j.get("size") or (0, 0)
     s = j.get("second") or {}
-    l = [f"👷 {'حاجة جديدة' if j['kind'] == 'build' else 'تصليحة'} {j['id']} حاضرة، تستنّى كلمتك.", "", ("🧱 شنوّة طلبت: " if j["kind"] == "build" else "🩺 شنوّة كان خاسر: ") + j["broke"], "🔧 شنوّة يتبدّل: " + j["change"], "", *["✅ " + x for x in proof(j)], f"✏️ {a} سطر جديد و {b} قديم، في {'، '.join(n.split('/')[-1] for n in j['files'])}"]
+    l = [f"👷 {'حاجة جديدة' if j['kind'] == 'build' else 'تصليحة'} {j['id']} حاضرة، تستنّى كلمتك.", "", ("🧱 شنوّة طلبت: " if j["kind"] == "build" else "🩺 شنوّة كان خاسر" + (f" ({part(j['files'])})" if part(j["files"]) else "") + ": ") + j["broke"], "🔧 شنوّة يتبدّل: " + j["change"], "", *["✅ " + x for x in proof(j)], f"✏️ {a} سطر جديد و {b} قديم، في {'، '.join(n.split('/')[-1] for n in j['files'])}"]
     if s.get("seen") and not s.get("good"):
         l.append("⚠️ المراجعة الثانية موش مقتنعة بيها. الأحسن Claude يشوفها قبل ما تنشرها.")
     return "\n".join(l)
@@ -293,6 +298,7 @@ def view() -> dict:
     for j in v["jobs"]:
         j["proofs"] = proof(j) if j["state"] in ("ready", "live") else []
         j["say"] = str(j.get("say") or "")
+        j["part"] = part((K.one(j["id"]) or {}).get("files"))
     for x in v["faults"]:
         x["plain"] = plain(x)
     return {**v, "why": "" if v["on"] else "wall", "key": bool(ship.key()), "queue": len(K.load().get("queue") or [])}

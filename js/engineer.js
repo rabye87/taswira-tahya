@@ -41,7 +41,7 @@ export function sheet(box, S, toast, ask, renew) {
   function one(j) {
     const s = el("section", "en-1"), h = el("h3", "", (j.kind === "build" ? "حاجة جديدة" : "تصليحة") + " " + j.id), busy = !!waits; h.append(el("i", "", "تستنّى كلمتك")); s.append(h);
     const say = (t, x) => { const d = el("div", "en-s"); d.append(el("small", "", t), el("p", "", x)); return d; };
-    s.append(say(j.kind === "build" ? "شنوّة طلبت" : "شنوّة كان خاسر", j.broke), say("شنوّة يتبدّل", j.change));
+    s.append(say(j.kind === "build" ? "شنوّة طلبت" : "شنوّة كان خاسر" + (j.part ? ` · ${j.part}` : ""), j.broke), say("شنوّة يتبدّل", j.change));
     const l = el("ul", "en-p"); for (const p of j.proofs) { const i = el("li"); i.append(icon("check"), el("span", "", p)); l.append(i); } s.append(l);
     if (j.second?.seen && !j.second.good) s.append(el("p", "en-w", "المراجعة الثانية موش مقتنعة بيها. الأحسن Claude يشوفها قبل ما تنشرها."));
     const two = el("div", "pt-2"), yes = btn("btn", waits === "publish" + j.id ? "ننشرو..." : "انشرها", async () => { if (await ask(`ننشرو التصليحة ${j.id} في السرفار؟ يعاود يحلّ في دقيقتين، وتنجّم ترجّعها.`)) act("publish", j.id); }), no = btn("btn ghost", "لا", () => act("no", j.id)); yes.disabled = no.disabled = busy; two.append(yes, no); s.append(two);

@@ -254,6 +254,11 @@ def test_what_is_not_proved_is_not_a_repair(little, tmp_path, bad, why):
     assert little.changed() == [] and C.Tree(tmp_path / "copy").text == little.old
 
 
+def test_a_refusal_that_must_come_may_be_tested():
+    c = "def check():\n    try:\n        go()\n    except ValueError:\n        return\n    assert False\n"
+    assert "except ValueError" in K.upright(c, False) and "except" not in K.upright(c)
+
+
 def test_the_last_whole_answer_counts():
     a = K.read(FIX + "Wait, better:\n```check\ndef check():\n    assert 1\n```\nWait:\n```check\ndef check():\n    assert 2")
     assert "assert 1" in a["check"] and len(a["edits"]) == 1

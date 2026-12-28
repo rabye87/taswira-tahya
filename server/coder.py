@@ -222,6 +222,7 @@ These functions may have to do with it:
 {l}
 Choose the ones that must be read to {do} it, the most important first, at most 5. Answer one JSON: {{"names": ["file.py:function", ...]}}"""
 SECOND = """Another programmer changed a server's code. {why}
+The part of the platform: {part}
 His change:
 ```diff
 {diff}
@@ -230,7 +231,7 @@ His test, it failed before and passes now:
 ```python
 {check}
 ```
-Look at it like a strict reviewer. Is the cause repaired, or is the error only hidden? Can something else break? Then say it for the owner, who is not a programmer: in Tunisian Arabic, in Arabic letters, short plain sentences, no names of functions or files.
+Look at it like a strict reviewer. Is the cause repaired, or is the error only hidden? Can something else break? Then say it for the owner, who is not a programmer: in Tunisian Arabic, in Arabic letters, short plain sentences, no names of functions or files. Say what a person who uses the platform sees: which part did not work and what it means for him, never how the code failed. Like this: "broke": "الكتابة على الفيديو كانت توقف في النص", "change": "توّا الكتابة تكمّل حتى للآخر".
 Answer one JSON: {{"good": true or false, "risk": "the worst thing that can go wrong, at most 20 words, or empty", "broke": "what did not work for him, at most 20 words, Tunisian Arabic", "change": "what is different now, at most 20 words, Tunisian Arabic"}}"""
 
 
@@ -340,6 +341,15 @@ def places(tree, words: str, ask, build=False) -> list:
     return got[:6] or top[:4]
 
 
+def helpers(tree, fns: list, most=6) -> list:
+    """The short functions of ours that these call: a small model changes the caller when it can't see what is called"""
+    more = []
+    for f in fns[:3]:
+        for n in dict.fromkeys(re.findall(r"(?<![\w.])([a-z_]\w+)\(", f.src)):
+            more += [g for g in tree.named(n, f.file)[:1] if g.name == n and g not in fns and g not in more and len(g.src) < 1600 and not C.SHUT.fullmatch(g.file)]
+    return more[:most]
+
+
 def _count(f) -> dict:
     c: dict = {}
     for w in re.findall(r"[A-Za-z_]\w*", f.src):
@@ -365,9 +375,10 @@ class _Upright(ast.NodeTransformer):
         return [b for b in x.body if not isinstance(b, (ast.Raise, ast.Pass)) and not (isinstance(b, ast.Assert) and isinstance(b.test, ast.Constant) and not b.test.value)] or [ast.Pass()]
 
 
-def upright(check: str) -> str:
+def upright(check: str, error=True) -> str:
     """The free models love to write a check that is glad when the error comes («except TypeError: return»). What it calls is right, only the signs are the wrong
-    way round: the walls around the call are taken away, and what stands outside of check() is not run"""
+    way round: the walls around the call are taken away, and what stands outside of check() is not run. error=False: something else than an error is tested, where
+    «try: update() except HTTPException» can be the right thing that must come: only what stands outside is taken away"""
     try:
         t = ast.parse(check)
     except (SyntaxError, ValueError):
@@ -378,7 +389,8 @@ def upright(check: str) -> str:
         return check
     u = _Upright()
     u.turned = False
-    u.visit(f)
+    if error:
+        u.visit(f)
     if u.turned:                                                         # «raise Exception("not reproduced")» behind it belonged to the walls
         f.body = [x for x in f.body if not isinstance(x, (ast.Raise, ast.Pass))] or [ast.Pass()]
     return ast.unparse(ast.fix_missing_locations(t)) + "\n"
@@ -422,6 +434,7 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
     else:
         on("يلوّج على البلاصة في الكود")
         fns, marks = places(tree, words, ask, build), {}
+        fns += helpers(tree, fns)
     if not fns:
         r["say"] = "place"
         return r
@@ -458,7 +471,7 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
                 tree.put(f or files[0], o, n, seen)
             if not a["check"]:
                 raise C.Wrong("there was no check block with def check() in your answer")
-            a["check"] = upright(a["check"])
+            a["check"] = upright(a["check"], bool(fault))
             no = _honest(a["check"], bool(fault))
             if no:
                 raise C.Wrong(no)
@@ -513,9 +526,9 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
     return r
 
 
-def second(r: dict, what: str, ask) -> dict:
+def second(r: dict, what: str, ask, part="") -> dict:
     """Fresh eyes: they see the change, not the work. → {good, risk, broke, change}"""
-    d = _json(ask(SECOND.format(why=what[:700], diff=r["diff"][:7000], check=r["check"][:2500]), 500, best=True))
+    d = _json(ask(SECOND.format(why=what[:700], part=part[:500] or "not known", diff=r["diff"][:7000], check=r["check"][:2500]), 500, best=True))
     ar = lambda k: (lambda t: t[:170] if re.search(r"[؀-ۿ]{2}", t) and not re.search(r"https?:|www\.", t) else "")(re.sub(r"\s+", " ", str(d.get(k) or "")).strip())  # noqa: E731
     return {"good": d.get("good") is True, "seen": bool(d), "risk": re.sub(r"\s+", " ", str(d.get("risk") or ""))[:160], "broke": ar("broke"), "change": ar("change")}
 
@@ -615,7 +628,7 @@ def _one(j, f, folder, ask):
         return
     on("يراجع التصليحة بعين جديدة")
     what = ("The error was: " + f["type"] + (": " + f["said"] if f.get("said") else "")) if f else ("He built: " if j["kind"] == "build" else "The owner said: ") + j["words"]
-    s = second(r, what + ". What he says about the cause: " + r["why"], ask)
+    s = second(r, what + ". What he says about the cause: " + r["why"], ask, " / ".join(_about(tree.old[n]) for n in r["files"]))
     a, b = C.size(tree)
     j.update(files=r["files"], diff=r["diff"][:40000], check=r["check"], why=r["why"], proof={"before": r["before"], "tests": len([1 for v in base["tests"].values() if v == "passed"]), "start": True}, size=[a, b], second=s,
              broke=s["broke"] or (j["words"][:170] if j["words"] else "غلطة في السرفار تعاودت " + str(f.get("n", 1)) + " مرّات."), change=s["change"] or "تصليحة صغيرة في الكود، والباقي كيف ما هو.")
