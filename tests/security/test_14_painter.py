@@ -410,3 +410,8 @@ def test_no_drawing_lies_on_a_face(P, monkeypatch):
 @pytest.mark.parametrize("a,b", [('put("ring", {x:.5, c:{main:"#fff"});', 'put("ring", {x:.5, c:{main:"#fff"}});'), ('put("sun", {x:.5, t:.0.8});', 'put("sun", {x:.5, t:0.8});'), ('say("a { b", {x:.5});', 'say("a { b", {x:.5});')])
 def test_small_slips_are_repaired(P, a, b):
     assert P[0].program(f"```js\nfilm({{d:3}});\n{a}\n```")["code"].split("\n")[1] == b
+
+
+def test_nothing_lies_on_the_words(P):
+    c = 'film({d:4});\nput("label", {x:.5, y:.85, w:.7, t:.2, c:{main:"#fff"}, text:"ربيع"});\nput("coffee", {x:.5, y:.92, w:.4, c:{main:"#fff"}});\nput("steam", {x:.5, y:.88, w:.3});\nput("bird", {x:.5, y:.3, w:.3});\nput("ring", {x:.5, y:.85, w:.3});'
+    assert P[0].uncover(c, "9:16").split("\n") == ["film({d:4});", c.split("\n")[1], 'put("bird", {x:.5, y:.3, w:.3});', 'put("ring", {x:.5, y:.85, w:.3});']

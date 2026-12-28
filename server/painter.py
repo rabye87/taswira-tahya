@@ -437,22 +437,30 @@ _READ = {"label", "badge", "notice", "chart", "steps", "trend", "bubble", "count
 
 
 def crossing(code: str, ratio: str) -> list:
-    """something is put on top of what has to be read"""
+    """what is put on top of something that has to be read: [(what, on what, its put() in the program)]"""
     size = {m[1]: (int(m[2]), int(m[3])) for m in re.finditer(r"^(\w+) \((\d+)x(\d+)\)", library(), re.M)}
     tall, boxes = {"9:16": 1920, "16:9": 608, "1:1": 1080, "4:5": 1350}[ratio] / 1080, []
     for m in re.finditer(r"""\bput\s*\(\s*["'`](\w+)["'`]\s*,\s*\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}""", code):
-        if m[1] not in size or m[1] in ("arrow", "ring", "burst", "glow", "steam", "rays") or "keys" in m[2]:
+        if m[1] not in size or m[1] in ("arrow", "ring", "burst", "glow", "rays") or "keys" in m[2]:
             continue
         v = {k: float(x) for k, x in re.findall(r"\b([xyw])\s*:\s*(-?\d*\.?\d+)", re.sub(r"\{[^{}]*\}", "", m[2]))}
         w = v.get("w", .5) * .86
-        boxes.append((m[1], v.get("x", .5), v.get("y", .5), w, w * size[m[1]][1] / size[m[1]][0] / tall))
+        boxes.append((m[1], v.get("x", .5), v.get("y", .5), w, w * size[m[1]][1] / size[m[1]][0] / tall, m[0]))
     out = []
-    for i, (a, ax, ay, aw, ah) in enumerate(boxes):
-        for b, bx, by, bw, bh in boxes[i + 1:]:
+    for i, (a, ax, ay, aw, ah, _) in enumerate(boxes):
+        for b, bx, by, bw, bh, text in boxes[i + 1:]:
             x, y = min(ax + aw / 2, bx + bw / 2) - max(ax - aw / 2, bx - bw / 2), min(ay + ah / 2, by + bh / 2) - max(ay - ah / 2, by - bh / 2)
             if a in _READ and a not in ("card", "strip") and x > 0 and y > 0 and x * y > .06 * aw * ah:
-                out.append(f"«{b}» lies on «{a}», which can't be read any more: put it beside or above it, or leave it out")
-    return out[:2]
+                out.append((b, a, text))
+    return out
+
+
+def uncover(code: str, ratio: str) -> str:
+    """what lies on a sign and isn't one goes away: over a video the words come first (if the order asked for it, the critic misses it and it comes back beside them)"""
+    for b, _, text in crossing(code, ratio):
+        if b not in _READ:
+            code = code.replace(text, "", 1)
+    return re.sub(r"^[ \t]*\)?\s*;[ \t]*\n", "", code, flags=re.M)
 
 
 def look_over(code: str, p, n=3, d=None, scale=.4):
@@ -461,7 +469,7 @@ def look_over(code: str, p, n=3, d=None, scale=.4):
     pics = [brush.over(a, p["pics"][min(i, len(p["pics"]) - 1)]) for i, a in enumerate(arr)]
     grey = Image.new("RGB", (8, 8), "#5b6472")
     num, wrong = numbers_over(arr)
-    over = crossing(code.split(END)[0], p["ratio"])
+    over = [f"«{b}» lies on «{a}», which can't be read any more: put it beside or above it, or leave it out" for b, a, _ in crossing(code.split(END)[0], p["ratio"])][:2]
     for i, a in enumerate(arr):
         for x, y, w, h in (p.get("faces") or [[]] * 9)[min(i, len(p["pics"]) - 1)]:
             b = a[int(y * a.shape[0]):int((y + h) * a.shape[0]), int(x * a.shape[1]):int((x + w) * a.shape[1]), 3]
@@ -564,6 +572,8 @@ def draw(order: str, ask, tries=3, wish="", code="", b=None, on=lambda t, jpg=No
             raise No()
         last, _ = shelf_first(a["code"] if over or WORDS.search(order + wish) else no_words(a["code"]))
         plain = None
+        if over:
+            last = uncover(last, p["ratio"])
         try:
             if over:
                 _, pics, num, faults, plain = look_over(fit(last, p), p, d=d)
