@@ -247,7 +247,7 @@ def read(t: str) -> dict:
     """{why, check, edits: [(file, old, new)], look: [names]}"""
     t = re.sub(r"<think>.*?</think>|<\|channel>.*?<channel\|>", "", t or "", flags=re.S)
     look = re.search(r"^\W*LOOK\W*:\s*(.+)$", t, re.M)
-    ch = re.search(r"```(?:check|python|py)[^\n]*\n(.*?)```", t, re.S)
+    ch = [m[1] for m in re.finditer(r"```(?:check|python|py)[^\n]*\n(.*?)```", t, re.S) if "def check" in m[1]][-1:]                          # the last one that is whole
     edits = []
     for m in re.finditer(r"```(?:edit|diff|python|py)?[ \t]*([\w/.]*\.py)?[^\n]*\n(.*?)(?:\n```|\Z)", t, re.S):
         for e in re.finditer(r"<<<<+[^\n]*\n(.*?)\n?={4,}[^\n]*\n(.*?)\n?>>>>+", m[2], re.S):
@@ -255,7 +255,7 @@ def read(t: str) -> dict:
             f = f if "/" in f or not f else "server/" + f
             edits = [x for x in edits if (x[0], x[1].strip()) != (f, e[1].strip())] + [(f, e[1], e[2])]          # it thought again about the same lines: the last word counts
     why = re.search(r"WHY\W*:\s*(.+?)(?=\n```|\n\n|\Z)", t, re.S)
-    return {"why": re.sub(r"\s+", " ", why[1]).strip()[:400] if why else "", "check": ch[1].rstrip() + "\n" if ch and "def check" in ch[1] else "", "edits": edits, "look": [] if edits or not look else [x.strip(" `.()") for x in look[1].split(",") if x.strip()][:5]}
+    return {"why": re.sub(r"\s+", " ", why[1]).strip()[:400] if why else "", "check": ch[0].rstrip() + "\n" if ch else "", "edits": edits, "look": [] if edits or not look else [x.strip(" `.()") for x in look[1].split(",") if x.strip()][:5]}
 
 
 # ------------------------------------------------------------------ what it is shown
@@ -384,6 +384,17 @@ def upright(check: str) -> str:
     return ast.unparse(ast.fix_missing_locations(t)) + "\n"
 
 
+def _staged(check: str, fault: dict) -> bool:
+    """A fake that raises the very error by hand proves nothing: any change that goes round the fake would «repair» it"""
+    said = str(fault.get("said") or "").strip()
+    for x in ast.walk(ast.parse(check)):
+        if isinstance(x, ast.Raise) and x.exc is not None and re.split(r"[.(]", ast.unparse(x.exc))[-1 if "." in ast.unparse(x.exc).split("(")[0] else 0].split("(")[0] == fault["type"]:
+            return True
+        if len(said) > 12 and isinstance(x, ast.Constant) and isinstance(x.value, str) and said[:40] in x.value:
+            return True
+    return False
+
+
 def _honest(check: str, error=False) -> str:
     """'' when the check tests what the code does, else why it doesn't count"""
     if re.search(r"getsource|read_text|open\(|__file__|inspect\b|ast\.parse|co_code|co_consts", check):
@@ -451,6 +462,8 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
             no = _honest(a["check"], bool(fault))
             if no:
                 raise C.Wrong(no)
+            if fault and _staged(a["check"], fault):
+                raise C.Wrong(f"your check stages the error: a fake in it raises {fault['type']} by hand, so it proves nothing about the real cause. A fake must behave like the real thing; the error must come out of the server's own code")
             on("يجرّبها في البلاصة المسكّرة")
             lay(old=True)
             b = bench.check(copy, a["check"])

@@ -245,12 +245,18 @@ def test_a_repair_is_proved(little, tmp_path):
     (FIX.replace("small.add(2", "small.nothing(2"), "something else than the error"),
     (FIX.replace("server/small.py", "server/guard.py"), "found 0 times"),
     ("I can't.", "no edit block"),
+    (FIX.replace("    assert small.add(2, 3) == 5", "    def fake(*a):\n        raise AssertionError('no')\n    small.add = fake\n    small.add(2, 3)"), "stages the error"),
 ])
 def test_what_is_not_proved_is_not_a_repair(little, tmp_path, bad, why):
     ask = brain(bad, bad)
     r = K.repair(little, ask, tmp_path, fault=FAULT, tries=2)
     assert not r["ok"] and why in r["tried"][-1]["said"] and why in ask.asked[1]
     assert little.changed() == [] and C.Tree(tmp_path / "copy").text == little.old
+
+
+def test_the_last_whole_answer_counts():
+    a = K.read(FIX + "Wait, better:\n```check\ndef check():\n    assert 1\n```\nWait:\n```check\ndef check():\n    assert 2")
+    assert "assert 1" in a["check"] and len(a["edits"]) == 1
 
 
 @walled
