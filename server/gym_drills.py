@@ -3,7 +3,7 @@ practise, one for the exam (no lesson ever sees that one), and a rule in code th
 import re
 
 ROOM = {
-    "cursor": 4, "v": 80, "dur": 20, "made": [{"id": "mkabc1", "name": "سحر رابح"}], "ratio": "9:16", "silences": [], "skills": [], "memory": [], "focus": [], "done": [], "moves": [], "designs": [], "sel": None,
+    "cursor": 4, "v": 90, "dur": 20, "made": [{"id": "mkabc1", "name": "سحر رابح"}], "ratio": "9:16", "silences": [], "skills": [], "memory": [], "focus": [], "done": [], "moves": [], "designs": [], "sel": None,
     "clips": [{"id": "c1", "type": "video", "start": 0, "len": 8, "look": "none", "zoom": "none", "trans": "none", "speed": 1, "vol": 1},
               {"id": "c2", "type": "image", "start": 8, "len": 4, "look": "none", "zoom": "none", "trans": "none", "speed": 1, "vol": 1},
               {"id": "c3", "type": "video", "start": 12, "len": 8, "look": "none", "zoom": "none", "trans": "none", "speed": 1, "vol": 1}],

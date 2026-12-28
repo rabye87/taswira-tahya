@@ -34,8 +34,8 @@ export function again(key, f, more = {}) {
 }
 
 // ------------------------------------------------------------------ what this phone can carry when it makes a video
-const MARK = "making_now", SIZE = "out_max"; const max = () => { try { const o = JSON.parse(localStorage.getItem(SIZE)); return o && Date.now() - o.at < 30 * 864e5 ? o.v : 1080; } catch { return 1080; } };
+const MARK = "making_now", SIZE = "out_max"; const max = (ask = 1080) => { try { const o = JSON.parse(localStorage.getItem(SIZE)); return o && Date.now() - o.at < 30 * 864e5 ? Math.min(ask, o.v) : ask; } catch { return ask; } };
 export const most = max, lighter = v => { try { localStorage.setItem(SIZE, JSON.stringify({ v, at: Date.now() })); } catch {} };
 export const begins = o => { try { localStorage.setItem(MARK, JSON.stringify({ ...o, at: Date.now() })); } catch {} }, ends = () => { try { localStorage.removeItem(MARK); } catch {} };
 // the page was closed by the phone in the middle of making a video: known the next time it opens
-export function died() { try { const o = JSON.parse(localStorage.getItem(MARK)); localStorage.removeItem(MARK); if (!o || Date.now() - o.at > 6 * 36e5) return null; count("died"); lighter(o.size > 720 ? 720 : 540); return o; } catch { return null; } }
+export function died() { try { const o = JSON.parse(localStorage.getItem(MARK)); localStorage.removeItem(MARK); if (!o || Date.now() - o.at > 6 * 36e5) return null; count("died"); lighter(o.size > 1080 ? 1080 : o.size > 720 ? 720 : 540); return o; } catch { return null; } }
