@@ -414,4 +414,5 @@ def test_small_slips_are_repaired(P, a, b):
 
 def test_nothing_lies_on_the_words(P):
     c = 'film({d:4});\nput("label", {x:.5, y:.85, w:.7, t:.2, c:{main:"#fff"}, text:"ربيع"});\nput("coffee", {x:.5, y:.92, w:.4, c:{main:"#fff"}});\nput("steam", {x:.5, y:.88, w:.3});\nput("bird", {x:.5, y:.3, w:.3});\nput("ring", {x:.5, y:.85, w:.3});'
+    assert P[0].uncover(c.split('\nput("bird"')[0], "9:16").strip().split("\n") == c.split("\n")[:2]             # also when it is the last line
     assert P[0].uncover(c, "9:16").split("\n") == ["film({d:4});", c.split("\n")[1], 'put("bird", {x:.5, y:.3, w:.3});', 'put("ring", {x:.5, y:.85, w:.3});']

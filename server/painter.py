@@ -458,9 +458,10 @@ def crossing(code: str, ratio: str) -> list:
 def uncover(code: str, ratio: str) -> str:
     """what lies on a sign and isn't one goes away: over a video the words come first (if the order asked for it, the critic misses it and it comes back beside them)"""
     for b, _, text in crossing(code, ratio):
-        if b not in _READ:
-            code = code.replace(text, "", 1)
-    return re.sub(r"^[ \t]*\)?\s*;[ \t]*\n", "", code, flags=re.M)
+        i = code.find(text)
+        if b not in _READ and i >= 0:
+            code = code[:i] + re.sub(r"^\s*\)[ \t]*;?[ \t]*\n?", "", code[i + len(text):])
+    return code
 
 
 def look_over(code: str, p, n=3, d=None, scale=.4):
