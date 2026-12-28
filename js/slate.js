@@ -28,12 +28,13 @@ function words(g, m, x, y, al, u, k, { col = "#fff", hot = "#ffb52e", way = "ris
 const high = m => m.lines.length * m.lh, wide = m => Math.max(...m.lines.map(l => l.w), 0);
 // how far a video made of parts has gone: one small line for each part, at the top
 function parts(g, W, S, o, u, d, k) { if (!(o.of > 1) || !o.bar) return; const n = o.of, x0 = S * .05, w = (W - x0 * 2) / n, z = S * .008; g.globalAlpha *= k > .99 ? 1 : 1; for (let i = 0; i < n; i++) { const j = n - 1 - i; g.fillStyle = "rgba(255,255,255,.32)"; box(g, x0 + j * w + z * .6, S * .055, w - z * 1.2, z, 9); g.fill(); const p = i + 1 < o.n ? 1 : i + 1 === o.n ? clamp(u / d) : 0; if (p > 0) { g.fillStyle = "#fff"; box(g, x0 + j * w + z * .6 + (w - z * 1.2) * (1 - p), S * .055, (w - z * 1.2) * p, z, 9); g.fill(); } } }
+const BIG = (W, H) => H >= W && H < W * 1.2 ? .165 : .2;      // 9.2.2 the title of a square film leaves room for the line over it
 const small = (g, W, S, t, size = .046) => set(g, t, S * size, W * .78, 2, 600);
 
 const DO = {
   cover(g, W, H, o, u, k, S, c) {
     dusk(g, W, H, .46 * on(u, 0, .4), .45); const r = on(u, .05, 1.1); if (r < 1) { g.save(); g.globalAlpha *= 1 - r; g.strokeStyle = c; g.lineWidth = S * .05 * (1 - r) + 1; g.beginPath(); g.arc(W / 2, H * .47, S * .8 * r, 0, TAU); g.stroke(); g.restore(); }
-    const m = set(g, o.text || " ", S * .2, W * .86, 3), hh = high(m), y = H * .47 - hh / 2; const all = m.lines.every(l => l.l.every(q => q.hot)); words(g, m, W / 2, y, "c", u - .15, k, { hot: all ? "#ffffff" : c, way: "rise", gap: .1 }); if (all && !o.sub) { const z = Math.min(wide(m), S * .5) * on(u, .5, .6) * k; g.fillStyle = c; box(g, W / 2 - z / 2, y + hh + S * .02, z, S * .018, 9); g.fill(); }
+    const m = set(g, o.text || " ", S * BIG(W, H), W * .86, 3), hh = high(m), y = H * .47 - hh / 2; const all = m.lines.every(l => l.l.every(q => q.hot)); words(g, m, W / 2, y, "c", u - .15, k, { hot: all ? "#ffffff" : c, way: "rise", gap: .1 }); if (all && !o.sub) { const z = Math.min(wide(m), S * .5) * on(u, .5, .6) * k; g.fillStyle = c; box(g, W / 2 - z / 2, y + hh + S * .02, z, S * .018, 9); g.fill(); }
     if (o.kick) { const q = small(g, W, S, o.kick, .05), p = on(u, .1, .5) * k, yy = y - q.lh * .9, w = wide(q), L = S * .11 * p; words(g, q, W / 2, yy - q.lh / 2, "c", u - .1, k, { col: "#fff", hot: c, way: "side" }); g.fillStyle = c; box(g, W / 2 - w / 2 - S * .035 - L, yy - S * .004, L, S * .008, 9); g.fill(); box(g, W / 2 + w / 2 + S * .035, yy - S * .004, L, S * .008, 9); g.fill(); }
     if (o.sub) { const q = small(g, W, S, o.sub, .056); words(g, q, W / 2, y + hh + S * .03, "c", u - .6, k, { way: "side", hot: c }); }
   },
@@ -74,5 +75,13 @@ const DO = {
     for (let i = 0; i < 14; i++) { const z = p ? on(u, tap + .1, .7) : 0, t = i / 14 * TAU; if (z <= 0 || z >= 1) continue; g.globalAlpha = 1 - z; g.fillStyle = ink; g.beginPath(); g.arc(W / 2 + Math.cos(t) * (w * .5 + z * S * .14), yb + Math.sin(t) * (S * .08 + z * S * .14), S * .012 * (1 - z * .5), 0, TAU); g.fill(); }
   },
 };
+// 9.2.2 where the writing of a design begins (0 = the top of the picture, 1 = the bottom): a sign that stands over it takes only the room that is left
+let pen = null;
+export function roof(o, W, H) {
+  const S = Math.min(W, H), v = SLATES[o.v ?? 1] || "hero", g = pen ??= document.createElement("canvas").getContext("2d"); Z = o.z || 1; setFace(o.font); try {
+    const t = o.text || " ", q = o.sub ? high(small(g, W, S, o.sub, .05)) + S * .02 : 0, of = (size, w, most) => high(set(g, t, S * size, W * w, most)); let y;
+    if (v === "cover") { y = H * .47 - of(BIG(W, H), .86, 3) / 2; if (o.kick) y -= small(g, W, S, o.kick, .05).lh * 1.4; } else if (v === "frame") y = H * .5 - of(.13, .74, 5) / 2; else if (v === "say") y = H * .49 - of(.125, .8, 5) / 2 - S * .17; else if (v === "tags") y = H * .68 - of(.115, .78, 4) * .58 - S * .03; else if (v === "low") y = Math.min(H * .82, H - S * .2) - of(.125, .76, 4) - q - (o.kick ? S * .1 : 0); else if (v === "panel") y = H - of(.115, .82, 4) - q - S * .24; else y = H * .48 - of(.145, .84, 4) / 2; return y / H;
+  } finally { Z = 1; setFace(null); }
+}
 export function slate(g, W, H, o, u, k, S, c, d) {
   let v = SLATES[o.v ?? 1] || "hero"; if (o.dy && /panel|tags/.test(v)) v = "low"; if (o.dy && v === "frame") v = "hero"; Z = o.z || 1; SH = o.sh; DY = o.dy && v !== "end" ? v === "low" ? o.dy < 0 ? -H * .5 : 0 : o.dy * H * (/num|stat/.test(v) && o.dy < 0 ? .1 : .22) : 0; if (DY && v === "num") Z = Math.min(Z, 1.15); setFace(o.font); g.save(); g.translate(0, DY); try { DO[v](g, W, H, o, u, k, S, c, d); } finally { g.restore(); Z = 1; DY = 0; setFace(null); } g.save(); parts(g, W, S, o, u, d, k); g.restore(); }

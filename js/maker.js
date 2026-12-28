@@ -4,7 +4,7 @@ import { SUBJECTS, STORIES, tale, COOK, AD, ANY, HOWTO, signOf } from "./scripts
 import { plain } from "./library.js";
 import { english } from "./sights.js";
 import { MUSIC } from "./sounds.js";
-import { SLATES } from "./slate.js";
+import { SLATES, roof } from "./slate.js";
 import { checks, fitMusic } from "./brief.js";
 import { need as letters } from "./letters.js";
 import { FX } from "./effects.js";
@@ -101,6 +101,11 @@ export const DIRS = {
 };
 // the three that suit this film: its own first
 export const dirsFor = (sc, w) => { const own = DIRS[sc.tone] ? sc.tone : "warm"; return [own, ...(sc.drawn ? ["warm", "cute", "calm"] : w.kind === "bday" ? ["cute", "hype", "warm"] : w.kind === "ad" ? ["hype", "cine", "warm"] : { hype: ["cine", "warm"], warm: ["cine", "hype"], calm: ["cine", "warm"], cute: ["hype", "warm"] }[own])].filter((x, i, l) => l.indexOf(x) === i).slice(0, 3); };
+// 9.2.2 the sign over the words: at its usual place, smaller or higher when the words need the room, and none when there is no room left
+function signAt(v, o, ratio) {
+  const [W, H] = { "1:1": [1080, 1080], "4:5": [1080, 1350], "16:9": [1920, 1080] }[ratio] || [1080, 1920], S = Math.min(W, H), [y0, s0] = v === "cover" ? [.165, .26] : v === "panel" ? [.34, .32] : [.185, .32]; let top = 1; try { top = roof(o, W, H); } catch (e) { console.warn(e); }
+  const low = top * H - S * .035, room = (low - S * .05) / 1.16 /* it jumps */, z = Math.min(s0 * S * 1.12, room); if (z < S * .13) return null; return { y: +(Math.max(Math.min(y0 * H, low - z / 2), S * .05 + z * .66) / H).toFixed(4), s: +(z / W / 1.12).toFixed(3) };
+}
 const secsFor = s => clamp(1.5 + s.replace(/\*/g, "").split(/\s+/).length * .34, 2.3, 4.6);
 
 // the scenes with their times: every one ends on a beat
@@ -140,7 +145,7 @@ export async function produce(c, w, { seed = 0, script = null, seen = [], same =
   } if (fresh.length && c.grade) try { c.grade(fresh); } catch (e) { console.warn(e); }
   if (sc.font) await letters(sc.font).catch(() => {}); let t = 0; const P = c.P(), end = sights.reduce((a, x) => a + x.d, 0), stay = x => !x.mk && x.at < end - .3, own = same ? P.audio.find(a => a.music && (!a.mk || a.kind === plan.song)) : null; P.clips = clips; P.over = same ? P.over.filter(stay) : []; P.texts = same ? P.texts.filter(stay) : []; P.audio = same ? P.audio.filter(a => stay(a) && !a.music) : []; const film = [], hand = [...P.over], sounds = new Set(P.audio); sights.forEach((x, i) => {
     const o = { id: uid(), mg: "slate", at: +(t + (i ? .12 : 0)).toFixed(3), d: +(x.d - (i ? .12 : 0) - (x.last ? 0 : .04)).toFixed(3), x: .5, y: .5, s: 1, v: V[x.v], text: x.text, color: x.src.hue || sc.c, ...(x.sub && { sub: x.sub }), ...(x.kick && { kick: x.kick }), ...(x.i && { n: x.i, of: x.n, ...(sc.numbers && { bar: 1 }) }), ...(x.to != null && { to: x.to, unit: x.unit || "" }), ...(x.src.z && { z: x.src.z }), ...(x.src.dy && { dy: x.src.dy }), ...(sc.font && { font: sc.font }), ...(sc.sh && { sh: 1 }) }; if (!x.src.off) P.over.push(o); if (x.vo) P.audio.push({ id: uid(), m: x.vo.id, at: +(t + .25).toFixed(3), in: 0, out: x.vo.dur, vol: 1 });
-    const e = x.src.off ? "" : x.e || (!files[i] && !x.last && signOf(x.see)); if (e && !/num|stat|cover/.test(x.v)) P.over.push({ id: uid(), e, at: +(t + .2).toFixed(2), d: +(x.d - .3).toFixed(2), x: .5, y: x.v === "panel" ? .34 : .185, s: .32, anim: "bounce" }); else if (e && x.v === "cover") P.over.push({ id: uid(), e, at: t + .3, d: x.d - .4, x: .5, y: .165, s: .26, anim: "bounce" });
+    const e = x.src.off ? "" : x.e || (!files[i] && !x.last && signOf(x.see)); const spot = e && !/num|stat/.test(x.v) && signAt(x.v, o, w.ratio); if (spot) P.over.push(x.v === "cover" ? { id: uid(), e, at: t + .3, d: x.d - .4, x: .5, ...spot, anim: "bounce" } : { id: uid(), e, at: +(t + .2).toFixed(2), d: +(x.d - .3).toFixed(2), x: .5, ...spot, anim: "bounce" });
     if (dir.fx && (x.v === "cover" || x.last) && FX[dir.fx[0]] && !sc.drawn) P.over.push({ id: uid(), fx: w.kind === "bday" ? "confetti" : dir.fx[0], at: +t.toFixed(2), d: +Math.min(x.d, 4).toFixed(2), s: dir.fx[1] });
     film.push({ clip: clips[i].id, over: o.id, d: +x.d.toFixed(3), tr: clips[i].trans }); t += x.d;
   }); mark("a", "ok");

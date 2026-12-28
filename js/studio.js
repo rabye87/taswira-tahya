@@ -1098,7 +1098,7 @@ async function growNow() {
   const l = await Grown.grow(S, async p => pairOf(p)).catch(e => { console.warn(e); return []; }); if (!l.length) return; for (const x of Forge.mine()) if (x.pass) TRANS[x.id] = x.n; tools(); if (ag.isOpen) return tellGrown(); ag.dot(true); if (P.clips.length && !busy) toast(`زدت وحدي: ${l.map(x => x.n).join("، ")}`);
 }
 function tellGrown() {
-  if (busy || asking || !ag.isOpen || row1?.isConnected) return; const l = Grown.news(), c = Grown.library(Lib.came()); if (!l.length && !c) return; if (l.length) log("", Grown.say(l)); if (c) log("", c.say);
+  if (busy || asking || !ag.isOpen || row1?.isConnected || Pilot.isOpen()) return; const l = Grown.news(), c = Grown.library(Lib.came()); if (!l.length && !c) return; if (l.length) log("", Grown.say(l)); if (c) log("", c.say);
   row1 = ag.buttons([...l.map(x => [x.n, () => { const y = Forge.mine().find(q => q.id === x.id); if (y) useMade(y); }, true]), ...(c ? [[c.pics ? "ورّيني التصاور" : "ورّيني الأصوات", () => { closeAi(); shelf(c.pics ? "pic" : "new"); }]] : [])]);
 }
 setTimeout(growNow, 9000);
