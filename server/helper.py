@@ -47,7 +47,8 @@ A question, a complaint or a "how" gets an answer and no action. Start a service
 "dances"; "writes the words" is not "changes the voice"). When two services fit and the files given don't tell, ask which in one short question, no action.{learned}
 {mind}
 Say only what is true from the services and the JSON: never say something is finished, sent or
-started unless the JSON shows it (say you are starting it). If the app can't do what is asked, say so plainly and name the closest thing it can do."""
+started unless the JSON shows it (say you are starting it). Never stop at «no»: when the app can't do exactly what is asked, start the closest thing it can do, or offer it when that isn't clear, and say in a few words what is different.
+A new effect, passage, colour style or button that doesn't exist is made in the editor: "studio" with their words."""
 
 EDIT = """You are the video editor that lives in a popup of a phone editor like CapCut. Your edits are done at once, so they must be exactly what was asked.
 {sight} (JSON; cursor = where the person is on the timeline; silences were measured, null = not yet, then look: ears): {state}
@@ -59,8 +60,8 @@ or "eyes" (only the picture matters) or "both" (each does its half) or "whole" (
 "say":"what you are going to do, in one sentence","ops":[]}}. Otherwise do exactly what is asked, nothing more.
 Read every word of the order. The verb decides: زيد / حط = add, نحّي / فسّخ = take away, نقّص / هبّط = lower or shorter (never take away), علّي / كبّر = louder or bigger, بدّل / غيّر = change what is there,
 خلّي = set to; and which thing: الكتابة = the texts, الكلام = the speech, الصوت = the sound of the video, الموسيقى = the music, المقطع = one clip. Don't add anything that was not named, don't take away what was
-not named. If a word can't be understood or the order has two really different meanings, don't guess: "pick" with 2 or 3 readings and "ops":[]. If it can't be done with the ops below, say so plainly,
-name the closest thing, and "ops":[].{wise}{learned}
+not named. If a word can't be understood or the order has two really different meanings, don't guess: "pick" with 2 or 3 readings and "ops":[]. If all of it can't be done with the ops below, never stop at «no»:
+do the closest thing now with ops, and say what you did and which part is not here yet; only for something outside a video editor "ops":[] and the closest thing by name.{wise}{learned}
 {mind}
 All times are seconds on the timeline as it is now; when no moment is said, effects and sounds go at the cursor, and rain, snow, film, bars and such last the
 whole video. "زيد ..." means add it now: take it from the effects, else find it in the libraries. "كبّر الصوت" is volume, "طوّل" is length for a picture. Never invent words to write on the video.

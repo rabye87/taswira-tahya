@@ -1,6 +1,7 @@
 // 📋 5.2 a long brief: the agent reads all of it, writes a checklist, works step by step (cut, sound, picture, words), then looks at the result,
 // repairs it, and says honestly what is there and what isn't. What it learned of the person's taste helps with the next brief.
 // 6.4 after the cut (it moves all the times) the others work at the same moment, each on their own part, and what they give is laid down together
+import { wish } from "./forgedesk.js";
 const STEPS = { cut: "القصّ والترتيب", sound: "الصوت والموسيقى", picture: "الصورة والألوان", words: "الكتابة والموشن" }, WHO = { cut: "المونتير", sound: "متاع الصوت", picture: "المصوّر", words: "الكاتب" };
 // what the one who understood the order gives to the team -> a job for runBrief
 export const teamJob = (text, l, say) => ({ text, title: "الفريق", team: true, say, items: ["cut", "sound", "picture", "words"].flatMap(s => l.filter(x => x.step === s)), facts: {}, style: "", cannot: [], done: [] });
@@ -39,7 +40,7 @@ export async function runBrief(c, text, b = null) {
   if (!b) {
     ag.log("المخرج", "نقرا البرومت كلمة بكلمة، ونتفرّج ونسمع. ناخو وقتي..."); ag.wait(true); const past = briefs().map(x => x.style).filter(Boolean).slice(0, 4), r = await stage("brief", { past }); ag.wait(false);
     if (!r.items?.length) throw Object.assign(new Error("السرفار يلزمو آخر نسخة"), { status: 404 });
-    b = { text, title: r.title, items: r.items, facts: r.facts, style: r.style, cannot: r.cannot || [], done: [] }; c.P().brief = b; log("", r.say || "فهمت."); ag.keep(r.say, true); if (b.cannot.length) log("", "هذي ما نجّمهاش: " + b.cannot.join(" · "));
+    b = { text, title: r.title, items: r.items, facts: r.facts, style: r.style, cannot: r.cannot || [], done: [] }; c.P().brief = b; log("", r.say || "فهمت."); ag.keep(r.say, true); if (b.cannot.length) { b.cannot.forEach(x => wish(c.S, x)); log("", `${b.cannot.length === 1 ? "هذي نعملها" : "هاذم نعملهم"} بأقرب حاجة عندي: ${b.cannot.join(" · ")}. وكتبت الأصل في قائمة البناء.`); }
   } else if (b.team && !b.done.length && !b.begun) { b.begun = true; c.P().brief = b; log("", b.say || "فهمتك. نقسّم الخدمة على الفريق."); ag.keep(b.say || "بعثت الخدمة للفريق", true); }
   else log("", `نكمّلو «${b.title || "البرومت"}» منين وقفنا.`);
   const h = document.createElement("b"); h.textContent = b.title || "الخطّة"; box.append(h); b.items.forEach((x, i) => row(i, `${WHO[x.step]}: ${x.do}`)); ag.put(box);

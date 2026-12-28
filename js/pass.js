@@ -7,9 +7,10 @@ const rnd = n => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v 
 function heart(g, x, y, s) { g.moveTo(x, y + s * .9); g.bezierCurveTo(x - s * 1.7, y - s * .25, x - s * .85, y - s * 1.35, x, y - s * .45); g.bezierCurveTo(x + s * .85, y - s * 1.35, x + s * 1.7, y - s * .25, x, y + s * .9); }
 // the picture smeared along a direction, for a quick movement (cheap: a few pale copies)
 function smear(g, f, x, y, W, H, dx, dy, n = 6) { for (let i = 0; i < n; i++) { g.globalAlpha = 1 / (i + 1); g.drawImage(f, x + dx * (i / (n - 1) - .5), y + dy * (i / (n - 1) - .5), W, H); } g.globalAlpha = 1; }
+export const madeOf = {};                          // 8.0 the ones that were invented (js/forge.js)
 export function pass(g, W, H, kind, A, e) {
   if (!A || e >= 1 || !PASS[kind]) return; B = same(B, W, H); const b = B.getContext("2d"); b.globalCompositeOperation = "copy"; b.drawImage(g.canvas, 0, 0, W, H); b.globalCompositeOperation = "source-over"; const q = io(e); g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.filter = "none"; const put = (f, x = 0, y = 0) => g.drawImage(f, x, y, W, H), clip = f => { g.save(); g.beginPath(); f(); g.clip(); put(B); g.restore(); };
-  if (kind === "mix") { g.globalAlpha = 1 - q; put(A); }
+  if (madeOf[kind]) { const c = madeOf[kind](B, A, e, W, H); put(c || (e < .5 ? A : B)); } else if (kind === "mix") { g.globalAlpha = 1 - q; put(A); }
   else if (kind === "left") { put(A, -q * W); put(B, (1 - q) * W); } else if (kind === "right") { put(A, q * W); put(B, -(1 - q) * W); } else if (kind === "up") { put(A, 0, -q * H); put(B, 0, (1 - q) * H); }
   else if (kind === "whip") { const v = Math.sin(e * Math.PI) * W * .32; g.fillStyle = "#000"; g.fillRect(0, 0, W, H); smear(g, A, -q * W, 0, W, H, v, 0); smear(g, B, (1 - q) * W, 0, W, H, v, 0); }
   else if (kind === "spin") { const f = e < .5 ? A : B, u = e < .5 ? e * 2 : 2 - e * 2, r = (e < .5 ? 1 : -1) * u * u * 1.9, s = 1 + u * u * 1.6; g.fillStyle = "#000"; g.fillRect(0, 0, W, H); for (let i = 0; i < 4; i++) { g.save(); g.globalAlpha = 1 / (i + 1); g.translate(W / 2, H / 2); g.rotate(r - i * u * .07 * Math.sign(r || 1)); g.scale(s, s); g.drawImage(f, -W / 2, -H / 2, W, H); g.restore(); } }

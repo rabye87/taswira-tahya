@@ -1,7 +1,7 @@
 // 📚 4.5 the free library: more than 6000 real sounds and music beds (CC0: any use, no credit) plus what the server and the person
 // add to it every day (server/shelf.py), the effects drawn by code, and
 // the AI's skills. Also the ear of the direct orders: «زيد ...» is looked up here first, on the phone, with no AI and no wait.
-import { FX } from "./effects.js";
+import { FX, madeSig } from "./effects.js";
 import { MUSIC, SFX } from "./sounds.js";
 import { MORE } from "./words.js";
 
@@ -90,9 +90,11 @@ const FILL = /^(موثر|موثرات|تاثير|تاثيرات|effect|effects|e
 const far = (a, b) => { const d = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++) { let p = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const q = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, p + (a[i - 1] !== b[j - 1])); p = q; } } return d[b.length]; };
 let dict;
 export function names(more) {                           // everything that has a name, on this phone
+  if (dict && dict.n !== madeSig()) dict = null;                                    // 8.0 one was invented
   dict ??= [...Object.entries(FX).flatMap(([k, v]) => [v.n, ...v.w.split(" ")].map(w => [w, { op: "fx", kind: k }])), ...Object.entries(FX).filter(([, v]) => v.n.includes(" ")).flatMap(([k, v]) => [[v.n, { op: "fx", kind: k }]]),
     ...Object.entries(SFX).map(([k, n]) => [n, { op: "sfx", kind: k }]), ["موسيقى", { op: "music", kind: "calm" }], ["music", { op: "music", kind: "calm" }], ["musique", { op: "music", kind: "calm" }], ["موزيك", { op: "music", kind: "calm" }], ...Object.entries(MUSIC).flatMap(([k, v]) => [["موسيقى " + v[0], { op: "music", kind: k }]]), ["دربوكة", { op: "music", kind: "darb" }],
     ...Object.entries({ warm: "دافي دافية", cinema: "سينما سينمائي", cool: "بارد باردة", vivid: "حي حية", bw: "ابيض_واكحل ابيض_واسود nb" }).flatMap(([k, v]) => v.split(" ").map(w => ["لون " + w.replace("_", " "), { op: "look", clip: "all", look: k }]))].map(([n, o]) => [plain(n).split(" ").map(bare).join(" "), o]).filter(([n]) => n);
+  dict.n = madeSig();
   return [...more.map(([n, o]) => [plain(n).split(" ").map(bare).join(" "), o]), ...dict, ...(grown?.items || []).filter(x => x.by !== "back").map(x => [plain(x.name).split(" ").map(bare).join(" "), { op: "find", what: x.kind, q: x.name, said: x.name, lib: x.id }]).filter(([n]) => n.length > 2)];      // the person's own things, by the name they have
 }
 // text -> { say?, ops: [...] } | { run: "undo" | ... } | null when it is not certain (then the AI answers). loose: no AI to ask

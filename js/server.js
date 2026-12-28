@@ -167,6 +167,9 @@ export async function remake(step, job, pics = [], sound = null, { signal } = {}
 export async function alive(photo, signal) {
   const r = await ask("/studio/alive", { photo }, 120000, signal); if (!r.ok) throw await wrong(r, { 429: "حرّكت برشا تصاور اليوم، عاود غدوة", 502: "ما نجّمتش نقرا التصويرة", 503: "السرفار مازال يتحضّر للتصاور، عاود بعد دقيقتين" }); return r.json();
 }
+// 🧪 8.0 effects, passages and colours that the AI writes (server/forge.py) -> [{ n, say, gl }]; bad: { code, why } = write that one again. js/forge.js reads and tries them before anything is shown
+export async function invent(text, kind, like = [], bad = null) { const r = await ask("/studio/invent", { text, kind, like: JSON.stringify(like), code: bad?.code || "", why: bad?.why || "" }, 150000); if (!r.ok) throw await wrong(r, { 429: "اخترعنا برشا اليوم، نكمّلو غدوة", 502: "الـAI ما جاوبش توّا" }); return ((await r.json()).items || []).filter(x => typeof x?.gl === "string").slice(0, 4); }
+export async function wish(text, near = "") { const r = await ask("/wish", { text, near }, 20000); return r.ok ? r.json() : null; }
 // ✍️ 4.6 what is said in a sound, each word with its time -> { lang, how, lines: [{ s, e, w: [[s, e, word]] }] }
 export async function words(sound, to = "", { signal } = {}) {
   const r = await ask("/studio/words", { to, sound }, 170000, signal);

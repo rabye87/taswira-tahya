@@ -3181,6 +3181,41 @@ async def studio_alive(request: Request, init_data: str = Form(...), photo: Uplo
         raise HTTPException(502, "the photo could not be read")
 
 
+@app.post("/studio/invent")
+async def studio_invent(request: Request, init_data: str = Form(...), text: str = Form(""), kind: str = Form("fx"), like: str = Form("[]"), code: str = Form(""), why: str = Form("")):
+    """🧪 8.0 an effect, a passage or a colour that doesn't exist: written by the AI as a small program for the phone (forge.py). Nothing of it runs here."""
+    import forge
+    import painter
+    from starlette.concurrency import run_in_threadpool
+    uid = check_request(request, init_data)
+    if not GEMINI_KEY:
+        raise HTTPException(503, "it needs Gemini")
+    try:
+        liked = [x for x in json.loads(like[:2000]) if isinstance(x, str)][:6]
+    except Exception:  # noqa: BLE001
+        raise HTTPException(422, "bad list")
+    if kind not in forge.KINDS or len(code) > 6000:
+        raise HTTPException(422, "what?")
+    await ai_turn(request, uid, ("invent", uid), 120, 6)
+    if code:
+        x = await run_in_threadpool(forge.again, painter._owner_ask, text[:300], kind, code, why[:500])
+        return {"items": [x] if x else []}
+    l = await run_in_threadpool(forge.invent, painter._owner_ask, text[:300], kind, liked)
+    if not l:
+        raise HTTPException(502, "nobody answered")
+    return {"items": l}
+
+
+@app.post("/wish")
+async def owner_wish(request: Request, init_data: str = Form(...), text: str = Form(...), near: str = Form("")):
+    """🧱 8.0 the owner asked for something that isn't there yet: it goes on the team's list, and is counted when it comes back"""
+    import forge
+    import lipsync_agent
+    from starlette.concurrency import run_in_threadpool
+    owner_only(check_request(request, init_data))
+    return await run_in_threadpool(forge.wish, lipsync_agent.memory(), text, near)
+
+
 @app.post("/studio/words")
 async def studio_words(request: Request, init_data: str = Form(...), to: str = Form(""), sound: UploadFile = File(...)):
     """✍️ 4.6 what is said in the timeline's sound, word by word with its time (captions.py); to = a language to translate it into"""

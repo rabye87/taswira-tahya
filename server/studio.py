@@ -72,6 +72,7 @@ The person asks (Tunisian Arabic): «{ask}»
 Do what is asked, no more than needed; for an open request ("make it professional") make a tight, tasteful edit: cut silences and
 dead time, light punch-ins, one consistent look, few transitions, captions only of words really said (exact words, same language,
 Arabic script for Tunisian), a short title only if it helps. Never invent facts or words.
+Never answer only that something can't be done: do the closest thing these ops can do now, and say what you did and which part is not here yet. Never claim a thing that is not in ops.
 All times are seconds on the timeline AS IT IS NOW, before any of your edits. Clip ids and audio ids come from the project.
 If the project has "memory", it is what this person told you to remember: follow it unless they ask otherwise now; "focus" = what was touched last («ها», «هاذي» mean it), "done" = the last orders;
 "wrong" = what the app measured to be wrong on the timeline now: when they complain or ask to repair, repair these first, and never add another one.
@@ -180,8 +181,14 @@ OPS_54 = """
 back = behind the person. A real photo of something is «find» | {"op":"move_style","id":text or motion id or "all","name":"exactly one of moves"} how a text or animation enters or moves (the ones this phone learnt: «moves» in the JSON)"""
 
 
+# 8.0 what doesn't exist is invented: the phone does it with the person (js/forge.js, server/forge.py)
+OPS_80 = """
+| {"op":"invent","what":"fx|pass|tone","text":"how it should look, in the person's own words"} a NEW effect (fx), passage between clips (pass) or colour style (tone): the app's own inventor makes three now and shows them moving, the person takes one. When they ask to invent, or want a look that no kind above gives;
+one at most, not together with the nearest kind. | {"op":"steady","clip":id or "all","on":true} a filmed clip that a shaking hand made is held still, by measuring every frame ("on":false gives the shake back). "made" in the JSON are the ones this person already has: their id is a kind for fx, or for trans when "pass" is there"""
+
+
 def ops_for(project) -> str:
-    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "") + (OPS_47 if project.get("v", 0) >= 47 else "") + (OPS_48 if project.get("v", 0) >= 48 else "") + (OPS_49 if project.get("v", 0) >= 49 else "") + (OPS_50 if project.get("v", 0) >= 50 else "") + (OPS_51 if project.get("v", 0) >= 51 else "") + (OPS_52 if project.get("v", 0) >= 52 else "") + (OPS_54 if project.get("v", 0) >= 54 else "") + (gym.by_heart() if project.get("v", 0) >= 65 else "")        # an older page doesn't know them
+    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "") + (OPS_47 if project.get("v", 0) >= 47 else "") + (OPS_48 if project.get("v", 0) >= 48 else "") + (OPS_49 if project.get("v", 0) >= 49 else "") + (OPS_50 if project.get("v", 0) >= 50 else "") + (OPS_51 if project.get("v", 0) >= 51 else "") + (OPS_52 if project.get("v", 0) >= 52 else "") + (OPS_54 if project.get("v", 0) >= 54 else "") + (gym.by_heart() if project.get("v", 0) >= 65 else "") + (OPS_80 if project.get("v", 0) >= 80 else "")        # an older page doesn't know them
 
 
 def _n(v, lo, hi):
@@ -195,6 +202,7 @@ def clean(ops, project) -> list:
     sounds = {a["id"] for a in project.get("audio", [])}
     things = sounds | {x["id"] for k in ("texts", "stickers", "effects", "photos", "motions") for x in project.get(k) or [] if isinstance(x, dict) and isinstance(x.get("id"), str)}
     dur, out = project["dur"], []
+    made = {x["id"]: bool(x.get("pass")) for x in project.get("made") or [] if isinstance(x, dict) and re.fullmatch(r"mk\w{1,24}", str(x.get("id")))} if isinstance(project.get("made"), list) else {}
     if project.get("v", 0) >= 46 and isinstance(ops, list):       # captions written by ear have the wrong words and times: they are heard properly instead
         mine = [o for o in ops if isinstance(o, dict) and o.get("op") == "text" and o.get("anim") == "words"]
         if len(mine) > 1:
@@ -297,17 +305,17 @@ def clean(ops, project) -> list:
                             r["flip"] = True
                         if len(r) < 2:
                             continue
-            elif k in ("bg", "track", "clean", "voice", "auto"):
-                if project.get("v", 0) < 47:
+            elif k in ("bg", "track", "steady", "clean", "voice", "auto"):
+                if project.get("v", 0) < (80 if k == "steady" else 47):
                     continue
                 r = {}
-                if k in ("bg", "track") and o.get("clip") in clips:
+                if k in ("bg", "track", "steady") and o.get("clip") in clips:
                     r["clip"] = o["clip"]
                 if k in ("clean", "voice") and (o.get("id") in clips or o.get("id") in sounds):
                     r["id"] = o["id"]
                 if k == "track" and o.get("near") is True:
                     r["near"] = True
-                if k in ("track", "clean") and o.get("on") is False:
+                if k in ("track", "steady", "clean") and o.get("on") is False:
                     r["on"] = False
                 if k == "auto" and project.get("v", 0) >= 50 and o.get("to") in LANGS:
                     r["to"] = o["to"]
@@ -322,7 +330,7 @@ def clean(ops, project) -> list:
                 if project.get("v", 0) >= 50:
                     _look(o, r)
             elif k == "fx":
-                if o["kind"] not in FX:
+                if o["kind"] not in FX and made.get(o["kind"]) is not False:
                     continue
                 t = _n(o["t"], 0, max(0, dur - 0.2))
                 r = {"t": t, "d": _n(o.get("d", 2), 0.2, max(0.2, dur - t)), "kind": o["kind"]}
@@ -331,6 +339,10 @@ def clean(ops, project) -> list:
                 if o["what"] not in FIND or not q:
                     continue
                 r = {"what": o["what"], "q": q, "t": _n(o.get("t", 0), 0, dur), "d": _n(o.get("d", 3), 0.5, 30), "as": "clip" if o.get("as") == "clip" or o["what"] == "video" else "over"}
+            elif k == "invent":
+                r = {"what": o.get("what") if o.get("what") in ("fx", "pass", "tone") else "fx", "text": re.sub(r"\s+", " ", str(o["text"])).strip()[:120]}
+                if project.get("v", 0) < 80 or not r["text"] or any(x["op"] == "invent" for x in out):
+                    continue
             elif k == "skill":
                 r = {"id": re.sub(r"\W", "", str(o["id"]))[:24]}
             elif k == "learn":
@@ -419,7 +431,7 @@ def clean(ops, project) -> list:
                     r["to"] = int(_n(o["to"], 0, len(clips) - 1))
                 else:
                     key, allowed = {"zoom": ("kind", ZOOMS), "trans": ("kind", TRANS), "look": ("look", LOOKS), "tool": ("tool", TOOLS)}[k]
-                    if o[key] not in allowed:
+                    if o[key] not in allowed and not (k == "trans" and made.get(o[key])):
                         continue
                     r[key] = o[key]
                     if r.get("tool") == "move":
@@ -461,7 +473,7 @@ def allowed(uid, owner: bool, most: int = 200, guests: int = 8) -> bool:
     return True
 
 
-EARS, EYES = ("read", "nudge", "clean", "voice", "cut", "text", "captions", "sfx", "volume", "music", "beat", "find", "remove", "drop", "set"), ("bg", "wear", "copy", "track", "turn", "freeze", "reverse", "adjust", "zoom", "live", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio", "motion", "scene")
+EARS, EYES = ("read", "nudge", "clean", "voice", "cut", "text", "captions", "sfx", "volume", "music", "beat", "find", "remove", "drop", "set"), ("bg", "wear", "copy", "track", "steady", "turn", "freeze", "reverse", "adjust", "zoom", "live", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio", "motion", "scene")
 
 
 def half(gem, who: str, project: dict, ask: str, pics: list, times: list, sound: bytes) -> dict:
@@ -511,8 +523,8 @@ def see(key, pics: list, times: list, sound: bytes, dur: float) -> dict:
 
 # ------------------------------------------------------------------ 📋 5.2 a long brief: understood whole, done in steps, then checked
 STEPS = {"cut": ("cut", "move", "speed", "length", "copy", "freeze", "reverse", "turn", "ratio", "drop", "scene", "find"), "sound": ("clean", "voice", "music", "beat", "volume", "sfx", "read", "find", "drop", "set"),
-         "picture": ("bg", "wear", "track", "adjust", "look", "zoom", "live", "trans", "fx", "find", "draw", "sticker", "drop", "set"), "words": ("captions", "text", "motion", "move_style", "nudge", "set", "drop", "remove")}
-NEVER = ("learn", "skill", "auto", "tool")
+         "picture": ("bg", "wear", "track", "steady", "adjust", "look", "zoom", "live", "trans", "fx", "find", "draw", "sticker", "drop", "set"), "words": ("captions", "text", "motion", "move_style", "nudge", "set", "drop", "remove")}
+NEVER = ("learn", "skill", "auto", "tool", "invent")
 BRIEF = """You lead a professional video editing team that works inside a phone editor like CapCut. A client gives you material (pictures of the timeline in order, at {times} s, and its sound) and a brief. Nothing is edited yet: first understand
 the WHOLE brief, slowly, sentence by sentence. The timeline as JSON (audio with music true = the client's own song: it is used, no other music):
 {project}
@@ -521,7 +533,7 @@ The brief (Tunisian Arabic, French, English or a mix; it may be long, unordered 
 {past}The tools the team has afterwards: {ops}
 Answer JSON: {{"title": "2 to 5 words, Tunisian Arabic", "say": "one or two short sentences in Tunisian Arabic (Arabic letters): how you understood the brief",
 "items": [every single thing the brief asks for, one by one, none left out, none invented, at most 20: {{"do": "concrete, at most 14 words, Tunisian Arabic; keep exact names, numbers, texts and times of the brief", "step": "cut|sound|picture|words"}}],
-"cannot": ["things asked that the tools can't do: what and why, Tunisian Arabic"], "facts": {{"ratio": "9:16|1:1|16:9|4:5 or empty when not asked", "secs": total length asked in seconds or 0, "captions": true or false, "music": true or false}},
+"cannot": ["things asked that the tools can't do exactly: what it is, and the closest thing that you put among the items in its place, at most 14 words, Tunisian Arabic"], "facts": {{"ratio": "9:16|1:1|16:9|4:5 or empty when not asked", "secs": total length asked in seconds or 0, "captions": true or false, "music": true or false}},
 "style": "one line in English: the taste of this client seen in the brief (rhythm, look, colours, fonts, words), for next time"}}
 step: cut = what stays, order, length, speed, format; sound = voice, music, beats, sound effects; picture = colours, camera, transitions, effects, background, clothes; words = captions, titles, motion graphics. A brief with few details: add the two or three items a professional
 would surely do for that kind of video, and no more."""

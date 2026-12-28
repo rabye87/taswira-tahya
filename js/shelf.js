@@ -4,6 +4,8 @@ import { base_, isOwner, libraryAdd, configured } from "./server.js";
 import { MUSIC, SFX, music, sfx } from "./sounds.js";
 import { FX, effect } from "./effects.js";
 import * as Give from "./give.js";
+import * as Forge from "./forgedesk.js";
+import { draw as sketch } from "./forge.js";
 
 const S = { play: '<path d="M8 5v14l11-7z" fill="currentColor"/>', stop: '<path d="M8 7v10M16 7v10" stroke-width="4"/>', down: '<path d="M12 4v11M7 10.500l5 5 5-5M5 20h14"/>', add: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', del: '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>' };
 const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${S[k]}</svg>`, el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
@@ -67,10 +69,14 @@ function piece(x, own) {
   return r;
 }
 function tiles(L) {                               // every effect moves on a small picture of the video itself
-  const g = el("div", "gr"), pic = o.frame?.(), W = 108, H = 144, list = Object.entries(FX).map(([k, v]) => { const b = el("button"), c = el("canvas"); c.width = W; c.height = H; b.append(c, v.n); b.onclick = () => { if (!o.ready()) return tell("حطّ فيديو ولا تصويرة في المونتاج قبل"); closeShelf(); o.fx(k); }; g.append(b); return { k, c, g: c.getContext("2d"), d: v.d || 4 }; }); L.append(g);
+  // 8.0 the ones that were invented come first, with the one that was made today by itself; ✕ takes one away
+  const pic = o.frame?.(), W = 108, H = 144, tile = (g, k, n, f, x) => { const b = el("button"), c = el("canvas"); c.width = W; c.height = H; b.append(c, n); b.onclick = f; g.append(b); return { k, x, b, c, g: c.getContext("2d"), d: FX[k]?.d || 4 }; }, head = t => L.append(el("b", "gh", t)), use = x => { if (!o.ready()) return tell("حطّ فيديو ولا تصويرة في المونتاج قبل"); closeShelf(); o.made(x); };
+  let list = []; if (Forge.can()) { const g0 = el("div", "gr"), had = Forge.mine().filter(x => !x.pass), x = Forge.today(); head("اختراعاتك"); L.append(g0); const t = tile(g0, "", x.n, () => use(x), x); t.b.classList.add("new"); list.push(t); for (const x of had) { const t = tile(g0, x.id, x.n, () => use(x)), q = el("i"); q.setAttribute("role", "button"); q.setAttribute("aria-label", "نحّي " + x.n); q.onclick = e => { e.stopPropagation(); Forge.drop(x.id); t.b.remove(); o.gone?.(); tell(`نحّيت «${x.n}»`); }; t.b.append(q); list.push(t); }
+    const a = el("button", "cta", "اخترعلي واحد جديد"); a.style.marginTop = "10px"; a.onclick = () => { closeShelf(); o.invent(); }; L.append(a); head("الحاضرين"); }
+  const g = el("div", "gr"); list = list.concat(Object.entries(FX).filter(([, v]) => !v.made).map(([k, v]) => tile(g, k, v.n, () => { if (!o.ready()) return tell("حطّ فيديو ولا تصويرة في المونتاج قبل"); closeShelf(); o.fx(k); }))); L.append(g);
   const t0 = performance.now(); let last = 0;
-  const go = n => { raf = requestAnimationFrame(go); if (n - last < 50) return; last = n; const top = L.scrollTop - H * 1.500, end = L.scrollTop + L.clientHeight;
-    for (const x of list) { const y = x.c.offsetTop - L.offsetTop; if (y < top || y > end) continue; const q = x.g; if (pic) { const s = Math.max(W / pic.width, H / pic.height); q.drawImage(pic, (W - pic.width * s) / 2, (H - pic.height * s) / 2, pic.width * s, pic.height * s); } else { const v = q.createLinearGradient(0, 0, W, H); v.addColorStop(0, "#3c5a78"); v.addColorStop(1, "#a0654a"); q.fillStyle = v; q.fillRect(0, 0, W, H); q.fillStyle = "#e7c9a5"; q.beginPath(); q.arc(W / 2, H * .42, W * .17, 0, 7); q.fill(); q.fillStyle = "#26313c"; q.beginPath(); q.ellipse(W / 2, H * .92, W * .32, H * .3, 0, 0, 7); q.fill(); } const d = Math.max(x.d, 1.200), t = ((n - t0) / 1000) % (d + .3); if (t < x.d) effect(q, W, H, { fx: x.k, at: 0, d: x.d, s: .7 }, t); } };
+  const go = n => { raf = requestAnimationFrame(go); if (n - last < 50) return; last = n; const top = L.scrollTop - H * 1.500, end = L.scrollTop + L.clientHeight; if (!L.isConnected) return;
+    for (const x of list) { const y = x.c.offsetTop - L.offsetTop; if (y < top || y > end) continue; const q = x.g; if (pic) { const s = Math.max(W / pic.width, H / pic.height); q.drawImage(pic, (W - pic.width * s) / 2, (H - pic.height * s) / 2, pic.width * s, pic.height * s); } else { const v = q.createLinearGradient(0, 0, W, H); v.addColorStop(0, "#3c5a78"); v.addColorStop(1, "#a0654a"); q.fillStyle = v; q.fillRect(0, 0, W, H); q.fillStyle = "#e7c9a5"; q.beginPath(); q.arc(W / 2, H * .42, W * .17, 0, 7); q.fill(); q.fillStyle = "#26313c"; q.beginPath(); q.ellipse(W / 2, H * .92, W * .32, H * .3, 0, 0, 7); q.fill(); } const d = Math.max(x.d, 1.200), t = ((n - t0) / 1000) % (d + .3); if (x.x) { const r = sketch(x.x, x.c, null, W, H, t, .7); if (r) q.drawImage(r, 0, 0, W, H); } else if (t < x.d) effect(q, W, H, { fx: x.k, at: 0, d: x.d, s: .7 }, t); } };
   raf = requestAnimationFrame(go);
 }
 async function cards(L, mineNow) {
