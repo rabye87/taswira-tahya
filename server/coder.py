@@ -183,6 +183,7 @@ THE ERROR that the server met ({n} times): {type}{said}
 It went through these lines, the last one is where it broke:
 {steps}{lib}
 The values there: {at}
+In check() call {fn}, the function where it broke, the way the server calls it, not what it calls inside: names inside may change with your repair.
 {hints}
 THE CODE
 {code}
@@ -422,7 +423,7 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
         h = hints(tree, files)
         k = {"rules": RULES.replace("{mod}", Path(files[0]).stem), "form": FORM.replace("{file}", files[0]), "code": code, "hints": "Seen without any AI:\n" + "\n".join(h[:5]) if h else ""}
         if fault:
-            p = ERROR.format(n=fault.get("n", 1), type=fault["type"], said=": " + fault["said"] if fault.get("said") else "", steps="\n".join(f"  {s['file']} line {s['line']}, in {s['fn']}: {s['code']}" for s in fault["steps"]), lib=f"\n  then outside our code: {fault['lib']}" if fault.get("lib") else "",
+            p = ERROR.format(fn=fault["steps"][-1]["fn"] if fault["steps"][-1]["fn"] != "<module>" else "the program", n=fault.get("n", 1), type=fault["type"], said=": " + fault["said"] if fault.get("said") else "", steps="\n".join(f"  {s['file']} line {s['line']}, in {s['fn']}: {s['code']}" for s in fault["steps"]), lib=f"\n  then outside our code: {fault['lib']}" if fault.get("lib") else "",
                              at=", ".join(f"{a}: {b}" for a, b in (fault.get("at") or {}).items())[:700] or "not known", **k)
         else:
             p = (BUILD.replace("{mod}", Path(files[0]).stem) if build else WORDS).format(words=words, **{x: v for x, v in k.items() if x != "rules" or not build})

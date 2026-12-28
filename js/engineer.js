@@ -34,7 +34,7 @@ export function sheet(box, S, toast, ask, renew) {
   }
   function code(diff) {
     const p = el("pre", "en-code"); p.dir = "ltr"; p.tabIndex = 0;
-    for (const l of diff.split("\n")) { if (/^(---|\+\+\+) /.test(l)) { if (l[0] === "+") p.append(el("b", "", l.replace(/^\+\+\+ b?\//, ""))); continue; } p.append(el("span", l[0] === "+" ? "add" : l[0] === "-" ? "out" : l[0] === "@" ? "at" : "", l || " ")); }
+    for (const l of diff.trimEnd().split("\n")) { if (/^(---|\+\+\+) /.test(l)) { if (l[0] === "+") p.append(el("b", "", l.replace(/^\+\+\+ b?\//, ""))); continue; } p.append(el("span", l[0] === "+" ? "add" : l[0] === "-" ? "out" : l[0] === "@" ? "at" : "", l || " ")); }
     return p;
   }
   // one repair that waits: the two sentences, the proofs, his word
