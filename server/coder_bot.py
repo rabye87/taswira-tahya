@@ -240,7 +240,7 @@ def _undo(i) -> str:
 
 
 def study(cid, say=None) -> str:
-    """8.3 the past mistakes that it hasn't seen yet, one after the other"""
+    """9.1 the past mistakes that it hasn't seen yet, one after the other"""
     s = K.school()
     if not s["next"]:
         return school_line()
