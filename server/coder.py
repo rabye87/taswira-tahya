@@ -638,7 +638,16 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
             kept = a["check"]
             no = C.may(tree, *(room or ((90, 2) if not build else (150, 2))))
             if no:
-                raise C.Wrong("this change is not allowed: " + "; ".join(no))
+                at = [(m[1], int(m[2]), m[3].strip()) for x in no for m in [re.match(r"(\S+\.py) line (\d+): .*, here: (.+)$", x)] if m]
+                for a_, b_, _ in at[:2]:                                       # what still uses the old thing is shown to it the next time
+                    g, new = tree.at(a_, b_), tree.text
+                    tree.back()
+                    g = g and next((y for y in tree.named(g.name, a_) if y.start <= b_ + 12 and y.end >= b_ - 12), None)
+                    tree.text = new
+                    if g and not any(g.name == y.name and g.file == y.file for y in fns):
+                        fns = fns[:1] + [g] + fns[1:]
+                        marks[g.file, g.name] = b_
+                raise C.Wrong("this change is not allowed: " + "; ".join(no) + ("\nYour other edits may be right, but these lines still use what you changed. Send all your edits again AND one more edit for each of them: " + " | ".join(z for _, _, z in at[:3]) if at else ""))
             on("يجرّب التصليحة")
             lay()
             g = bench.check(copy, a["check"])

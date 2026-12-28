@@ -514,6 +514,19 @@ def test_somebody_stronger_is_asked_after_two_wrong_answers(little, tmp_path, mi
     assert "Add, don't multiply." in ask.asked[2] and "Add, don't multiply." not in ask.asked[1]
 
 
+@walled
+def test_what_still_uses_the_old_thing_is_shown(little, tmp_path, mind):
+    p = little.root / "server" / "small.py"
+    p.write_text("def add(a, b):\n    return a + b\n\n\ndef total(l):\n    return add(l[0], l[1])\n\n\ndef later(x):\n    return add(x)\n\n\ndef add(x):\n    return x + 1\n")
+    t = C.Tree(little.root)
+    f = {**FAULT, "type": "TypeError", "said": "add() takes 1 positional argument but 2 were given", "steps": [{"file": "server/small.py", "fn": "total", "line": 6, "code": "return add(l[0], l[1])"}]}
+    one = "WHY: two with one name\n```check\ndef check():\n    import small\n    assert small.total([1, 2]) == 3 and small.later(1) == 2\n```\n```edit server/small.py\n<<<<\ndef add(x):\n====\ndef one_more(x):\n>>>>\n```\n"
+    ask = brain(one, one + "```edit server/small.py\n<<<<\n    return add(x)\n====\n    return one_more(x)\n>>>>\n```")
+    r = K.repair(t, ask, tmp_path, fault=f)
+    assert r["ok"], r["tried"]
+    assert "def later(x)" not in ask.asked[0] and "def later(x):\n    return add(x)" in ask.asked[1] and "one more edit" in ask.asked[1]
+
+
 CLAUDE = """```
 ANSWER 7
 WHY: it takes away instead of adding
