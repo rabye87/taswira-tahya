@@ -72,7 +72,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "9.1"                    # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "9.3"                    # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -3754,7 +3754,7 @@ def coder_do(request: Request, init_data: str = Form(...), act: str = Form(...),
     import coder_bot
     import studio
     uid = coder_owner(request, init_data)
-    if act in ("order", "try", "again", "answer", "study") and not studio.allowed(("coder", uid), True, 40):
+    if act in ("order", "try", "again", "answer", "study", "look", "idea") and not studio.allowed(("coder", uid), True, 40):
         raise HTTPException(429, "too many today")
     try:
         return coder_bot.do(uid, act, text[:60000 if act == "answer" else 600], id[:20])

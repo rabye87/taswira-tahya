@@ -4,6 +4,7 @@
   «مهندس: الفيديو يوصلني مرّتين»   he says what is wrong; «مهندس: زيد ...» he wants something small and new
   a repair that was proved comes with three keys: publish it, no, show me the code. «↩️ رجّع N» takes it back afterwards.
 Every function here is called for the owner only: bot_sender.py asks is_owner() before."""
+import base64
 import hashlib
 import re
 import threading
@@ -12,12 +13,15 @@ from pathlib import Path
 
 import code_map as C
 import coder as K
+import designer as D
 import ship
 
 W = {"tell": None, "out": None, "link": None, "dir": None, "update": lambda: "", "restart": lambda: None, "commit": lambda: "", "idle": lambda: True, "log": lambda icon, text: None, "free": lambda: True}
 ORDER = re.compile(r"^\s*(?:/fix(?:@\w+)?|👷|(?:يا\s+)?(?:ال)?مهندس)(?=$|[\s:：،])\s*[:：،]?\s*(.*)$", re.S)
 KEY = re.compile(r"^(✅ انشر التصليحة|❌ لا التصليحة|📄 كود التصليحة|↩️ رجّع التصليحة|🔁 عاود التصليحة)\s+(\d{1,5})$")
 NEW = re.compile(r"^\s*(?:زيد|زيدلي|اعمل|اعمللي|ابني|ابنيلي|طو[ّ]?ر|نحب\s+(?:نزيد|حاجة\s+جديدة|يكون)|add\b|build\b)")
+LOOK = re.compile(r"(?i)\b(?:design|ui|ux|css)\b|ديزاين|تصميم|الشكل|شكل\s+(?:ال|التطبيق|الصفحة)|لون|ألوان|الوان|زر[ّ]?(?:\b|ار)|أزرار|الازرار|الأزرار|واجهة|مسافات|كبّر|صغّر|كبر الكتابة|تتقراش|مقصوص|بدّل كلمة|الصفحة الأولى")
+NOT_LOOK = re.compile(r"فيديو يخرج|في الفيديو|على الفيديو|متاع الفيديو|السرفار|Telegram|تيليجرام|رسمة|الرسّام يرسم|صوت")
 OFF = {"remove_keyboard": True}
 _tap = threading.Lock()
 NO_KEY = ("التصليحة حاضرة، أما باش ينشرها المهندس وحدو يلزمو مفتاح من GitHub تعملو إنت مرّة وحدة:\n\n1. GitHub ← Settings ← Developer settings ← Fine-grained tokens ← Generate new token.\n2. Repository access: «Only select repositories» واختار taswira-tahya برك.\n"
@@ -40,6 +44,10 @@ def _owner():
 
 
 def _back(what, x):
+    if what == "lost":
+        if _owner():
+            _say(_owner(), "👷 النسخة الجديدة رجّعت غلطة كانت مصلّحة:\n" + "\n".join("• " + t for t in x[:4]) + "\n\nقلّها لـ Claude، ولا ارجع للنسخة اللي قبلها.")
+        return
     if _owner():
         _say(_owner(), f"👷 غلطة كنت صلّحتها عاودت ({plain({'type': x['type'], 'file': x['steps'][-1]['file']})}). نشوفها من جديد كي السرفار يرتاح.")
 
@@ -47,7 +55,11 @@ def _back(what, x):
 # ------------------------------------------------------------------ what he reads
 def proof(j) -> list:
     p = j.get("proof") or {}
-    return ["امتحان كتبو من كلامك: قبل يطيح، وتوّا يعدّي. ثبّت فيها إنت كي تتنشر" if j["kind"] == "words" else "امتحان صغير يوري الغلطة: قبل يطيح، وتوّا يعدّي" if j["kind"] != "build" else "امتحان صغير للحاجة الجديدة: قبل يطيح، وتوّا يعدّي", "السرفار الكل يحلّ ويجاوب في البلاصة المسكّرة"] + ([f"{p['tests']} امتحان أمان عدّاو كيف قبل"] if p.get("tests") else [])
+    if j["kind"] == "design":
+        n, m, left = p.get("screens") or 0, p.get("found") or 0, p.get("left") or 0
+        l = [f"حلّ {D.count(n, 'شاشة', 'شاشات')} وقاسهم قبل وبعد: " + ("ما خسرت حتى حاجة" if j["words"] else f"كانو {D.count(m, 'حاجة موش مريحة', 'حاجات موش مريحين')}، " + (f"مازالو {left}" if left else "وتصلّحو الكل")), "عاود قاسهم على تلفون أصغر، وزادة لا باس", "كل كتابة وكل زرّ مازالو موجودين"]
+        return l + ["designer ثاني شاف التصويرة قبل وبعد، وعجباتو"] * bool((j.get("second") or {}).get("good"))
+    return ["امتحان كتبو من كلامك: قبل يطيح، وتوّا يعدّي. ثبّت فيها إنت كي تتنشر" if j["kind"] == "words" else "امتحان صغير يوري الغلطة: قبل يطيح، وتوّا يعدّي" if j["kind"] != "build" else "امتحان صغير للحاجة الجديدة: قبل يطيح، وتوّا يعدّي", "السرفار الكل يحلّ ويجاوب في البلاصة المسكّرة"] + ([f"{p['tests']} امتحان أمان عدّاو كيف قبل"] if p.get("tests") else []) + ["مراقب ثاني كتب امتحان وحدو، بلا ما يشوف التصليحة، وعدّى زادة"] * bool(p.get("witness")) + (["التصليحات القدم مازالو يخدمو"] if p.get("kept") else [])
 
 
 def part(files) -> str:
@@ -63,6 +75,10 @@ def by(j) -> str:
 
 
 def text(j) -> str:
+    if j["kind"] == "design":
+        s = j.get("second") or {}
+        return "\n".join([f"🎨 شكل جديد {j['id']} حاضر، يستنّى كلمتك.", "", ("🗣 شنوّة طلبت: " if j["words"] else "🔎 شنوّة لقى: ") + j["broke"], "✨ شنوّة يتبدّل: " + j["change"], "", "كيفاش تأكّدنا:", *["• " + x for x in proof(j)],
+                          *(["⚠️ المراجعة الثانية ما عجبهاش الشكل. شوف التصويرة مليح قبل ما تنشر."] if s.get("seen") and not s.get("good") else [])])
     a, b = j.get("size") or (0, 0)
     s = j.get("second") or {}
     l = [f"👷 {'حاجة جديدة' if j['kind'] == 'build' else 'تصليحة'} {j['id']} حاضرة، تستنّى كلمتك.", "", ("🧱 شنوّة طلبت: " if j["kind"] == "build" else "🩺 شنوّة كان خاسر" + (f" ({part(j['files'])})" if part(j["files"]) else "") + ": ") + j["broke"], "🔧 شنوّة يتبدّل: " + j["change"], "", *["✅ " + x for x in proof(j)], f"✏️ {a} سطر جديد و {b} قديم، في {'، '.join(n.split('/')[-1] for n in j['files'])}"]
@@ -82,7 +98,13 @@ def keys(j) -> dict:
 
 def _done(cid):
     def done(j):
+        if j["state"] == "done":
+            if j["src"] != "self":
+                _say(cid, "🎨 " + j["say"])
+            return
         if j["state"] == "ready":
+            if j.get("pic"):
+                W["out"].append({"method": "sendPhoto", "params": {"chat_id": cid, "photo": W["link"](_pic(j)), "caption": "قبل وبعد"}})
             _say(cid, text(j), keys(j))
             W["log"]("👷", f"المهندس حضّر {'حاجة جديدة' if j['kind'] == 'build' else 'تصليحة'} (نمرة {j['id']}) وتستنّى الكلمة")
         elif j["src"] != "self":                                                     # what it couldn't do alone stands in its sheet, without a message
@@ -90,6 +112,15 @@ def _done(cid):
             if j["state"] == "failed":
                 W["log"]("👷", f"المهندس ما نجّمش {'يبني' if j['kind'] == 'build' else 'يصلّح'} الطلب {j['id']}")
     return done
+
+
+def _pic(j) -> Path:
+    """the picture, where the links of this server may reach it"""
+    d = Path(W["dir"]())
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / f"design-{j['id']}.jpg"
+    f.write_bytes(K._file().with_name(f"design-{j['id']}.jpg").read_bytes())
+    return f
 
 
 KIND = {"TypeError": "قيمة من نوع موش منتظر", "AttributeError": "حاجة ناقصة في الكود", "NameError": "اسم موش موجود في الكود", "UnboundLocalError": "اسم موش موجود في الكود", "KeyError": "معلومة ما تلقاتش", "IndexError": "قائمة أقصر من المنتظر", "ValueError": "قيمة ما تصلحش", "ImportError": "قطعة ناقصة",
@@ -120,18 +151,26 @@ def state() -> str:
         l.append(f"• {plain(x)} · {x['n']} مرّة · {STATE.get(x['state'], x['state'])}")
     if not v["faults"]:
         l.append("• ما سمعت حتى غلطة مازال.")
-    l += ["🎓 " + school_line(), "", "كي نحصل في حاجة، افتح «المهندس» في التطبيق واضغط «شاور Claude»."]
-    l += ["", "اكتبلي «مهندس: ...» وقلّي شنوّة خاسر، ولا «مهندس: زيد ...» لحاجة جديدة صغيرة."]
+    l += ["🎨 " + look_line(), "🎓 " + school_line(), "", "كي نحصل في حاجة، افتح «المهندس» في التطبيق واضغط «شاور Claude»."]
+    l += ["", "اكتبلي «مهندس: ...» وقلّي شنوّة خاسر، ولا «مهندس: زيد ...» لحاجة جديدة صغيرة، ولا «مهندس: design» باش نشوف شكل التطبيق."]
     return "\n".join(l)
 
 
 # ------------------------------------------------------------------ his orders
-def order(cid, words, build=None, src="owner", n=None) -> str:
+def looks(words: str) -> bool:
+    """is it about how the app looks, or about what the server does?"""
+    return bool(LOOK.search(words)) and not NOT_LOOK.search(words)
+
+
+def order(cid, words, build=None, src="owner", n=None, design=None) -> str:
     """-> what to tell him at once"""
     words = re.sub(r"\s+", " ", words).strip()[:600]
-    build = bool(NEW.match(words)) if build is None else build
+    design = looks(words) if design is None else design
+    build = bool(NEW.match(words)) and not design if build is None else build
     try:
-        K.start(_done(cid), words=words, build=build, src=src, n=n)
+        K.start(_done(cid), words=words, build=build, src=src, n=n, design=design)
+        if design:
+            return "🎨 نحلّ شاشات التطبيق، نقيسهم، ونورّيك تصويرة قبل وبعد. ياخذ دقايق."
         return ("✍️ نبني فيها" if build else "🔎 نلوّج على الغلطة في الكود") + "، ونجرّبها في بلاصة مسكّرة. ياخذ دقايق، ونقولك هوني كي نكمّل."
     except RuntimeError as e:
         if "busy" not in str(e):
@@ -140,7 +179,7 @@ def order(cid, words, build=None, src="owner", n=None) -> str:
         q = K.load().setdefault("queue", [])
         if len(q) >= 6:
             return "عندي برشا خدمة تستنّى. كي نكمّلها ابعثلي هذي."
-        q.append({"words": words, "build": build, "src": src, "n": n})
+        q.append({"words": words, "build": build, "src": src, "n": n, "design": design})
         K.save()
     return "⏳ عندي خدمة أخرى توّا. حطّيتها في الصف، ونبداها وحدي كي نكمّل."
 
@@ -169,6 +208,8 @@ def _publish(i) -> str:
         return "⚠️ التصليحة هذي موش كيف ما جرّبناها. ما نشرناها، ونعاودوها من الأول."
     if not ship.key():
         return NO_KEY
+    if j["kind"] == "design":
+        return _publish_look(j)
     if j["base"] != W["commit"]():
         return "السرفار ولّى بنسخة أخرى من وقت اللي جرّبناها. اضغط «🔁 عاود التصليحة " + str(i) + "» باش نجرّبوها على الجديدة."
     if not W["idle"]():
@@ -193,6 +234,23 @@ def _publish(i) -> str:
         return "⚠️ " + (str(e) if isinstance(e, ship.Cannot) else "ما نجّمتش نوصل لـ GitHub. ما بدّلنا شي، عاود بعد شويّة.")
     _restart()
     return f"🚀 التصليحة {i} تنشرت. السرفار يعاود يحلّ بيها توّا (دقيقتين)، ونقولك كي تولّي تخدم."
+
+
+def _publish_look(j) -> str:
+    """9.3 the app's look: the server goes on, the phones bring the new one"""
+    j["state"] = "going"
+    K.save()
+    try:
+        j["commit"] = ship.release_app(j["files"], j["was"], j["did"], f"The designer, {j['id']} in {', '.join(sorted(set(j['files']) - {'sw.js'}))}", f"design {j['id']}")
+    except Exception as e:  # noqa: BLE001
+        j["state"] = "ready"
+        K.save()
+        print("[engineer] not published:", type(e).__name__, flush=True)
+        return "⚠️ " + (str(e) if isinstance(e, ship.Cannot) else "ما نجّمتش نوصل لـ GitHub. ما بدّلنا شي، عاود بعد شويّة.")
+    j.update(state="live", say="تخدم", at=time.time())
+    K.save(push=True)
+    W["log"]("🎨", f"تنشر شكل جديد (نمرة {j['id']}): {j['change'][:120]}")
+    return f"🚀 الشكل الجديد {j['id']} تنشر. بعد دقيقتين سكّر التطبيق وعاود حلّو. كان ما عجبكش: «↩️ رجّع التصليحة {j['id']}»."
 
 
 def _restart():
@@ -221,6 +279,15 @@ def _undo(i) -> str:
         return "التصليحة هذي موش منشورة."
     if not ship.key():
         return "⚠️ باش نرجّعها وحدي يلزمني مفتاح GitHub (GITHUB_FIX_KEY)، وما لقيتوش. قلّها لـ Claude يرجّعها."
+    if j["kind"] == "design":
+        try:
+            ship.undo_app(j["files"], j["base"], f"design {j['id']} back")
+        except Exception as e:  # noqa: BLE001
+            print("[engineer] not taken back:", type(e).__name__, flush=True)
+            return "⚠️ " + (str(e) if isinstance(e, ship.Cannot) else "ما نجّمتش نوصل لـ GitHub. ما بدّلنا شي، عاود بعد شويّة.")
+        j.update(state="undone", say="رجّعتو")
+        K.save(push=True)
+        return f"↩️ رجّعنا الشكل كيف ما كان قبل {i}. بعد دقيقتين سكّر التطبيق وعاود حلّو."
     try:
         now = ship.head()
         if any(ship.old(n, now) != t for n, t in j["files"].items()):
@@ -251,6 +318,11 @@ def study(cid, say=None) -> str:
         return "⏳ عندي خدمة أخرى توّا. كي نكمّل عاود اضغط." if "busy" in str(e) else "👷 المهندس موقّف في السرفار هذا."
 
 
+def look_line() -> str:
+    x = K.load().get("look")
+    return "الـ design: مازال ما شافش التطبيق." if not x else f"الـ design: حلّ {D.count(x['screens'], 'شاشة', 'شاشات')}، " + (f"ولقى {D.count(x['n'], 'حاجة موش مريحة', 'حاجات موش مريحين')}." if x["n"] else "والكل مريح.")
+
+
 def school_line() -> str:
     s = K.school()
     return "المدرسة: مازال ما بداش." if not s["sat"] else f"المدرسة: صلّح {s['right']} من {s['sat']} أخطاء قدم وحدو" + (f"، ومازالو {s['all'] - s['sat']}." if s["next"] else ".")
@@ -266,7 +338,7 @@ def answer(cid, i, t) -> tuple:
     if not j or j["state"] != "failed" and not (j["state"] == "ready" and j.get("doubt")) or n and str(n) != str(i):
         return False, "⚠️ الجواب هذا لسؤال آخر. انسخ السؤال من جديد."
     try:
-        K.start(_done(cid), fault=j.get("fault", ""), words=j.get("words", ""), build=j["kind"] == "build", n=j.get("n"), given=given, of=j["id"])
+        K.start(_done(cid), fault=j.get("fault", ""), words=j.get("words", ""), build=j["kind"] == "build", n=j.get("n"), given=given, of=j["id"], design=j["kind"] == "design")
     except RuntimeError as e:
         return False, "⏳ عندي خدمة أخرى توّا. كي نكمّل عاود اضغط." if "busy" in str(e) else "👷 المهندس موقّف في السرفار هذا."
     j.update(state="no", say="جاوب عليها Claude")
@@ -291,7 +363,7 @@ def again(i) -> str:
     if not j or j["state"] in ("work", "going", "live"):
         return "هذي ما تتعاودش توّا."
     try:
-        K.start(_done(_owner()), fault=j.get("fault", ""), words=j.get("words", ""), build=j["kind"] == "build", src="owner", n=j.get("n"))
+        K.start(_done(_owner()), fault=j.get("fault", ""), words=j.get("words", ""), build=j["kind"] == "build", src="owner", n=j.get("n"), design=j["kind"] == "design")
     except RuntimeError as e:
         return "⏳ عندي خدمة أخرى توّا. كي نكمّل عاود اضغط." if "busy" in str(e) else "👷 المهندس موقّف في السرفار هذا."
     j.update(state="no", say="تعاودت من جديد")
@@ -335,7 +407,9 @@ def on_text(cid: int, t: str, say) -> bool:
     m = ORDER.match(t)
     if not m:
         return False
-    say(order(cid, m[1]) if len(m[1].strip()) > 5 else state())
+    w = m[1].strip()
+    bare = re.fullmatch(r"(?i)(?:ال\s*)?(?:design|ui|ux|ديزاين|تصميم|شكل)[.!]?", w)               # the whole round
+    say(order(cid, "", build=False, design=True) if bare else order(cid, w) if len(w) > 5 else state())
     return True
 
 
@@ -374,6 +448,19 @@ def do(cid, act, text_="", i="") -> dict:
         return {"ok": ok, "say": t}
     elif act == "study":
         t = study(cid)
+    elif act == "look":
+        t = order(cid, "", build=False, design=True)
+    elif act == "idea":
+        x = next((x for x in K.load().get("ideas") or [] if x["id"] == i), None)
+        if not x:
+            raise KeyError(i)
+        K.load()["ideas"].remove(x)
+        t = order(cid, f"{x['see']}. {x['do']}", build=False, design=True)
+    elif act == "picture":
+        j = K.one(i)
+        if not j or not j.get("pic") or not K._file().with_name(f"design-{j['id']}.jpg").is_file():
+            raise KeyError(i)
+        return {"ok": True, "say": "", "text": "data:image/jpeg;base64," + base64.b64encode(K._file().with_name(f"design-{j['id']}.jpg").read_bytes()).decode()}
     elif act == "try":
         f = K.load()["faults"].get(i)
         if not f:
@@ -398,11 +485,14 @@ def hello(cid):
         if j["state"] == "work":                                                     # the server closed in the middle of it
             j.update(state="failed", say="السرفار عاود حلّ وأنا نخدم فيها.")
             if j["src"] != "self":
-                d.setdefault("queue", []).insert(0, {"words": j["words"], "build": j["kind"] == "build", "src": j["src"], "n": j.get("n"), "fault": j.get("fault", "")})
+                d.setdefault("queue", []).insert(0, {"words": j["words"], "build": j["kind"] == "build", "src": j["src"], "n": j.get("n"), "fault": j.get("fault", ""), "design": j["kind"] == "design"})
+        if j["state"] == "going" and j["kind"] == "design":
+            j["state"] = "ready"
         if j["state"] == "going":
             here = K.local().text
             if j.get("commit") and (j["commit"] == run or all(here.get(n) == t for n, t in j["files"].items())):
                 j.update(state="live", say="تخدم")
+                K.keep_proof(j)
                 if j.get("who") not in (None, "", "gemma"):                          # 9.1 somebody stronger wrote it, it was proved, and he published it: a lesson
                     K.learn(j["who"], [(d["faults"].get(j.get("fault")) or {}).get("type")], j["files"], j.get("why", ""), "The repair that was proved and published.", j.get("diff", ""), j.get("words", ""))
                 f = d["faults"].get(j.get("fault"))
@@ -437,7 +527,7 @@ def turn(cid) -> str:
             K.save()
     if x:
         try:
-            return K.start(_done(cid), fault=x.get("fault", ""), words=x["words"], build=x["build"], src=x["src"], n=x.get("n"))
+            return K.start(_done(cid), fault=x.get("fault", ""), words=x["words"], build=x["build"], src=x["src"], n=x.get("n"), design=x.get("design", False))
         except RuntimeError:
             return ""
     return K.step(_done(cid), lambda: not W["free"]())

@@ -98,6 +98,49 @@ def release(files: dict, was: dict, note: str, name: str) -> str:
     return three
 
 
+# ------------------------------------------------------------------ how the app looks (9.3): the style files and a few words, never code
+def _app(files: dict, at: str, note: str, name: str) -> str:
+    one = _commit(files, re.sub(r"[^\w\s.,:;()«»-]", " ", note)[:160] + "\n\nMade by the platform's own designer, measured on every screen, published by its owner's tap.", at)
+    _call("POST", "/git/refs", ref=f"refs/heads/engineer/{re.sub(r'[^a-z0-9-]', '', name.lower().replace(' ', '-'))}-{one[:7]}", sha=one)
+    for n, t in files.items():
+        if updates._get(f"{updates.RAW}{one}/{n}") != t.encode():
+            raise Cannot("GitHub رجّع حاجة موش كيف اللي بعثناها. ما نشرنا شي.")
+    if head() != at:
+        raise Cannot("نسخة أخرى تنشرت في نفس الوقت. عاود بعد دقيقة.")
+    _call("PATCH", "/git/refs/heads/main", sha=one, force=False)
+    return one
+
+
+def release_app(files: dict, was: dict, did: list, note: str, name: str) -> str:
+    """files: {styles.css: the whole new text, ..., sw.js}; did: the small changes that it was made of. They are made again here, on what GitHub has now: only
+    when exactly the same comes out it is published. So nothing but these changes can go this way, whatever the files say"""
+    import designer as D
+    if not key():
+        raise Cannot("key")
+    if "sw.js" not in files or len(files) < 2 or any(n != "sw.js" and n not in D.FILES and not D.TEXT_IN.fullmatch(n) for n in files):
+        raise Cannot("الملفات هاذم مسكّرين على المهندس.")
+    at = head()
+    now = {n: _text(n, at) for n in files}
+    if any(hashlib.sha256(now[n].encode()).hexdigest() != was.get(n) for n in files):
+        raise Cannot("التطبيق تبدّل من وقت اللي قسناه. اضغط «عاود» باش نقيسوه من جديد.")
+    try:
+        same = D.replay({n: t for n, t in now.items() if n != "sw.js"}, did) == {n: t for n, t in files.items() if n != "sw.js"} and D.newer(now["sw.js"]) == files["sw.js"]
+    except C.Wrong:
+        same = False
+    if not same:
+        raise Cannot("التبديل فيه حاجة موش من اللي قسناهم. ما نشرناهش.")
+    return _app(files, at, note, name)
+
+
+def undo_app(files: dict, base: str, name: str) -> str:
+    """The look as it was before, with a new number, so that the phones bring it"""
+    import designer as D
+    at = head()
+    if any(_text(n, at) != t for n, t in files.items() if n != "sw.js"):
+        raise Cannot("الشكل هذا تبدّل بعد التصليحة، فما ننجّمش نرجّعو وحدي بلا ما نخسّر حاجة أخرى. قلّها لـ Claude.")
+    return _app({**{n: _text(n, base) for n in files if n != "sw.js"}, "sw.js": D.newer(_text("sw.js", at))}, at, "The look is taken back as it was", name)
+
+
 def old(name: str, at: str) -> str:
     """a file as it was in a version, to take a repair back"""
     return _text(name, at)

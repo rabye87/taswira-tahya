@@ -28,7 +28,7 @@ FAKE = {"BOT_TOKEN": "123456:TEST-not-a-real-token-000000000000000", "OWNER_ID":
 
 # what runs first in there: it closes the last things that the cage leaves open for a browser, then does one job
 INSIDE = r'''
-import ctypes, json, os, platform, resource, struct, sys, time, traceback
+import ctypes, json, linecache, os, platform, re, resource, struct, sys, time, traceback
 job = json.loads(sys.argv[1])
 for k, v in (("RLIMIT_CPU", job["cpu"]), ("RLIMIT_FSIZE", 80 << 20), ("RLIMIT_AS", 5 << 30), ("RLIMIT_NOFILE", 256)):
     resource.setrlimit(getattr(resource, k), (v, v))
@@ -56,7 +56,14 @@ def end(**k):
     os.write(1, ("\nBENCH:" + json.dumps(k) + "\n").encode()); os._exit(0)
 def tell(e):
     l = [f"{os.path.relpath(f.filename, root) if f.filename.startswith(root) else os.path.basename(f.filename)}:{f.lineno} in {f.name}: {(f.line or '')[:200]}" for f in traceback.extract_tb(e.__traceback__) if "BENCH" not in (f.line or "")]
-    return {"type": type(e).__name__, "said": str(e)[:400], "steps": l[-7:]}
+    v, t = {}, e.__traceback__
+    while t:                                                             # the values where it broke, in the server's own functions: they are fakes and test things here
+        c = t.tb_frame.f_code
+        if c.co_filename.startswith(root + "/") and c.co_name != "<module>":
+            line = linecache.getline(c.co_filename, t.tb_lineno)
+            v = {k: (type(x).__name__ + " " + repr(x))[:90] for k, x in t.tb_frame.f_locals.items() if re.search(r"(?<![\w.])" + re.escape(k) + r"(?!\w)", line) and isinstance(x, (int, float, str, bytes, list, dict, tuple, set, type(None), os.PathLike))}
+        t = t.tb_next
+    return {"type": type(e).__name__, "said": str(e)[:400], "steps": l[-7:], "at": dict(list(v.items())[:7])}
 try:
     if job["do"] == "check":
         import linecache

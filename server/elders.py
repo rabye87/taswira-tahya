@@ -5,6 +5,7 @@
   advises     another one than the one that wrote: after two wrong answers it looks at the mistake with fresh eyes, says the cause and the way in words, no code
 Only names that Google gives for nothing are ever asked (FREE): a stronger one that costs money is never touched, whatever the key could pay for.
 A name that says «enough for today» rests until midnight in California, one that is gone rests for a day. Only our own public code and the shape of an error are sent."""
+import base64
 import re
 import threading
 import time
@@ -56,15 +57,15 @@ def _rest(n, code, text=""):
         _S["off"][n] = gem.midnight() if w is None else time.time() + w
 
 
-def ask(prompt: str, tokens=2200, temp=.2, skip=(), k=None, most=3, deep=True) -> tuple:
-    """-> (the words, who said them). skip: names that are not asked this time. Nobody when none of them answers"""
+def ask(prompt: str, tokens=2200, temp=.2, skip=(), k=None, most=3, deep=True, shots=()) -> tuple:
+    """-> (the words, who said them). skip: names that are not asked this time; shots: pictures (JPEG) that belong to the question. Nobody when none of them answers"""
     k = k or gem.key()
     if not k:
         raise Nobody("no key")
     for n in [n for n in awake(k) if n not in skip][:most]:
         for think in (({"thinkingLevel": "high"}, {"thinkingLevel": "low"}, None) if deep else ({"thinkingLevel": "low"}, None)):
             try:
-                r = gem.web.post(f"{gem.API}/{n}:generateContent", headers={"x-goog-api-key": k}, timeout=280, json={"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": {"temperature": temp, "maxOutputTokens": tokens + (20000 if deep else 4000), **({"thinkingConfig": think} if think else {})}})
+                r = gem.web.post(f"{gem.API}/{n}:generateContent", headers={"x-goog-api-key": k}, timeout=280, json={"contents": [{"role": "user", "parts": [{"text": prompt}, *[{"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(b).decode()}} for b in shots]]}], "generationConfig": {"temperature": temp, "maxOutputTokens": tokens + (20000 if deep else 4000), **({"thinkingConfig": think} if think else {})}})
             except Exception:  # noqa: BLE001
                 _rest(n, 0)
                 break
