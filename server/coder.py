@@ -383,7 +383,7 @@ def upright(check: str, error=True) -> str:
         t = ast.parse(check)
     except (SyntaxError, ValueError):
         return check
-    t.body = [x for x in t.body if isinstance(x, (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Assign))]
+    t.body = [x for x in t.body if isinstance(x, (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) or isinstance(x, ast.Assign) and all(isinstance(g, ast.Name) for g in x.targets)]
     f = next((x for x in t.body if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)) and x.name == "check"), None)
     if f is None:
         return check
@@ -486,6 +486,9 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
                 lay(old=True)
                 raise C.Wrong("your check is upside down: it passes with the wrong code and fails with yours. Take out every try/except and every sign that the error is there: only call the function and assert the right result" if not g["ok"] else
                               "your check passes with the code as it is now, so it doesn't show the mistake. It must fail before your change, because of the mistake itself")
+            last = ((b["err"] or {}).get("steps") or [""])[-1]
+            if b["err"]["type"] in ("NameError", "SyntaxError", "UnboundLocalError") and (not last or last.startswith("check.py")):
+                raise C.Wrong("your check itself is broken, it never reaches the server's code: " + _wrong(b))
             new = set(re.findall(r"def (\w+)", "\n".join(n for _, _, n in a["edits"]))) - {f.name.rsplit(".", 1)[-1] for f in tree.every() if f.src in tree.old.get(f.file, "")}
             said = str((b["err"] or {}).get("said"))
             if not build and (b["err"]["type"] in ("ImportError", "ModuleNotFoundError", "SyntaxError", "NameError", "Timeout", "Stopped") and (fault or {}).get("type") != b["err"]["type"] or b["err"]["type"] == "AttributeError" and any(f"'{x}'" in said for x in new)):
