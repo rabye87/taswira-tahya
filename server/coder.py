@@ -237,6 +237,18 @@ You answered this before:
 {was}
 It was tried: {wrong}
 {advice}{keep}Think again about the cause, then answer in the same form."""
+REAL = """A programmer repaired a small Python server after its owner's words. There was no error message to go by, so his proof may show a situation that he made up. Find that out.
+THE OWNER SAYS (Tunisian Arabic): «{words}»
+THE CODE that it is about
+{code}
+{uses}
+HIS CHANGE
+{diff}
+HIS PROOF
+{check}
+
+1. What does the owner do, and which real function and which real variable (in which file) hold that work at that moment? 2. Does the proof put exactly that real variable, of that same file, into that state, or another one that has only a similar name or another file's? A fake that stands for a real module or function under its own name counts as the real one. 3. So does the owner's trouble really end with this change?
+Answer one JSON: {{"real_place": "file.py: name", "proof_place": "file.py: name", "ends": true or false, "why": "at most 30 words"}}"""
 ADVISE = """A programmer tries to repair a mistake in a small Python server and doesn't get there. You are the stronger one that he asks. {what}
 THE CODE
 {code}
@@ -466,6 +478,20 @@ def spots(tree, answer: str) -> list:
     return l[:6] or tree.every()[:1]
 
 
+def uses(tree, check: str, words_of: list) -> str:
+    """Where the states that a proof sets are really set in the server: «"state"] = "wait"» in which file. A made up situation is seen by it"""
+    vals = [v for v in dict.fromkeys(x.value for x in ast.walk(ast.parse(check)) if isinstance(x, ast.Constant) and isinstance(x.value, str)) if re.fullmatch(r"[a-z][a-z_]{2,20}", v)][:6]
+    mods = {a.name for x in ast.walk(ast.parse(check)) if isinstance(x, ast.Import) for a in x.names}
+    l = []
+    for n, t in tree.old.items():
+        if C.SHUT.fullmatch(n) or n.startswith("server/ov_"):
+            continue
+        for i, x in enumerate(t.split("\n"), 1):
+            if any(re.search(rf"""["']{v}["']""", x) for v in vals) and re.search(r"state|status|=|update\(", x):
+                l.append((Path(n).stem not in mods, n not in words_of, f"  {n} line {i}: {x.strip()[:150]}"))
+    return "Where the words of his proof really stand in the server:\n" + "\n".join(x for _, _, x in sorted(l)[:22]) if l else ""
+
+
 def helpers(tree, fns: list, most=6) -> list:
     """The short functions of ours that these call: a small model changes the caller when it can't see what is called"""
     more = []
@@ -553,7 +579,7 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
     def lay(old=False):
         for n in tree.changed():
             (copy / n).write_text(tree.old[n] if old else tree.text[n], encoding="utf-8")
-    r = {"ok": False, "why": "", "check": "", "diff": "", "files": {}, "tried": [], "say": ""}
+    r = {"ok": False, "why": "", "check": "", "diff": "", "files": {}, "tried": [], "say": "", "doubt": False}
     if given:
         on("يقرا جواب Claude")
         fns, marks = spots(tree, given), {}
@@ -663,6 +689,13 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
                 w = bench.worse(base["tests"], bench.tests(copy))
                 if w:
                     raise C.Wrong("after your change these tests fail that passed before: " + ", ".join(w[:4]))
+            if not fault and not given:
+                on("يتأكّد اللي الامتحان متاعو على الحاجة الصحيحة")
+                v = _json(ask(REAL.format(words=words, code=code[:15000], uses=uses(tree, a["check"], files), diff=tree.diff()[:5000], check=a["check"][:2500]), 500, best=True))
+                r["doubt"] = v.get("ends") is False
+                if r["doubt"] and S["who"] not in ("", "gemma"):               # a small model refuses right ones too: its doubt is told to the owner, a strong one's sends it back
+                    kept = ""
+                    raise C.Wrong(f"your check and your change are about something else than what the owner means: the real place is {str(v.get('real_place'))[:120]}, yours is {str(v.get('proof_place'))[:120]}. {str(v.get('why'))[:300]}. Write another check() that puts the real place into that state")
             r["tried"].append({"step": "good", "said": ""})
             r.update(ok=True, why=a["why"], check=a["check"], diff=tree.diff(), files={n: tree.text[n] for n in tree.changed()}, before=_wrong(b)[:300], tests=len((base or {}).get("tests") or {}))
             return r
@@ -796,7 +829,7 @@ def _one(j, f, folder, ask, given=""):
             raise
         s = {"good": False, "seen": False, "risk": "", "broke": "", "change": ""}
     a, b = C.size(tree)
-    j.update(files=r["files"], diff=r["diff"][:40000], check=r["check"], why=r["why"], proof={"before": r["before"], "tests": len([1 for v in base["tests"].values() if v == "passed"]), "start": True}, size=[a, b], second=s,
+    j.update(doubt=r["doubt"], files=r["files"], diff=r["diff"][:40000], check=r["check"], why=r["why"], proof={"before": r["before"], "tests": len([1 for v in base["tests"].values() if v == "passed"]), "start": True}, size=[a, b], second=s,
              broke=s["broke"] or (j["words"][:170] if j["words"] else "غلطة في السرفار تعاودت " + str(f.get("n", 1)) + " مرّات."), change=s["change"] or "تصليحة صغيرة في الكود، والباقي كيف ما هو.")
     j.update(state="ready", say="")
     j["seal"] = seal(j)
@@ -979,6 +1012,6 @@ def step(done, stop=None) -> str:
 
 def view(most=20) -> dict:
     d = load()
-    js = [{k: j.get(k) for k in ("id", "t", "state", "say", "src", "kind", "words", "broke", "change", "size", "proof", "second", "why", "at", "n", "who", "asked", "of")} | {"diff": j.get("diff", "") if j["state"] in ("ready", "live") else ""} for j in reversed(d["jobs"][-most:])]
+    js = [{k: j.get(k) for k in ("id", "t", "state", "say", "src", "kind", "words", "broke", "change", "size", "proof", "second", "why", "at", "n", "who", "asked", "of", "doubt")} | {"diff": j.get("diff", "") if j["state"] in ("ready", "live") else ""} for j in reversed(d["jobs"][-most:])]
     fl = sorted(d["faults"].items(), key=lambda kx: (kx[1]["state"] in ("repaired", "gone"), kx[1]["kind"] != "bug", -kx[1]["last"]))[:12]
     return {"school": {**school(), "now": S["now"] == "school", "lessons": len(book()["lessons"]) + len(d["lessons"]), "rules": len(d["rules"])}, "on": not bench.S["why"], "why": bench.S["why"], "now": S["now"], "jobs": js, "faults": [{"id": k, "type": x["type"], "file": x["steps"][-1]["file"].split("/")[-1], "n": x["n"], "last": x["last"], "state": x["state"], "kind": x["kind"]} for k, x in fl]}

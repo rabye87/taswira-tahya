@@ -277,10 +277,20 @@ def test_the_last_whole_answer_counts():
 
 
 @walled
-def test_the_owners_words_find_the_place(little, tmp_path):
-    ask = brain('{"words": ["add", "numbers", "together"], "files": ["small.py"]}', '{"names": ["small.py:add"]}', FIX)
+def test_the_owners_words_find_the_place(little, tmp_path, monkeypatch):
+    monkeypatch.setitem(K.S, "who", "gemini-4-hydrogen")
+    ask = brain('{"words": ["add", "numbers", "together"], "files": ["small.py"]}', '{"names": ["small.py:add"]}', FIX, '{"ends": false, "real_place": "small.py: sums", "proof_place": "small.py: add", "why": "another one"}', FIX, '{"ends": true}')
     r = K.repair(little, ask, tmp_path, words="الحساب متاع الأرقام غالط")
-    assert r["ok"] and "«الحساب متاع الأرقام غالط»" in ask.asked[0]
+    assert r["ok"] and "something else than what the owner means" in ask.asked[4] and "small.py: sums" in ask.asked[4] and "«الحساب متاع الأرقام غالط»" in ask.asked[0]
+
+
+@walled
+def test_a_small_models_doubt_is_told_not_hidden(little, tmp_path, monkeypatch):
+    monkeypatch.setitem(K.S, "who", "gemma")
+    r = K.repair(little, brain('{"words": ["add"], "files": ["small.py"]}', '{"names": ["small.py:add"]}', FIX, '{"ends": false, "why": "x"}'), tmp_path, words="الحساب متاع الأرقام غالط")
+    assert r["ok"] and r["doubt"]
+    j = {"id": 1, "kind": "words", "broke": "x", "change": "y", "files": r["files"], "size": (1, 1), "doubt": True, "second": {}, "who": "gemma"}
+    assert "ما هوش متأكّد" in E.text(j)
 
 
 # ------------------------------------------------------------------ the owner's word
