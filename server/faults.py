@@ -1,4 +1,4 @@
-"""🩺 7.2 The errors of this server, kept in one place for the engineer (coder.py) and for the owner's eyes.
+"""🩺 8.2 The errors of this server, kept in one place for the engineer (coder.py) and for the owner's eyes.
 
 Until now an error was one line in the Space's log, and nobody read it. Here every error that our code printed, or that nobody caught, is written down once
 with where it happened. How: what is printed inside an «except» is printed while Python still holds the error, so it is taken from there; no other line of the

@@ -1,4 +1,4 @@
-// 👷 7.2 the engineer's sheet, for its owner: what waits for his word (what was broken, what changes, how it was proved, the code itself), what it is doing,
+// 👷 8.2 the engineer's sheet, for its owner: what waits for his word (what was broken, what changes, how it was proved, the code itself), what it is doing,
 // the errors that the server met, and what was published, with the way back. The work is the server's (server/coder.py): nothing goes out without his tap here or in Telegram.
 const el = (n, c, t) => { const e = document.createElement(n); if (c) e.className = c; if (t != null) e.textContent = t; return e; };
 const btn = (c, t, f) => { const b = el("button", c, t); b.type = "button"; b.onclick = f; return b; };

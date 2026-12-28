@@ -1,4 +1,4 @@
-"""🧪 7.2 Where the engineer's code is tried before anybody runs it: a copy of the server, in the kernel's cage (cage.py), with nothing of the real one.
+"""🧪 8.2 Where the engineer's code is tried before anybody runs it: a copy of the server, in the kernel's cage (cage.py), with nothing of the real one.
 
 What is tried was written by a model. In there it finds: the copy (it can only be read), the system's libraries, one empty folder to write in. It does not find: the
 keys (the environment is empty), the owner's videos and memory, the network (no address opens, this machine's own neither), the other programs (none can be stopped or looked into).

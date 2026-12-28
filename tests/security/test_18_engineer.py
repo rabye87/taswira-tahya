@@ -1,4 +1,4 @@
-"""7.2 The engineer: what a stranger writes never reaches it, what it writes runs in a cage, what is dangerous is refused, and nothing goes out without the
+"""8.2 The engineer: what a stranger writes never reaches it, what it writes runs in a cage, what is dangerous is refused, and nothing goes out without the
 owner's word. No model is asked here: its answers are written in the test."""
 import base64
 import hashlib

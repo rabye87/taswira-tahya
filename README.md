@@ -221,7 +221,7 @@ Telegram Mini App + installable PWA, no server, no build step (plain static file
 - The team (`contractors.auto`) applies its own settings (one a day, taken back when the scores drop) and video fixes. New code always waits for the owner.
 - GPU engines are off: `LIPSYNC_GPU=1` and `GPU_DRAW=on` bring them back.
 
-### 7.2 The engineer (the server repairs its own code, with its owner's word)
+### 8.2 The engineer (the server repairs its own code, with its owner's word)
 - `server/faults.py`: every error that our code prints in an `except`, or that nobody catches, is written down once: its kind, the lines of our code it went through, the kinds of the values there. The words of its message are kept only where Python or the code wrote them; what a stranger can write (a name, a file, a message) becomes `<text, 43 letters>` and never reaches the model.
 - `server/code_map.py`: finds functions, sees mistakes without any AI (names that exist nowhere, two functions with one name, calls with the wrong things), puts a change in, and refuses what is dangerous: the doors, keys, walls, releases and the engineer's own files are closed; no new package, address, program, secret or route without its owner's check.
 - `server/bench.py`: a copy of the server in the kernel's cage (`cage.py`), without keys, network, or the owner's files. It tries to escape first; if it can, nothing is tried on that machine.

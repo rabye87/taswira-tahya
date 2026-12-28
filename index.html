@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-P/WrO7mmGN9PusgEy7mLC4sZlMU6Cqs5GaZyhKV87bs=' 'wasm-unsafe-eval' https://telegram.org/js/; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.hf.space https://upload.wikimedia.org https://api.openverse.org; media-src 'self' data: blob: https://*.hf.space; font-src 'self' data:; connect-src 'self' data: blob: https://*.hf.space wss://*.hf.space https://huggingface.co https://*.huggingface.co https://*.hf.co https://generativelanguage.googleapis.com https://commons.wikimedia.org https://upload.wikimedia.org https://api.openverse.org https://raw.githubusercontent.com https://cdn.jsdelivr.net https://registry.npmjs.org; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-drer8Xvw90hjd2XIcK8qMArW1A8AjSWUSC5oh90q9p8=' 'wasm-unsafe-eval' https://telegram.org/js/; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.hf.space https://upload.wikimedia.org https://api.openverse.org; media-src 'self' data: blob: https://*.hf.space; font-src 'self' data:; connect-src 'self' data: blob: https://*.hf.space wss://*.hf.space https://huggingface.co https://*.huggingface.co https://*.hf.co https://generativelanguage.googleapis.com https://commons.wikimedia.org https://upload.wikimedia.org https://api.openverse.org https://raw.githubusercontent.com https://cdn.jsdelivr.net https://registry.npmjs.org; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'">
 <script>
 // 5.8 a tap that comes before the app is ready is not lost: it is done as soon as it is
 (function (d) {
@@ -22,7 +22,7 @@
   function wait(r) { look().then(function (ok) { var s = Date.now() - t0; if (ok) return go(true); if (s > 30000 || s > 5000 && !r.installing && !r.waiting) return go(false); if (s > 9000) say("الكونكسيون ثقيلة شويّة، مازلنا نهبّطو في النسخة الجديدة..."); setTimeout(wait, 350, r); }).catch(function () { go(false); }); }
   setTimeout(function () { if (!over && !p.textContent) say("نحدّثو التطبيق، ثواني برك..."); }, 300);
   look().then(function (ok) { return ok ? go(true) : W.getRegistration().then(function (r) { return r.update().then(function () { wait(r); }); }); }).catch(function () { go(false); });
-})("7.2");
+})("8.2");
 </script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>تصويرة تحيا</title>
@@ -48,7 +48,12 @@
 <link rel="modulepreload" href="js/effects.js">
 <link rel="modulepreload" href="js/words.js">
 <link rel="modulepreload" href="js/motion.js">
+<link rel="modulepreload" href="js/forgedesk.js">
+<link rel="modulepreload" href="js/arrange.js">
 <link rel="modulepreload" href="js/captions.js">
+<link rel="modulepreload" href="js/pen.js">
+<link rel="modulepreload" href="js/forge.js">
+<link rel="modulepreload" href="js/pass.js">
 <link rel="modulepreload" href="js/ink.js">
 <link rel="modulepreload" href="js/pace.js">
 <link rel="stylesheet" href="styles.css">
@@ -111,15 +116,17 @@
         <div class="say"><input id="mkSay" type="text" autocomplete="off" enterkeyhint="go" placeholder="مثلاً: فيديو على القهوة"><button id="mkGo" aria-label="اعمل الفيديو"><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg><b>اعمل</b></button></div>
         <div class="try" id="mkTry"></div></form>
       <input type="file" id="copyFile" accept="video/*" hidden>
+      <input type="file" id="liveFile" accept="image/*" multiple hidden>
+      <button class="alive-in" id="toAlive"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg><span><b>حرّك تصويرة حقيقية</b><small>الكاميرا تمشي داخلها، والبحر والسحاب والشجر يتحرّكو</small></span><svg class="ico go" aria-hidden="true"><use href="#i-chev"/></svg></button>
       <div class="two"><button id="toCopy"><svg class="ico" aria-hidden="true"><use href="#i-copy"/></svg><b>قلّد فيديو</b></button><a class="studio-in" href="studio.html#new"><svg class="ico" aria-hidden="true"><use href="#i-film"/></svg><b>مونتاج جديد</b></a><a href="studio.html#moulds" id="toMoulds"><svg class="ico" aria-hidden="true"><use href="#i-grid"/></svg><b>قوالب</b></a><a href="studio.html#films" id="toFilms"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg><b>أفلام جاهزة</b></a></div>
     </section>
     <section class="hidden" id="outbox"><h2 id="outboxT">يخدمو توّا</h2><div class="card" id="jobs"></div><p class="small muted" id="outboxHint"></p></section>
-    <section class="hidden" id="myProj"><h2>مشاريعي</h2><div class="projs" id="projs"></div></section>
+    <section class="hidden" id="myProj"><h2>مشاريعي</h2><div class="projs" id="projs"></div><p class="pcloud hidden" id="projCloud"><span></span><button type="button" class="hidden"></button></p></section>
     <button class="learnt hidden" id="toLearn"><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg><span><b>تعلّمنا عليك <i id="learnN"></i></b><small>نستعملوهم وحدنا في الفيديو الجاي</small></span><svg class="ico go" aria-hidden="true"><use href="#i-chev"/></svg></button>
-    <button class="learnt hidden" id="toPaint"><svg class="ico" aria-hidden="true"><use href="#i-brush"/></svg><span><b>الرسّام</b><small>قلّو شنوّة تحب، يرسمو ويحرّكو بالكود</small></span><svg class="ico go" aria-hidden="true"><use href="#i-chev"/></svg></button>
-    <button class="learnt hidden" id="toFix"><svg class="ico" aria-hidden="true"><use href="#i-tool"/></svg><span><b>المهندس <i id="fixN"></i></b><small>يصلّح أخطاء السرفار، وما ينشر شي بلا كلمتك</small></span><svg class="ico go" aria-hidden="true"><use href="#i-chev"/></svg></button>
-    <button class="learnt hidden" id="toGym"><svg class="ico" aria-hidden="true"><use href="#i-trophy"/></svg><span><b>ساحة التدريب <i id="gymN"></i></b><small>يتدرّب وحدو ويقوى، وتنجم تعلّمو إنت</small></span><svg class="ico go" aria-hidden="true"><use href="#i-chev"/></svg></button>
     <section id="modes"></section>
+    <section class="own"><h2>ليك إنت برك</h2><button class="learnt hidden" id="toPaint"><svg class="ico" aria-hidden="true"><use href="#i-brush"/></svg><span><b>الرسّام</b><small>قلّو شنوّة تحب، يرسمو ويحرّكو بالكود</small></span><svg class="ico go" aria-hidden="true"><use href="#i-chev"/></svg></button>
+    <button class="learnt hidden" id="toFix"><svg class="ico" aria-hidden="true"><use href="#i-tool"/></svg><span><b>المهندس <i id="fixN"></i></b><small>يصلّح أخطاء السرفار، وما ينشر شي بلا كلمتك</small></span><svg class="ico go" aria-hidden="true"><use href="#i-chev"/></svg></button>
+    <button class="learnt hidden" id="toGym"><svg class="ico" aria-hidden="true"><use href="#i-trophy"/></svg><span><b>ساحة التدريب <i id="gymN"></i></b><small>يتدرّب وحدو ويقوى، وتنجم تعلّمو إنت</small></span><svg class="ico go" aria-hidden="true"><use href="#i-chev"/></svg></button></section>
   </main>
 
   <section id="form">
@@ -362,7 +369,7 @@
     <div id="paintBox"></div>
   </div></div>
 
-  <!-- 7.2 the engineer: the server's errors, the repairs that wait for the owner's word (js/engineer.js, server/coder.py) -->
+  <!-- 8.2 the engineer: the server's errors, the repairs that wait for the owner's word (js/engineer.js, server/coder.py) -->
   <div class="sheet" id="fixSheet"><div class="panel">
     <div class="grab"></div>
     <h2><svg class="ico" aria-hidden="true"><use href="#i-tool"/></svg> المهندس <button class="iconbtn x" data-close aria-label="سكّر"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></h2>

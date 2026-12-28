@@ -1,4 +1,4 @@
-"""🚢 7.2 The last step of the engineer, only after its owner's tap: one repair becomes one release, made the way a person makes it (pin.py):
+"""🚢 8.2 The last step of the engineer, only after its owner's tap: one repair becomes one release, made the way a person makes it (pin.py):
       1. the code   2. server/files.json with the new fingerprints   3. app.py and Dockerfile name it
 Then the server takes it like every other version (updates.py): named by its full number, every file checked. Nothing in that way was changed for the engineer.
 

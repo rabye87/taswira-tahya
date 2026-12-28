@@ -1,3 +1,5 @@
 __pycache__/
 *.pyc
 motion/models/
+telegram/node_modules/
+telegram/.tgcloud/

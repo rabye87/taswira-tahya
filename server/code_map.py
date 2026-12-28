@@ -1,4 +1,4 @@
-"""🗺️ 7.2 The server's own code as the engineer (coder.py) sees it: where each function is, what is wrong at first sight (no AI: names that don't exist, two
+"""🗺️ 8.2 The server's own code as the engineer (coder.py) sees it: where each function is, what is wrong at first sight (no AI: names that don't exist, two
 functions with one name, a call with the wrong number of things), how a change is put in, and which changes are never allowed, whoever wrote them."""
 import ast
 import builtins
@@ -221,7 +221,7 @@ def look(tree: Tree, files=None) -> list:
 
 # ------------------------------------------------------------------ what may never be changed, whoever asks
 # the doors, the keys, the walls, the releases, and the engineer itself: a mistake there is repaired by a person
-SHUT = re.compile(r"server/(?:app|pin|csp|ahead|updates|guard|sessions|weights|pkgs|cage|way|surf|brush|faults|code_map|bench|coder|coder_bot|ship)\.py")
+SHUT = re.compile(r"server/(?:app|pin|csp|ahead|updates|guard|sessions|weights|pkgs|cage|way|surf|brush|faults|code_map|bench|coder|coder_bot|ship|chatdb|forge)\.py")
 DOORS = {"check_request", "owner_only", "is_owner", "painter_owner", "coder_owner", "check_hook", "own", "signed", "sign", "same", "compare_digest", "allowed", "fullmatch", "relative_to", "resolve", "raise HTTPException"}
 SECRET = re.compile(r"\b(?:BOT_TOKEN|HF_TOKEN|GEMINI_KEY|GEMINI_API_KEY|GITHUB\w*|\w*SECRET\w*|\w*PASSWORD\w*|OWNER_IDS?|ALLOWED_USERS|ALLOWED_ORIGIN|SURF_ALLOW_UNSANDBOXED|hook_key|SPACE_ID|approved|_token)\b")
 RUNS = {"eval", "exec", "compile", "__import__", "breakpoint", "globals", "vars", "setattr", "delattr", "input"}

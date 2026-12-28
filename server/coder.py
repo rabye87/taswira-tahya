@@ -1,4 +1,4 @@
-"""👷 7.2 The engineer: it repairs this server's own code, and writes what the contractors proposed and the owner approved.
+"""👷 8.2 The engineer: it repairs this server's own code, and writes what the contractors proposed and the owner approved.
 
   1. finds     an error that the server met (faults.py), a mistake that is seen without any AI (code_map.look), or the owner's words («the video comes twice»)
   2. reads     the functions around it, and nothing else: the free models take little at a time

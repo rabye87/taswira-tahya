@@ -79,7 +79,7 @@ export async function check(timeoutMs = 60000, strict = false) {      // strict:
 
 const LATE = "السرفار يلزمو آخر نسخة", old = r => { if (r.status === 404 || r.status === 405) setTimeout(() => dispatchEvent(new Event("server-old"))); };
 // 5.8 the edition that this app needs; an older server still does all the rest
-const NEED = "7.1", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
+const NEED = "8.1", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
 export const late = (than = NEED) => localStorage.getItem("server_ed") != null && num(localStorage.getItem("server_ed")) < num(than);
 export const chat = () => { const u = "https://t.me/humanorbit360_bot?text=" + encodeURIComponent("/update"), w = window.Telegram?.WebApp; if (tgData() && w?.openTelegramLink) w.openTelegramLink(u); else window.open(u, "_blank") || (location.href = u); };
 // the owner's tap: "asked" (it restarts), "busy", "off" (no answer), "chat" (a server that can't be asked yet: its message is ready in the bot)
@@ -163,6 +163,14 @@ export async function remake(step, job, pics = [], sound = null, { signal } = {}
   const r = await fetch(base() + "/studio/remake", { method: "POST", body: fd, signal: signal && AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(175000)]) : signal });
   if (!r.ok) throw await wrong(r, { 422: LATE, 429: "كمّلت التقليد متاع اليوم، عاود غدوة", 502: "Gemini ما جاوبش توّا، عاود بعد شوية" }); return r.json();
 }
+// 🌊 8.0 a photo -> how near things are in it, what moves by itself, what is behind (server/alive.py), for js/alive.js
+export async function alive(photo, signal) {
+  const r = await ask("/studio/alive", { photo }, 120000, signal); if (!r.ok) throw await wrong(r, { 429: "حرّكت برشا تصاور اليوم، عاود غدوة", 502: "ما نجّمتش نقرا التصويرة", 503: "السرفار مازال يتحضّر للتصاور، عاود بعد دقيقتين" }); return r.json();
+}
+// 🧪 8.0 effects, passages and colours that the AI writes (server/forge.py) -> [{ n, say, gl }]; bad: { code, why } = write that one again. js/forge.js reads and tries them before anything is shown
+export async function invent(text, kind, like = [], bad = null) { const r = await ask("/studio/invent", { text, kind, like: JSON.stringify(like), code: bad?.code || "", why: bad?.why || "" }, 150000); if (!r.ok) throw await wrong(r, { 429: "اخترعنا برشا اليوم، نكمّلو غدوة", 502: "الـAI ما جاوبش توّا" }); return ((await r.json()).items || []).filter(x => typeof x?.gl === "string").slice(0, 4); }
+export async function grown() { const r = await fetch(base() + "/grown", { headers: { "X-Init-Data": initData() }, cache: "no-store", signal: AbortSignal.timeout(30000) }); return r.ok ? (await r.json()).items : []; }      // 🌱 8.1 what the server invented by itself
+export async function wish(text, near = "") { const r = await ask("/wish", { text, near }, 20000); return r.ok ? r.json() : null; }
 // ✍️ 4.6 what is said in a sound, each word with its time -> { lang, how, lines: [{ s, e, w: [[s, e, word]] }] }
 export async function words(sound, to = "", { signal } = {}) {
   const r = await ask("/studio/words", { to, sound }, 170000, signal);
@@ -210,7 +218,7 @@ export async function gym(since = -1) { if (!(await ensureId())) throw new Error
 export async function painter() { if (!(await ensureId())) throw new Error("السرفار ما جاوبش"); const r = await fetch(`${base()}/painter`, { headers: { "X-Init-Data": initData() }, cache: "no-store", signal: AbortSignal.timeout(30000) }); if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status }); return r.json(); }
 export async function painterDo(act, id = "", text = "", place = "") { const r = await ask("/painter", { act, id, text, ...(place && { place }) }, act === "ideas" ? 200000 : 60000); if (!r.ok) throw await wrong(r, { 403: "هذي للمالك برك", 404: "الرسمة هذي ما عادش موجودة", 429: "رسمنا برشا اليوم، نكمّلو غدوة", 503: "الرسّام موقّف في السرفار" }); return r.json(); }
 export async function painterFile(id, what) { const r = await fetch(`${base()}/painter/${encodeURIComponent(id)}/${what}`, { headers: { "X-Init-Data": initData() }, cache: "no-store", signal: AbortSignal.timeout(120000) }); if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status }); return r.blob(); }
-// 👷 7.2 the engineer (js/engineer.js): what it found and repaired, and a tap
+// 👷 8.2 the engineer (js/engineer.js): what it found and repaired, and a tap
 export async function engineer() { if (!(await ensureId())) throw new Error("السرفار ما جاوبش"); const r = await fetch(`${base()}/engineer`, { headers: { "X-Init-Data": initData() }, cache: "no-store", signal: AbortSignal.timeout(30000) }); if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status }); return r.json(); }
 export async function engineerDo(act, id = "", text = "") { const r = await ask("/engineer", { act, id: String(id), text }, act === "publish" || act === "undo" ? 180000 : 60000); if (!r.ok) throw await wrong(r, { 403: "هذي للمالك برك", 404: "هذي ما عادش موجودة", 429: "طلبنا برشا اليوم، نكمّلو غدوة", 503: "المهندس موقّف في السرفار" }); return r.json(); }
 // 🧠 6.13 the sentences that the training ground found (js/known.js); since: the stamp of the ones that are here
@@ -357,3 +365,8 @@ export async function render(photo, voice, { signal, seed = 1, head = 1, onStage
   const blob = await r.blob();
   return { blob, mime: blob.type || "video/mp4" };
 }
+// 🗄️ 8.1 the person's own Telegram chat as the database (js/cloud.js, server/chatdb.py)
+export const hasChat = () => !!(tgData() || keys.get("owner_key"));
+const dbPost = async (path, fields, ms = 180000) => { const fd = new FormData(); fd.append("init_data", initData()); for (const [k, v] of Object.entries(fields)) v instanceof Blob ? fd.append(k, v, k + ".bin") : fd.append(k, v); const r = await fetch(base() + path, { method: "POST", body: fd, signal: AbortSignal.timeout(ms) }); if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status }); return r.json(); };
+export const dbOpen = index => dbPost("/db/open", { index: index || "" }, 60000), dbPut = f => dbPost("/db/put", f), dbGone = ids => dbPost("/db/gone", { ids: JSON.stringify(ids) }, 30000);
+export async function dbGet(id, i) { const r = await fetch(`${base()}/db/get/${id}/${i}`, { headers: { "X-Init-Data": initData() }, cache: "no-store", signal: AbortSignal.timeout(180000) }); if (r.status === 202) return { wait: true }; if (r.status === 409) return r.json(); if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status }); return { blob: await r.blob() }; }

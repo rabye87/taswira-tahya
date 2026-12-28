@@ -48,8 +48,10 @@ const DRAW = {
   split(g, W, H) { const c = copy(g, W, H); for (let i = 0; i < 4; i++) g.drawImage(c, i % 2 * W / 2, (i >> 1) * H / 2, W / 2, H / 2); },
   invert(g, W, H) { g.globalCompositeOperation = "difference"; g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); },
 };
+export const madeSig = () => Object.keys(FX).length + Object.values(FX).filter(v => v.made).map(v => v.n).join();   // changes when one is invented, renamed or dropped
+export const extra = {};                          // 8.0 the ones that were invented (js/forge.js)
 // o = { fx, at, d, s } on the timeline; t = now
 export function effect(g, W, H, o, t) {
-  const f = DRAW[o.fx], u = t - o.at; if (!f) return; g.save();
+  const f = DRAW[o.fx] || extra[o.fx], u = t - o.at; if (!f) return; g.save();
   try { f(g, W, H, u, o.s ?? .6, Math.min(1, Math.max(.05, u / .3), Math.max(0, (o.d - u) / .3)), o.d, u); } finally { g.restore(); }
 }

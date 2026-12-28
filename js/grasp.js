@@ -5,6 +5,7 @@ import { lessons, understand } from "./orders.js";
 import { follow as goOn, spread, together } from "./follow.js";
 import * as Hear from "./hear.js";
 import * as Known from "./known.js";
+import { along, living } from "./alivewords.js";
 
 function plain0(text, c, st) {
   const u = t => understand(t, st, c.names), k = Lib.plain(text);
@@ -14,7 +15,7 @@ function plain0(text, c, st) {
 // 6.6 the strict rules stand between two ears (hear.js): one for what they take the wrong way, one for the everyday sentences they don't know
 // 6.13 and a memory of whole sentences (known.js): those of the app and of this phone before the rules, those that the server found after them
 function one(text, c) {
-  const st = c.st(), k = Lib.plain(text); if (lessons().some(l => l.k === k)) return understand(text, st, c.names); const f = c.focus(), w = (t, s = st) => Hear.doubt(plain0(t, c, s), t, s), go = t => Hear.first(t, st, f, w) || w(t), by = x => { const r = x && one(x.c, { ...c, known: false }); return r ? { ...r, known: { said: text, c: x.c, from: x.from } } : null; };
+  const st = c.st(), k = Lib.plain(text); if (lessons().some(l => l.k === k)) return understand(text, st, c.names); const sh = Hear.still(text, st); if (sh) return sh; const lv = living(text, st) || !c.inside && along(text, st, x => one(x, { ...c, inside: true })); if (lv) return lv; const f = c.focus(), w = (t, s = st) => Hear.doubt(plain0(t, c, s), t, s), go = t => Hear.first(t, st, f, w) || w(t), by = x => { const r = x && one(x.c, { ...c, known: false }); return r ? { ...r, known: { said: text, c: x.c, from: x.from } } : null; };
   const s = c.known === false ? null : Known.same(text), first = s && s.from !== "far" && by(s); if (first) return first; let r = go(text); if (r) return r;
   const q = Hear.clear(text); if (q !== text) r = go(q); return r || by(s) || Hear.later(q, st, f, w, { asked: c.asked, ops: c.ops });
 }

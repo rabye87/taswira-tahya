@@ -1,0 +1,4 @@
+{
+  // every minute: finished videos and progress, from the Space to the chat
+  "schedules": { "outbox": { "task": "outbox", "cron": "* * * * *" } }
+}

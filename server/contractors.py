@@ -16,7 +16,7 @@ summaries only; look at how the last videos went) and, 2.24, whenever he writes 
   ⚙️ a setting proposal (mouth size, sharpness, timing: the engine's own knobs, one step, inside their limits) is
      applied to every face he has only when he answers «✅ موافق N».
   🎬 a video proposal (make that video again with a fix) starts only on «✅ موافق N».
-  🧱 a build proposal (new code, a new feature) is written out for him; «✅ موافق N» files it as approved. 7.2: the engineer
+  🧱 a build proposal (new code, a new feature) is written out for him; «✅ موافق N» files it as approved. 8.2: the engineer
      (coder.py) then tries to write it, in its cage, with a test; what it proves still waits for his word before it is
      published, and what is too big for a free model is left to Claude.
 What the web says is only material for their talk: it is never run, and it can't change anything by itself.
@@ -33,7 +33,7 @@ import director_agent as DA
 import open_agent as OA
 
 ON = os.environ.get("CONTRACTORS", "on").strip().lower() != "off"
-HANDS = None                     # 7.2 the engineer (coder_bot.build): what the owner approved becomes code there; None: it is only written down
+HANDS = None                     # 8.2 the engineer (coder_bot.build): what the owner approved becomes code there; None: it is only written down
 KNOBS = {"gain": "فتحة الفم", "sharp": "الوضوح", "sync": "التوقيت"}
 
 

@@ -1,4 +1,4 @@
-"""👷 7.2 The engineer in the owner's chat and in his app (js/engineer.js); coder.py does the work.
+"""👷 8.2 The engineer in the owner's chat and in his app (js/engineer.js); coder.py does the work.
 
   «مهندس» or /fix          what it found, what it repaired, what waits
   «مهندس: الفيديو يوصلني مرّتين»   he says what is wrong; «مهندس: زيد ...» he wants something small and new

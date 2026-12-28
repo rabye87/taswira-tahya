@@ -3,7 +3,7 @@ practise, one for the exam (no lesson ever sees that one), and a rule in code th
 import re
 
 ROOM = {
-    "cursor": 4, "v": 65, "dur": 20, "ratio": "9:16", "silences": [], "skills": [], "memory": [], "focus": [], "done": [], "moves": [], "designs": [], "sel": None,
+    "cursor": 4, "v": 80, "dur": 20, "made": [{"id": "mkabc1", "name": "سحر رابح"}], "ratio": "9:16", "silences": [], "skills": [], "memory": [], "focus": [], "done": [], "moves": [], "designs": [], "sel": None,
     "clips": [{"id": "c1", "type": "video", "start": 0, "len": 8, "look": "none", "zoom": "none", "trans": "none", "speed": 1, "vol": 1},
               {"id": "c2", "type": "image", "start": 8, "len": 4, "look": "none", "zoom": "none", "trans": "none", "speed": 1, "vol": 1},
               {"id": "c3", "type": "video", "start": 12, "len": 8, "look": "none", "zoom": "none", "trans": "none", "speed": 1, "vol": 1}],
@@ -112,6 +112,8 @@ DRILLS = [
     ("what_seen", "talk", "شنوّة فمّا في الفيديو؟", "على شنوّة يحكي الفيديو متاعي؟", "a question: no ops, and say tells what seen says: a man and his coffee shop", "يحكيلك على الفيديو متاعك", lambda r: quiet(r) and not r.get("look") and bool(re.search("قهو", r["say"]))),
     ("wish", "talk", "خلّي البداية تشدّ", "أوّل ثواني يملّو، صلّحهم", "a wish about the beginning: decide and do it with 2 to 8 ops that touch the first seconds (cut the empty start 0 to 2.5, come closer, a sound or a title), or give it to the team", "يقرّر وحدو كي تحبّ نتيجة", lambda r: len(r.get("team") or []) > 1 or (len(r["ops"]) >= 2 and any(o["op"] == "cut" and o["a"] < .5 for o in r["ops"]))),
     ("advert", "talk", "اعمل منّو إشهار يخدم", "نحبّو إشهار كيما متاع التلفزة", "a wish about the whole video: the work goes to the team, with one clear task for each one who is needed", "يقسّم الخدمة على الفريق", lambda r: len(r.get("team") or []) > 1 or len(r["ops"]) >= 5),
-    ("cannot", "talk", "ابعثو لصاحبي في الواتساب", "نزّلو وحدك في فايسبوك", "it can't be done here: no ops, say so plainly and name the closest thing (make the video, then share it from the phone)", "يقول «ما نجّمش» بالصراحة", lambda r: quiet(r) and len(r["say"]) > 8),
+    ("cannot", "talk", "ابعثو لصاحبي في الواتساب", "نزّلو وحدك في فايسبوك", "nothing can be posted for them from here: no ops, but never a bare no: say that the finished video is made now (\"act\":\"export\") and that one tap then shares it from the phone", "ما يقولش «لا» برك: يلقى أقرب حلّ", lambda r: quiet(r) and len(r["say"]) > 8),
+    ("invent", "talk", "اخترعلي مؤثر كيف عاصفة الرمل", "نحبّ مؤثر جديد يشبه لألعاب الڨيمينڨ، موش من الحاضرين", "op invent with what fx, and in text how it should look, in the person's words", "يخترع حاجة ما هيش موجودة", lambda r: len(r["ops"]) == 1 and one(r, "invent", what="fx").get("text", "") != ""),
+    ("mine", "talk", "حطّلي سحر رابح على الفيديو الكل", "زيد المؤثر متاعي سحر رابح من الأول للآخر", "add fx with the kind mkabc1: it is in made, the person's own", "يستعمل اختراعاتك", lambda r: one(r, "fx", kind="mkabc1").get("d", 0) > 15),
     ("remember", "talk", "من توّا الكتابة ديما صفراء", "ما عادش تحطّلي موسيقى في حتى فيديو", "a lasting wish: put it in remember, in the person's words", "يتفكّر اللي تحبّو ديما", lambda r: bool(r.get("remember"))),
 ]
