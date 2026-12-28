@@ -1,5 +1,5 @@
 {
- "commit": "68f6ab75ac4ba49ec2cdc6b7bdf2d227ede2f66b",
+ "commit": "c3aa2f0871d407d25301f07cda89e55bf6eb4382",
  "files": {
   "motion/engine.py": "1a5a391cd3a7ac791c52ceff24b896324e3856467e3037f9de8a8c35809898d8",
   "motion/learn.py": "a3048398e1746c4da4ec2784b2b77c3471f4304884431e64e2fdf89f98feac43",
@@ -9,8 +9,8 @@
   "server/OPENVOICE_LICENSE.txt": "bb3541f421e6273d3a3e3dd5bdba2bd3b79a3c2eadca65cde9c62c2467903ac0",
   "server/agents_team.py": "df74a97b452ed503912d10e738a900cb45f5e2083f74af45c50233b601432838",
   "server/alive.py": "7031e97c9279225af0cef968bad80306ba282458450864dc02abb29877753397",
-  "server/bench.py": "cdca531245100296fc3fead9abc68751be5c92fee8c05671979dcce2e7ab796d",
-  "server/bot_sender.py": "8cb5d369c2a8778d79232e90c618b0de005b5d1cb63e4c3fadfe2c25a48943d6",
+  "server/bench.py": "60d60cc0f4cb903a0dd4fb002567ca0d0964a02da5f72b4fe33711257b6d57ae",
+  "server/bot_sender.py": "e3c0e7baae54263486925ecd716e7cd20bd823e5ab04583944fa8c10188b6d5f",
   "server/brain_report.py": "29655065d6dafa8cbadf08b85b5088775c32f9de136d8a80a6f1951354bf93b6",
   "server/brush.js": "5e5740b4708a9f9a321e3562808b42ed0c6ece7702c3d4d342d7f38fcdb33a18",
   "server/brush.py": "38985b489680a5e7ed102434f09dd5bc33ff5539a5ce31a9aa6150a6819e5532",
@@ -85,9 +85,10 @@
   "server/updates.py": "877844fe2bf271e7196730b28967126c0e3ae0f0d51f3b3d99a49c345e93e018",
   "server/vault.py": "8371372ee75b14c0e85bfecdf9497af667f873648fe1d88964868a41d90dc7f6",
   "server/voice.py": "fece57c1bbb8d022a67616defacce78cadd77d2d153cdb4946843a960612d012",
+  "server/voices.py": "902812e2e879ce0178d395d46152e7bd05e7ca3ba78e9a25354ad180a2caaf59",
   "server/watch.html": "1de559a451809f4684b8fc68b85ac03fcabc8a82857ef65a2cad3868aa7409bb",
   "server/watch_learn.py": "6639e4e20268c159eb9a8438cbeebf45c64c941357fff040aa8fbfd7716f5029",
   "server/way.py": "c356e57d8ba3f57eb62fee4eb09a10fb3d066d44604fb081741760676a7f6a45",
-  "server/weights.py": "6194a29fb04f44a569cf0c997fddaa51241e900fe88c1fd49cdf0e47a56db76c"
+  "server/weights.py": "0eb412dbc556de256d1560c660314ed5658e2dc9374212d201e560b1705bf707"
  }
 }
