@@ -1,5 +1,5 @@
 // 👷 8.2 the engineer's sheet, for its owner: what waits for his word (what was broken, what changes, how it was proved, the code itself), what it is doing,
-// the errors that the server met, what was published, with the way back; 8.3 its school, and the question for Claude with the place for the answer. The work is the server's (server/coder.py): nothing goes out without his tap here or in Telegram.
+// the errors that the server met, what was published, with the way back; 9.1 its school, and the question for Claude with the place for the answer. The work is the server's (server/coder.py): nothing goes out without his tap here or in Telegram.
 const el = (n, c, t) => { const e = document.createElement(n); if (c) e.className = c; if (t != null) e.textContent = t; return e; };
 const btn = (c, t, f) => { const b = el("button", c, t); b.type = "button"; b.onclick = f; return b; };
 const icon = n => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), u = document.createElementNS("http://www.w3.org/2000/svg", "use"); s.setAttribute("class", "ico"); s.setAttribute("aria-hidden", "true"); u.setAttribute("href", "#i-" + n); s.append(u); return s; };
@@ -38,7 +38,7 @@ export function sheet(box, S, toast, ask, renew) {
     for (const l of diff.trimEnd().split("\n")) { if (/^(---|\+\+\+) /.test(l)) { if (l[0] === "+") p.append(el("b", "", l.replace(/^\+\+\+ b?\//, ""))); continue; } p.append(el("span", l[0] === "+" ? "add" : l[0] === "-" ? "out" : l[0] === "@" ? "at" : "", l || " ")); }
     return p;
   }
-  // 8.3 Claude, through him: the question is copied, the answer is brought back
+  // 9.1 Claude, through him: the question is copied, the answer is brought back
   async function consult(id) {
     talk = talk === id ? 0 : id; packet = ""; byHand = false; paste.value = ""; was = ""; draw(true); if (!talk) return;
     try { const r = await S.engineerDo("packet", id); if (talk === id) { packet = r.text || ""; draw(true); } } catch (e) { toast(e.message || "السرفار ما جاوبش"); talk = 0; draw(true); }

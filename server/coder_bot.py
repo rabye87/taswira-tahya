@@ -257,7 +257,7 @@ def school_line() -> str:
 
 
 def answer(cid, i, t) -> tuple:
-    """8.3 what Claude answered, brought back by the owner: tried like everything else → (ok, what to say)"""
+    """9.1 what Claude answered, brought back by the owner: tried like everything else → (ok, what to say)"""
     try:
         n, given = K.unpack(t)
     except ValueError:
@@ -403,7 +403,7 @@ def hello(cid):
             here = K.local().text
             if j.get("commit") and (j["commit"] == run or all(here.get(n) == t for n, t in j["files"].items())):
                 j.update(state="live", say="تخدم")
-                if j.get("who") not in (None, "", "gemma"):                          # 8.3 somebody stronger wrote it, it was proved, and he published it: a lesson
+                if j.get("who") not in (None, "", "gemma"):                          # 9.1 somebody stronger wrote it, it was proved, and he published it: a lesson
                     K.learn(j["who"], [(d["faults"].get(j.get("fault")) or {}).get("type")], j["files"], j.get("why", ""), "The repair that was proved and published.", j.get("diff", ""), j.get("words", ""))
                 f = d["faults"].get(j.get("fault"))
                 if f:

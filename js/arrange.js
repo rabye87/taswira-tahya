@@ -14,7 +14,7 @@ const hits = (x, P, l, r = area(x, P.ratio)) => !r ? 0 : l.reduce((t, y) => { if
 // ids: what may move, in this order; the others stay. -> what was moved
 export function free(P, ids, total) {
   const all = things(P), moved = []; for (const id of ids) {
-    const x = all.find(q => q.id === id); if (!x || x.cap || x.mv?.fix) continue; const others = all.filter(y => y !== x && (!ids.includes(y.id) || ids.indexOf(y.id) < ids.indexOf(id))), now = hits(x, P, others); if (now < .003) continue;
+    const x = all.find(q => q.id === id); if (!x || x.cap || x.mv?.fix || x.kf?.length) continue; const others = all.filter(y => y !== x && (!ids.includes(y.id) || ids.indexOf(y.id) < ids.indexOf(id))), now = hits(x, P, others); if (now < .003) continue;
     const by = others.filter(y => share(x, y) >= .2 && hits(x, P, [y]) > 0)[0], word = "text" in x && !x.mg, was = { pos: x.pos, px: x.px, py: x.py, x: x.x, y: x.y }; let best = [now, null];
     for (const y of [.15, .8, .5, .3, .66, .42]) for (const c of word || x.mg ? [null] : [x.x, .22, .78]) { const t = { ...x, ...(word ? { py: y } : { y, ...(c != null && { x: c }) }) }, r = area(t, P.ratio); if (r[2] < .02 || r[3] > .97) continue; const v = hits(t, P, others, r); if (v < best[0] - .002) best = [v, { y, c }]; if (v === 0) break; }
     if (best[1]) { const { y, c } = best[1], p = Object.keys(N).find(k => N[k] === y); if (word) { if (p) { x.pos = p; delete x.py; delete x.px; } else { x.py = y; x.px ??= .5; } } else { x.y = y; if (c != null) x.x = c; } }

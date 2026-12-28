@@ -7,7 +7,7 @@
   5. tries     everything in the cage of bench.py: the check passes now, the whole server starts, the attack tests are as good as before
   6. shows     a second look by the model at the change alone, then two plain sentences for the owner: what was broken, what changes
   7. waits     nothing goes out by itself: only the owner's word publishes it (ship.py), and his word takes it back
-  8. learns    8.3 from those who are stronger: the past repairs of this server (school.json, written by Claude), the answers that proved right, and what a
+  8. learns    9.1 from those who are stronger: the past repairs of this server (school.json, written by Claude), the answers that proved right, and what a
                later version changed where it had failed itself. Three that fit are shown to it with each new work
   9. asks      the strongest free model writes; after two wrong answers another one gives advice (elders.py); what nobody could do goes to Claude through the
                owner (packet), and Claude's answer is tried in the same cage, under the same rules, and waits for the same word
@@ -312,7 +312,7 @@ def read(t: str) -> dict:
     return {"why": re.sub(r"\s+", " ", why[1]).strip()[:400] if why else "", "check": ch[0].rstrip() + "\n" if ch else "", "edits": edits, "look": [] if edits or not look else [x.strip(" `.()") for x in look[1].split(",") if x.strip()][:5]}
 
 
-# ------------------------------------------------------------------ what it learned from the stronger ones (8.3)
+# ------------------------------------------------------------------ what it learned from the stronger ones (9.1)
 _B = {"d": None}
 
 
@@ -838,7 +838,7 @@ def _one(j, f, folder, ask, given=""):
     j["seal"] = seal(j)
 
 
-# ------------------------------------------------------------------ Claude, through the owner (8.3): a question that he copies, an answer that he brings back
+# ------------------------------------------------------------------ Claude, through the owner (9.1): a question that he copies, an answer that he brings back
 PACKET = """The free engineer of my platform (a small Python server, https://github.com/{repo}, version {base}) could not {do} this by itself. Please do it.
 
 {what}
@@ -898,7 +898,7 @@ def unpack(t: str) -> tuple:
     return n[1] if n else "", f"WHY: {re.sub(chr(10), ' ', w[1]).strip() if w else ''}\n\n```check\n{bare(c[1])}\n```\n" + "\n".join(f"```edit {f}\n{bare(b)}\n```" for f, b in e)
 
 
-# ------------------------------------------------------------------ the school (8.3)
+# ------------------------------------------------------------------ the school (9.1)
 def lesson_of(i):
     return next((x for x in book()["lessons"] if x["id"] == i), None)
 

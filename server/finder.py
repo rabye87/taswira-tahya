@@ -46,8 +46,8 @@ def _text(v):
     return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]*>", " ", str(v or "")))).strip()[:120]
 
 
-def openverse(c, q) -> list:
-    r = c.get(f"{OPENVERSE}/images/", params={"q": q, "page_size": 12, "license_type": "commercial,modification", "mature": "false"})
+def openverse(c, q, free=False) -> list:                     # free: only what asks for no credit
+    r = c.get(f"{OPENVERSE}/images/", params={"q": q, "page_size": 12, **({"license": "cc0,pdm"} if free else {"license_type": "commercial,modification"}), "mature": "false"})
     r.raise_for_status()
     return [{"id": "ov:" + x["id"], "title": _text(x.get("title")), "by": _text(x.get("creator")), "license": f"{x.get('license', '')} {x.get('license_version') or ''}".strip().upper(),
              "page": str(x.get("foreign_landing_url") or "")[:300], "small": f"{OPENVERSE}/images/{x['id']}/thumb/", "file": f"{OPENVERSE}/images/{x['id']}/thumb/",
@@ -63,6 +63,8 @@ def commons(c, q, video) -> list:
         time.sleep(int(r.headers["retry-after"]) + .5)
         r = ask()
     r.raise_for_status()
+    if r.json().get("error"):                                              # «too busy» comes as a good answer: it isn't «nothing found»
+        raise RuntimeError("commons: " + str(r.json()["error"].get("code"))[:40])
     out = []
     for x in sorted((r.json().get("query") or {}).get("pages", {}).values(), key=lambda v: v.get("index", 99)):
         i = (x.get(prop) or [{}])[0]

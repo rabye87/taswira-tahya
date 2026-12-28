@@ -22,4 +22,6 @@ function room(d, n) { const auto = d.l.filter(x => !d.used.includes(x.id) && F.m
 // told once a day, in the talk: [{ id, n, k, of }]
 export function news() { const d = read(); if (d.day !== today() || d.said === d.day) return []; const l = d.l.filter(x => x.day === d.day && F.mine().some(m => m.id === x.id)); if (l.length) { d.said = d.day; write(d); } return l; }
 export const say = l => { const w = l.find(x => x.of); return (w ? `كنت طلبت «${w.of}» وما كانش موجود. زدتو وحدي: «${w.n}». ` : "") + (l.length > (w ? 1 : 0) ? `زدت وحدي اليوم: ${l.filter(x => x !== w).map(x => (x.k === "pass" ? "دخلة " : "") + `«${x.n}»`).join("، ")}.` : "") + " اضغط على واحد نجرّبوه."; };
+// what came into the library on the server (js/library.js «came»): told once a day too -> { say, pics } or null
+export function library(c) { if (!c) return null; const d = read(); if (d.lib === c.day) return null; d.lib = c.day; write(d); const w = [c.pics && `${c.pics} تصاور وفيديوات`, c.sounds && `${c.sounds} أصوات`].filter(Boolean); return { say: `وفي المكتبة زادو وحدهم اليوم: ${w.join(" و")}.`, pics: c.pics }; }
 export const count = () => read().l.length;

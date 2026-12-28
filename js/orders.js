@@ -108,7 +108,7 @@ function word(w, i) {                            // one written word -> the word
 
 // ------------------------------------------------------------------ what was learned from the person's corrections
 // «that was wrong» without saying what was meant only counts for this version of the app: a newer one may do it right
-export const EDITION = "8.3"; export const lessons = () => { try { return JSON.parse(localStorage.getItem("orders_learned") || "[]").filter(x => x.meant || x.v === EDITION); } catch { return []; } };
+export const EDITION = "9.1"; export const lessons = () => { try { return JSON.parse(localStorage.getItem("orders_learned") || "[]").filter(x => x.meant || x.v === EDITION); } catch { return []; } };
 export const teach = l => { const k = plain(l.said); if (k) try { localStorage.setItem("orders_learned", JSON.stringify([{ ...l, k, v: EDITION }, ...lessons().filter(x => x.k !== k)].slice(0, 60))); } catch {} };
 
 // ------------------------------------------------------------------ the order
@@ -278,7 +278,7 @@ function one(raw, st, more, loose) {
   { const m = t.match(/^(?:وقف|قص|حبس) (?:ال)?(?:موسيقي|موزيك|غنايه) (?:في|عند|بعد) (?:ال)?(?:ثانيه )?(\d+)(?: ثواني)?$/), x = m && st.audio.find(x => x.music); if (x && +m[1] > x.start + .3) return { ops: [{ op: "set", id: x.id, d: +m[1] - x.start, why: "الموسيقى" }], say: `الموسيقى توقف في ${sec(+m[1])}.` }; }
   if (/^(نحي|فسخ)(لي)? (ال)?(لخر|اخر|نهايه|تالي)$/.test(t) && dur > 1.5) return { ask: "قدّاش نقصّ من اللخر؟", picks: [1, 2, 3, 5].filter(x => x < dur - .5).map(x => [`${x} ث`, { ops: [{ op: "cut", a: dur - x, b: dur, why: "اللخر" }], say: `قصّيت آخر ${sec(x)}.` }]) };
   { const m = t.match(/^(?:حط|زيد|اعمل) (?:ال)?(?:فلتر|فيلتر|لون|الوان) (.+)$/), k = m && Object.keys(LOOK).find(k => new RegExp(`^(?:${LOOK[k]})$`).test(m[1])); if (k) return { ops: [{ op: "look", clip: c?.id || "all", look: k, why: LOOKN[k] }], say: `عملت اللون ${LOOKN[k]}.` }; }
-  if (/(^| )(ال)?مكتبه( |$)|(^| )للمكتبه( |$)/.test(t)) return /للمكتبه|في (ال)?مكتبه/.test(t) && !/(^| )من /.test(t) ? { say: "حلّيت المكتبة. اضغط «زيد من تلفونك».", runs: ["libnew"] } : { say: "هاي المكتبة.", runs: [/موسيق|موزيك/.test(t) ? "libmusic" : /موثر/.test(t) ? "libfx" : /جديد/.test(t) ? "libnew" : "library"] };
+  if (/(^| )(ال)?مكتبه( |$)|(^| )للمكتبه( |$)/.test(t)) return /للمكتبه|في (ال)?مكتبه/.test(t) && !/(^| )من /.test(t) ? { say: "حلّيت المكتبة. اضغط «زيد من تلفونك».", runs: ["libnew"] } : { say: "هاي المكتبة.", runs: [/(^| )(ال)?(تصاور|صور|فيديوهات|فيديوات)( |$)/.test(t) ? "libpics" : /موسيق|موزيك/.test(t) ? "libmusic" : /موثر/.test(t) ? "libfx" : /جديد/.test(t) ? "libnew" : "library"] };
   if (/(^| )حرك(ه|ات) (ال)?(كاميرا|كامرا)/.test(t) && is("add")) { const z = (k, w) => ({ op: "zoom", kind: k, why: w }), set = f => ({ ops: st.clips.map((x, i) => ({ ...f(i), clip: x.id })), say: "حرّكت الكاميرا." }); return { ask: "كيفاش تتحرّك الكاميرا؟", picks: [["تقرّب بالشويّة", set(() => z("in", "يقرّب"))], ["تبعد بالشويّة", set(() => z("out", "يبعد"))], ["مرّة ومرّة", set(i => i % 2 ? z("out", "يبعد") : z("in", "يقرّب"))]] }; }
   if (/(^| )نفس (ال)?(صوت|موسيق|لون|حاج|مقطع|كتاب|تصوير)/.test(t)) return null;
   // the sound: louder, lower, off

@@ -77,9 +77,9 @@ export async function check(timeoutMs = 60000, strict = false) {      // strict:
   } catch { return !strict && localStorage.getItem("server_engine") === "1"; }
 }
 
-const LATE = "السرفار يلزمو آخر نسخة", old = r => { if (r.status === 404 || r.status === 405) setTimeout(() => dispatchEvent(new Event("server-old"))); };
+const LATE = "السرفار يلزمو آخر نسخة", old = r => { if ((r.status === 404 || r.status === 405) && (localStorage.getItem("server_ed") == null || late())) setTimeout(() => dispatchEvent(new Event("server-old"))); };
 // 5.8 the edition that this app needs; an older server still does all the rest
-const NEED = "8.1", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
+const NEED = "9.0", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
 export const late = (than = NEED) => localStorage.getItem("server_ed") != null && num(localStorage.getItem("server_ed")) < num(than);
 export const chat = () => { const u = "https://t.me/humanorbit360_bot?text=" + encodeURIComponent("/update"), w = window.Telegram?.WebApp; if (tgData() && w?.openTelegramLink) w.openTelegramLink(u); else window.open(u, "_blank") || (location.href = u); };
 // the owner's tap: "asked" (it restarts), "busy", "off" (no answer), "chat" (a server that can't be asked yet: its message is ready in the bot)
@@ -220,7 +220,7 @@ export async function painterDo(act, id = "", text = "", place = "") { const r =
 export async function painterFile(id, what) { const r = await fetch(`${base()}/painter/${encodeURIComponent(id)}/${what}`, { headers: { "X-Init-Data": initData() }, cache: "no-store", signal: AbortSignal.timeout(120000) }); if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status }); return r.blob(); }
 // 👷 8.2 the engineer (js/engineer.js): what it found and repaired, and a tap
 export async function engineer() { if (!(await ensureId())) throw new Error("السرفار ما جاوبش"); const r = await fetch(`${base()}/engineer`, { headers: { "X-Init-Data": initData() }, cache: "no-store", signal: AbortSignal.timeout(30000) }); if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status }); return r.json(); }
-export async function engineerDo(act, id = "", text = "") { // 8.3 packet: the question for Claude, answer: what Claude said
+export async function engineerDo(act, id = "", text = "") { // 9.1 packet: the question for Claude, answer: what Claude said
   const r = await ask("/engineer", { act, id: String(id), text }, act === "publish" || act === "undo" ? 180000 : 60000); if (!r.ok) throw await wrong(r, { 403: "هذي للمالك برك", 404: "هذي ما عادش موجودة", 429: "طلبنا برشا اليوم، نكمّلو غدوة", 503: "المهندس موقّف في السرفار" }); return r.json(); }
 // 🧠 6.13 the sentences that the training ground found (js/known.js); since: the stamp of the ones that are here
 export async function gymWords(since = 0) { if (!(await ensureId())) return null; const r = await fetch(`${base()}/gym/words?since=${since}`, { headers: { "X-Init-Data": initData() }, cache: "no-store", signal: AbortSignal.timeout(30000) }); return r.ok ? r.json() : null; }

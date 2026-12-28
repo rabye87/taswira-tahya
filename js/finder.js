@@ -8,7 +8,7 @@ async function ask(url, ms = 9000) {              // one polite second try when 
 }
 async function commons(q, video) {
   const [prop, p] = video ? ["videoinfo", "vi"] : ["imageinfo", "ii"], u = new URLSearchParams({ origin: "*", action: "query", format: "json", generator: "search", gsrnamespace: 6, gsrlimit: 16, gsrsearch: `filetype:${video ? "video" : "bitmap"} ${q}`, prop, [p + "prop"]: "url|size|mime|extmetadata" + (video ? "|derivatives" : ""), [p + "urlwidth"]: 1280 });
-  const d = await (await ask("https://commons.wikimedia.org/w/api.php?" + u)).json(), out = [];
+  const d = await (await ask("https://commons.wikimedia.org/w/api.php?" + u)).json(), out = []; if (d.error) throw new Error("commons " + d.error.code);      // «too busy» isn't «nothing found»
   for (const x of Object.values(d.query?.pages || {}).sort((a, b) => a.index - b.index)) {
     const i = x[prop]?.[0], m = i?.extmetadata || {}, license = clean(m.LicenseShortName?.value); if (!i || !FREE.test(license) || !String(i.url).startsWith(HOST)) continue; let file = i.thumburl || i.url;
     if (video) { const s = +i.duration || 0; if (s < 1 || s > 90) continue; const can = document.createElement("video"), v = (i.derivatives || []).filter(v => String(v.src).startsWith(HOST) && v.height >= 240 && v.height <= 1080 && can.canPlayType(String(v.type).replace(/&quot;/g, '"')) && (v.bandwidth || 2e6) * s / 8 < 30e6).sort((a, b) => Math.abs(a.height - 720) - Math.abs(b.height - 720))[0]; if (!v) continue; file = v.src; }
@@ -19,7 +19,7 @@ async function commons(q, video) {
 }
 async function audio(q) {                         // a sound: the kind every phone plays, the short ones first
   const u = new URLSearchParams({ origin: "*", action: "query", format: "json", generator: "search", gsrnamespace: 6, gsrlimit: 20, gsrsearch: "filetype:audio " + q, prop: "videoinfo", viprop: "url|size|mime|extmetadata|derivatives" });
-  const d = await (await ask("https://commons.wikimedia.org/w/api.php?" + u)).json(), out = [];
+  const d = await (await ask("https://commons.wikimedia.org/w/api.php?" + u)).json(), out = []; if (d.error) throw new Error("commons " + d.error.code);      // «too busy» isn't «nothing found»
   for (const x of Object.values(d.query?.pages || {}).sort((a, b) => a.index - b.index)) {
     const i = x.videoinfo?.[0], m = i?.extmetadata || {}, license = clean(m.LicenseShortName?.value), s = +i?.duration || 0; if (!i || !FREE.test(license) || s < .2 || s > 120) continue;
     const mp3 = (i.derivatives || []).find(v => /mpeg|mp3/.test(v.type) && String(v.src).startsWith(HOST))?.src || (/mpeg|wav|ogg/.test(i.mime) && i.size < 12e6 ? i.url : ""); if (String(mp3).startsWith(HOST)) out.push({ id: "cm:" + x.pageid, title: clean(x.title.slice(5).replace(/\.\w+$/, "").replace(/_/g, " ")).slice(0, 60), by: clean(m.Artist?.value).slice(0, 60), license, file: mp3, page: String(i.descriptionurl || ""), s });

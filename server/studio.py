@@ -187,14 +187,74 @@ OPS_80 = """
 one at most, not together with the nearest kind. | {"op":"steady","clip":id or "all","on":true} a filmed clip that a shaking hand made is held still, by measuring every frame ("on":false gives the shake back). "made" in the JSON are the ones this person already has: their id is a kind for fx, or for trans when "pass" is there"""
 
 
+# 9.0 the tools of a professional: where a thing is and how it goes, the colours one by one, the green sheet, what comes out (js/frames.js, js/grade.js, js/level.js)
+PATHS = ("right", "left", "up", "down", "grow", "shrink", "spin", "show", "hide", "swing", "none")
+BLENDS = ("none", "screen", "multiply", "overlay", "soft", "dodge", "diff")
+OPS_90 = """
+| {"op":"pose","id":clip, text, sticker, photo or motion id,"x":0-1,"y":0-1,"s":0.2-4,"r":-180-180,"a":0-1,"bl":"%s"} only the fields to change: x,y where its middle is in the frame (.5,.5 = the centre), s how many times bigger than now, r degrees, a how clear (.5 = half see-through), bl how it mixes with what is under (not for clips); "reset":true puts it back
+| {"op":"path","id":the same,"kind":"%s"} one movement along its whole time (none takes its movement away) | {"op":"keys","id":the same,"l":[{"t":s,"x":0-1,"y":0-1,"s":times bigger than now,"r":deg,"a":0-1},...],"ease":"smooth|line|out|jump"} a movement of its own: 2 to 12 moments, t in seconds of the timeline, between them it goes by itself; only when no path does it
+| adjust takes too: "w":-1..1 colder / warmer, "g":-1..1 greener / pinker, "hi":-1..1 the bright parts, "sh":-1..1 the dark parts, "x":-1..1 sharper, "f":-1..1 faded, "v":-1..1 dark edges, "n":-1..1 grain of a film (each is added to what is there: .3 is seen, .6 is strong), or alone "auto":true = the light and the colours are measured and put right
+| {"op":"key","id":video clip or video photo id,"on":true,"bg":"blur|white|black|sunset|ocean|violet"} the green or blue sheet behind somebody filmed in front of one is taken away (bg: what is put there; never for an ordinary background: that is «bg») | {"op":"fade","id":audio or video clip id,"in":s,"d":s} its sound comes up at the beginning (in), goes down at the end (d)
+| {"op":"out","q":720|1080|1440|2160,"fps":24|30|60,"all":true|false,"loud":true} how the file will come out, only when they ask: q = its size, all = in every form (9:16, 1:1, 4:5, 16:9), loud = as loud as TikTok""" % ("|".join(BLENDS), "|".join(PATHS))
+
+
 def ops_for(project) -> str:
-    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "") + (OPS_47 if project.get("v", 0) >= 47 else "") + (OPS_48 if project.get("v", 0) >= 48 else "") + (OPS_49 if project.get("v", 0) >= 49 else "") + (OPS_50 if project.get("v", 0) >= 50 else "") + (OPS_51 if project.get("v", 0) >= 51 else "") + (OPS_52 if project.get("v", 0) >= 52 else "") + (OPS_54 if project.get("v", 0) >= 54 else "") + (gym.by_heart() if project.get("v", 0) >= 65 else "") + (OPS_80 if project.get("v", 0) >= 80 else "")        # an older page doesn't know them
+    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "") + (OPS_47 if project.get("v", 0) >= 47 else "") + (OPS_48 if project.get("v", 0) >= 48 else "") + (OPS_49 if project.get("v", 0) >= 49 else "") + (OPS_50 if project.get("v", 0) >= 50 else "") + (OPS_51 if project.get("v", 0) >= 51 else "") + (OPS_52 if project.get("v", 0) >= 52 else "") + (OPS_54 if project.get("v", 0) >= 54 else "") + (gym.by_heart() if project.get("v", 0) >= 65 else "") + (OPS_80 if project.get("v", 0) >= 80 else "") + (OPS_90 if project.get("v", 0) >= 90 else "")        # an older page doesn't know them
 
 
 def _n(v, lo, hi):
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
         raise ValueError
     return round(min(hi, max(lo, float(v))), 3)
+
+
+
+def _pro(k, o, project, clips, things, sounds, dur):
+    """9.0 pose, path, keys, key, fade, out: only what is valid; None: nothing left"""
+    if k == "out":
+        r = {}
+        if o.get("q") in (720, 1080, 1440, 2160):
+            r["q"] = o["q"]
+        if o.get("fps") in (24, 30, 60):
+            r["fps"] = o["fps"]
+        r.update({q: o[q] for q in ("all", "loud") if isinstance(o.get(q), bool)})
+        return r or None
+    i = o.get("id") or o.get("clip")
+    if not isinstance(i, str) or i not in clips and i not in things:
+        return None
+    r = {"id": i}
+    if k == "fade":
+        if i not in clips and i not in sounds:
+            return None
+        r.update({q: _n(o[q], 0, 8) for q in ("in", "d") if _has(o.get(q))})
+        return r if len(r) > 1 else None
+    if i in sounds:
+        return None
+    if k == "key":
+        if i in clips and clips[i].get("type") == "image" and not clips[i].get("key"):
+            return None
+        r["on"] = o.get("on") is not False
+        if i in clips and o.get("bg") in ("blur", "white", "black", "sunset", "ocean", "violet"):
+            r["bg"] = o["bg"]
+        return r
+    if k == "path":
+        return {**r, "kind": o["kind"]} if o.get("kind") in PATHS else None
+    lim = {"x": (-.5, 1.5), "y": (-.5, 1.5), "s": (0.1, 6), "r": (-1440, 1440), "a": (0, 1)}
+    if k == "pose":
+        r.update({q: _n(o[q], *lim[q]) for q in lim if _has(o.get(q))})
+        if o.get("bl") in BLENDS and i not in clips:
+            r["bl"] = o["bl"]
+        if o.get("reset") is True:
+            r = {"id": i, "reset": True}
+        return r if len(r) > 1 else None
+    l = [{"t": _n(z["t"], 0, dur), **{q: _n(z[q], *lim[q]) for q in lim if _has(z.get(q))}} for z in (o.get("l") or [])[:12] if isinstance(z, dict) and _has(z.get("t"))]
+    l = [z for z in l if len(z) > 1]
+    if len({z["t"] for z in l}) < 2:
+        return None
+    r["l"] = sorted(l, key=lambda z: z["t"])
+    if o.get("ease") in ("smooth", "line", "out", "jump"):
+        r["ease"] = o["ease"]
+    return r
 
 
 def clean(ops, project) -> list:
@@ -385,7 +445,13 @@ def clean(ops, project) -> list:
                 if o["clip"] != "all" and o["clip"] not in clips:
                     continue
                 r = {"clip": o["clip"], **{q: _n(o[q], 0.5, 1.5) for q in ("b", "c", "s") if o.get(q) is not None}}
+                if project.get("v", 0) >= 90:
+                    r.update({q: _n(o[q], -1, 1) for q in ("w", "g", "hi", "sh", "x", "f", "v", "n") if o.get(q) is not None}, **({"auto": True} if o.get("auto") is True else {}))
                 if len(r) < 2:
+                    continue
+            elif k in ("pose", "path", "keys", "key", "fade", "out") and project.get("v", 0) >= 90:
+                r = _pro(k, o, project, clips, things, sounds, dur)
+                if not r:
                     continue
             elif k == "sfx":
                 if o["kind"] not in SFX:
@@ -473,7 +539,7 @@ def allowed(uid, owner: bool, most: int = 200, guests: int = 8) -> bool:
     return True
 
 
-EARS, EYES = ("read", "nudge", "clean", "voice", "cut", "text", "captions", "sfx", "volume", "music", "beat", "find", "remove", "drop", "set"), ("bg", "wear", "copy", "track", "steady", "turn", "freeze", "reverse", "adjust", "zoom", "live", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio", "motion", "scene")
+EARS, EYES = ("read", "nudge", "clean", "voice", "fade", "cut", "text", "captions", "sfx", "volume", "music", "beat", "find", "remove", "drop", "set"), ("bg", "wear", "copy", "track", "steady", "turn", "freeze", "reverse", "adjust", "zoom", "live", "look", "trans", "fx", "sticker", "speed", "length", "move", "ratio", "motion", "scene", "pose", "path", "keys", "key")
 
 
 def half(gem, who: str, project: dict, ask: str, pics: list, times: list, sound: bytes) -> dict:
@@ -522,8 +588,8 @@ def see(key, pics: list, times: list, sound: bytes, dur: float) -> dict:
 
 
 # ------------------------------------------------------------------ 📋 5.2 a long brief: understood whole, done in steps, then checked
-STEPS = {"cut": ("cut", "move", "speed", "length", "copy", "freeze", "reverse", "turn", "ratio", "drop", "scene", "find"), "sound": ("clean", "voice", "music", "beat", "volume", "sfx", "read", "find", "drop", "set"),
-         "picture": ("bg", "wear", "track", "steady", "adjust", "look", "zoom", "live", "trans", "fx", "find", "draw", "sticker", "drop", "set"), "words": ("captions", "text", "motion", "move_style", "nudge", "set", "drop", "remove")}
+STEPS = {"cut": ("cut", "move", "speed", "length", "copy", "freeze", "reverse", "turn", "ratio", "drop", "scene", "find"), "sound": ("clean", "voice", "music", "beat", "fade", "volume", "sfx", "read", "find", "drop", "set"),
+         "picture": ("bg", "key", "pose", "path", "keys", "wear", "track", "steady", "adjust", "look", "zoom", "live", "trans", "fx", "find", "draw", "sticker", "drop", "set"), "words": ("captions", "text", "motion", "pose", "path", "keys", "move_style", "nudge", "set", "drop", "remove")}
 NEVER = ("learn", "skill", "auto", "tool", "invent")
 BRIEF = """You lead a professional video editing team that works inside a phone editor like CapCut. A client gives you material (pictures of the timeline in order, at {times} s, and its sound) and a brief. Nothing is edited yet: first understand
 the WHOLE brief, slowly, sentence by sentence. The timeline as JSON (audio with music true = the client's own song: it is used, no other music):

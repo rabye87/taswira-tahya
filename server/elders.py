@@ -1,4 +1,4 @@
-"""🧙 8.3 The stronger ones, for the engineer (coder.py): who they are today, and how they are asked.
+"""🧙 9.1 The stronger ones, for the engineer (coder.py): who they are today, and how they are asked.
 
   writes      the strongest free model that this server's key may use (Gemini 4 Hydrogen came in November 2026; the rest of the server takes the «flash» family,
               so its share is there for the engineer), then the full flash ones

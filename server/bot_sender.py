@@ -72,7 +72,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "8.3"                    # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "9.1"                    # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -2587,7 +2587,8 @@ async def library_do(request: Request, init_data: str = Form(...), what: str = F
     from starlette.concurrency import run_in_threadpool
     if not is_owner(check_request(request, init_data)):
         return {"ok": False}
-    f = {"del": lambda: shelf.remove(a[:20]), "skill": lambda: bool(shelf.skill(a, b)), "wish": lambda: shelf.wish(a[:80], b[:60]) is None}.get(what)
+    f = {"del": lambda: shelf.remove(a[:20]), "skill": lambda: bool(shelf.skill(a, b)), "wish": lambda: shelf.wish(a[:80], b[:60]) is None,
+         "look": lambda: shelf.looked(a[:80], b[:60]) is None, "watch": lambda: shelf.looked(a[:80], b[:60], "video") is None}.get(what)
     if not f:
         raise HTTPException(422, "what?")
     return {"ok": bool(await run_in_threadpool(f))}
@@ -3731,10 +3732,6 @@ def start_coder():
         except Exception as e:  # noqa: BLE001
             print("[engineer]", type(e).__name__, str(e)[:160], flush=True)
         time.sleep(300)
-
-
-if coder_on():
-    threading.Thread(target=start_coder, daemon=True).start()
 
 
 def coder_owner(request: Request, init_data: str) -> int:
@@ -5269,6 +5266,8 @@ def hook_setup(request: Request, x_hook_key: str = Header("")):
                                                                     "web_app": {"url": APP_URL}}}}]}
 
 
+if coder_on():                                                     # 👷 8.2 the engineer: only once everything it is wired to exists
+    threading.Thread(target=start_coder, daemon=True).start()
 if GEMINI_KEY and os.environ.get("GROW", "on") != "off":            # 🌱 8.1 new effects, passages and colours, a little every night
     def _grow_loop():
         import forge
