@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-BIG = 1080 * 1920 * 14                                  # pixels of all the canvases together
+BIG = 1080 * 1920 * 40                                  # pixels of all the canvases together (9.5: a film keeps the skies and the things of all its shots)
 W = 1080
 
 
@@ -87,6 +87,8 @@ class Painter:
         self.noise, self.page, self.tint, self.new = {}, None, None, []
         r = np.random.default_rng(7)
         self.dust = (r.random((1500, 1500), np.float32) + r.random((1500, 1500), np.float32) - 1)
+        import brush_look
+        self.look = brush_look.Look(self)
         self.measure("سلام Aa1", "900 40px Cairo")                        # the letters' engine opens its files now, before the wall
         self.glyphs("سلام", 800, 40)
 
@@ -354,6 +356,21 @@ class Painter:
                 self.letters(cv, z, o)
             elif k == "say":
                 self.say(cv, z, o[1:])
+            elif k == "it":                                             # 9.5 a thing in its light, clouds, the look of the whole picture: brush_look.py
+                self.look.item(cv, o[1:])
+            elif k == "fade":
+                cv.saveLayerAlpha(None, int(255 * o[1]))
+            elif k == "soft":
+                cv.setMatrix(z([1, 0, 0, 1, 0, 0]))
+                cv.saveLayer(None, sk.Paint(ImageFilter=sk.ImageFilters.Blur(o[1], o[1]), BlendMode=sk.BlendMode.kScreen, Alphaf=o[2]))
+            elif k == "sky":
+                self.look.sky(o[1], o[2:])
+                self.live[o[1]] = None
+            elif k == "post":
+                self.look.post(o[1], o[2], o[3])
+            elif k == "last":
+                self.look.lay(self.arr[1], o[1], o[2])
+                self.live[1] = None
 
     def recolour(self, tint, hue):
         sk = self.sk
@@ -587,7 +604,7 @@ def inside():
         out.flush()
     import quickjs
     P = Painter(max(.1, min(1.0, float(job.get("scale") or .5))))
-    lib = (HERE / "brush.js").read_text(encoding="utf-8") + "\n" + (HERE / "brush_parts.js").read_text(encoding="utf-8")
+    lib = (HERE / "brush.js").read_text(encoding="utf-8") + "\n" + (HERE / "brush_parts.js").read_text(encoding="utf-8") + "\n" + (HERE / "brush_look.js").read_text(encoding="utf-8")
     c = quickjs.Context()
     c.set_memory_limit(420 << 20)
     c.set_max_stack_size(1 << 20)
@@ -611,7 +628,7 @@ def inside():
     try:
         try:
             c.eval("'use strict';" + job["code"], ) if not hasattr(c, "eval_named") else None
-            info = json.loads(c.eval("JSON.stringify({d:length(),ratio:F.ratio,h:H,shots:F.shots.map(s=>({d:s.d,n:s.l.map(l=>l.say?'«'+l.say+'»':l.n)})),own:Object.keys(PARTS).filter(k=>PARTS[k].own)})"))
+            info = json.loads(c.eval("JSON.stringify({d:length(),ratio:F.ratio,h:H,look:F.look||'',cuts:F.look?plan().map(p=>[p.a,p.b]):[],shots:F.shots.map(s=>({d:s.d,n:s.l.map(l=>l.say?'«'+l.say+'»':l.n)})),own:Object.keys(PARTS).filter(k=>PARTS[k].own)})"))
         except quickjs.JSException as e:
             raise Bad(told(e, 0))
         if not info["shots"]:
@@ -626,10 +643,14 @@ def inside():
         w, h = P.size[1]
         tell(b"m", json.dumps({**info, "d": d, "w": w, "hh": h, "n": len(times), "times": times}, ensure_ascii=False).encode())
         import numpy as np
-        keep = {1}
+        keep, same = {1}, None
         for t in times:
             try:
-                ops, k = json.loads(c.eval(f"frame({t:.4f})"))
+                text = c.eval(f"frame({t:.4f})")
+                if same and text == same[0]:                            # 9.5 a picture that is held: it is painted once
+                    tell(b"f", same[1])
+                    continue
+                ops, k = json.loads(text)
             except quickjs.JSException as e:
                 raise Bad(told(e, 0) + f" (at second {t:.1f})")
             keep |= set(k)
@@ -639,7 +660,8 @@ def inside():
             for i in [i for i in P.new if i not in keep]:
                 P.drop(i)
             a = P.arr[1]
-            tell(b"f", np.ascontiguousarray(a if clear else a[..., :3]).tobytes())
+            same = (text, np.ascontiguousarray(a if clear else a[..., :3]).tobytes())
+            tell(b"f", same[1])
     except Bad as e:
         tell(b"e", str(e).encode())
     except (KeyError, ValueError, TypeError, IndexError, OverflowError, ZeroDivisionError, RuntimeError, MemoryError) as e:

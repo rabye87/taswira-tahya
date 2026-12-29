@@ -253,6 +253,14 @@ Telegram Mini App + installable PWA, no server, no build step (plain static file
 - The app only: the server did not change. With a server that is awake the words come from the free AI, otherwise from the phone's own lines.
 - 9.6.1: a line of the AI with a broken word in it (a Latin letter inside an Arabic word, `broken` in `js/maker.js`) is not written on a film; the name the person gave is the name on the film; while a video looks for its place its small picture is shown, not a black page.
 
+### 10.0 The director: one sentence becomes a finished film, with an idea of its own
+- For the owner, in Rabyebot («مخرج: ...») and in the app (the home box, the editor's box and the sheet «المخرج»). One sentence or a whole written prompt, in any language. Free models only, nothing is paid for.
+- `server/makhrej.py`: reads every wish of the order one by one, designs, plans the scenes, records the voice, gets or paints each picture, puts it together, looks at every scene, repairs the weak ones, and keeps what was learnt. News: only what the order or a named source says, never a painted picture, no name or sign of a real channel.
+- `server/makhrej_idea.py`: the design before anything is drawn: three ideas, one is taken and why; the hero, the material, the palette, the lettering, the voice and the music. What the last films had is off the table.
+- `server/cine.py`, `cine_gfx.py`, `cine_letters.py`, `cine_print.py`, `cine_sound.py`: the graphics, the letters (Cairo), photographs as designed pages with the subject cut out by its depth, music and sounds made by code, the film and its layers.
+- `server/makhrej_bot.py`, `makhrej_set.py`, `js/director.js`: the chat, the sheet, and the film in the editor in its layers.
+- The painter: `server/painter_film.py` (a film of several shots, each looked at and repaired), `server/brush_look.py` and `brush_look.js` (camera, light, distance, eleven looks), `server/painter_school.py` (colours and rhythm from museums' public-domain pictures and open films; no picture is kept or copied).
+
 ### 9.8 Pictures in seconds, free, and no end when that is used up
 - The free Cloudflare account that already carries the bot's messages also has a GPU: 10,000 «neurons» a day, about 90 pictures. The bridge (`server/telegram-bridge.js`, version 3) gives it to the Space, and to nobody else: `POST /ai` wants the same key as the messages. No new account, no new key.
 - `server/cloud.py`: FLUX.2 klein (Black Forest Labs, Apache-2.0) paints and can be shown a face that must stay the same; Gemma 4 answers questions when Gemini's free share is used up (only for somebody who waits, never for lessons). It counts what it uses and stops before the free share ends; when Cloudflare says «used up», it isn't asked again before midnight, Greenwich. On the free plan Cloudflare can't charge anything.

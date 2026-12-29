@@ -73,7 +73,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "9.9.1"                    # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "10.0"                     # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -2038,8 +2038,8 @@ if (Path(__file__).resolve().parent / "app.py").exists() and os.environ.get("NEW
 
 def server_idle() -> bool:
     """No video waiting or being made: the agent may watch films then."""
-    p = sys.modules.get("painter")                                          # 7.0 a drawing or its film counts too: /update waits for it
-    return not any(j["state"] in ("queued", "working") for j in list(jobs.values())) and not (p and p.busy())
+    p, d = sys.modules.get("painter"), sys.modules.get("makhrej_bot")        # 7.0 a drawing or its film counts too: /update waits for it. 10.0 the director's too
+    return not any(j["state"] in ("queued", "working") for j in list(jobs.values())) and not (p and p.busy()) and not (d and d.busy())
 
 
 def watch_idle() -> bool:
@@ -2300,6 +2300,8 @@ def db_put_back(chat: int, data: bytes, stamp: str):
         watch_learn.forget()
         if "painter" in sys.modules:
             sys.modules["painter"].forget()
+        if "makhrej" in sys.modules:
+            sys.modules["makhrej"].forget()
         agent.db_push(list(db.index()), "database brought back from Telegram")
         tell(chat, f"✅ رجعت الداتا متاع {stamp}: {n} وجوه وكل اللي تعلّمو الـ agent.")
     except Exception as e:  # noqa: BLE001
@@ -3812,14 +3814,14 @@ def painter_view(request: Request, x_init_data: str = Header("")):
 
 
 @app.post("/painter")
-def painter_do(request: Request, init_data: str = Form(...), act: str = Form(...), text: str = Form(""), id: str = Form(""), place: str = Form("")):
+def painter_do(request: Request, init_data: str = Form(...), act: str = Form(...), text: str = Form(""), id: str = Form(""), place: str = Form(""), look: str = Form("")):
     import painter_bot
     import studio
     uid = painter_owner(request, init_data)
-    if act in ("draw", "change", "again", "film", "ideas") and not studio.allowed(("painter", uid), True, 80):
+    if act in ("draw", "change", "again", "film", "ideas", "look", "learn") and not studio.allowed(("painter", uid), True, 80):
         raise HTTPException(429, "too many today")
     try:
-        return painter_bot.do(uid, act, text[:400], id[:30], place)
+        return painter_bot.do(uid, act, text[:400], id[:30], place, look[:20])
     except KeyError:
         raise HTTPException(404, "no such drawing")
     except ValueError:
@@ -3837,6 +3839,112 @@ def painter_file(i: str, what: str, request: Request, x_init_data: str = Header(
     if isinstance(got, bytes):
         return Response(got, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
     return FileResponse(got, media_type="video/mp4", headers={"Cache-Control": "no-store"})
+
+
+# 10.0 🎬 the director (makhrej.py): one sentence or a whole page of wishes -> a finished video, made with the painter, the photos, the voices and its own montage
+def director_on() -> bool:
+    return painter_on() and os.environ.get("DIRECTOR", "on").strip().lower() != "off"
+
+
+def director_voice(text, who, speed):
+    """a line of the script -> a wav: the ten voices first, else the one that reads"""
+    import reader
+    import voices
+    text = re.sub(r"[*_#]+", "", text)
+    try:
+        return voices.say(text[:voices.MOST], {"M": "M2", "F": "F2"}.get(who, who if who in voices.NAMES else "F2"), max(.7, min(1.6, speed)))
+    except ValueError:
+        raise
+    except Exception as e:  # noqa: BLE001
+        print("[director] voices:", str(e)[:160], flush=True)
+    return reader.say(text[:reader.MOST], speed)
+
+
+def director_facts(q):
+    """what the web says about it, with its sources: Google's search through the free key, else Wikipedia"""
+    import mate
+    g = mate.grounded(q)
+    if g:
+        return g
+    for x in mate.wiki(q)[:2]:
+        a = mate.article(x["u"])
+        if a and len(a.get("text") or "") > 300:
+            return {"text": a["text"][:4000], "l": [{"t": "ويكيبيديا: " + x["t"], "u": x["u"]}]}
+    return None
+
+
+def start_director():
+    whole.wait(120)
+    try:
+        import makhrej
+        import makhrej_bot
+        import painter
+
+        def quick(words, ratio, style=""):
+            """what no free photo shows, painted by the owner's free GPU and looked at like every picture (draw.py)"""
+            import cloud
+            import draw
+            if draw.refused(words) or not cloud.on(True, 2):
+                return None
+            with tempfile.TemporaryDirectory() as t:
+                return draw._gpu({"out": t + "/p.jpg", "ratio": ratio if ratio in cloud.SIZES else "9:16", "own": True}, f"{style} {words}" if style else "a photograph of " + words, words, int(time.time()) % (1 << 30), None)
+        def ready(n):
+            import cloud
+            return cloud.on(True, n)
+        quick.ready = ready
+        makhrej.GPU = quick
+
+        def found(q):
+            import finder
+            return finder.find("photo", q, [], (lambda parts, n: agents_team._gemini(parts, n, fast=True, wait=10)) if GEMINI_KEY else None)
+        makhrej_bot.wire(tell=tell, out=outbox, link=report_link, dir=report_files_dir, ffmpeg=ffmpeg(), ask=painter._owner_ask, say=director_voice, facts=director_facts, find=found, workers=max(1, min(3, os.cpu_count() or 1)))
+    except Exception as e:  # noqa: BLE001
+        print("[director] not started:", type(e).__name__, str(e)[:160], flush=True)
+
+
+if director_on():
+    threading.Thread(target=start_director, daemon=True).start()
+
+
+def director_owner(request: Request, init_data: str) -> int:
+    uid = owner_only(check_request(request, init_data))
+    if not director_on():
+        raise HTTPException(503, "the director needs Gemini")
+    return uid
+
+
+@app.get("/director")
+def director_view(request: Request, x_init_data: str = Header("")):
+    import makhrej_bot
+    return makhrej_bot.view(director_owner(request, x_init_data))
+
+
+@app.post("/director")
+def director_do(request: Request, init_data: str = Form(...), act: str = Form(...), text: str = Form(""), id: str = Form("")):
+    import makhrej_bot
+    import studio
+    uid = director_owner(request, init_data)
+    if act in ("make", "again", "change", "film", "layers") and not studio.allowed(("director", uid), True, 40):
+        raise HTTPException(429, "too many today")
+    try:
+        return makhrej_bot.do(uid, act, text[:6000], id[:20])
+    except KeyError:
+        raise HTTPException(404, "no such film")
+    except ValueError:
+        raise HTTPException(422, "what?")
+
+
+@app.get("/director/{i}/{what}")
+def director_file(i: str, what: str, request: Request, x_init_data: str = Header("")):
+    """The scenes of a film, the film, or one of its layers: only the names that makhrej_bot.py gave"""
+    import makhrej_bot
+    director_owner(request, x_init_data)
+    got = makhrej_bot.file(i[:20], what[:20])
+    if not got:
+        raise HTTPException(404, "no such file")
+    if isinstance(got, bytes):
+        return Response(got, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    return FileResponse(got, media_type="audio/wav" if got.suffix == ".wav" else "video/mp4", headers={"Cache-Control": "no-store"})
 
 
 # 8.2 👷 the engineer (coder.py): it hears this server's errors, repairs the code in a cage, and waits for the owner's word (coder_bot.py, ship.py)
@@ -4838,6 +4946,10 @@ def on_message(m: dict, acts: list) -> Optional[dict]:
         n = sessions.close_all()
         say(acts, cid, f"🔒 سكّرنا التطبيق في الأجهزة الكل ({n}). اللي كان محلول في Telegram: سكّرو وعاود حلّو. باش تدخل من متصفّح، ابعث /app.")
         return None
+    if is_owner(uid) and text and director_on():                       # 10.0 🎬 «مخرج: ...», «اخلقلي فيديو على ...», its keys, and «بدّل: ...» when a film was the last thing shown
+        import makhrej_bot
+        if (makhrej_bot.ORDER.match(text) or len(text) >= 90 or not COPY_ASK.search(plain_ar(text))) and makhrej_bot.on_text(cid, text, lambda t, markup=None: say(acts, cid, t, markup)):
+            return None
     if is_owner(uid) and text and painter_on():                        # 7.0 🎨 «رسّام: ...», its four keys, «بدّل: ...»
         import painter_bot
         if painter_bot.on_text(cid, text, lambda t, markup=None: say(acts, cid, t, markup)):

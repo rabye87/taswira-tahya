@@ -14,12 +14,15 @@ import io
 import json
 import random
 import re
+import sys
 import threading
 import time
 import zipfile
 from pathlib import Path
 
 import brush
+import painter_film as PF
+import painter_school as PS
 
 MOST, MOST_PARTS, MOST_RULES = 160, 60, 10
 GOOD = .78                                              # from this mark on, a drawing isn't repaired any more
@@ -142,6 +145,7 @@ Answer one JSON: {"main":"the main subject, 1 to 3 plain English words","also":[
 PAIR = """Two pictures, 1 and then 2. Each shows three moments of a short animation that was drawn for the same order: «{order}».
 Which one would a strict art director choose? What counts: the subject is the right thing with right proportions, nothing floats or is cut off, light and depth and detail, a whole scene, and nice to look at.
 Answer one JSON: {{"why":"at most 20 words","better":1 or 2, or 0 when they are really as good}}"""
+ANEW = "Draw it again from the beginning, in another way: another composition, another light, better shapes."
 RULE = """A painter who draws with code got these remarks on its drawings:
 {l}
 Write one rule for its next drawings that would have avoided the mistake that comes back most: plain English, at most 30 words, about how to draw, with numbers where they help, no names of these drawings. Answer one JSON: {{"rule":"..."}}"""
@@ -169,7 +173,7 @@ def _read(name) -> dict:
         return {}
 
 
-FRESH = {"drawn": [], "parts": [], "rules": [], "faults": [], "marks": {}, "tests": [], "log": [], "turn": 0, "did": [], "n": 0}
+FRESH = {"styles": [], "films": [], "seen": [], "out": {}, "drawn": [], "parts": [], "rules": [], "faults": [], "marks": {}, "tests": [], "log": [], "turn": 0, "did": [], "n": 0}
 
 
 def load() -> dict:
@@ -544,10 +548,17 @@ def _num(v):
     return max(0.0, min(10.0, float(v))) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
 
 
-def draw(order: str, ask, tries=3, wish="", code="", b=None, on=lambda t, jpg=None: None, d=None, p=None) -> dict:
+def draw(order: str, ask, tries=3, wish="", code="", b=None, on=lambda t, jpg=None: None, d=None, p=None, want="") -> dict:
     """One order -> the best of a few versions: {code, see, jpg, mark 0-1, wrong, n}. ask(parts, tokens, read) -> dict or None.
     code: a drawing that is there already, to be changed by the wish. p: its place in a video (place())."""
     over = bool(p) and p["as"] == "over"
+    filmed = bool(code) and bool(re.search(r"\bfilm\s*\(\s*\{[^}]*\blook\s*:", code))
+    if not over and (not code or (filmed and wish == ANEW)):                 # 9.5 a film: planned, shot, looked at shot by shot (painter_film.py)
+        r = PF.make(order.replace("»", "")[:400], ask, sys.modules[__name__], wish=SAID.format(words=p["words"]) if p and p["words"] else "", d=d, p=p, on=on, tries=max(1, min(3, tries)), want=want)
+        if r:
+            if p:
+                r["code"] = fit(r["code"], p)
+            return r
     how = told(b if b is not None else book(order, d, over=over), p)
     code, video = code.split(END)[0], under(p)
     ord_, wish = order.replace("»", "")[:400], f"\nWhat the owner says about it now, it comes before everything else: «{wish.replace('»', '')[:400]}»" if wish else ""
@@ -562,6 +573,8 @@ def draw(order: str, ask, tries=3, wish="", code="", b=None, on=lambda t, jpg=No
         if k - bads >= tries or bads > 3:
             break
         on("يكتب الكود" if not last else "يصلّح في الرسمة", None)
+        if filmed and not over:
+            how = PF.SHOOT.replace("{calls}", PF.CALLS).replace("{lib}", library()).replace("{more}", "")
         t = ASK.replace("{how}", how).replace("{order}", ord_).replace("{wish}", wish) if not last else AGAIN.replace("{how}", how).replace("{order}", ord_).replace("{wish}", wish).replace("{code}", last[:9000]).replace("{wrong}", wrong).replace("{redo}", "; change only what is asked" if code and k == 0 else "")
         a = ask([{"text": t}] + ([_img(jpg), {"text": "This is its picture now: the three moments."}] if jpg else []) + ([_img(video), {"text": "And this is the video at that place, without your drawing."}] if video else []), 7000, program)      # the long part that is always the same comes first: it is read once
         if not a:
@@ -571,6 +584,10 @@ def draw(order: str, ask, tries=3, wish="", code="", b=None, on=lambda t, jpg=No
             continue
         if a.get("no"):
             raise No()
+        if filmed and not over:                                              # its look stays, unless he asks for another one
+            film0 = re.search(r"\bfilm\s*\(\s*(\{.*?\})\s*\)", code, re.S)
+            new = PF.asked_look(wish)
+            a["code"] = PF.with_look(a["code"], f'{{look:"{new}", pal:{len(wish) % 3}}}' if new else film0[1] if film0 else '{look:"cinema"}')
         last, _ = shelf_first(a["code"] if over or WORDS.search(order + wish) else no_words(a["code"]))
         plain = None
         if over:
@@ -628,13 +645,13 @@ def better(order, a: bytes, b: bytes, ask) -> int:
     return v[0] if v[0] == v[1] else 0
 
 
-def tried(order, must, ask, d, tries=2) -> dict:
+def tried(order, must, ask, d, tries=1) -> dict:
     """one order of the exam, with what is in d"""
     r = draw(order, ask, tries=tries, d=d)
     num = 0.0
     if r["runs"]:
         num = look(r["code"], d=d)[2]
-    return {**judged(r["jpg"], must, num, ask), "code": r["code"], "jpg": r["jpg"], "wrong": r["wrong"]}
+    return {**judged(r["jpg"], must, num, ask), "code": r["code"], "jpg": r["jpg"], "wrong": r["wrong"], "move": PF.movement(r["code"], d, sys.modules[__name__]) if r["runs"] else 0.0}
 
 
 # ------------------------------------------------------------------ what is learned from a drawing
@@ -665,12 +682,17 @@ def learn_parts(x: dict, rate: int) -> list:
     return [p["name"] for p in new]
 
 
+def look_of(code) -> str:
+    m = re.search(r"\bfilm\s*\(\s*\{[^}]*\blook\s*:\s*[\"'](\w+)", code)
+    return m[1] if m else ""
+
+
 def keep(order, r, self=False, rate=0, of=None, p=None) -> dict:
     d = load()
     with _L:
         d["n"] += 1
         i = f"r{d['n']}x{int(time.time()) % 100000}"
-        x = {"id": i, "order": order[:300], "see": r["see"], "code": r["code"], "mark": r["mark"], "wrong": (r.get("wrong") or [])[:3], "rate": rate, "at": int(time.time()), **({"self": True} if self else {}), **({"of": of} if of else {}), **({p["as"]: True} if p else {})}
+        x = {"id": i, "order": order[:300], "see": r["see"], "code": r["code"], "mark": r["mark"], "wrong": (r.get("wrong") or [])[:3], "rate": rate, "at": int(time.time()), **({"self": True} if self else {}), **({"of": of} if of else {}), **({p["as"]: True} if p else {}), **({"look": k} if (k := r.get("look") or look_of(r["code"])) else {}), **({"film": r["film"]} if r.get("film") else {})}
         d["drawn"].append(x)
         if r["jpg"]:                                                    # the pictures of somebody's video aren't kept: only the drawing, on grey
             _D["s"][i] = base64.b64encode(r.get("plain") or r["jpg"]).decode()
@@ -720,6 +742,15 @@ def _owner_ask(parts, n, read):
     import crew
     import gem
     import lipsync_agent as AG
+    if read or n > 1500:                                                 # 9.5 the plan and the drawing: the strongest free one first (elders.py), it may think as long as it needs
+        try:
+            import elders
+            t, _ = elders.ask("\n".join(q["text"] for q in parts if "text" in q), n, .5, k=AG.GEMINI_KEY, most=2, shots=[base64.b64decode(q["inlineData"]["data"]) for q in parts if "inlineData" in q], skip=[x for x in elders.names(AG.GEMINI_KEY) if "hydrogen" not in x])
+            a = read(t) if read else gem.loads(t)
+            if a:
+                return a
+        except Exception as e:  # noqa: BLE001
+            print("[painter] the strongest one:", type(e).__name__, str(e)[:80], flush=True)
     try:
         return gem.ask(parts, n + 3000, temp=.4 if read else .1, wait=100, total=170, k=AG.GEMINI_KEY, **({"read": read} if read else {}))
     except Exception as e:  # noqa: BLE001
@@ -751,7 +782,95 @@ def busy() -> bool:
     return any(j["state"] in ("wait", "draw", "film") for j in jobs.values())
 
 
-def start(order: str, done, of=None, wish="", ask=None, p=None) -> str:
+def _styles(d, s) -> list:
+    """the styles with a new one: his own 24 newest, and as many open ones as painter_school.py says; an open one whose films he didn't like goes first"""
+    l = (d.get("styles") or []) + [s]
+    said = lambda s: sum(x.get("rate", 0) for x in d["drawn"] if x.get("look") == s["id"])  # noqa: E731
+    his, open_ = [s for s in l if not s.get("from")][-24:], sorted([s for s in l if s.get("from")], key=lambda s: (said(s), s.get("at", 0)))[-PS.MOST_STYLES:]
+    return sorted(his + open_, key=lambda s: s.get("at", 0))
+
+
+def _today(d) -> dict:
+    o = d.setdefault("out", {})
+    if o.get("day") != time.strftime("%Y-%m-%d"):
+        o.clear()
+        o.update(day=time.strftime("%Y-%m-%d"), pic=0, film=0)
+    return o
+
+
+def outside(ask, kind="", many=1) -> list:
+    """It goes out and looks, by itself: open museums for the hand, open films for the movement (painter_school.py) -> what it learned, one line each"""
+    d, out = load(), []
+    for _ in range(many):
+        t = _today(d)
+        k = kind or ("film" if t["film"] < PS.FILMS_DAY and (t["pic"] % 3 == 2 or t["pic"] >= PS.PICS_DAY) else "pic" if t["pic"] < PS.PICS_DAY else "")
+        if not k:
+            break
+        with _L:
+            t[k] += 1
+        now("يتفرّج في فيلم مفتوح ويقيس حركتو" if k == "film" else "يتفرّج في لوحة من متحف مفتوح")
+        x = PS.film(d) if k == "film" else PS.picture(d, lambda b: PF.learn_look(b, ask, d))
+        if not x:
+            continue
+        with _L:
+            if k == "film":
+                d["films"] = ((d.get("films") or []) + [x])[-PS.MOST_FILMS:]
+            else:
+                d["styles"] = _styles(d, x)
+        f = x["from"]
+        t = f"تعلّم حركة من فيلم مفتوح: «{f['title']}» ({f['where']})، {len(x['shots'])} لقطة" if k == "film" else f"تعلّم ستيل «{x['name']}» من «{f['title']}» ({f['where']})"
+        _log("open", t)
+        out.append(t)
+    save(push=bool(out), note="the painter looked at open work")
+    return out
+
+
+def go_out(done=lambda l: None) -> bool:
+    """The owner says: go and learn now. In the background; False when it is out already or draws"""
+    if S["now"] or busy() or not _work.acquire(blocking=False):
+        return False
+    now("خارج يتعلّم")
+
+    def go():
+        l = []
+        try:
+            d = load()
+            with _L:
+                _today(d).update(pic=0, film=0)                                  # he asked for it himself
+            l = outside(_owner_ask, "pic", 3) + outside(_owner_ask, "film", 2)
+        except Exception as e:  # noqa: BLE001
+            print("[painter]", "outside", type(e).__name__, str(e)[:200], flush=True)
+        finally:
+            now()
+            _work.release()
+        done(l)
+    threading.Thread(target=go, daemon=True).start()
+    return True
+
+
+def learn_look(jpg: bytes, ask=None) -> dict:
+    """a picture that the owner likes -> a style of the painter's (painter_film.py). The picture isn't kept"""
+    d = load()
+    s = PF.learn_look(jpg, ask or _owner_ask, d)
+    with _L:
+        d["styles"] = _styles(d, s)
+    _log("style", f"تعلّم ستيل جديد من تصويرة: {s['name']}")
+    save(push=True, note="a style from the owner's picture")
+    return s
+
+
+def forget_look(i: str) -> bool:
+    d = load()
+    with _L:
+        n = len(d.get("styles") or [])
+        d["styles"] = [s for s in d.get("styles") or [] if s["id"] != i]
+    if len(d["styles"]) == n:
+        return False
+    save(push=True, note="a style less")
+    return True
+
+
+def start(order: str, done, of=None, wish="", ask=None, p=None, want="") -> str:
     """The owner's order, in the background. done(job) when it is ready or failed. of + wish: a change of a drawing that is there"""
     import draw as DR
     order = re.sub(r"\s+", " ", order).strip()[:400]
@@ -774,7 +893,7 @@ def start(order: str, done, of=None, wish="", ask=None, p=None) -> str:
                     j["say"] = "✍️ " + t
                     if jpg:
                         j["jpg"] = jpg
-                r = draw(order, ask or _owner_ask, tries=2 if wish else 3, wish=wish, code=old["code"] if old else "", on=on, p=p)
+                r = draw(order, ask or _owner_ask, tries=2 if wish else 3, wish=wish, code=old["code"] if old else "", on=on, p=p, want=want)
                 if not r["runs"]:
                     raise RuntimeError("the program doesn't run: " + r["wrong"][0][:120])
                 x = keep(order, r, of=of, p=p)
@@ -806,7 +925,7 @@ def film(i: str, out: Path, done, ffmpeg="ffmpeg", fps=30):
             try:
                 part = Path(out).with_suffix(".part.mp4")                 # a film that broke off is never taken for a whole one
                 size = {"clear": True, "scale": 8 / 9 if '"16:9"' in x["code"].split(END)[-1] else 2 / 3} if x.get("over") else {}
-                brush.movie(whole(x["code"]), part, fps=fps, ffmpeg=ffmpeg, **size, on=lambda k: j.update(say=f"🎬 يعمل في الفيديو {round(k * 100)}%"))
+                brush.movie(whole(x["code"]), part, fps=fps, ffmpeg=ffmpeg, wall=2700, **size, on=lambda k: j.update(say=f"🎬 يعمل في الفيديو {round(k * 100)}%"))
                 part.replace(out)
                 j.update(state="done", say=STEPS["done"], file=str(out), sec=round(time.time() - j["t"]))
             except Exception as e:  # noqa: BLE001
@@ -856,13 +975,13 @@ def test(ask, orders, d, note="", pics=None) -> dict:
     for k, (n, o, must) in enumerate(orders):
         now(f"الامتحان{note}: {k + 1} من {len(orders)}")
         r = tried(o, must, ask, d)
-        res[n] = {q: v for q, v in r.items() if q in ("mark", "seen", "clean", "is")}
+        res[n] = {q: v for q, v in r.items() if q in ("mark", "seen", "clean", "is", "move")}
         if pics is not None:
             pics[n] = r["jpg"]
     return res
 
 
-mean = lambda r: round(sum(x["mark"] for x in r.values()) / max(1, len(r)), 3)  # noqa: E731
+mean = lambda r, k="mark": round(sum(x.get(k, 0) for x in r.values()) / max(1, len(r)), 3)  # noqa: E731
 
 
 def lesson(ask, orders=None) -> str:
@@ -900,8 +1019,8 @@ def exam(ask) -> dict:
     r = test(ask, EXAM, d)
     with _L:
         d["marks"] = {"at": int(time.time()), "mean": mean(r), "all": r, "parts": len(d["parts"]), "rules": len(d["rules"]), "liked": sum(x.get("rate", 0) > 0 for x in d["drawn"])}
-        d["tests"] = (d["tests"] + [{"at": int(time.time()), "kind": "exam", "now": mean(r), "n": len(r), "parts": len(d["parts"]), "rules": len(d["rules"])}])[-60:]
-    _log("exam", f"الامتحان الكامل: {round(mean(r) * 100)} على 100")
+        d["tests"] = (d["tests"] + [{"at": int(time.time()), "kind": "exam", "now": mean(r), "move": mean(r, "move"), "n": len(r), "parts": len(d["parts"]), "rules": len(d["rules"])}])[-60:]
+    _log("exam", f"الامتحان الكامل: الرسم {round(mean(r) * 100)}، الحركة {round(mean(r, 'move') * 100)}، على 100")
     save(push=True, note="the painter's exam")
     return r
 
@@ -928,6 +1047,10 @@ def step(stop=lambda: False, name=None) -> dict:
         if grown and gym.share() - gym._today()["asked"].get(name, 0) > 90:
             exam(ask)
             return {"say": ""}
+        if d["turn"] % 3 == 1:                                                   # one turn in three it looks at others' good work, the others it draws
+            l = outside(ask)
+            if l:
+                return {"say": l[0]}
         if d["turn"] % 5 == 0 and len(d["faults"]) >= 6 and gym.share() - gym._today()["asked"].get(name, 0) > 70:
             return {"say": lesson(ask)}
         return {"say": practice(ask)}
@@ -963,6 +1086,9 @@ def pack(out: Path, most=13_000_000) -> Path:
     return out
 
 
+re_name = re.compile(r"\w{1,12}").fullmatch
+
+
 def unpack(data: bytes) -> dict:
     """A copy that the owner sent back: what isn't here comes in, what is here stays. ValueError when it isn't one. The code in it is still only text: it
     runs behind the wall like any other"""
@@ -974,9 +1100,13 @@ def unpack(data: bytes) -> dict:
             text = lambda v, most: isinstance(v, str) and len(v) <= most  # noqa: E731
             num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e11  # noqa: E731
             pick = lambda x, *k: {q: x[q] for q in k if q in x}  # noqa: E731
-            dr = [{**pick(x, "id", "order", "see", "code", "mark", "rate", "at"), "wrong": [str(w)[:160] for w in x.get("wrong") or []][:3], **{k: True for k in ("self", "over", "scene") if x.get(k)}, **({"why": x["why"][:200]} if text(x.get("why"), 400) else {})}
+            place_ = lambda f: {k: PS._t(f.get(k), 300 if k == "page" else 90) for k in ("title", "by", "where", "license", "page")} if isinstance(f, dict) and str(f.get("page")).startswith("https://") else None  # noqa: E731
+            dr = [{**pick(x, "id", "order", "see", "code", "mark", "rate", "at"), "wrong": [str(w)[:160] for w in x.get("wrong") or []][:3], **({"look": x["look"]} if text(x.get("look"), 12) and re_name(x["look"]) else {}), **{k: True for k in ("self", "over", "scene") if x.get(k)}, **({"why": x["why"][:200]} if text(x.get("why"), 400) else {})}
                   for x in n["drawn"] if re.fullmatch(r"r\d{1,9}x\d{1,5}", x["id"]) and text(x["order"], 300) and text(x["code"], 40000) and text(x["see"], 200) and num(x["mark"]) and num(x["at"]) and x.get("rate") in (-1, 0, 1)]
             pa = [pick(p, "name", "w", "h", "code", "en", "rate", "at", "of") for p in n["parts"] if re.fullmatch(r"\w{1,30}", p["name"]) and text(p["code"], 6500) and text(p["en"], 200) and all(num(p[k]) for k in ("w", "h", "at")) and p.get("rate", 0) in (-1, 0, 1) and text(p.get("of", ""), 20)]
+            st = [{**pick(s, "id", "name", "base", "cols", "at"), **{k: str(s.get(k) or "")[:120] for k in ("line", "light", "layout", "mood", "good")}, **({"from": q} if (q := place_(s.get("from"))) else {}), "post": {"grain": max(0, min(24, float((s.get("post") or {}).get("grain", 6))))}} for s in n.get("styles") or []
+                  if re.fullmatch(r"s\d{1,6}", s["id"]) and text(s["name"], 40) and s["base"] in PF.LOOKS and num(s["at"]) and isinstance(s["cols"], list) and 2 <= len(s["cols"]) <= 6 and all(isinstance(c, str) and re.fullmatch(r"#[0-9a-f]{6}", c) for c in s["cols"])]
+            fi = [{"id": f["id"], "at": f["at"], "from": q, "shots": [{"d": float(s["d"]), "cam": s["cam"], "by": float(s["by"]), "life": float(s.get("life", 0))} for s in f["shots"][:40] if s["cam"] in PF.CAMS and num(s["d"]) and num(s["by"])]} for f in n.get("films") or [] if re.fullmatch(r"f\d{1,6}", f["id"]) and num(f["at"]) and (q := place_(f.get("from")))]
             ru = [pick(r, "rule", "at", "was", "now") for r in n["rules"] if text(r["rule"], 240) and all(num(r.get(k, 0)) for k in ("at", "was", "now"))]
         except (KeyError, TypeError, AttributeError) as e:
             raise ValueError("not a copy of the painter") from e
@@ -992,6 +1122,8 @@ def unpack(data: bytes) -> dict:
         d["drawn"] = sorted(d["drawn"] + a, key=lambda x: x["at"])
         d["parts"] = (b + d["parts"])[-MOST_PARTS:]
         d["rules"] = (c + d["rules"])[-MOST_RULES:]
+        d["styles"] = ([s for s in st if s["id"] not in {q["id"] for q in d.get("styles") or []}] + (d.get("styles") or []))[-24 - PS.MOST_STYLES:]
+        d["films"] = ([f for f in fi if f["shots"] and f["id"] not in {q["id"] for q in d.get("films") or []}] + (d.get("films") or []))[-PS.MOST_FILMS:]
         d["n"] = max([d["n"]] + [int(x["id"][1:].split("x")[0]) for x in a])
         _D["s"].update({x["id"]: pics[x["id"]] for x in a if x["id"] in pics})
     save(push=True, note="the painter came back from Telegram")
@@ -1013,6 +1145,6 @@ def stamp() -> str:
 def view(n=24) -> dict:
     d = load()
     ex = [t for t in d["tests"] if t["kind"] == "exam"]
-    return {"on": not brush.ready(), "why": brush.ready(), "drawn": [{k: x.get(k) for k in ("id", "order", "mark", "rate", "at", "self")} for x in [x for x in reversed(d["drawn"]) if not x.get("over") and not x.get("scene")][:n]], "all": len(d["drawn"]), "liked": sum(x.get("rate", 0) > 0 for x in d["drawn"]),
-            "parts": [p["name"] for p in reversed(d["parts"])], "lib": len(names()), "rules": len(d["rules"]), "exam": [{"at": t["at"], "mark": round(t["now"] * 100)} for t in ex][-10:], "tests": [t for t in d["tests"] if t["kind"] == "rule"][-6:], "log": d["log"][:12], "now": S["now"],
+    return {"on": not brush.ready(), "why": brush.ready(), "drawn": [{k: x.get(k) for k in ("id", "order", "mark", "rate", "at", "self", "look")} for x in [x for x in reversed(d["drawn"]) if not x.get("over") and not x.get("scene")][:n]], "looks": [[k, v[0]] for k, v in PF.LOOKS.items()], "styles": [{"id": s["id"], "name": s["name"], "cols": s["cols"][:6], **({"from": s["from"]["title"][:60]} if s.get("from") else {})} for s in (lambda l: [s for s in l if not s.get("from")] + [s for s in l if s.get("from")][:16])(list(reversed(d.get("styles") or [])))], "school": PS.count(d), "all": len(d["drawn"]), "liked": sum(x.get("rate", 0) > 0 for x in d["drawn"]),
+            "parts": [p["name"] for p in reversed(d["parts"])], "lib": len(names()), "rules": len(d["rules"]), "exam": [{"at": t["at"], "mark": round(t["now"] * 100), **({"move": round(t["move"] * 100)} if "move" in t else {})} for t in ex][-10:], "tests": [t for t in d["tests"] if t["kind"] == "rule"][-6:], "log": d["log"][:12], "now": S["now"],
             "jobs": [{k: j.get(k) for k in ("id", "order", "state", "say", "drawing", "sec")} for j in sorted(jobs.values(), key=lambda j: -j["t"])[:4]]}

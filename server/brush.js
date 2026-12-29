@@ -36,7 +36,7 @@ function svg(p, d) {                                         // the letters of a
 }
 class Path2D {
   constructor(d) { this.c = d instanceof Path2D ? d.c.slice() : []; if (typeof d === "string") svg(this, d); }
-  moveTo(x, y) { this.c.push(["M", num(x), num(y)]); } lineTo(x, y) { this.c.push([this.c.length ? "L" : "M", num(x), num(y)]); }
+  moveTo(x, y) { this.c.push(["M", num(x), num(y)]); } lineTo(x, y) { this.c.push([this.c.length && this.c.at(-1)[0] !== "m" ? "L" : this.c.length > 1 ? "L" : "M", num(x), num(y)]); }
   bezierCurveTo(...a) { this.c.push(["C", ...a.slice(0, 6).map(x => num(x))]); } quadraticCurveTo(...a) { this.c.push(["Q", ...a.slice(0, 4).map(x => num(x))]); }
   arc(x, y, r, a, b, ccw) { this.ellipse(x, y, r, r, 0, a, b, ccw); }
   ellipse(x, y, rx, ry, rot = 0, a = 0, b = TAU, ccw = false) { this.c.push(["E", num(x), num(y), Math.max(0, num(rx)), Math.max(0, num(ry)), num(rot), +(+a).toFixed(5) || 0, +(+b).toFixed(5) || 0, ccw ? 1 : 0]); }

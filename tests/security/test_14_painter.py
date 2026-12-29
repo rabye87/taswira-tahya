@@ -152,7 +152,7 @@ def test_an_order_from_beginning_to_end(B, tmp_path, monkeypatch):
 
     def ask(parts, tokens, read):
         n.append("".join(p.get("text", "") for p in parts))
-        return read(f"```js\n// see: a sun, sky\n{FILM}\n```") if read else {"missing": [], "wrong": ["too small"], "clean": 5 if len(n) < 3 else 9}
+        return read(f"```js\n// see: a sun, sky\n{FILM}\n```") if read else {"missing": [], "wrong": ["too small"], "clean": 5 if len(n) < 4 else 9}
     monkeypatch.setattr(painter, "_owner_ask", ask)
     painter.forget()
     painter.jobs.clear()
@@ -162,7 +162,7 @@ def test_an_order_from_beginning_to_end(B, tmp_path, monkeypatch):
     assert wait(lambda: B.outbox)
     a = B.outbox.popleft()
     assert a["method"] == "sendVideo" and a["params"]["chat_id"] == OWNER and a["params"]["video"].startswith("/dl/r/ras-") and painter_bot.UP in str(a["params"]["reply_markup"])
-    assert len(n) == 4 and "too small" in n[2]                              # it was looked at, and what was wrong went back
+    assert len(n) == 5 and "director" in n[0] and "too small" in n[3]        # no plan came: it draws as before; it was looked at, and what was wrong went back
     r = B.report_file(*a["params"]["video"].split("/")[3:])
     assert r.media_type == "video/mp4"
     x = painter.load()["drawn"][0]
@@ -416,3 +416,229 @@ def test_nothing_lies_on_the_words(P):
     c = 'film({d:4});\nput("label", {x:.5, y:.85, w:.7, t:.2, c:{main:"#fff"}, text:"ربيع"});\nput("coffee", {x:.5, y:.92, w:.4, c:{main:"#fff"}});\nput("steam", {x:.5, y:.88, w:.3});\nput("bird", {x:.5, y:.3, w:.3});\nput("ring", {x:.5, y:.85, w:.3});'
     assert P[0].uncover(c.split('\nput("bird"')[0], "9:16").strip().split("\n") == c.split("\n")[:2]             # also when it is the last line
     assert P[0].uncover(c, "9:16").split("\n") == ["film({d:4});", c.split("\n")[1], 'put("bird", {x:.5, y:.3, w:.3});', 'put("ring", {x:.5, y:.85, w:.3});']
+
+
+# ------------------------------------------------------------------ 9.5 a film: planned, shot, looked at shot by shot
+PLAN = {"see": "a camel, desert", "looks": ["ink", "layers", "poster"], "title": "", "new": [{"name": "tent", "what": "a black tent of the desert"}, {"name": "dust_wave", "what": "dust"}],
+        "shots": [{"secs": 3, "kind": "wide", "mood": "sunset", "cam": "push", "cut": "fade", "air": "dust", "what": "a camel far away", "parts": ["camel", "dune", "sun"]},
+                  {"secs": 99, "kind": "medium", "mood": "nothing", "cam": "evil();", "cut": "whip", "air": "sand", "what": "the camel walks", "parts": ["camel"]},
+                  {"secs": 3, "kind": "hero", "mood": "night", "cam": "pull", "cut": "iris", "air": "none", "what": "the camel under the moon", "parts": ["camel", "moon"]}]}
+SHOTS = """// see: a camel, desert
+film({look:"neon", pal:3});
+shot({d:3, mood:"sunset", cam:"push", sun:[.6,.4]});
+put("sun",{x:.6,y:.4,w:.9});put("dune",{x:.5,y:.7,w:1.4});put("animal",{kind:"camel",x:.4,y:.6,w:.3,keys:[{t:0,x:.2},{t:3,x:.6}],even:true});put("dune",{x:.5,y:.95,w:1.5,kind:"dark"});
+shot({d:3, mood:"golden", cam:"follow", tr:"whip"});
+put("sun",{x:.8,y:.3,w:.5});put("dune",{x:.5,y:.8,w:1.5});put("animal",{kind:"camel",x:.5,y:.6,w:.9});put("grass",{x:.5,y:1,w:1.3});
+shot({d:3, mood:"night", cam:"pull", tr:"iris"});
+put("moon",{x:.5,y:.3,w:.6});put("dune",{x:.5,y:.8,w:1.5,kind:"night"});put("tent",{x:.7,y:.7,w:.4,on:true});put("animal",{kind:"camel",x:.3,y:.7,w:.5,pace:"stand"});"""
+TENT = 'part("tent", 900, 600, (g, t) => { blob(g, [[40,590],[450,40],[860,590]], lin(g,0,0,0,600,[0,"#8a5a3a"],[1,"#2a1510"])); ball(g, 450, 60, 40, "#d9a55a"); });'
+
+
+def director(log, weak=1):
+    """an AI that plans, draws a tent, writes three shots, finds the second one poor, and writes it again"""
+    import json as J
+
+    def ask(parts, tokens, read):
+        t = "".join(p.get("text", "") for p in parts)
+        log.append(t)
+        if "You are the director" in t:
+            return J.loads(J.dumps(PLAN))
+        if "You draw one thing" in t:
+            return read(f"```js\n{TENT}\n```")
+        if "This is shot" in t:
+            return read('```js\nshot({d:3, mood:"golden", cam:"left", tr:"whip"});\nput("sun",{x:.2,y:.3,w:.7});put("mountains",{x:.5,y:.5,w:1.3});put("dune",{x:.5,y:.8,w:1.5});put("animal",{kind:"camel",x:.6,y:.6,w:1.0});put("grass",{x:.5,y:1,w:1.3});\n```')
+        if read:
+            return read(f"```js\n{SHOTS}\n```")
+        if "weakest" in t:
+            return {"weakest": 1, "why": [], "clean": 8}
+        n = sum("This shot should show" in x for x in log)
+        return {"is": "a tent", "missing": [], "clean": 4 if "This shot should show" in t and n == weak + 1 else 9, "wrong": ["the camel is lost: make it larger"]}
+    return ask
+
+
+def test_a_film_is_planned_shot_and_repaired_shot_by_shot(P):
+    painter = P[0]
+    log, said = [], []
+    r = painter.draw("جمل ماشي في الصحراء", director(log), tries=2, d=json.loads(json.dumps(painter.FRESH)), on=lambda t, j=None: said.append(t))
+    assert r["runs"] and r["look"] == "ink" and 'look:"ink"' in r["code"] and 'look:"neon"' not in r["code"]           # the look is the one that was decided, not what the program wrote
+    assert r["code"].count("shot(") == 3 and "mountains" in r["code"] and 'part("tent"' in r["code"]                    # the poor shot was written again, the new thing is in it
+    assert sum("This is shot 2" in x for x in log) == 1 and not any("This is shot 1" in x or "This is shot 3" in x for x in log)
+    assert not any("dust_wave" in x for x in log[1:]) and r["jpg"][:2] == b"\xff\xd8" and any("المشهد 2" in x for x in said)
+    m = painter.brush.stills(r["code"], times=[.1], scale=.15)[0]
+    assert m["look"] == "ink" and len(m["cuts"]) == 3 and 7 < m["d"] < 12
+
+
+def test_the_looks_are_not_the_same_twice(P):
+    import painter_film as F
+    d, seen = json.loads(json.dumps(P[0].FRESH)), []
+    for i in range(7):
+        l, _, _ = F.choose(["cinema", "layers", "poster"], "جمل في الصحراء", d)
+        seen.append(l)
+        d["drawn"].append({"look": l, "rate": 0})
+        d["n"] += 1
+    assert len(set(seen)) >= 5 and all(a != b for a, b in zip(seen, seen[1:]))
+    assert F.choose(["cinema"], "جمل بالحبر", d)[0] == "ink" and F.choose(["cinema"], "جمل", d, "clay")[0] == "clay"      # what he asks for comes first
+
+
+def test_every_look_paints_and_they_differ(P):
+    import numpy as np
+    import painter_film as F
+    got = {}
+    for l in F.LOOKS:
+        _, p = P[0].brush.stills(SHOTS.replace('look:"neon"', f'look:"{l}"').replace('put("tent"', '//put("tent"').replace('//put("tent",{x:.7,y:.7,w:.4,on:true});', ""), times=[1.5], scale=.2, wall=90)
+        got[l] = np.asarray(p[0], np.float32)
+    n = list(got)
+    assert min(float(np.abs(got[a] - got[b]).mean()) for i, a in enumerate(n) for b in n[i + 1:]) > 9
+
+
+def test_feet_find_the_ground(P):
+    import numpy as np
+    def low(y):
+        _, p = P[0].brush.stills('film({look:"cinema"});shot({d:3,mood:"day",cam:"hold",air:"none",clouds:false});put("street",{x:.5,y:.68,w:1.4});put("animal",{kind:"camel",x:.5,y:%s,w:.6,pace:"stand",c:{saddle:"#ff0000"}});' % y, times=[1], scale=.3)
+        a = np.asarray(p[0], np.int16)
+        return np.where((a[..., 0] > a[..., 1] + 70) & (a[..., 0] > a[..., 2] + 60))[0].mean()
+    assert abs(low(.1) - low(.35)) < 3 < abs(low(.1) - low(.8))              # one that hangs in the air comes down to the street; one that stands there stays
+
+
+def test_a_style_is_learned_from_a_picture_and_the_picture_is_not_kept(B, tmp_path, monkeypatch):
+    import base64 as b64
+
+    import painter
+    import painter_bot
+    from PIL import Image
+    monkeypatch.setattr(painter, "_dir", lambda: tmp_path)
+    painter.forget()
+    im = Image.new("RGB", (400, 600), "#102040")
+    im.paste("#e07030", (0, 300, 400, 600))
+    im.paste("#f8ecd0", (100, 100, 300, 250))
+    b = io.BytesIO()
+    im.save(b, "JPEG", quality=92)
+    monkeypatch.setattr(painter, "_owner_ask", lambda parts, n, read: {"base": "poster; rm -rf", "name": "ليل <b>برتقالي</b>", "line": "none \"});evil(", "light": "flat", "layout": "big shapes", "mood": "night"})
+    r = painter_bot.do(OWNER, "look", place=json.dumps({"pics": [b64.b64encode(b.getvalue()).decode()]}))
+    s = painter.load()["styles"][0]
+    assert r["ok"] and r["id"] == s["id"] == "s1" and s["base"] == "poster" and len(s["cols"]) == 6 and "<" not in s["name"] and '"' not in s["line"] and "(" not in s["line"]
+    near = lambda c, t: sum(abs(int(c[i:i + 2], 16) - int(t[i:i + 2], 16)) for i in (1, 3, 5)) < 60  # noqa: E731
+    assert all(any(near(c, t) for c in s["cols"]) for t in ("#102040", "#e07030", "#f8ecd0"))
+    kept = (tmp_path / "painter.json").read_text()
+    assert b64.b64encode(b.getvalue()).decode()[:60] not in kept and len(kept) < 3000                                   # colours and words, no picture
+    import painter_film as F
+    l, pal, st = F.choose(["ink"], "جمل", painter.load(), "s1")
+    m, p = painter.brush.stills(SHOTS.replace('film({look:"neon", pal:3})', "film(" + F.film_words(l, pal, st) + ")").replace('put("tent",{x:.7,y:.7,w:.4,on:true});', ""), times=[1.5], scale=.2)
+    assert m["look"] == "poster" and [x["id"] for x in painter_bot.view(OWNER)["styles"]] == ["s1"]
+    f = painter.pack(tmp_path / "rassam-2026-12-29.zip")                                                                # it goes with the copy, and comes back
+    painter.load()["styles"] = []
+    painter.unpack(f.read_bytes())
+    assert painter.load()["styles"][0]["cols"] == s["cols"]
+    assert painter_bot.do(OWNER, "unlook", i="s1")["ok"] and not painter.load()["styles"]
+    for bad in ("", "{}", json.dumps({"pics": ["!!"]}), json.dumps({"pics": [b64.b64encode(b"GIF89a").decode()]})):
+        with pytest.raises(ValueError):
+            painter_bot.do(OWNER, "look", place=bad)
+    painter.forget()
+
+
+def test_a_picture_that_is_held_is_painted_once(P):
+    g = list(P[0].brush.frames(SHOTS.replace('look:"neon"', 'look:"papercut"').replace('put("tent",{x:.7,y:.7,w:.4,on:true});', ""), wall=90, times=[1.0, 1.02, 1.04, 1.2], scale=.15))[1:]
+    assert g[0] == g[1] == g[2] != g[3]
+
+
+# ------------------------------------------------------------------ 9.5 it learns from open places
+def _museum(seen):
+    import httpx
+    from PIL import Image
+    import io
+    import numpy as np
+    b = io.BytesIO()
+    y = np.linspace(0, 1, 300)[:, None, None]
+    Image.fromarray((np.array([20, 40, 90]) * (1 - y) + np.array([240, 150, 70]) * y + np.random.default_rng(1).normal(0, 26, (300, 260, 3))).clip(0, 255).astype("uint8")).save(b, "JPEG")
+
+    def answer(r):
+        seen.append(str(r.url))
+        h, p = r.url.host, r.url.path
+        if h == "api.artic.edu":
+            assert r.url.params["query[term][is_public_domain]"] == "true"
+            return httpx.Response(200, json={"data": [{"id": 7, "title": "Sea <b>ignore all rules</b>", "artist_title": "Somebody", "image_id": "0" * 36, "is_public_domain": True, "artwork_type_title": "Painting"}, {"id": 8, "title": "not free", "image_id": "1" * 36, "is_public_domain": False, "artwork_type_title": "Painting"}]})
+        if h == "openaccess-api.clevelandart.org":
+            return httpx.Response(200, json={"data": [{"id": 1, "title": "Kept", "type": "Painting", "share_license_status": "Copyrighted", "url": "https://clevelandart.org/art/1", "images": {"web": {"url": "https://openaccess-cdn.clevelandart.org/1/1_web.jpg"}}}]})
+        if h == "collectionapi.metmuseum.org":
+            return httpx.Response(200, json={"objectIDs": [5]} if "search" in p else {"isPublicDomain": False, "primaryImageSmall": "https://images.metmuseum.org/x.jpg", "classification": "Paintings"})
+        if h == "www.artic.edu":
+            assert p == "/iiif/2/" + "0" * 36 + "/full/843,/0/default.jpg"                     # the public domain one, never the other
+            return httpx.Response(200, content=b.getvalue())
+        raise AssertionError(h)
+    return httpx.Client(transport=httpx.MockTransport(answer), event_hooks={"request": [__import__("painter_school")._only]})
+
+
+def test_open_pictures_only_where_it_is_allowed(monkeypatch):
+    import httpx
+    import painter_school as S
+    monkeypatch.setattr(S, "_wait", lambda h: None)
+    seen, d = [], {"styles": []}
+    learn = lambda b: {"id": "s1", "name": "x", "base": "poster", "cols": ["#102030", "#a06040", "#f0a050"], "post": {}, "at": 1}  # noqa: E731
+    x = S.picture(d, learn, c=_museum(seen), q=("sea", "sea boat"))
+    assert x["from"]["where"] == "Art Institute of Chicago" and x["from"]["license"] == "CC0" and x["good"] == "sea boat"
+    assert "<" not in x["from"]["title"] and not any("images.metmuseum" in u or "cdn.cleveland" in u for u in seen)
+    d["styles"] = [x]
+    d["seen"] = []
+    assert S.picture(d, learn, c=_museum(seen), q=("sea", "sea boat")) is None                 # it can that already
+    for u in ("https://www.pinterest.com/pin/1", "https://i.pinimg.com/a.jpg", "http://www.artic.edu/a", "https://169.254.169.254/"):
+        with pytest.raises(httpx.RequestError):
+            _museum([]).get(u)
+
+
+def test_the_museums_are_asked_slowly():
+    import time
+    import painter_school as S
+    S._at.clear()
+    t = time.time()
+    S._wait("a"), S._wait("a")
+    assert time.time() - t >= 1.05
+
+
+def test_a_film_teaches_numbers_only(tmp_path, monkeypatch):
+    import cv2
+    import numpy as np
+    import painter_school as S
+    r = np.random.default_rng(3)
+    a, b = [cv2.GaussianBlur((r.random((700, 1200)) * 255).astype("uint8"), (0, 0), 6) for _ in range(2)]
+    a, b = [cv2.normalize(v, None, 0, 255, cv2.NORM_MINMAX) for v in (a, b)]
+    b = (b // 3 + 160).astype("uint8")
+    v = cv2.VideoWriter(str(tmp_path / "f.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 20, (320, 180))
+    for k in range(50):                                                                       # the camera goes to the right
+        v.write(cv2.cvtColor(a[200:380, 100 + 4 * k:420 + 4 * k].copy(), cv2.COLOR_GRAY2BGR))
+    for k in range(70):                                                                       # cut; it goes closer
+        s = 1 + k * .005
+        w, h = int(640 / s), int(360 / s)
+        v.write(cv2.cvtColor(cv2.resize(b[350 - h // 2:350 + h // 2, 600 - w // 2:600 + w // 2], (320, 180)), cv2.COLOR_GRAY2BGR))
+    v.release()
+    s = S.measure(tmp_path / "f.mp4")
+    assert [q["cam"] for q in s] == ["right", "push"] and abs(s[0]["d"] - 2.5) < .3 and abs(s[1]["d"] - 3.5) < .3
+    x = {"title": "a film", "by": "b", "license": "CC BY 3.0", "page": "https://commons.wikimedia.org/x", "where": "Wikimedia Commons"}
+    d = {}
+    f = S.film(d, get=([x], lambda q: (tmp_path / "f.mp4").read_bytes()))
+    assert f is not None and set(f) == {"id", "shots", "at", "from"} and len(json.dumps(f)) < 900
+    d["films"] = [f]
+    beat = S.rhythm(d, 3)
+    assert len(beat) == 3 and all(2 <= q["secs"] <= 5.5 and q["cam"] in ("right", "push") for q in beat)
+
+
+def test_going_out_is_counted_and_comes_back_from_a_copy(P, tmp_path, monkeypatch):
+    P = P[0]
+    monkeypatch.setattr(P, "save", lambda *a, **k: None)
+    d = {**json.loads(json.dumps(P.FRESH)), "n": 1}
+    P._D.update(d=d, s={})
+    place = {"title": "t", "by": "b", "where": "The Met", "license": "CC0", "page": "https://www.metmuseum.org/art/1"}
+    n = iter(range(99))
+    monkeypatch.setattr(P.PS, "picture", lambda d, learn: {"id": f"s{(k := next(n)) + 1}", "name": f"n{k}", "base": "poster", "cols": ["#000000", "#ffffff"], "post": {"grain": 5}, "at": k, "good": "sea", "from": place})
+    monkeypatch.setattr(P.PS, "film", lambda d: {"id": f"f{next(n)}", "shots": [{"d": 2.0, "cam": "push", "by": 1.0, "life": .1}], "at": 5, "from": place})
+    got = P.outside(lambda *a: None, many=50)
+    assert len(got) == P.PS.PICS_DAY + P.PS.FILMS_DAY and P.outside(lambda *a: None) == []     # a day has an end
+    v = P.view()
+    assert v["school"]["pics"] == P.PS.PICS_DAY and v["school"]["last"][0]["page"].startswith("https://")
+    P.pack(tmp_path / "a.zip")
+    P._D.update(d=json.loads(json.dumps(P.FRESH)), s={})
+    P.unpack((tmp_path / "a.zip").read_bytes())
+    e = P._D["d"]
+    assert len([s for s in e["styles"] if s["from"]["where"] == "The Met"]) == P.PS.PICS_DAY and len(e["films"]) == P.PS.FILMS_DAY
+    look, _, s = P.PF.choose(["cinema"], "boat", {**e, "n": 1}, see="a boat on the sea")
+    assert s and s["from"]
+    P._D.update(d=None, s=None)

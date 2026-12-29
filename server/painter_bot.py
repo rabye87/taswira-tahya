@@ -79,7 +79,7 @@ def _ready(cid):
             return W["tell"](cid, "⚠️ " + j["say"])
         x = P.one(j["drawing"])
         try:
-            picture(cid, x["id"], f"🎨 «{x['order'][:200]}»\nثلاثة لقطات من الرسمة، وهو يعطي روحو {round(x['mark'] * 100)} على 100.\n\nعجبتك؟ قلّي باش يتعلّم. تحب تبدّل حاجة؟ اكتب «بدّل: ...»")
+            picture(cid, x["id"], f"🎨 «{x['order'][:200]}»\nلقطات من الفيلم، وهو يعطي روحو {round(x['mark'] * 100)} على 100.\n\nعجبتك؟ قلّي باش يتعلّم. تحب تبدّل حاجة؟ اكتب «بدّل: ...»")
         except Exception as e:  # noqa: BLE001
             print("[painter] stills:", type(e).__name__, str(e)[:160], flush=True)
             W["tell"](cid, "⚠️ الرسمة كملت، أما ما نجّمتش نبعث التصاور. عاود اطلبها.")
@@ -96,15 +96,19 @@ def _film(cid):
 
 HOW = ("🎨 الرسّام: تقلّو شنوّة تحب تشوف، يكتب الكود، يرسم، يتفرّج في الرسمة ويصلّحها، ومبعد يبعثلك لقطات قبل الفيديو.\n\n"
        "• «رسّام: جمل ماشي في الصحراء وقت الغروب»\n• «بدّل: كبّر الجمل وزيد نجوم» يبدّل في آخر رسمة\n• «رسّام: نسخة» يبعثلك الداتا الكل في ملف\n\n"
+       "كل فيلم فيه 3 مشاهد وستيل آخر. تحب ستيل معيّن؟ زيدو في الطلب: «بالحبر»، «نيون»، «ورق مقصوص»، «مائي»...\nعندك تصويرة عجبك ستيلها؟ علّمهالو من صفحة الرسّام في التطبيق.\n\n"
+       "ويتعلّم وحدو: كي السرفار يكون فارغ يدخل لمتاحف وأفلام مفتوحة، ياخو منها الألوان والضو والحركة. «رسّام: اتعلّم» يخلّيه يخرج توّا.\n\n"
        "كل 👍 و 👎 متاعك يتعلّم منها. والملف متاع الداتا، كي تعاود تبعثهولي، يرجّع كل شي.")
 
 
 def state() -> str:
     v = P.view()
     l = [HOW, "", f"📚 {v['lib']} قطعة في المكتبة" + (f"، منهم {len(v['parts'])} تعلّمهم وحدو" if v["parts"] else "") + f" · {v['all']} رسمة محفوظة · 👍 {v['liked']} · دروس: {v['rules']}"]
+    if v["school"]["pics"] or v["school"]["films"]:
+        l.append(f"🏛️ تعلّم من {v['school']['pics']} لوحة و{v['school']['films']} فيلم مفتوحين")
     if v["exam"]:
         a, b = v["exam"][0]["mark"], v["exam"][-1]["mark"]
-        l.append(f"📏 الامتحان (نفس الـ 12 طلب كل مرّة): {b} على 100" + (f"، أول مرّة كان {a}" if len(v["exam"]) > 1 else ""))
+        l.append(f"📏 الامتحان (نفس الـ 12 طلب كل مرّة): الرسم {b}" + (f" والحركة {v['exam'][-1]['move']}" if "move" in v["exam"][-1] else "") + " على 100" + (f"، أول مرّة كان {a}" if len(v["exam"]) > 1 else ""))
     else:
         l.append("📏 مازال ما عدّاش الامتحان. يعدّيه وحدو كي السرفار يكون فارغ.")
     if not v["on"]:
@@ -112,13 +116,13 @@ def state() -> str:
     return "\n".join(l)
 
 
-ANEW = "Draw it again from the beginning, in another way: another composition, another light, better shapes."
+ANEW = P.ANEW
 
 
-def order(cid, text, say, of=None, wish="", done=None, p=None) -> str:
+def order(cid, text, say, of=None, wish="", done=None, p=None, want="") -> str:
     """-> the name of its job, or nothing"""
     try:
-        i = P.start(text, done or _ready(cid), of=of, wish=wish, p=p)
+        i = P.start(text, done or _ready(cid), of=of, wish=wish, p=p, want=want)
         say("🔁 نبدّل فيها، ونبعثلك اللقطات." if wish else f"✍️ نرسم «{text[:80]}»: نكتب الكود، نشوف الرسمة ونصلّحها، ومبعد نبعثلك اللقطات.")
         return i
     except P.No:
@@ -163,11 +167,18 @@ def on_text(cid: int, text: str, say) -> bool:
     what = (g[1] or "").strip()
     if not what:
         say(state(), TRY)
+    elif re.fullmatch(r"(?:ا?تعل[ّ]?م|اخرج\s+تعل[ّ]?م|learn)(?:\s+(?:وحدك|توّ?ا))?", what):
+        ok = P.go_out(lambda l: W["tell"](cid, out_said(l)))
+        say("🏛️ خارج نتعلّم: 3 لوحات من متاحف مفتوحة وفيلمين مفتوحين. نقلّك شنوّة تعلّمت كي نرجع." if ok else BUSY)
     elif re.fullmatch(r"(?:ال)?(?:نسخ[ةه]|داتا|copy)", what):
         threading.Thread(target=copy, args=(cid, True), daemon=True).start()
     else:
         order(cid, what, say)
     return True
+
+
+def out_said(l) -> str:
+    return "🏛️ رجعت:\n" + "\n".join("• " + x for x in l) if l else "🏛️ خرجت وما رجعتش بحاجة جديدة المرّة هذي: يا المواقع المفتوحة ما جاوبوش، يا الحصّة المجانية كملت. نعاود وحدي في الليل."
 
 
 def hello(cid, why=""):
@@ -205,7 +216,7 @@ def view(uid) -> dict:
     bad = next((j for j in v["jobs"] if j["state"] == "failed" and time.time() - P.jobs[j["id"]]["t"] < 900), None)
     last = P.one((P.jobs.get(max(P.jobs, key=lambda k: P.jobs[k]["t"], default="")) or {}).get("drawing") or "")          # 7.1 the editor asks for the one it ordered
     v["place"] = {"id": last["id"], "job": next((k for k, j in P.jobs.items() if j.get("drawing") == last["id"] and j["state"] == "ready"), ""), "order": last["order"], "rate": last.get("rate", 0), "as": "over" if last.get("over") else "scene", "film": _film_file(last["id"]).exists() and P.jobs.get("v" + last["id"], {}).get("state") != "film"} if last and (last.get("over") or last.get("scene")) else None
-    return {**{k: v[k] for k in ("on", "place", "drawn", "all", "liked", "lib", "rules", "exam")}, "why": "" if v["on"] else "soon" if "module" in v["why"].lower() else "wall", "own": len(v["parts"]),
+    return {**{k: v[k] for k in ("on", "looks", "styles", "place", "drawn", "all", "liked", "lib", "rules", "exam", "school")}, "out": (v["now"] or {}).get("t", "") if P.S["now"] and not P.busy() else "", "why": "" if v["on"] else "soon" if "module" in v["why"].lower() else "wall", "own": len(v["parts"]),
             "now": j and {**j, "pic": bool(P.jobs[j["id"]].get("jpg"))}, "bad": bad and {"id": bad["id"], "say": bad["say"]}}
 
 
@@ -223,8 +234,17 @@ def where(raw: str):
         raise ValueError("not a place") from e
 
 
-def do(uid, act, text="", i="", place="") -> dict:
+def do(uid, act, text="", i="", place="", want="") -> dict:
     """One tap in the app -> {ok, say}. KeyError: no such drawing; ValueError: no such act"""
+    if act == "look":                                                                # 9.5 a picture that he likes: its style is learned, the picture isn't kept
+        return look(place)
+    if act == "learn":                                                               # it goes to the open museums and films now
+        ok = P.go_out()
+        return {"ok": ok, "say": "خرج يتعلّم: 3 لوحات من متاحف مفتوحة وفيلمين مفتوحين." if ok else BUSY}
+    if act == "unlook":
+        if not P.forget_look(i):
+            raise KeyError(i)
+        return {"ok": True, "say": "نحّينا الستيل هذا."}
     p, q = where(place)
     if act == "ideas":
         if not p:
@@ -240,7 +260,7 @@ def do(uid, act, text="", i="", place="") -> dict:
     if act == "draw":
         if not text.strip():
             raise ValueError(act)
-        ok = order(uid, text, answer, done=_app_ready(uid, p), p=p)
+        ok = order(uid, text, answer, done=_app_ready(uid, p), p=p, want=want if want in P.PF.LOOKS or want in {s["id"] for s in P.load().get("styles") or []} else "")
         return {"ok": bool(ok), "job": ok, "say": "" if ok else said[0]}
     x = P.one(i)
     if not x:
@@ -262,6 +282,20 @@ def do(uid, act, text="", i="", place="") -> dict:
         P.film(i, _file(f"ras-film-{i}.mp4"), (lambda j: None) if x.get("over") or x.get("scene") else _app_film(uid), ffmpeg=W["ffmpeg"])
         return {"ok": True, "say": ""}
     raise ValueError(act)
+
+
+def look(raw: str) -> dict:
+    if len(raw) > 1_600_000:
+        raise ValueError("too big")
+    try:
+        jpg = base64.b64decode(json.loads(raw)["pics"][0], validate=True)
+    except (TypeError, KeyError, IndexError, binascii.Error) as e:
+        raise ValueError("not a picture") from e
+    try:
+        s = P.learn_look(jpg)
+    except RuntimeError:
+        return {"ok": False, "say": "ما نجّمتش نشوف التصويرة توّا. عاود بعد شويّة."}
+    return {"ok": True, "id": s["id"], "say": f"تعلّمت الستيل «{s['name']}». الفيلم الجاي ينجّم يكون بيه."}
 
 
 def _app_ready(uid, p=None):

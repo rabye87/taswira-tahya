@@ -6,7 +6,7 @@ import * as db from "./js/db.js";
 import { MOVES } from "./js/moves.js";
 import * as keys from "./js/keys.js";
 
-const VERSION = "9.9.1";
+const VERSION = "10.0";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
@@ -1049,7 +1049,7 @@ async function agentUI() {
     need: k => { const b = (n, id, soft) => [n, () => $(id).click(), soft]; if (k !== "audio") return [k === "img" ? b("اختار التصويرة", "img") : k === "avatar" ? b("اختار شخصيتك", "avFile") : b(mode === "enh" ? "اختار التصويرة ولا الفيديو" : "اختار الفيديو", "vid")];
       return [["سجّل صوتك", x => { $("recBtn").click(); clearInterval(x.t); x.t = setInterval(() => { const on = rec?.state === "recording"; x.textContent = on ? "وقّف التسجيل" : "سجّل صوتك"; if (!x.isConnected) clearInterval(x.t); }, 300); }], b("ملف صوت", "aud", true)]; },
     go: () => $("go").click(),
-    place: w => { const u = { moulds: "studio.html#moulds", films: "studio.html#films", copy: "studio.html#copy", studio: "studio.html" }[w]; if (u) { location.href = u; return; } AG.close(); ({ mine: () => openHist(), settings: () => openSet(), gym: () => $("toGym").click(), paint: () => $("toPaint").click(), fix: () => $("toFix").click(), learnt: () => $("toLearn").click(), projects: () => { if ($("myProj").classList.contains("hidden")) { AG.open(); AG.log("", "ما عندك حتى مشروع محفوظ توّا. اكتب فكرة ونبداو واحد."); } else { $("tabHome").click(); $("myProj").scrollIntoView({ behavior: "smooth", block: "start" }); } } })[w]?.(); },
+    place: w => { const u = { moulds: "studio.html#moulds", films: "studio.html#films", copy: "studio.html#copy", studio: "studio.html" }[w]; if (u) { location.href = u; return; } AG.close(); ({ mine: () => openHist(), settings: () => openSet(), gym: () => $("toGym").click(), film: () => $("toFilm").click(), paint: () => $("toPaint").click(), fix: () => $("toFix").click(), learnt: () => $("toLearn").click(), projects: () => { if ($("myProj").classList.contains("hidden")) { AG.open(); AG.log("", "ما عندك حتى مشروع محفوظ توّا. اكتب فكرة ونبداو واحد."); } else { $("tabHome").click(); $("myProj").scrollIntoView({ behavior: "smooth", block: "start" }); } } })[w]?.(); },
     open: w => { if (w === "studio") { location.href = "studio.html"; return; } AG.close(); if (w === "mine") openHist(); if (w === "settings") openSet(); if (w === "team") $("openTeam").click(); },
     jobs: async () => (await db.all("jobs")).filter(j => j.status === "server" || j.status === "running").map(j => ({ name: MODES[j.mode]?.name, stop: async () => { if (j.status === "running") return busy.abort?.abort(); (await import("./js/server.js")).cancel(j.srvId); await db.del("jobs", j.id); delete srvLive[j.id]; renderOutbox(); } })),
     retry: async () => { const j = (await db.all("jobs")).find(j => j.status === "failed" || j.status === "paused"); if (!j) return false; j.status = "queued"; j.error = null; await db.put("jobs", j); busy.fg = j.id; processQueue(); return true; },
@@ -1408,7 +1408,7 @@ $("toAlive").onclick = () => { haptic(); $("liveFile").click(); };
 $("liveFile").onchange = async e => { const l = [...e.target.files].filter(f => /^image\//.test(f.type)).slice(0, 12); e.target.value = ""; if (!l.length) return; toast(l.length > 1 ? "نحلّو التصاور..." : "نحلّو التصويرة..."); try { await (await PJ()).pass({ what: "alive", files: l }); location.href = "studio.html#in"; } catch (x) { logErr("alive", x?.message || x); toast("التلفون ما عندوش بلاصة كافية للتصاور"); } };
 $("toCopy").onclick = () => { haptic(); $("copyFile").click(); };
 // 🎬 6.11 one sentence -> a whole video (js/maker.js in the editor)
-const mkGo = t => { t = (t || "").trim(); if (!t) return $("mkSay").focus(); haptic(); const w = wants(t) || (!talker(t) && t.length < 70 ? wants("فيديو على " + t) : null); sessionStorage.setItem("studio_in", JSON.stringify({ file: false, ask: w && !wants(t) ? "فيديو على " + t : t })); location.href = "studio.html"; };
+const mkGo = async t => { t = (t || "").trim(); if (!t) return $("mkSay").focus(); haptic(); const w = wants(t) || (!talker(t) && t.length < 70 ? wants("فيديو على " + t) : null); if (w && !w.host && meNow().owner && navigator.onLine) try { await (await import("./js/server.js")).director(); $("mkSay").value = ""; return void directorOpen(wants(t) ? t : "فيديو على " + t, true); } catch {} sessionStorage.setItem("studio_in", JSON.stringify({ file: false, ask: w && !wants(t) ? "فيديو على " + t : t })); location.href = "studio.html"; };
 $("mk").onsubmit = e => { e.preventDefault(); mkGo($("mkSay").value); }; $("mkTry").replaceChildren(...SUGGEST.slice(0, 5).map(t => { const b = document.createElement("button"); b.type = "button"; b.textContent = t.replace(/^فيديو (على )?/, ""); b.onclick = () => mkGo(t); return b; }));
 $("copyFile").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; toast("نحلّو الفيديو..."); try { await (await PJ()).pass({ what: "copy", file: f }); location.href = "studio.html#in"; } catch (x) { logErr("copy", x?.message || x); toast("التلفون ما عندوش بلاصة كافية للفيديو هذا"); } };
 // what the app learned from the person: said on the home page, seen and taken out in its sheet
@@ -1421,6 +1421,11 @@ let gymEnd = null; const gymTold = j => { if (j.level) { localStorage.setItem("g
 function gymUI() { $("toGym").classList.toggle("hidden", !meNow().owner); const l = localStorage.getItem("gym_level"); const up = localStorage.getItem("daily_say"); $("gymN").textContent = l ? `المستوى ${l}${up ? ` ${up}` : ""}` : ""; }
 $("toGym").onclick = async () => { haptic(); openSheet("gymSheet"); gymEnd?.(); const [G, S] = await Promise.all([import("./js/gym.js"), import("./js/server.js")]); gymEnd = G.sheet($("gymBox"), S, toast, ask, gymTold); };
 gymUI();
+// 10.0 the director (js/director.js): the owner's. Its film can go to the editor in its layers
+let filmEnd = null; const filmUI = () => $("toFilm").classList.toggle("hidden", !meNow().owner);
+const directorOpen = async (first = "", go = false) => { haptic(); openSheet("filmSheet"); filmEnd?.(); const [D, S] = await Promise.all([import("./js/director.js"), import("./js/server.js")]); filmEnd = D.sheet($("filmBox"), S, toast, async () => { (await import("./js/renew.js")).offer(true, true); closeSheet(); }, async f => { await (await PJ()).pass({ what: "film", film: f }); location.href = "studio.html#in"; }, first, go); };
+$("toFilm").onclick = () => directorOpen(); filmUI();
+if (meNow().owner) { const t = sessionStorage.getItem("director_go"); sessionStorage.removeItem("director_go"); if (t) directorOpen(t, true); }      // one sentence that was written in the editor (js/studio.js)
 // 7.0 the painter (js/painter.js): the owner's
 let paintEnd = null; const paintUI = () => $("toPaint").classList.toggle("hidden", !meNow().owner);
 $("toPaint").onclick = async () => { haptic(); openSheet("paintSheet"); paintEnd?.(); const [P, S] = await Promise.all([import("./js/painter.js"), import("./js/server.js")]); paintEnd = P.sheet($("paintBox"), S, toast, async () => { (await import("./js/renew.js")).offer(true, true); closeSheet(); }); };
