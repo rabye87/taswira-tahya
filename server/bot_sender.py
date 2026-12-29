@@ -72,7 +72,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "9.4"                    # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "9.5"                    # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -3382,6 +3382,28 @@ async def studio_invent(request: Request, init_data: str = Form(...), text: str 
     if not l:
         raise HTTPException(502, "nobody answered")
     return {"items": l}
+
+
+@app.post("/studio/cut")
+async def studio_cut(request: Request, init_data: str = Form(...), text: str = Form(""), lines: str = Form(""), dur: float = Form(0), clips: int = Form(0)):
+    """✂️ 9.5 what is said in the video, sentence by sentence: which ones stay and in what order, for what the person asked (cutter.py). The phone cuts."""
+    import cutter
+    import painter
+    from starlette.concurrency import run_in_threadpool
+    uid = check_request(request, init_data)
+    if not GEMINI_KEY:
+        raise HTTPException(503, "it needs Gemini")
+    try:
+        said = cutter.lines(lines)
+    except Exception:  # noqa: BLE001
+        raise HTTPException(422, "bad lines")
+    if not text.strip() or len(text) > 600 or not 0 <= dur <= 36000 or not 0 <= clips <= 6:
+        raise HTTPException(422, "what?")
+    await ai_turn(request, uid, ("cut", uid), 120, 6)
+    r = await run_in_threadpool(cutter.cut, painter._owner_ask, text, said, dur, clips)
+    if not r:
+        raise HTTPException(502, "nobody answered")
+    return r
 
 
 @app.get("/grown")

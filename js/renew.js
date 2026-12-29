@@ -7,9 +7,11 @@ function show(title, small, buttons = []) {
   if (!box) { box = el("div", "", "renew"); box.setAttribute("role", "status"); const at = document.getElementById("home"); if (at?.offsetParent) { box.classList.add("in"); at.prepend(box); } else document.body.append(box); } const t = el("div"), row = el("p"); t.append(el("b", title), el("small", small)); for (const [n, f, soft] of buttons) { const b = el("button", n, soft ? "soft" : ""); b.type = "button"; b.onclick = f; row.append(b); } box.replaceChildren(t, ...(buttons.length ? [row] : [])); return box;
 }
 const away = () => { box?.remove(); box = null; };
+// 9.5 over the editor it goes as soon as there is work on the table: it would lie on the picture
+export const rest = () => { if (!busy && box && !box.classList.contains("in") && !told) away(); }; let told = false;
 // asked: the person wanted something that needs it; else it is offered at most every six hours. now: it was tapped where it was told
 export function offer(asked = false, now = false) {
-  if (!S.isOwner() || busy) return; if (now) return go(); if (box) return; if (!asked && Date.now() - +(localStorage.getItem("renew_no") || 0) < 216e5) return;
+  if (!S.isOwner() || busy) return; if (now) return go(); if (box) return; told = asked; if (!asked && Date.now() - +(localStorage.getItem("renew_no") || 0) < 216e5) return;
   show("السرفار متاعك على نسخة قديمة", "نحدّثوه بضغطة وحدة، دقيقتين برك.", [["حدّث السرفار", go], ["مبعد", () => { localStorage.setItem("renew_no", Date.now()); away(); }, true]]);
 }
 async function go() {

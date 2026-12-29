@@ -132,3 +132,14 @@ body.penning #transport,body.penning #tl,body.penning #opt,body.penning #tools,b
 .chip::after{content:"";position:absolute;inset:-4px -0px}
 /* 9.4 a short phone: what is also in the bar below makes room */
 #empty .two button{font-size:14.5px;padding:0 13px;white-space:nowrap}@media(max-height:660px){#empty{padding:10px 16px;gap:7px}#empty>b,#empty>p,#empty .two,#empty #fromApp,#empty small{display:none}}
+/* 9.5 the words of the video: tapped, they are cut */
+.talkp{height:min(58dvh,calc(100dvh - 110px));z-index:24}
+.talkp header{gap:8px}.talkp header b{flex:1;font-size:16px}.talkp header .pl{padding:0;width:44px;background:var(--up);color:var(--fg)}
+.tp-c{display:flex;gap:6px;overflow-x:auto;padding:8px 10px;border-bottom:1px solid var(--line);scrollbar-width:none;flex:none}.tp-c::-webkit-scrollbar{display:none}
+.tp-c button{flex:none;min-height:44px;padding:0 14px;border-radius:22px;background:var(--up);color:var(--fg);font-size:14px;white-space:nowrap}.tp-c button:disabled{opacity:.38}.tp-c .hot{border:1px solid var(--acc)}.tp-c .on{background:var(--acc);color:var(--ink);font-weight:700}
+.talkp .ph{display:flex;align-items:flex-start;gap:4px;margin:0 0 4px;border-bottom:1px solid var(--line);padding:2px 0 4px}.talkp .ph .t{width:42px;font-size:13px}.talkp .ws{flex:1;min-width:0;line-height:1;padding-top:3px}
+.talkp .w{min-height:38px;min-width:30px;padding:0 5px;margin:1px 0;border-radius:8px;font-size:17px;color:var(--fg)}.talkp .w.hum{color:var(--acc)}.talkp .w.sil{font-size:12px;color:var(--dim);background:var(--up);padding:0 8px;min-height:28px}
+.talkp .w.now{background:var(--up);box-shadow:inset 0 -3px 0 var(--acc)}.talkp .w.off{text-decoration:line-through;text-decoration-thickness:2px;color:var(--bad);background:rgba(255,138,128,.13)}
+.talkp footer{display:flex;gap:8px;padding:8px 12px;border-top:1px solid var(--line)}.talkp footer button{min-height:48px;border-radius:12px;background:var(--up);color:var(--fg);padding:0 18px}.talkp footer .go{flex:1;background:var(--acc);color:var(--ink);font-weight:700;font-size:16px}.talkp footer button:disabled{opacity:.45}
+.talkp .no{color:var(--dim);padding:18px 6px;text-align:center}.talkp .again{margin:12px auto 0;display:block;min-height:44px;padding:0 22px;border-radius:12px;background:var(--acc);color:var(--ink);font-weight:700}
+.rows { white-space: pre-line; }

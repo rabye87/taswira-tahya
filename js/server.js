@@ -79,7 +79,7 @@ export async function check(timeoutMs = 60000, strict = false) {      // strict:
 
 const LATE = "السرفار يلزمو آخر نسخة", old = r => { if ((r.status === 404 || r.status === 405) && (localStorage.getItem("server_ed") == null || late())) setTimeout(() => dispatchEvent(new Event("server-old"))); };
 // 5.8 the edition that this app needs; an older server still does all the rest
-const NEED = "9.0", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
+const NEED = "9.5", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
 export const late = (than = NEED) => localStorage.getItem("server_ed") != null && num(localStorage.getItem("server_ed")) < num(than);
 export const chat = () => { const u = "https://t.me/humanorbit360_bot?text=" + encodeURIComponent("/update"), w = window.Telegram?.WebApp; if (tgData() && w?.openTelegramLink) w.openTelegramLink(u); else window.open(u, "_blank") || (location.href = u); };
 // the owner's tap: "asked" (it restarts), "busy", "off" (no answer), "chat" (a server that can't be asked yet: its message is ready in the bot)
@@ -177,6 +177,8 @@ export async function words(sound, to = "", { signal } = {}) {
   if (!r.ok) throw await wrong(r, { 429: "كمّلت الكتابات متاع اليوم، عاود غدوة", 502: "ما نجّمش يسمع توّا، عاود بعد شوية" });
   return r.json();
 }
+// ✂️ 9.5 the sentences of a video, numbered, read by the AI: which stay and in what order -> { keep: [numbers], say, clips: [{ title, keep }] }
+export async function cutter(text, lines, dur, clips = 0) { const r = await ask("/studio/cut", { text: text.slice(0, 400), lines: JSON.stringify(lines).slice(0, 30000), dur, clips }, 60000); if (!r.ok) throw await wrong(r, {}); const q = await r.json(), n = lines.length, ok = a => Array.isArray(a) ? a.filter((x, i) => Number.isInteger(x) && x >= 0 && x < n && a.indexOf(x) === i) : []; return { keep: ok(q.keep), say: String(q.say || "").slice(0, 200), clips: (Array.isArray(q.clips) ? q.clips : []).map(c => ({ title: String(c?.title || "").slice(0, 60), keep: ok(c?.keep) })).filter(c => c.keep.length).slice(0, 6) }; }
 // 🗣️ 4.9 a written line read aloud by the server -> a wav
 export async function say(text, speed = 1, voice = "") {        // 9.4 voice: one of the ten (js/voices.js); an older server reads with its own
   const r = await ask("/studio/say", { text, speed, ...(voice && { voice }) }, 170000);

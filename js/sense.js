@@ -3,6 +3,8 @@
 const KEEP = "seen_files", all = () => { try { return JSON.parse(localStorage.getItem(KEEP) || "{}"); } catch { return {}; } }, r1 = v => Math.round(v * 10) / 10;
 const put = (id, v) => { const l = Object.entries({ ...all(), [id]: { ...v, at: Date.now() } }).sort((a, b) => b[1].at - a[1].at).slice(0, 24); try { localStorage.setItem(KEEP, JSON.stringify(Object.fromEntries(l))); } catch {} };
 const files = (P, media) => { const len = {}; for (const c of P.clips) { const m = media.get(c.m); if (m && !c.wall && /video|image/.test(m.kind)) len[c.m] = (len[c.m] || 0) + (c.out - c.in); } return Object.entries(len).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([id]) => media.get(id)); };
+// 9.5 what was seen in a file: a few words about it, and its strong moments (in its own seconds)
+export const known = id => { const x = all()[id]; return x ? { about: [x.about, ...(x.shots || []).map(s => s.see)].filter(Boolean).join(" "), best: x.best || [] } : { about: "", best: [] }; };
 export const unseen = (P, media) => { const l = all(); return files(P, media).filter(m => !l[m.id]); };
 
 // small pictures of one file, spread over it

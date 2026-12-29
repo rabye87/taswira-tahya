@@ -9,6 +9,8 @@
 | 🕺 يقلّد البدن | تصويرة + فيديو ← البدن واليدين يعاودو الحركة | سرفارك، بالكود |
 | 🗣️ يحكي | تصويرة + صوت ← الوجه يحكي | سرفارك |
 | 🧑‍🏫 شخص يحكي (9.4) | كلام ← شخصية ولا تصويرتك تقولو: صوت، فم، حركات وكتابة | **التلفون**، والصوت من سرفارك |
+| ✂️ مونتاج من الكلام (9.5) | فيديو تحكي فيه ← ينحّي «اممم» والمعاود والسكوت، تضغط على كلمة تتقصّ، وتصاور تجي كي تقول الكلمة | **التلفون**، والسمع من سرفارك |
+| 🎬 السيناريو بالوقت (9.5) | «من 0 لـ 3 الفيديو الثاني، من 3 لـ 5 التصويرة...» ← يركّب الفيديوات متاعك | **التلفون** |
 | ⚡ يحكي خفيف | تصويرة + صوت ← الفم والعينين والراس يتحرّكو مع الصوت | **التلفون، بلا إنترنت** |
 | 👄 يحكي فيديو | فيديو + صوت ← lip-sync | سرفارك |
 
@@ -235,6 +237,13 @@ Telegram Mini App + installable PWA, no server, no build step (plain static file
 - `js/actordesk.js`: the card «شخص يحكي» (home page, empty editor, «ارسم وصوّر», the plan card, or by saying it): ten drawn characters or the person's own photo, words written, written by the assistant, recorded or from a file. In a new film (`js/maker.js` lays out the scenes: near, at the side, in a round picture, off) or over the video that is open.
 - `js/mouth.js`: from the sound (and its words when they are known) to the time of every word and the shape of the mouth, on the phone. `js/actor.js`: the characters, drawn; hands follow the phrases and the weight of the words, never the same way twice. `js/talkface.js`: a real photo speaks (468 points of MediaPipe, WebGL); lips, blinks and a little head, the face stays the same face. `js/stage.js` joins them to the editor. `js/talker.js`: what is said, understood.
 - `server/voices.py`: ten more voices (Supertonic 3, Supertone Inc., [OpenRAIL-M](https://huggingface.co/Supertone/supertonic-3)) with onnxruntime on the CPU, one second for a sentence. Its licence asks that a made voice is not passed off as a real person's: the card says so. Until a server has them, its first voice is read higher or lower on the phone (`js/voices.js`).
+### 9.5 The montage understands what is said, and follows a storyboard
+
+- `js/speech.js` (no screen, no network): the words of every file with their times, heard once and kept. From them: hesitations, sentences said twice, long pauses, the best N seconds, short clips, the sentence that opens strongest, where a thing is talked about; and what an order in Darija, French or English asks of them (`wants`).
+- `js/speechdesk.js`: does it in the editor. A page shows what is said: a tap on a word crosses it out, one button cuts. Something can also come at a word («حط تصويرة قهوة كي نقول القهوة», «زوم على كلمة السعر»). Captions are written from the same words, on what was kept.
+- `js/board.js`: a storyboard with the person's own files, by times, by scenes or one after the other; orders about several pieces at once (change places, two seconds of each, one over another full screen); and several orders in one sentence, one after the other, one button to take them all back.
+- `server/cutter.py` (`/studio/cut`): what needs a head (what has nothing to do with the subject, the order that makes sense, the best short clips) is asked of the free AI. Only the numbers of the sentences come back. With an older server the phone does it by its own rules.
+
 ### 8.2 The engineer (the server repairs its own code, with its owner's word)
 - `server/faults.py`: every error that our code prints in an `except`, or that nobody catches, is written down once: its kind, the lines of our code it went through, the kinds of the values there. The words of its message are kept only where Python or the code wrote them; what a stranger can write (a name, a file, a message) becomes `<text, 43 letters>` and never reaches the model.
 - `server/code_map.py`: finds functions, sees mistakes without any AI (names that exist nowhere, two functions with one name, calls with the wrong things), puts a change in, and refuses what is dangerous: the doors, keys, walls, releases and the engineer's own files are closed; no new package, address, program, secret or route without its owner's check.

@@ -35,6 +35,7 @@ export function laid(g, W, H, o, f, fw, fh, a) {
 // f: its picture now, fw x fh its size; alone: the person cut out of it, when its background is taken away
 export function draw(g, W, H, o, f, fw, fh, a, alone) {
   if (!f || !fw) return; g.save(); g.globalAlpha = a;
+  if (o.full && !(o.half && o.half !== "none")) { cover(g, f, fw, fh, 0, 0, W, H, o.z || 1); g.restore(); return; }      // 9.5 the whole screen: what is said goes on under it
   if (o.half && o.half !== "none") { const [x, y, w, h] = zone(o.half, W, H); g.beginPath(); g.rect(x, y, w, h); g.clip(); cover(g, f, fw, fh, x, y, w, h); g.globalAlpha = 1; g.fillStyle = "rgba(255,255,255,.92)"; const e = Math.max(2, W * .004); o.half === "b" ? g.fillRect(x, y, w, e) : o.half === "t" ? g.fillRect(x, y + h - e, w, e) : o.half === "r" ? g.fillRect(x, y, e, h) : g.fillRect(x + w - e, y, e, h); g.restore(); return; }
   const w = W * (o.s || .4), h = o.shape === "circle" ? w : w * fh / fw, x = o.x * W - w / 2, y = o.y * H - h / 2; if (alone) { g.drawImage(alone, x, y, w, w * fh / fw); g.restore(); return; }
   const r = o.shape === "circle" ? w / 2 : o.shape === "round" ? w * .09 : 0; if (r) { g.beginPath(); g.roundRect(x, y, w, h, r); g.save(); g.shadowColor = "rgba(0,0,0,.45)"; g.shadowBlur = w * .06; g.fillStyle = "#000"; g.fill(); g.restore(); g.save(); g.clip(); cover(g, f, fw, fh, x, y, w, h); g.restore(); g.lineWidth = Math.max(2, w * .018); g.strokeStyle = "#fff"; g.stroke(); } else g.drawImage(f, x, y, w, h);
