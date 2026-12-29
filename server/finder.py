@@ -83,16 +83,27 @@ def commons(c, q, video) -> list:
     return out
 
 
-def choose(c, got, q, gem):
+def choose(c, got, q, gem, want=""):
     """The quick agent looks at small pictures of up to 6 and says which one it is; without it, the library's own first."""
     pics = []
-    for x in got[:6]:
+    for x in got[:12 if want else 6]:
         try:
             b = _load(c, x["small"], 3_000_000) if x["small"] else b""
             if b[:3] == b"\xff\xd8\xff" or b[:4] == b"\x89PNG":
                 pics.append((x, b))
         except Exception:  # noqa: BLE001
             continue
+    if want and pics:                                      # 9.7 for a film: only a photograph that does show the scene (eye.py); a title says little
+        import eye
+        try:
+            f = eye.fit([b for _, b in pics], want)
+        except Exception as e:  # noqa: BLE001
+            print("eye:", str(e)[:120], flush=True)
+        else:
+            ok = sorted((n for n in range(len(pics)) if eye.good(f[n])), key=lambda n: -f[n][0])
+            return pics[ok[0]][0] if ok else None
+    if want and not pics:
+        return None
     if len(pics) < 2 or not gem:
         return pics[0][0] if pics else got[0]
     parts = [{"inline_data": {"mime_type": "image/png" if b[:1] == b"\x89" else "image/jpeg", "data": base64.b64encode(b).decode()}} for _, b in pics]
@@ -119,22 +130,26 @@ def english(q: str, gem=None) -> str:
     return SAID.get(q, "")
 
 
-def find(what: str, q: str, skip: list, gem=None):
+def find(what: str, q: str, skip: list, gem=None, want=""):
     """(bytes, mime, about) or None when nothing free was found"""
     with client() as c:
         got, why = [], None
-        for f in ([lambda: commons(c, q, True)] if what == "video" else [lambda: commons(c, q, False), lambda: openverse(c, q)]):
+        ways = [lambda: commons(c, q, True)] if what == "video" else [lambda: commons(c, q, False), lambda: openverse(c, q)]
+        for f in ways[::-1] if want else ways:
             try:
                 got = [x for x in f() if x["id"] not in skip]
             except Exception as e:  # noqa: BLE001
                 why = e
+            if got and want:
+                x = choose(c, got, q, None, want)
+                got = [x] if x else []
             if got:
                 break
         if not got:
             if why:
                 raise RuntimeError(type(why).__name__)
             return None
-        first = choose(c, got, q, gem)
+        first = got[0] if want else choose(c, got, q, gem)
         for x in [first] + [g for g in got if g is not first][:3]:
             try:
                 data = _load(c, x["file"], params=x["params"])

@@ -6,7 +6,7 @@ export const tx = async (st, mode, f) => { const d = await open(); return new Pr
 const get = k => tx("kv", "readonly", s => s.get(k)), put = (k, v) => tx("kv", "readwrite", s => s.put(v, k)), drop = k => tx("kv", "readwrite", s => s.delete(k)), deep = x => JSON.parse(JSON.stringify(x));
 export const uid = () => "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 // the files a project stands on
-export const uses = p => new Set(p ? [...p.clips || [], ...p.over || [], ...p.audio || [], ...Object.values(p.hidden || {}).flatMap(h => [...h.over || [], ...h.audio || []].map(q => q.x)), ...p.layers?.raw || []].flatMap(x => [...(x.layers || []).map(l => l.m), x.m, x.m0, x.snd, x.bed?.m, x.bg?.m, x.rev0?.m, x.rev0?.snd]).filter(Boolean) : []);
+export const uses = p => new Set(p ? [...p.clips || [], ...p.over || [], ...p.audio || [], ...(p.over || []).flatMap(o => (o.pics || []).map(m => ({ m }))), ...(p.epic ? [{ m: p.epic.base }, ...(p.epic.l || [])] : []), ...Object.values(p.hidden || {}).flatMap(h => [...h.over || [], ...h.audio || []].map(q => q.x)), ...p.layers?.raw || []].flatMap(x => [...(x.layers || []).map(l => l.m), x.m, x.m0, x.snd, x.bed?.m, x.bg?.m, x.rev0?.m, x.rev0?.snd]).filter(Boolean) : []);
 export const bare = p => !p || !(p.clips?.length || p.over?.length || p.texts?.length || p.audio?.length || p.jobs?.length);
 
 // the list, the newest first: [{ id, n, at, d, pic, k }]. The one project of the versions before 6.0 becomes the first of them

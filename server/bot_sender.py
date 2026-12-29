@@ -72,7 +72,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "9.5"                    # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "9.7"                    # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -3313,6 +3313,76 @@ async def draw_now(request: Request, init_data: str = Form(...), text: str = For
         raise HTTPException(503 if str(e) == "busy" else 502, "the painter: " + str(e)[:60])
 
 
+@app.post("/draw/set")
+async def draw_set(request: Request, init_data: str = Form(...), items: str = Form(...), ratio: str = Form("9:16"), hero: str = Form("")):
+    """🎬 9.7 the pictures of a film (draw.py): all its moments are read once by the agents and said in words that a painter can use. Nothing is painted yet.
+    items: [{t, who, en}] or {face: [sex, age], like: n} -> {plan, l: [{i, no | en, plain, q}]}"""
+    import crew
+    import draw
+    from starlette.concurrency import run_in_threadpool
+    uid = check_request(request, init_data)
+    try:
+        l = [x for x in json.loads(items[:40000]) if isinstance(x, dict)][:36]
+    except ValueError:
+        raise HTTPException(422, "bad items")
+    if not l:
+        raise HTTPException(422, "nothing to draw")
+    said = [(n, x) for n, x in enumerate(l) if not x.get("face")]
+    if said and not GEMINI_KEY:
+        raise HTTPException(503, "the painter needs Gemini to read the words")
+    await ai_turn(request, uid, ("drawset", uid), 30, 3)
+    try:
+        out, words = [{} for _ in l], (await run_in_threadpool(draw.describe_set, lambda parts, n: crew.ask(parts, n, wait=40, good=lambda d: isinstance(d.get("l"), list)), [x for _, x in said], hero[:200])) if said else []
+    except ValueError as e:
+        return {"no": str(e).partition(": ")[2] or "هذي ما نجّموش نرسموها."}
+    except RuntimeError as e:
+        raise HTTPException(502, "the painter: " + str(e)[:60])
+    for (n, _), w in zip(said, words):
+        out[n] = w
+    for n, x in enumerate(l):
+        f = x.get("face")
+        if isinstance(f, list) and len(f) == 2 and str(f[1]).isdigit():
+            out[n] = {"en": draw.face(str(f[0]), int(f[1])), "plain": "portrait of a person looking at the camera", **({"like": x["like"]} if isinstance(x.get("like"), int) and 0 <= x["like"] < n else {})}
+    return {"plan": draw.keep_plan(uid, out, ratio), "l": [{"i": n, "no": 1} if not w.get("en") else {"i": n, "en": w["en"], "plain": w.get("plain", ""), "q": w.get("q", "")} for n, w in enumerate(out)], "photos": draw.photos()}
+
+
+@app.post("/draw/set/{key}/paint")
+async def draw_set_paint(key: str, request: Request, init_data: str = Form(...), which: str = Form("[]")):
+    """🎬 9.7 what the free generators didn't give, painted here one after the other -> {set, at: {moment: place}}"""
+    import draw
+    uid = check_request(request, init_data)
+    try:
+        w = [x for x in json.loads(which[:2000]) if isinstance(x, int)][:36]
+    except (ValueError, TypeError):
+        raise HTTPException(422, "bad list")
+    if (draw.plans.get(key) or {}).get("uid") == uid:
+        await ai_turn(request, uid, ("drawpaint", uid), 40, 4)
+    try:
+        sid, at = draw.paint_plan(uid, key, w)
+        return {"set": sid, "at": at}
+    except KeyError:
+        raise HTTPException(404, "no such film")
+    except ValueError:
+        raise HTTPException(422, "nothing to draw")
+    except RuntimeError:
+        raise HTTPException(503, "the painter: busy")
+
+
+@app.get("/draw/set/{sid}")
+def draw_set_look(sid: str, request: Request, x_init_data: str = Header("")):
+    import draw
+    try:
+        return draw.look_set(check_request(request, x_init_data), sid)
+    except KeyError:
+        raise HTTPException(404, "no such film")
+
+
+@app.post("/draw/set/{sid}/stop")
+def draw_set_stop(sid: str, request: Request, init_data: str = Form(...)):
+    import draw
+    return {"dropped": draw.drop_set(check_request(request, init_data), sid)}
+
+
 @app.get("/draw/{jid}")
 def draw_look(jid: str, request: Request, x_init_data: str = Header("")):
     import draw
@@ -3943,7 +4013,7 @@ def studio_take(request: Request, init_data: str = Form(...), url: str = Form(..
 
 
 @app.post("/studio/find")
-async def studio_find(request: Request, init_data: str = Form(...), what: str = Form(...), q: str = Form(...), skip: str = Form("[]")):
+async def studio_find(request: Request, init_data: str = Form(...), what: str = Form(...), q: str = Form(...), skip: str = Form("[]"), want: str = Form("")):
     """🔎 4.3 a free photo or video for the timeline (finder.py)."""
     import agents_team
     import finder
@@ -3961,7 +4031,7 @@ async def studio_find(request: Request, init_data: str = Form(...), what: str = 
     except Exception:  # noqa: BLE001
         sk = []
     try:
-        got = await run_in_threadpool(finder.find, what, q, sk, gem)
+        got = await run_in_threadpool(finder.find, what, q, sk, gem, re.sub(r"[^\x20-\x7e]", " ", want[:200]).strip() if what == "photo" else "")
     except RuntimeError as e:
         raise HTTPException(502, "library: " + str(e)[:60])
     if not got:

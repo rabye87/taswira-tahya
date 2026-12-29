@@ -22,5 +22,8 @@ They are stored here so the app works without internet.
 | `lib/talkinghead/vendor/mediapipe/*` | @mediapipe/tasks-vision 1.2.3 | Apache-2.0 |
 | `models/selfie_segmenter.tflite`, `models/selfie_multiclass_256x256.tflite`, `models/blaze_face_short_range.tflite` | MediaPipe models (Google), unmodified: who is in the picture, where the face is | Apache-2.0 |
 | `lib/talkinghead/vendor/mp4-muxer.mjs` | mp4-muxer 5.2.2 | MIT |
+| `library/orch/orchestra.mp3` | Single notes of Versilian Studios Chamber Orchestra 2 Community Edition (Versilian Studios), cut, levelled and put one after the other | CC0 1.0 |
+
+The server's painter of photographs downloads SDXL-Lightning (ByteDance, from Stable Diffusion XL by Stability AI; the OpenVINO copy of rupeshs, CreativeML Open RAIL++-M) and CLIP ViT-B/32 (OpenAI, MIT; the ONNX copy of Xenova) once, at fixed commits, each file checked against its SHA-256 (`server/weights.py`). They are not stored here.
 
 The talkinghead model weights (8 ONNX files, 167.9 MB, Apache-2.0) are not stored here: the phone downloads them once from huggingface.co/ampixa/talkinghead at commit 4e02c98, checks each file's SHA-256 against the list in `engine.js`, and keeps them in its own storage. numpy and opencv-python for Pyodide come from the Pyodide CDN, version-pinned, and Pyodide checks their SHA-256 against `pyodide-lock.json`.

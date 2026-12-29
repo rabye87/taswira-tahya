@@ -52,6 +52,25 @@ FILES = {
         "voice_styles/M3.json": "ea1ac35ccb91b0d7ecad533a2fbd0eec10c91513d8951e3b25fbba99954e159b",
         "voice_styles/M4.json": "ca8eefad4fcd989c9379032ff3e50738adc547eeb5e221b82593a6d7b3bac303",
         "voice_styles/M5.json": "dd22b92740314321f8ae11c5e87f8dd60d060f15dd3a632b5adf77f471f77af2"}),
+    # 9.7 the painter of photographs (draw.py) and the eye that checks what was painted or found (eye.py)
+    "drawxl": ("rupeshs/SDXL-Lightning-2steps-openvino-int8", "347b21e571d7b8a716af83f64d68c5c028c51c56", {
+        "text_encoder/openvino_model.xml": "1a76bc212c4dd6f93e18867058bc0f556e46ff09f20b79deb9da542db280fc81",
+        "text_encoder/openvino_model.bin": "0790ad28ece461644ab0f895ac9512a4b965c942adb63e9a8195b0c3abca437e",
+        "text_encoder_2/openvino_model.xml": "cb9235f328494e0b701bdd6885f4238c3d6aa269ca0f27eadcaf41ac6f912e26",
+        "text_encoder_2/openvino_model.bin": "e1b5d60f56bd25f26fa4230db953f08d71308b735aaaec9fd6f491a757f04120",
+        "tokenizer/vocab.json": "e089ad92ba36837a0d31433e555c8f45fe601ab5c221d4f607ded32d9f7a4349",
+        "tokenizer/merges.txt": "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a",
+        "unet/openvino_model.xml": "9132e33ddff6c9fd1dbe8e1959313b6ce182a7a0155091245c1574ff012f5de4",
+        "unet/openvino_model.bin": "fde09a907f9619a82a89a8eb83d3742104b2c3ef5b1a740f2fee65191785accc",
+        "vae_decoder/openvino_model.xml": "189e16b1fea48c66b6efb6f503181a35d5c5c689a3c3cc6c4bf66d5bfedbd1c2",
+        "vae_decoder/openvino_model.bin": "e5d481f233a0e11fe604195814c200b8f98694f42ace08848c0f289ac793c47b",
+        "vae_encoder/openvino_model.xml": "7f37707aa6a844bb6d547fb9c64cf23c3ac905696f3224c2420325496752d717",
+        "vae_encoder/openvino_model.bin": "4121bcc335dc7909e48e6ba6dcfd922bc2984221f11d5a238bd6c1309058f4ff"}),
+    "eye": ("Xenova/clip-vit-base-patch32", "6b7c523703ae26e39be4b03774966f8571c7f523", {
+        "vocab.json": "5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363",
+        "merges.txt": "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a",
+        "onnx/vision_model_quantized.onnx": "583fd1110a514667812fee7d684952aaf82a99b959760c8d7dca7e0ab9839299",
+        "onnx/text_model_quantized.onnx": "73baab855d406190da9faa498cfedf65f15cf309f4cc7385b7b032e6d08e5c3a"}),
     "safe": ("onnx-community/nsfw_image_detection-ONNX", "1ceb3c7fe1e9f3f2507e6df577437f23a9149fd5", {
         "onnx/model_int8.onnx": "bdc941491cd09ae75c5f40b038a5cd64482fa4e2b5297747323c5cda31303920"}),
 }

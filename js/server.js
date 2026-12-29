@@ -79,7 +79,7 @@ export async function check(timeoutMs = 60000, strict = false) {      // strict:
 
 const LATE = "السرفار يلزمو آخر نسخة", old = r => { if ((r.status === 404 || r.status === 405) && (localStorage.getItem("server_ed") == null || late())) setTimeout(() => dispatchEvent(new Event("server-old"))); };
 // 5.8 the edition that this app needs; an older server still does all the rest
-const NEED = "9.5", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
+const NEED = "9.7", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
 export const late = (than = NEED) => localStorage.getItem("server_ed") != null && num(localStorage.getItem("server_ed")) < num(than);
 export const chat = () => { const u = "https://t.me/humanorbit360_bot?text=" + encodeURIComponent("/update"), w = window.Telegram?.WebApp; if (tgData() && w?.openTelegramLink) w.openTelegramLink(u); else window.open(u, "_blank") || (location.href = u); };
 // the owner's tap: "asked" (it restarts), "busy", "off" (no answer), "chat" (a server that can't be asked yet: its message is ready in the bot)
@@ -206,13 +206,19 @@ export async function mateSet(what, text) { const r = await ask("/mate/set", { w
 // 🎨 5.4 a new picture painted from words on the server's CPU: on({ p, stage, ahead, secs }) while it works -> a jpg
 export async function draw(text, ratio, on = () => {}, signal) {
   const bad = (st, m) => Object.assign(new Error({ 404: LATE, 429: "كمّلت الرسم متاع اليوم، عاود غدوة", 502: "الرسّام ما فهمش توّا، عاود بعد شوية", 503: "الرسّام عندو خدمة برشا ولا مازال يفيق، عاود بعد دقيقة" }[st] || m || WHY[st] || "HTTP " + st), { status: st });
-  const r = await ask("/draw", { text, ratio }, 45000, signal); old(r); if (!r.ok) throw bad(r.status); const j = await r.json(); if (j.no) throw new Error(j.no); let lost = 0;
+  const r = await ask("/draw", { text, ratio }, 45000, signal); old(r); if (!r.ok) throw bad(r.status); const j = await r.json(); if (j.no) throw Object.assign(new Error(j.no), { no: true }); let lost = 0;
   for (;;) {
     await sleep(1500, signal); let s = null; try { const q = await fetch(`${base()}/draw/${j.id}`, { headers: H(), cache: "no-store", signal: AbortSignal.timeout(15000) }); if (q.status === 404) throw bad(500, "السرفار عاود بدا في وسط الرسم. عاود اطلبها."); if (q.ok) s = await q.json(); } catch (e) { if (e.status || ++lost > 10) throw e.status ? e : new Error("تقطعت الكونكسيون مع السرفار"); }
     if (!s) continue; lost = 0; on(s); if (s.state === "error") throw new Error(s.why || "الرسّام وقف"); if (s.state === "done") break;
   }
   const g = await fetch(`${base()}/draw/${j.id}/jpg`, { headers: H(), signal: AbortSignal.timeout(60000) }); if (!g.ok) throw bad(g.status); return g.blob();
 }
+// 🎬 9.7 all the pictures of a film at once (js/shots.js): its moments read and said for a painter; what is left to paint here; how far it is; one picture; let go
+export async function filmPaint(plan, which) { const r = await ask(`/draw/set/${plan}/paint`, { which: JSON.stringify(which) }, 30000); if (!r.ok) throw await wrong(r, { 404: "الفيلم هذا ما عادش عند السرفار", 429: "كمّلت الرسم متاع اليوم، عاود غدوة", 503: "الرسّام عندو خدمة برشا، عاود بعد دقيقة" }); return r.json(); }
+export async function filmStart(items, ratio, hero, signal) { const r = await ask("/draw/set", { items: JSON.stringify(items), ratio, hero }, 90000, signal); old(r); if (!r.ok) throw await wrong(r, { 404: LATE, 429: "كمّلت الأفلام متاع اليوم، عاود غدوة", 502: "الرسّام ما فهمش توّا، عاود بعد شوية", 503: "الرسّام عندو خدمة برشا ولا مازال يفيق، عاود بعد دقيقة" }); const j = await r.json(); if (j.no) throw Object.assign(new Error(j.no), { no: true }); return j; }
+export async function filmLook(sid) { const r = await fetch(`${base()}/draw/set/${sid}`, { headers: H(), cache: "no-store", signal: AbortSignal.timeout(15000) }); if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status }); return r.json(); }
+export async function filmPic(id) { const r = await fetch(`${base()}/draw/${id}/jpg`, { headers: H(), signal: AbortSignal.timeout(60000) }); if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status }); return r.blob(); }
+export async function filmStop(sid) { await ask(`/draw/set/${sid}/stop`, {}, 15000).catch(() => {}); }
 // 🎓 4.4 an order that was done wrong and what it really meant: the server's agents remember it too
 // 🏋️ 6.5 the training ground: what it knows (since: the stamp of the drawings that are here), and its owner's taps
 export async function gym(since = -1) { if (!(await ensureId())) throw new Error("السرفار ما جاوبش"); const r = await fetch(`${base()}/gym?since=${since}`, { headers: { "X-Init-Data": initData() }, cache: "no-store", signal: AbortSignal.timeout(30000) }); if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status }); return r.json(); }
@@ -238,8 +244,8 @@ export async function libraryAdd(blob, name, found) {
 }
 export async function libraryDo(what, a, b = "") { if (!isOwner()) return false; const fd = new FormData(); for (const [k, v] of Object.entries({ init_data: initData(), what, a, b })) fd.append(k, v); const r = await fetch(base() + "/library/do", { method: "POST", body: fd, signal: AbortSignal.timeout(20000) }); return r.ok && (await r.json()).ok; }
 // 🔎 4.3 a free photo or video from the open libraries, with its author and licence
-export async function find(what, q, skip = []) {
-  const r = await ask("/studio/find", { what, q, skip: JSON.stringify(skip) }, 120000);
+export async function find(what, q, skip = [], want = "") {      // 9.7 want: what the photo must show, looked at by the server's eye
+  const r = await ask("/studio/find", { what, q, skip: JSON.stringify(skip), ...(want && { want }) }, 120000);
   if (!r.ok) throw await wrong(r, { 410: "ما لقينا شي بلاش على هذا", 429: "كمّلت التلويج متاع اليوم", 502: "المكتبة ما جاوبتش توّا، عاود" });
   let about = {}; try { about = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(r.headers.get("X-Found")), c => c.charCodeAt(0)))); } catch {}
   return { blob: await r.blob(), about };

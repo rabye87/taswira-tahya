@@ -1,5 +1,7 @@
 """🎨 5.4 pictures from words, on this server's own CPU: no GPU, no other account, nothing paid.
   model    LCM Dreamshaper v7 (MIT), Intel's int8 copy for OpenVINO (Apache-2.0), pinned; about 1 GB, fetched once
+  photos   9.7 SDXL-Lightning in 2 steps (OpenRAIL++), its int8 copy for OpenVINO, pinned; about 4.5 GB, fetched once: pictures that look like photographs, and the
+           same invented face at every age. It takes over when this machine has the room for it; the small one stays for the others
   checker  Falconsai's picture classifier (Apache-2.0), ONNX: an indecent picture is never given back
 The words arrive in English (the agent writes them, helper.py); refused() stops what must not be drawn before any work."""
 import io
@@ -19,6 +21,46 @@ SIZES = {"9:16": (448, 640), "16:9": (704, 448), "1:1": (576, 576), "4:5": (512,
 ROOT = Path(os.environ.get("DRAW_DIR") or Path(os.environ.get("AMPIXA_TH_CACHE") or Path.home() / ".cache") / "draw")
 THREADS = max(1, min(int(os.environ.get("DRAW_THREADS", "2")), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 2))
 S = {"m": None, "stage": ""}
+# 9.7 the painter of photographs: its sizes, and whether this machine has the memory (while it paints it needs about 7 GB) and the disk for it
+XL_SIZES, XL = {"9:16": (576, 1024), "16:9": (1024, 576), "1:1": (832, 832), "4:5": (704, 896)}, ROOT / "xl"
+
+
+def _free_gb() -> float:
+    """the memory that is really free for this program, in GB"""
+    num = lambda p: int(t) if (t := Path(p).read_text().strip()).isdigit() else 1 << 62
+    try:
+        room = [int(re.search(r"MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text())[1]) / 1e6]
+    except (OSError, TypeError, ValueError):
+        return 0.0
+    # in a container the machine's number says nothing: its own limit does (the new and the old way of Linux to write it)
+    for most, used, stat, idle in (("memory.max", "memory.current", "memory.stat", "inactive_file"), ("memory/memory.limit_in_bytes", "memory/memory.usage_in_bytes", "memory/memory.stat", "total_inactive_file")):
+        try:
+            top, base = num(f"/sys/fs/cgroup/{most}"), Path("/sys/fs/cgroup")
+            if top < 1 << 50:
+                cache = re.search(rf"^{idle} (\d+)", (base / stat).read_text(), re.M)
+                room.append((top - num(base / used) + (int(cache[1]) if cache else 0)) / 1e9)
+        except OSError:
+            pass
+    # no limit to be seen on a big shared machine: a free Space has 16 GB, whatever the machine says
+    if len(room) == 1 and room[0] > 20:
+        try:
+            room.append(16 - int(re.search(r"VmRSS:\s+(\d+)", Path("/proc/self/status").read_text())[1]) / 1e6 - 3)
+        except (OSError, TypeError, ValueError):
+            return 0.0
+    return min(room)
+
+
+def photos() -> bool:
+    """can this server paint photographs?"""
+    import shutil
+    if os.environ.get("DRAW_XL", "auto") in ("0", "off"):
+        return False
+    here = (XL / "unet/openvino_model.bin").is_file()
+    try:
+        disk = here or shutil.disk_usage(ROOT if ROOT.is_dir() else Path.home()).free > 11e9
+    except OSError:
+        disk = here
+    return disk and _free_gb() > 7.5
 
 # what is never drawn, whoever asks (the agent has the same rule; this one needs no AI)
 _BARE = (r"nud\w*|naked|nsfw|porn\w*|sex|sexy|sexual\w*|erotic\w*|hentai|topless|bottomless|lingerie|underwear|bikini|thong|breasts?|boobs?|nipples?|genital\w*|penis|vagina|"
@@ -46,45 +88,122 @@ def fetch():
     weights.bring("safe", ROOT / "safe")
 
 
-class Words:
-    """CLIP's own way of cutting a sentence in pieces (BPE), small and with no package"""
-    def __init__(self):
-        import json
-        self.v = json.loads((ROOT / "tokenizer/vocab.json").read_text(encoding="utf-8"))
-        m = [tuple(x.split()) for x in (ROOT / "tokenizer/merges.txt").read_text(encoding="utf-8").split("\n")[1:] if len(x.split()) == 2]
-        self.rank = {x: i for i, x in enumerate(m)}
-        plain = [*range(33, 127), *range(161, 173), *range(174, 256)]
-        self.b = {b: chr(b) for b in plain}
-        self.b.update({b: chr(256 + i) for i, b in enumerate(b for b in range(256) if b not in self.b)})
-
-    def ids(self, text: str) -> list:
-        out = []
-        for w in re.findall(r"'s|'t|'re|'ve|'m|'ll|'d|[^\W\d_]+|\d|[^\s\w]+|_+", re.sub(r"\s+", " ", unicodedata.normalize("NFC", text)).lower().strip()):
-            p = [self.b[x] for x in w.encode("utf-8")]
-            p[-1] += "</w>"
-            while len(p) > 1:
-                r, i = min((self.rank.get((p[i], p[i + 1]), 1 << 30), i) for i in range(len(p) - 1))
-                if r == 1 << 30:
-                    break
-                p[i:i + 2] = [p[i] + p[i + 1]]
-            out += [self.v.get(x, 49407) for x in p]
-        return out
-
-
 def load():
-    if S["m"]:
+    if S["m"] and S["m"].get("kind") != "xl":
         return S["m"]
+    S["m"] = None
     fetch()
     import onnxruntime as ort
     import openvino as ov
+    from eye import Words
     S["stage"] = "نحلّو الموديل"
     core, cfg = ov.Core(), {"PERFORMANCE_HINT": "LATENCY", "INFERENCE_NUM_THREADS": THREADS}
     core.set_property({"CACHE_DIR": str(ROOT / "ov")})
     o = ort.SessionOptions()
     o.intra_op_num_threads = THREADS
-    S["m"] = {"tok": Words(), **{k: core.compile_model(str(ROOT / d / "openvino_model.xml"), "CPU", cfg) for k, d in (("text", "text_encoder"), ("unet", "unet"), ("vae", "vae_decoder"))},
+    S["m"] = {"tok": Words(ROOT / "tokenizer/vocab.json", ROOT / "tokenizer/merges.txt"), **{k: core.compile_model(str(ROOT / d / "openvino_model.xml"), "CPU", cfg) for k, d in (("text", "text_encoder"), ("unet", "unet"), ("vae", "vae_decoder"))},
               "safe": ort.InferenceSession(str(ROOT / "safe/onnx/model_int8.onnx"), o, providers=["CPUExecutionProvider"])}
     return S["m"]
+
+
+def load_xl():
+    """the painter of photographs; one painter at a time stays in memory"""
+    if (S["m"] or {}).get("kind") == "xl":
+        return S["m"]
+    try:
+        import openvino  # noqa: F401
+    except ImportError:
+        S["stage"] = "نركّبو المحرّك"
+        import pkgs
+        pkgs.install("openvino")
+    import weights
+    S["stage"] = "ننزّلو رسّام التصاور الحقيقية (مرّة وحدة)"
+    weights.bring("drawxl", XL)
+    weights.bring("safe", ROOT / "safe")
+    import onnxruntime as ort
+    import openvino as ov
+    from eye import Words as Cut
+    S["m"], S["stage"] = None, "نحلّو الموديل"
+    core, cfg = ov.Core(), {"PERFORMANCE_HINT": "LATENCY", "INFERENCE_NUM_THREADS": THREADS}
+    core.set_property({"CACHE_DIR": str(XL / "ov")})
+    o = ort.SessionOptions()
+    o.intra_op_num_threads = THREADS
+    S["m"] = {"kind": "xl", "tok": Cut(XL / "tokenizer/vocab.json", XL / "tokenizer/merges.txt"), "safe": ort.InferenceSession(str(ROOT / "safe/onnx/model_int8.onnx"), o, providers=["CPUExecutionProvider"]),
+              **{k: core.compile_model(str(XL / d / "openvino_model.xml"), "CPU", cfg) for k, d in (("text", "text_encoder"), ("text2", "text_encoder_2"), ("unet", "unet"), ("vae", "vae_decoder"), ("enc", "vae_encoder"))}}
+    return S["m"]
+
+
+def _said(m, words):
+    """the words as SDXL reads them: two readers, the last layer but one of each"""
+    ids = m["tok"].ids(words[:600])[:75]
+    a = np.array([[49406] + ids + [49407] * (76 - len(ids))], np.int64)
+    b = np.array([[49406] + ids + [49407] + [0] * (75 - len(ids))], np.int64)
+    n1, n2 = ({o.get_any_name(): v for o, v in m[k](x).items()} for k, x in (("text", a), ("text2", b)))
+    last = lambda n: n[sorted((k for k in n if k.startswith("hidden_states")), key=lambda k: int(k.split(".")[1]))[-2]]
+    return np.concatenate([last(n1), last(n2)], -1), n2["text_embeds"]
+
+
+def photo(words: str, ratio="9:16", seed=None, on=lambda p, t: None, like=None) -> bytes:
+    """9.7 English words -> a photograph (JPEG). like: another picture that was painted here: the same face, place and light, changed only by the new words (an older face)"""
+    from PIL import Image, ImageFilter
+    if refused(words):
+        raise ValueError("refused")
+    on(.02, S["stage"] or "نحضّرو")
+    m = load_xl()
+    S["stage"] = ""
+    W, H = XL_SIZES.get(ratio, XL_SIZES["9:16"])
+    rng = np.random.default_rng(seed)
+    on(.08, "نقراو الطلب")
+    emb, pool = _said(m, words)
+    ac = np.cumprod(1 - np.linspace(.00085 ** .5, .012 ** .5, 1000, dtype=np.float64) ** 2)
+    ts = (999, 499)                                    # the two moments that this model was taught
+    s = [*(((1 - ac[t]) / ac[t]) ** .5 for t in ts), 0.0]
+    x = rng.standard_normal((1, 4, H // 8, W // 8)) * s[0]
+    if like:
+        im = np.asarray(Image.open(io.BytesIO(like)).convert("RGB").resize((W, H), Image.LANCZOS), np.float32) / 127.5 - 1
+        x = x + m["enc"](im.transpose(2, 0, 1)[None])[0][:, :4] * .13025
+    ids = np.array([[H, W, 0, 0, H, W]], np.float32)
+    for i, t in enumerate(ts):
+        on(.12 + .33 * i, "نرسمو")
+        e = m["unet"]({"sample": (x / (s[i] ** 2 + 1) ** .5).astype(np.float32), "timestep": np.array([float(t)], np.float32), "encoder_hidden_states": emb, "text_embeds": pool, "time_ids": ids})[0]
+        x = x + e * (s[i + 1] - s[i])
+    on(.78, "نكمّلو الألوان")
+    y = m["vae"]((x / .13025).astype(np.float32))[0][0].transpose(1, 2, 0)
+    img = Image.fromarray((np.clip(y / 2 + .5, 0, 1) * 255).round().astype(np.uint8))
+    if indecent(img) > .6:
+        raise ValueError("refused")
+    k = 1080 / min(W, H) if min(W, H) < 800 else 1.35
+    img = img.resize((round(W * k), round(H * k)), Image.LANCZOS).filter(ImageFilter.UnsharpMask(1.8, 55, 2))
+    b = io.BytesIO()
+    img.save(b, "JPEG", quality=92)
+    return b.getvalue()
+
+
+def painted(words: str, ratio="9:16", seed=None, on=lambda p, t: None, like=None, plain="") -> bytes:
+    """the best that this machine can: a photograph when it has the room, else the small painter; what doesn't show its words is painted once more, and the better one is kept"""
+    if not photos() and (S["m"] or {}).get("kind") != "xl":
+        return picture(words, ratio, seed, on=on)
+    seed, best = int(np.random.default_rng(seed).integers(1 << 31)) if seed is None else int(seed), None
+    for k in range(1 if like else 2):
+        try:
+            b = photo(words, ratio, seed + 101 * k, on=lambda p, t, k=k: on(p if not k else .5 + p / 2, t if not k else "نعاودو باش تطلع خير"), like=like)
+        except ValueError:                                 # the words were fine, the picture that came out was not: never shown; another one is painted, and looked at just the same
+            if refused(words) or k or like:
+                if best:
+                    break
+                raise
+            continue
+        try:
+            import eye
+            f = eye.fit([b], plain or words)[0]
+        except Exception as e:  # noqa: BLE001 - without the eye the picture is taken as it is
+            print("eye:", str(e)[:120], file=sys.stderr, flush=True)
+            return b
+        if best is None or f > best[0]:
+            best = (f, b)
+        if eye.good(f):
+            break
+    return best[1]
 
 
 def indecent(img) -> float:
@@ -156,6 +275,51 @@ def describe(gem, text: str, ratio: str):
     return re.sub(r"\s+", " ", str(d["en"])).strip()[:500]
 
 
+SET = """You are the director of photography of a short film. Its person is invented: {h}. For each numbered moment of the scenario write ONE English description for a picture generator, 18 to 42 words:
+one clear, concrete, filmable picture: who (always the invented person with exactly the words given for the moment, when somebody is needed), doing what, where, which light, from where it is seen. The same person, the same hair and eyes, everywhere.
+No feelings without a picture, no writing in the picture, no split screen, not more than three people, no close-up of fingers unless it is asked. Everybody is fully and modestly dressed; children only in ordinary, safe, happy moments.
+ok is false for: nudity, anything sexual, cruelty, anything hurtful about children, a named real person (a celebrity, a politician, someone they know), a false document.
+The moments (number, what the scenario says, the person at that moment, a first try that you may keep or make better):
+{l}
+Answer JSON {{"l": [{{"i": number, "ok": true or false, "en": "the description", "plain": "the same in 5 to 12 simple words, without style or light", "q": "2 or 3 words to find such a photograph in a library"}}]}}"""
+
+
+FACE = "close-up portrait of {}, looking at the camera, plain dark background, soft window light, 35mm film photograph, natural skin texture, shallow depth of field"
+
+
+def face(sex: str, age: int) -> str:
+    """the invented person of a film at an age, in this server's own words (the same as js/cast.js): the faces that melt in one another are only ever this person's"""
+    f, n = sex == "f", max(4, min(int(age), 95))
+    kid, one, hair = ("girl", "woman", "long dark wavy") if f else ("boy", "man", "short dark curly")
+    if n <= 11:
+        return FACE.format(f"a happy {n} year old {kid} with {hair} hair and brown eyes, child face, dark blue sweater")
+    if n <= 18:
+        return FACE.format(f"a {n} year old teenage {kid} with {hair} hair and brown eyes, smooth skin, dark blue sweater")
+    if n <= 35:
+        return FACE.format(f"a {n} year old {one} with {hair} hair and brown eyes, dark blue sweater")
+    if n <= 52:
+        return FACE.format(f"a {n} year old {one} with {hair} hair with some grey, brown eyes, {'' if f else 'short beard, '}first wrinkles, dark blue sweater")
+    grey = "grey" if n <= 68 else "white"
+    return FACE.format(f"{'a' if n <= 68 else 'a very old'} {n} year old {one} with {'long' if f else 'short'} {grey} {'wavy' if f else 'curly'} hair, brown eyes, {'' if f else grey + ' beard, '}{'' if n <= 68 else 'deep '}wrinkles, dark blue sweater")
+
+
+def describe_set(gem, items: list, hero: str) -> list:
+    """9.7 all the moments of a film at once -> [{i, en, plain, q}] ({i, no: 1} for what must not be drawn)"""
+    clean = lambda t, n: re.sub(r"\s+", " ", str(t or "")).replace("»", "").replace("«", "").strip()[:n]
+    rows = [(i, clean(x.get("t"), 200), clean(x.get("who"), 160), clean(x.get("en"), 320)) for i, x in enumerate(items)]
+    if any(refused(" ".join(r[1:])) for r in rows) or refused(hero):
+        raise ValueError("refused")
+    d = gem([{"text": SET.format(h=clean(hero, 160) or "nobody in particular: choose the people that each moment needs", l="\n".join(f"{i}. «{t}» | {w or '-'} | {e or '-'}" for i, t, w, e in rows))}], 220 * len(rows) + 200)[0]
+    got, out = {x.get("i"): x for x in (d or {}).get("l") or [] if isinstance(x, dict)}, []
+    for i, *_ in rows:
+        x = got.get(i) or {}
+        en, plain = clean(x.get("en"), 420), clean(x.get("plain"), 160)
+        out.append({"i": i, "no": 1} if x.get("ok") is False or refused(en + " " + plain) else {"i": i, "en": en, "plain": plain, "q": re.sub(r"[^A-Za-z0-9 -]", " ", clean(x.get("q"), 50)).strip()})
+    if not any(x.get("en") for x in out):
+        raise RuntimeError("no answer")
+    return out
+
+
 # ------------------------------------------------------------------ the jobs: the model lives in its own process, so all its memory goes back when it rests
 jobs, line, P = {}, threading.Condition(), {"p": None, "used": 0.0, "on": False}
 
@@ -177,10 +341,15 @@ def _stop():
 
 def _run(j):
     p, json = (P["p"], __import__("json")) if P["p"] and P["p"].poll() is None else _worker()
-    timer = threading.Timer(1500, _stop)                       # the first time it fetches 1 GB; never longer than that
+    timer = threading.Timer(2700, _stop)                       # the first time it fetches up to 5 GB; never longer than that
     timer.start()
     try:
-        p.stdin.write(json.dumps({"words": j["en"], "ratio": j["ratio"], "seed": j["seed"], "out": j["out"]}) + "\n")
+        base = jobs.get(j.get("like") or "", {}).get("jpg")
+        if j.get("like") and not base:
+            raise RuntimeError("the first face isn't there")
+        if base:
+            Path(j["out"] + ".like").write_bytes(base)
+        p.stdin.write(json.dumps({"words": j["en"], "ratio": j["ratio"], "seed": j["seed"], "out": j["out"], "plain": j.get("plain", ""), "like": j["out"] + ".like" if base else ""}) + "\n")
         p.stdin.flush()
         for row in p.stdout:
             if not row.startswith("@@"):
@@ -197,12 +366,13 @@ def _run(j):
     finally:
         timer.cancel()
         Path(j["out"]).unlink(missing_ok=True)
+        Path(j["out"] + ".like").unlink(missing_ok=True)
 
 
 def _loop():
     while True:
         with line:
-            j = next((x for x in jobs.values() if x["state"] == "wait"), None)
+            j = next((x for x in sorted(jobs.values(), key=lambda x: bool(x.get("set"))) if x["state"] == "wait"), None)       # a single picture is asked for by somebody who looks at the screen: before the films
             if not j:
                 line.wait(60)
                 if P["p"] and time.time() - P["used"] > 420 and not any(x["state"] == "wait" for x in jobs.values()):
@@ -227,7 +397,7 @@ def start(uid, en: str, ratio: str, seed=None) -> str:
     with line:
         for k in [k for k, x in jobs.items() if x.get("end") and time.time() - x["end"] > 1800]:
             jobs.pop(k)
-        if sum(x["state"] in ("wait", "work") for x in jobs.values()) >= 6 or sum(x["uid"] == uid and x["state"] in ("wait", "work") for x in jobs.values()) >= 3:
+        if sum(x["state"] in ("wait", "work") and not x.get("set") for x in jobs.values()) >= 6 or sum(x["uid"] == uid and x["state"] in ("wait", "work") and not x.get("set") for x in jobs.values()) >= 3:
             raise RuntimeError("busy")
         i = secrets.token_urlsafe(12)
         jobs[i] = {"uid": uid, "en": en, "ratio": ratio if ratio in SIZES else "9:16", "seed": seed, "state": "wait", "p": 0.0, "stage": "في الصف", "t": time.time(), "out": str(Path(tempfile.gettempdir()) / f"draw_{i}.jpg")}
@@ -236,6 +406,75 @@ def start(uid, en: str, ratio: str, seed=None) -> str:
             threading.Thread(target=_loop, daemon=True).start()
         line.notify_all()
     return i
+
+
+plans = {}                                             # the words of a film that were read and are not painted yet: the phone tries the free generators with them first, and asks for the rest
+
+
+def keep_plan(uid, l: list, ratio: str) -> str:
+    import secrets
+    for k in [k for k, x in plans.items() if time.time() - x["t"] > 21600 or x["uid"] == uid]:
+        plans.pop(k)
+    while len(plans) >= 60:
+        plans.pop(min(plans, key=lambda k: plans[k]["t"]))
+    k = secrets.token_urlsafe(12)
+    plans[k] = {"uid": uid, "l": l, "ratio": ratio if ratio in SIZES else "9:16", "t": time.time()}
+    return k
+
+
+def paint_plan(uid, key: str, which: list) -> tuple:
+    """-> (the set's id, {number of the moment: its place in the set})"""
+    p = plans.get(key)
+    if not p or p["uid"] != uid:
+        raise KeyError(key)
+    l, w = p["l"], {n for n in which if isinstance(n, int) and 0 <= n < len(p["l"])}
+    w |= {l[n]["like"] for n in w if l[n] and isinstance(l[n].get("like"), int) and l[n]["like"] < n}                      # a face at another age is made from the first one
+    keep = [n for n in sorted(w) if l[n] and l[n].get("en")]
+    if not keep:
+        raise ValueError("refused")
+    new = {n: i for i, n in enumerate(keep)}
+    return start_set(uid, [{**l[n], "like": new.get(l[n].get("like"))} for n in keep], p["ratio"]), new
+
+
+def start_set(uid, items: list, ratio: str) -> str:
+    """9.7 the pictures of a film, one after the other. items: [{en, plain, like: the number of an earlier one}] -> the set's id"""
+    import secrets
+    import tempfile
+    with line:
+        for k in [k for k, x in jobs.items() if x.get("end") and time.time() - x["end"] > (10800 if x.get("set") else 1800)]:
+            jobs.pop(k)
+        open_ = {x["set"]: x["uid"] for x in jobs.values() if x.get("set") and x["state"] in ("wait", "work")}
+        for k in [k for k, x in jobs.items() if x.get("set") and x["uid"] == uid and x["state"] == "wait"]:                    # a new film of the same person: what waits of the old one is let go
+            jobs.pop(k)
+        if len([1 for u in open_.values() if u != uid]) >= 3:
+            raise RuntimeError("busy")
+        sid, ids, seed = secrets.token_urlsafe(12), [], secrets.randbelow(1 << 30)
+        for n, x in enumerate(items):
+            i = secrets.token_urlsafe(12)
+            ids.append(i)
+            jobs[i] = {"uid": uid, "set": sid, "n": n, "en": x["en"], "plain": x.get("plain", ""), "ratio": ratio if ratio in SIZES else "9:16", "seed": seed, "state": "wait", "p": 0.0, "stage": "في الصف", "t": time.time() + n / 1000,
+                       "like": ids[x["like"]] if isinstance(x.get("like"), int) and 0 <= x["like"] < n else None, "out": str(Path(tempfile.gettempdir()) / f"draw_{i}.jpg")}
+        if not P["on"]:
+            P["on"] = True
+            threading.Thread(target=_loop, daemon=True).start()
+        line.notify_all()
+    return sid
+
+
+def look_set(uid, sid: str) -> dict:
+    l = sorted((x for x in list(jobs.items()) if x[1].get("set") == sid and x[1]["uid"] == uid), key=lambda x: x[1]["n"])
+    if not l:
+        raise KeyError(sid)
+    now = next((x for _, x in l if x["state"] == "work"), None)
+    return {"l": [{"n": x["n"], "id": i, "state": x["state"]} for i, x in l], "stage": now["stage"] if now else "", "p": round(now["p"], 2) if now else 0, "ahead": 0 if now else sum(x["state"] in ("wait", "work") and x.get("set") != sid for x in jobs.values())}
+
+
+def drop_set(uid, sid: str) -> int:
+    with line:
+        l = [k for k, x in jobs.items() if x.get("set") == sid and x["uid"] == uid and x["state"] == "wait"]
+        for k in l:
+            jobs.pop(k)
+    return len(l)
 
 
 def look(uid, i: str) -> dict:
@@ -265,7 +504,7 @@ if __name__ == "__main__" and sys.argv[1:] == ["worker"]:
                     tell(p=.05, stage=S["stage"])
         threading.Thread(target=beat, daemon=True).start()
         try:
-            Path(o["out"]).write_bytes(picture(o["words"], o["ratio"], o["seed"], on=lambda p, t: tell(p=p, stage=t)))
+            Path(o["out"]).write_bytes(painted(o["words"], o["ratio"], o["seed"], on=lambda p, t: tell(p=p, stage=t), like=Path(o["like"]).read_bytes() if o.get("like") else None, plain=o.get("plain", "")))
             tell(ok=True)
         except Exception as e:  # noqa: BLE001
             print("draw worker:", repr(e)[:300], file=sys.stderr, flush=True)

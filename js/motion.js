@@ -4,6 +4,7 @@ import { dirOf, visual } from "./captions.js";
 import * as Pen from "./pen.js";
 import { slate } from "./slate.js";
 import { FONTS, bold, ready, need } from "./letters.js";
+import { ART, EPIC } from "./epicart.js";
 export const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), TAU = Math.PI * 2, h = (i, k = 0) => { const v = Math.sin(i * 127.1 + k * 311.7 + 7) * 43758.5453; return v - Math.floor(v); };
 // no movement here is even: things leave fast and settle softly, a few go a little too far and come back
 export const out = t => 1 - (1 - t) ** 4, back = t => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2, io = t => t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2, spring = t => t >= 1 ? 1 : 1 - Math.exp(-6 * t) * Math.cos(10 * t) * (1 - t);
@@ -141,6 +142,8 @@ export function layer(g, W, H, S, l, u, d) {
   else if (l.k === "heart") { const z = w / 2.4; g.beginPath(); g.moveTo(0, z * .9); g.bezierCurveTo(-z * 1.5, -z * .2, -z * .7, -z * 1.2, 0, -z * .35); g.bezierCurveTo(z * .7, -z * 1.2, z * 1.5, -z * .2, 0, z * .9); paint(w * 3.4); }
   g.restore();
 }
+// 9.7 the ones of a cinema film (js/epicart.js)
+Object.assign(MG, EPIC); Object.assign(DRAW, ART);
 // o = { mg, at, d, x, y, s, text... } on the timeline; t = now. sq: 6.5 a drawing made in a square page (js/gym.js): it keeps its form in every format
 export function motion(g, W, H, o, t) {
   const u = t - o.at, k = clamp((o.d - u) / .4), S = Math.min(W, H), c = hex(o.color) || ACCENT; if (u < 0 || u >= o.d) return; g.save(); g.filter = "none";

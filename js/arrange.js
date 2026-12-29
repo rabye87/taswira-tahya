@@ -3,7 +3,7 @@ const N = { top: .15, mid: .5, low: .8 }, WH = { "9:16": [9, 16], "16:9": [16, 9
 const name = x => x.text ? `«${String(x.text).replace(/\*/g, "").slice(0, 24)}»` : x.e || (x.mg ? "الأنيميشن" : "التصويرة");
 // roughly where a thing is: [left, right, top, bottom], in parts of the picture
 export function area(x, ratio) {
-  const [W, H] = WH[ratio] || WH["9:16"], m = Math.min(W, H); if (x.mg) { if (/^(intro|outro|wipe|progress|film)$/.test(x.mg)) return null; if (x.sq) { const s = .82 * (x.s || 1), w = s * m / W, h = s * m / H; return [x.x - w / 2, x.x + w / 2, x.y - h / 2, x.y + h / 2]; } const s = x.s || 1, h = .17 * s * m / H * 1.4, y = x.y ?? .5; return [.08, .92, y - h / 2, y + h / 2]; }
+  const [W, H] = WH[ratio] || WH["9:16"], m = Math.min(W, H); if (x.mg) { if (/^(intro|outro|wipe|progress|film|life|dust|rays|memories|pages|ages|years|dreams|closing)$/.test(x.mg)) return null; if (/^(chapter|keyword)$/.test(x.mg)) { const y = x.at2 ?? .75; return [.05, .95, y - .09, y + .06]; } if (x.sq) { const s = .82 * (x.s || 1), w = s * m / W, h = s * m / H; return [x.x - w / 2, x.x + w / 2, x.y - h / 2, x.y + h / 2]; } const s = x.s || 1, h = .17 * s * m / H * 1.4, y = x.y ?? .5; return [.08, .92, y - h / 2, y + h / 2]; }
   if ("text" in x) { const s = x.size || 1, per = Math.max(6, 17 / s * (W / m)), n = Math.min(4, Math.ceil(x.text.length / per)), h = .1 * s * n * m / H, w = Math.min(.94, x.text.length / per + .1), y = x.py ?? N[x.pos] ?? .8, c = x.px ?? .5; return [c - w / 2, c + w / 2, y - h / 2, y + h / 2]; }
   const s = (x.s || .2) * (x.e ? 1 : .95), w = s * m / W, h = s * m / H; return [x.x - w / 2, x.x + w / 2, x.y - h / 2, x.y + h / 2];
 }
@@ -23,7 +23,7 @@ export function free(P, ids, total) {
   } return moved;
 }
 // 8.1 do these two get in each other's way? A page that fills the screen does with everything; a thread at the edge with nothing
-const full = x => /^(intro|outro|wipe)$/.test(x.mg || ""), thread = x => /^(progress|film)$/.test(x.mg || ""), need = x => x.text ? Math.min(3, .7 + x.text.split(/\s+/).length * .28) : 1;
+const full = x => /^(intro|outro|wipe)$/.test(x.mg || ""), thread = x => /^(progress|film|life|dust|rays|memories|pages|ages|years|dreams|closing)$/.test(x.mg || ""), need = x => x.text ? Math.min(3, .7 + x.text.split(/\s+/).length * .28) : 1;
 export const clash = (x, y, P) => { if (x === y || thread(x) || thread(y) || share(x, y) < .2 || x.cap && y.cap || x.cp != null && y.cp != null) return false; if (full(x) || full(y)) return true; const a = area(x, P.ratio), b = area(y, P.ratio); return !!a && !!b && cross(a, b) > .003; };
 // one after the other: the first stops when the second comes, or the second waits, or each has its half. A caption never moves
 export function turns(x, y, total) {

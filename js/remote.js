@@ -49,6 +49,15 @@ export const PROVIDERS = {
       set: { rc_str: "Pose Retarget", resolution_choice: "Low Res" },
       legacy: (f, s) => [{ video: handle_file(f.video), subtitles: null }, s.max_duration_s, handle_file(f.img), "Pose Retarget", "Low Res"], pick: d => d[0] },
   ],
+  // 9.7 a picture from words (js/shots.js). The first keeps the face of the picture it is given, so the same invented person goes through a whole film
+  photo: [
+    { space: "black-forest-labs/FLUX.2-klein-4B", label: "رسّام FLUX.2", ep: "/infer", face: true,
+      set: { mode_choice: "Distilled (4 steps)", num_inference_steps: 4, guidance_scale: 1, randomize_seed: false, prompt_upsampling: false },
+      legacy: (f, s) => ({ prompt: s.prompt, input_images: f.img ? [{ image: handle_file(f.img), caption: null }] : [], mode_choice: s.mode_choice, seed: s.seed, randomize_seed: false, width: s.width, height: s.height, num_inference_steps: 4, guidance_scale: 1, prompt_upsampling: false }), pick: d => d[0] },
+    { space: "mrfakename/Z-Image-Turbo", label: "رسّام Z-Image", ep: "/generate_image",
+      set: { num_inference_steps: 9, randomize_seed: false },
+      legacy: (f, s) => ({ prompt: s.prompt, height: s.height, width: s.width, num_inference_steps: 9, seed: s.seed, randomize_seed: false }), pick: d => d[0] },
+  ],
   "3d": [
     { space: "tencent/Hunyuan3D-2", label: "3D (Hunyuan3D-2)", ep: "/generation_all",
       set: { caption: null, steps: 30, guidance_scale: 5, seed: 1234, octree_resolution: 256, check_box_rembg: true, num_chunks: 8000, randomize_seed: true },
@@ -70,6 +79,7 @@ export function buildArgs(p, files, info) {
     const py = JSON.stringify(prm.python_type || "");
     let v;
     if (name && p.set && name in p.set) v = p.set[name];
+    else if (comp === "gallery") v = files.img ? [{ image: handle_file(files.img), caption: null }] : [];
     else if (comp === "image") v = files.img ? handle_file(files.img) : null;
     else if (comp === "audio") v = files.audio ? handle_file(files.audio) : null;
     // Gradio 4/5 videos are {video, subtitles}; Gradio 6 takes the file itself. The Space's own type decides.
