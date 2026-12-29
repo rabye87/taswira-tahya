@@ -303,7 +303,7 @@ def test_a_small_models_doubt_is_told_not_hidden(little, tmp_path, monkeypatch):
     r = K.repair(little, brain('{"words": ["add"], "files": ["small.py"]}', '{"names": ["small.py:add"]}', FIX, '{"ends": false, "why": "x"}'), tmp_path, words="الحساب متاع الأرقام غالط")
     assert r["ok"] and r["doubt"]
     j = {"id": 1, "kind": "words", "broke": "x", "change": "y", "files": r["files"], "size": (1, 1), "doubt": True, "second": {}, "who": "gemma"}
-    assert "ما هوش متأكّد" in E.text(j)
+    assert "ما نجّمش يثبّت" in E.text(j) and "انشر" not in json.dumps(E.keys(j), ensure_ascii=False)
 
 
 # ------------------------------------------------------------------ the owner's word
@@ -529,12 +529,15 @@ def test_the_lessons_that_fit_are_shown(mind):
 
 
 @walled
-def test_somebody_stronger_is_asked_after_two_wrong_answers(little, tmp_path, mind):
+def test_somebody_stronger_is_asked_when_the_cause_isnt_understood(little, tmp_path, mind):
     bad, asked = FIX.replace("return a + b", "return a * b"), []
     ask = brain(bad, bad, FIX)
     r = K.repair(little, ask, tmp_path, fault=FAULT, advise=lambda p: asked.append(p) or ("Add, don't multiply.", "gemini-9-hydrogen"))
-    assert r["ok"] and len(asked) == 1 and r["asked"] == "gemini-9-hydrogen" and "still fails after" in asked[0]
-    assert "Add, don't multiply." in ask.asked[2] and "Add, don't multiply." not in ask.asked[1]
+    assert r["ok"] and len(asked) == 2 and r["asked"] == "gemini-9-hydrogen" and "still fails after" in asked[0]
+    assert "Add, don't multiply." in ask.asked[1] and "Add, don't multiply." not in ask.asked[0], "9.9 at once, not after a second wrong answer"
+    asked.clear()
+    r = K.repair(little, brain(FIX.replace("    return a - b\n====", "    return a -- b\n===="), FIX), tmp_path / "two", fault=FAULT, advise=lambda p: asked.append(p) or ("", ""))
+    assert r["ok"] and not asked, "lines that were copied badly need nobody"
 
 
 @walled
@@ -613,10 +616,10 @@ def test_the_school_marks_before_it_shows(little, tmp_path, monkeypatch, mind):
     cheat = FIX.replace("return a + b", "return 5")                      # it passes its own check, and isn't right
     ask = brain(cheat, "Look at what the function must do for every pair of numbers before you choose the smallest change.")
     m = K._sit(x, tmp_path, ask)
-    assert m["claims"] and not m["right"] and m["rule"].startswith("Look at")
+    assert not m["claims"] and not m["right"] and m["rule"].startswith("Look at")
     assert "TURN-THE-SIGN" not in ask.asked[0] and "TURN-THE-SIGN" in ask.asked[1] and not any("SECRET-PROOF" in p for p in ask.asked)
     mind["school"]["s1"] = m
-    assert K.school() == {"all": 1, "sat": 1, "right": 0, "wrong": 1, "next": ""}
+    assert K.school() == {"all": 1, "sat": 1, "right": 0, "wrong": 0, "next": ""}, "9.9 it sees itself that nothing shows that this is right"
 
 
 def test_a_later_version_is_a_lesson(mind, monkeypatch):

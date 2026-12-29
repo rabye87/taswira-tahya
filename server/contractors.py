@@ -129,6 +129,8 @@ written in it). Propose AT MOST 2 things that would make his videos better. Kind
  {"kind":"setting","key":"gain|sharp|sync","direction":1|-1,"why":"..."}   gain = mouth size, sharp = sharpness,
    sync = timing (frames). One step up (1) or down (-1).
  {"kind":"build","title":"...","why":"...","how":"what to build, 2-3 sentences, free tools only"}
+   a small change of the code that is there. A paper is no program: an idea that needs a new AI model counts only when
+   its code AND weights are public and it runs on a CPU; there is no GPU here.
 Write "why", "title" and "how" in Tunisian Arabic, Arabic script, short. No paid services. When nothing is worth it,
 propose nothing.
 Answer ONLY JSON: {"proposals":[...],"say":"one sentence to the other agent"}"""
@@ -158,7 +160,6 @@ def _clean(ps, video=None):
 # ------------------------------------------------------------------ 📏 the measurer (code, no language model)
 PAID = re.compile(r"(paid|pricing|subscription|credits?\b|api key|\$\s?\d|\d\s?\$|€|usd|pro plan|premium|"
                   r"اشتراك|بالفلوس|خلاص|يتخلّص|يتخلص|مدفوع|بريميوم|دولار|يورو)", re.I)
-GPU = re.compile(r"(gpu|cuda|a100|h100|t4\b|كرت الشاشة|كارت الشاشة)", re.I)
 RE_DIR = {"gain": ("فتحة الفم", "أكبر", "أصغر"), "sharp": ("الوضوح", "أوضح", "أنعم"), "sync": ("التوقيت", "أبطأ", "أبكر")}
 
 
@@ -240,7 +241,7 @@ def measure_check(db, props, f):
                 said.append(f"❌ «{p['title'][:50]}»: فيه حاجة بالفلوس، واتّفقنا الكل بلاش.")
                 continue
             said.append(f"✅ «{p['title'][:50]}»: ما فيهش فلوس"
-                        + ("، أما السرفار ما فيهوش GPU: يلزم يخدم على الـ CPU." if GPU.search(txt) else "، ينجم يتبنى."))
+                        + ("، أما يلزمو موديل ولا برنامج جديد: موش للمهندس، يبنيه Claude كان الكود متاعو موجود ويخدم بلا GPU." if __import__("coder").too_big(txt) else "، ينجم يتبنى."))
         elif p["kind"] == "video":
             said.append("✅ نعاودو الفيديو: " + __import__("lipsync_agent").describe(p["actions"]) + ".")
         kept.append(p)
@@ -318,7 +319,8 @@ What the team can do:
    sync = timing. One step, for every face.
  {"kind":"video","actions":[...],"why":"..."}  ONLY when a video is given below: make it again with a fix.
 """ + "{actions}" + """
- {"kind":"build","title":"...","why":"...","how":"2-3 sentences, free tools only"}  new code or a new feature
+ {"kind":"build","title":"...","why":"...","how":"2-3 sentences, free tools only"}  new code or a new feature; never a
+   new AI model unless its code AND weights are public and it runs on a CPU (there is no GPU here)
    (written later by Claude, after his OK).
 At most 2 proposals; none when he only asks a question (then answer it in "plan"). No paid services, ever.
 Write "plan", "why", "title", "how" and "ask_team" in Tunisian Arabic, Arabic script, short.
@@ -698,7 +700,9 @@ def decide(db, n, yes, on_video=None, alone=False):
                  "قلّو في Claude Duet «ابني اقتراح المقاولين " + str(p["n"]) + "».")
         if HANDS:
             try:
-                reply = f"✅ الاقتراح {p['n']} مقبول. 👷 المهندس: " + HANDS(p) + "\nكان طلع كبير عليه نقولك، ووقتها يبنيه Claude."
+                t = HANDS(p)
+                reply = (f"✅ الاقتراح {p['n']} مقبول ومحفوظ.\n{t}\nقلّو في Claude Duet «ابني اقتراح المقاولين {p['n']}»." if t.startswith("🧱") else
+                         f"✅ الاقتراح {p['n']} مقبول. 👷 المهندس: " + t + "\nكان طلع كبير عليه نقولك، ووقتها يبنيه Claude.")
             except Exception as e:  # noqa: BLE001
                 print("[team] engineer:", type(e).__name__, flush=True)
     _log_safe(db, "✅" if reply.startswith("✅") else "❌" if reply.startswith("❌") else "⚠️", reply[2:200])

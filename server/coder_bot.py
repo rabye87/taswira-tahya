@@ -14,9 +14,10 @@ from pathlib import Path
 import code_map as C
 import coder as K
 import designer as D
+import keeper as P
 import ship
 
-W = {"tell": None, "out": None, "link": None, "dir": None, "update": lambda: "", "restart": lambda: None, "commit": lambda: "", "idle": lambda: True, "log": lambda icon, text: None, "free": lambda: True}
+W = {"tell": None, "out": None, "link": None, "dir": None, "update": lambda: "", "restart": lambda: None, "commit": lambda: "", "idle": lambda: True, "return": None, "log": lambda icon, text: None, "free": lambda: True}
 ORDER = re.compile(r"^\s*(?:/fix(?:@\w+)?|👷|(?:يا\s+)?(?:ال)?مهندس)(?=$|[\s:：،])\s*[:：،]?\s*(.*)$", re.S)
 KEY = re.compile(r"^(✅ انشر التصليحة|❌ لا التصليحة|📄 كود التصليحة|↩️ رجّع التصليحة|🔁 عاود التصليحة)\s+(\d{1,5})$")
 NEW = re.compile(r"^\s*(?:زيد|زيدلي|اعمل|اعمللي|ابني|ابنيلي|طو[ّ]?ر|نحب\s+(?:نزيد|حاجة\s+جديدة|يكون)|add\b|build\b)")
@@ -43,7 +44,44 @@ def _owner():
     return W.get("cid")
 
 
+def _return(j, x):
+    """9.9 its own release makes a mistake that wasn't there before: the server goes back to the version that ran just before, the one that he had approved. Only
+    that one, only after a release of the engineer's; what is on GitHub stays until he says so"""
+    say = f"👷 التصليحة {j['id']} عملت غلطة جديدة ({plain({'type': x['type'], 'file': x['steps'][-1]['file']})})."
+    if W["return"] is None or j.get("seal") != K.seal(j) or not re.fullmatch(r"[0-9a-f]{40}", j["base"]):
+        _say(_owner(), say + f" الأحسن ترجّعها: «↩️ رجّع التصليحة {j['id']}».", {"keyboard": [[{"text": f"↩️ رجّع التصليحة {j['id']}"}]], "resize_keyboard": True})
+        j["state"] = "live"
+        return
+
+    def go():
+        end = time.time() + 2400
+        while not W["idle"]() and time.time() < end:                                 # a video that is being made is finished first
+            time.sleep(15)
+        why = W["return"](j["base"])
+        if why:
+            j["state"] = "live"
+            _say(_owner(), say + " حاولت نرجّع السرفار وحدو وما نجّمتش. اضغط الزرّ.", {"keyboard": [[{"text": f"↩️ رجّع التصليحة {j['id']}"}]], "resize_keyboard": True})
+            return
+        K.remember(K.load()["faults"].get(j.get("fault")), j.get("words", ""), [(re.sub(r"\s+", " ", "\n".join(l[1:] for l in j["diff"].split("\n") if l.startswith("+") and not l.startswith("+++"))).strip(), f"it was published, and then the server met {x['type']} in {x['steps'][-1]['fn']}")])
+        with K._L:
+            d = K.load()
+            d["kept"] = [k for k in d.get("kept") or [] if k["id"] != f"r{j['id']}"]
+            f = d["faults"].get(j.get("fault"))
+            if f:
+                f["state"] = "hard"
+            j.update(state="returned", say="عملت غلطة جديدة، فرجع السرفار وحدو للنسخة اللي قبلها")
+            K.save(push=True)
+        _say(_owner(), say + " رجّعت السرفار وحدي للنسخة اللي كانت تخدم قبلها، ويعاود يحلّ توّا.\n\nباش تتنحّى من GitHub زادة: «↩️ رجّع التصليحة " + str(j["id"]) + "». قبل ما تضغطها ما تعملش /update.", {"keyboard": [[{"text": f"↩️ رجّع التصليحة {j['id']}"}]], "resize_keyboard": True})
+        W["log"]("👷", f"التصليحة {j['id']} عملت غلطة جديدة، والسرفار رجع وحدو للنسخة اللي قبلها")
+        W["restart"]()
+    threading.Thread(target=go, daemon=True, name="coder-return").start()
+
+
 def _back(what, x):
+    if what == "broke":
+        if _owner():
+            _return(*x)
+        return
     if what == "lost":
         if _owner():
             _say(_owner(), "👷 النسخة الجديدة رجّعت غلطة كانت مصلّحة:\n" + "\n".join("• " + t for t in x[:4]) + "\n\nقلّها لـ Claude، ولا ارجع للنسخة اللي قبلها.")
@@ -59,7 +97,7 @@ def proof(j) -> list:
         n, m, left = p.get("screens") or 0, p.get("found") or 0, p.get("left") or 0
         l = [f"حلّ {D.count(n, 'شاشة', 'شاشات')} وقاسهم قبل وبعد: " + ("ما خسرت حتى حاجة" if j["words"] else f"كانو {D.count(m, 'حاجة موش مريحة', 'حاجات موش مريحين')}، " + (f"مازالو {left}" if left else "وتصلّحو الكل")), "عاود قاسهم على تلفون أصغر، وزادة لا باس", "كل كتابة وكل زرّ مازالو موجودين"]
         return l + ["designer ثاني شاف التصويرة قبل وبعد، وعجباتو"] * bool((j.get("second") or {}).get("good"))
-    return ["امتحان كتبو من كلامك: قبل يطيح، وتوّا يعدّي. ثبّت فيها إنت كي تتنشر" if j["kind"] == "words" else "امتحان صغير يوري الغلطة: قبل يطيح، وتوّا يعدّي" if j["kind"] != "build" else "امتحان صغير للحاجة الجديدة: قبل يطيح، وتوّا يعدّي", "السرفار الكل يحلّ ويجاوب في البلاصة المسكّرة"] + ([f"{p['tests']} امتحان أمان عدّاو كيف قبل"] if p.get("tests") else []) + ["مراقب ثاني كتب امتحان وحدو، بلا ما يشوف التصليحة، وعدّى زادة"] * bool(p.get("witness")) + (["التصليحات القدم مازالو يخدمو"] if p.get("kept") else [])
+    return ["امتحان كتبو من كلامك: قبل يطيح، وتوّا يعدّي. ثبّت فيها إنت كي تتنشر" if j["kind"] == "words" else "امتحان صغير يوري الغلطة: قبل يطيح، وتوّا يعدّي" if j["kind"] != "build" else "امتحان صغير للحاجة الجديدة: قبل يطيح، وتوّا يعدّي", "السرفار الكل يحلّ ويجاوب في البلاصة المسكّرة"] + ([f"{p['tests']} امتحان أمان عدّاو كيف قبل"] if p.get("tests") else []) + ["مراقب ثاني كتب امتحان وحدو، بلا ما يشوف التصليحة، وعدّى زادة"] * bool(p.get("witness")) + ([f"قارن القديم والجديد في {p['same']} تجربة: ما تبدّل كان اللي خاسر" if not p.get("other") else f"قارن القديم والجديد: في {p['same']} تجربة النتيجة هي هي، وفي {p['other']} تبدّلت، وما طاح شي"] if p.get("same") else []) + (["التصليحات القدم مازالو يخدمو"] if p.get("kept") else [])
 
 
 def part(files) -> str:
@@ -85,7 +123,7 @@ def text(j) -> str:
     if s.get("seen") and not s.get("good"):
         l.append("⚠️ المراجعة الثانية موش مقتنعة بيها. الأحسن Claude يشوفها قبل ما تنشرها.")
     if j.get("doubt"):
-        l.append("⚠️ ما هوش متأكّد اللي صلّح السبب الصحيح. شاور Claude قبل ما تنشرها.")
+        l.append("✋ ما نجّمش يثبّت اللي هي صحيحة، فما تتنشرش هكّا. افتح «المهندس» في التطبيق واضغط «شاور Claude».")
     if by(j):
         l.append("🧠 " + by(j))
     return "\n".join(l)
@@ -93,6 +131,8 @@ def text(j) -> str:
 
 def keys(j) -> dict:
     i = j["id"]
+    if j.get("doubt") and j["kind"] != "design":
+        return {"keyboard": [[{"text": f"❌ لا التصليحة {i}"}, {"text": f"📄 كود التصليحة {i}"}]], "resize_keyboard": True}
     return {"keyboard": [[{"text": f"✅ انشر التصليحة {i}"}, {"text": f"❌ لا التصليحة {i}"}], [{"text": f"📄 كود التصليحة {i}"}]], "resize_keyboard": True}
 
 
@@ -107,8 +147,11 @@ def _done(cid):
                 W["out"].append({"method": "sendPhoto", "params": {"chat_id": cid, "photo": W["link"](_pic(j)), "caption": "قبل وبعد"}})
             _say(cid, text(j), keys(j))
             W["log"]("👷", f"المهندس حضّر {'حاجة جديدة' if j['kind'] == 'build' else 'تصليحة'} (نمرة {j['id']}) وتستنّى الكلمة")
+        elif j["state"] == "wait" and j.get("told"):                                 # he knows that it goes on by itself: once is enough
+            pass
         elif j["src"] != "self":                                                     # what it couldn't do alone stands in its sheet, without a message
             _say(cid, f"👷 «{j['words'][:90]}»\n{j['say']}")
+            j["told"] = j["state"] == "wait"
             if j["state"] == "failed":
                 W["log"]("👷", f"المهندس ما نجّمش {'يبني' if j['kind'] == 'build' else 'يصلّح'} الطلب {j['id']}")
     return done
@@ -135,7 +178,7 @@ def plain(x) -> str:
     return f"{KIND.get(x['type'], 'غلطة')} في {PART.get(f, 'lip sync' if f.startswith(('nl_', 'lipsync', 'mesh', 'neural', 'latent')) else 'السرفار')}"
 
 
-STATE = {"new": "جديدة", "back": "عاودت", "work": "نخدم فيها", "ready": "تصليحتها تستنّاك", "hard": "صعيبة عليّ", "repaired": "تصلّحت", "gone": "سامحت فيها"}
+STATE = {"new": "جديدة", "back": "عاودت", "work": "نخدم فيها", "ready": "تصليحتها تستنّاك", "wait": "نكمّلوها وحدنا", "hard": "صعيبة عليّ", "repaired": "تصلّحت", "gone": "سامحت فيها"}
 
 
 def state() -> str:
@@ -162,11 +205,16 @@ def looks(words: str) -> bool:
     return bool(LOOK.search(words)) and not NOT_LOOK.search(words)
 
 
+TOO_BIG = "🧱 هذي يلزمها موديل ولا برنامج جديد، والمهندس يبدّل الكود اللي عندنا برك، ما ينزّل شي. هذي يبنيها Claude، وأول حاجة يشوف كان الكود متاعها موجود، بلاش، ويخدم بلا GPU."
+
+
 def order(cid, words, build=None, src="owner", n=None, design=None) -> str:
     """-> what to tell him at once"""
     words = re.sub(r"\s+", " ", words).strip()[:600]
     design = looks(words) if design is None else design
     build = bool(NEW.match(words)) and not design if build is None else build
+    if build and K.too_big(words):
+        return TOO_BIG
     try:
         K.start(_done(cid), words=words, build=build, src=src, n=n, design=design)
         if design:
@@ -202,6 +250,8 @@ def _publish(i) -> str:
     j = K.one(i)
     if not j or j["state"] != "ready":
         return "التصليحة هذي ما عادش تستنّى."
+    if j.get("doubt") and j["kind"] != "design":                                   # 9.9 what nobody could prove doesn't go out: Claude looks at it first
+        return f"✋ التصليحة {i} ما نجّمتش نثبّت اللي هي صحيحة، فما ننشرهاش. افتح «المهندس» في التطبيق واضغط «شاور Claude»."
     if j.get("seal") != K.seal(j):
         j.update(state="failed", say="تبدّلت من وقت اللي تجرّبت، فما نشرتهاش.")
         K.save()
@@ -222,7 +272,7 @@ def _publish(i) -> str:
         if any(tree.old.get(n) != t for n, t in was.items()):
             raise ship.Cannot("الملفات اللي في السرفار موش كيف اللي في GitHub. ما بدّلنا شي.")
         tree.text.update(j["files"])
-        if C.may(tree, 150 if j["kind"] == "build" else 90):                             # judged again, now
+        if C.may(tree, *((260, 3) if j.get("who") == "claude" else (150, 2) if j["kind"] == "build" else (90, 2))) or P.gone(tree):                             # judged again, now
             raise ship.Cannot("التصليحة فيها حاجة ممنوعة، ما نشرناهاش.")
         j["commit"] = ship.release(j["files"], {n: hashlib.sha256(t.encode()).hexdigest() for n, t in was.items()}, f"The engineer, {'new' if j['kind'] == 'build' else 'repair'} {j['id']} in {', '.join(j['files'])}", f"engineer {j['id']}")
         j["at"] = time.time()
@@ -275,7 +325,7 @@ def undo(i) -> str:
 
 def _undo(i) -> str:
     j = K.one(i)
-    if not j or j["state"] != "live":
+    if not j or j["state"] not in ("live", "returned"):
         return "التصليحة هذي موش منشورة."
     if not ship.key():
         return "⚠️ باش نرجّعها وحدي يلزمني مفتاح GitHub (GITHUB_FIX_KEY)، وما لقيتوش. قلّها لـ Claude يرجّعها."
@@ -362,6 +412,12 @@ def again(i) -> str:
     j = K.one(i)
     if not j or j["state"] in ("work", "going", "live"):
         return "هذي ما تتعاودش توّا."
+    if j["state"] == "wait":                                                         # it goes on now, from where it was
+        try:
+            K.start(_done(_owner()), again=j, words=j["words"])
+        except RuntimeError as e:
+            return "⏳ عندي خدمة أخرى توّا. كي نكمّل عاود اضغط." if "busy" in str(e) else "👷 المهندس موقّف في السرفار هذا."
+        return "🔁 نكمّلها توّا من البلاصة اللي وصلتلها."
     try:
         K.start(_done(_owner()), fault=j.get("fault", ""), words=j.get("words", ""), build=j["kind"] == "build", src="owner", n=j.get("n"), design=j["kind"] == "design")
     except RuntimeError as e:
@@ -483,9 +539,16 @@ def hello(cid):
     W["cid"], d, run = cid, K.load(), W["commit"]()
     for j in d["jobs"]:
         if j["state"] == "work":                                                     # the server closed in the middle of it
-            j.update(state="failed", say="السرفار عاود حلّ وأنا نخدم فيها.")
-            if j["src"] != "self":
-                d.setdefault("queue", []).insert(0, {"words": j["words"], "build": j["kind"] == "build", "src": j["src"], "n": j.get("n"), "fault": j.get("fault", ""), "design": j["kind"] == "design"})
+            j["cut"] = j.get("cut", 0) + 1                                             # 9.9 the same work goes on from where it was; three times cut is enough
+            if j["cut"] > 3 or j["src"] == "self" and j["kind"] != "fault":
+                j.update(state="failed", say="السرفار عاود حلّ وأنا نخدم فيها.")
+            else:
+                j.update(state="wait", next=0, say="السرفار عاود حلّ وأنا نخدم فيها. نكمّلها وحدي بعد دقايق، من البلاصة اللي وصلتلها.")
+                if j.get("fault") in d["faults"]:
+                    d["faults"][j["fault"]]["state"] = "wait"
+        if j["state"] == "wait" and j["kind"] == "build" and K.too_big(j["words"]):   # one from before 9.9 that nothing would ever have finished
+            j.update(state="failed", say=TOO_BIG)
+            _say(cid, f"👷 «{j['words'][:90]}»\n{TOO_BIG}")
         if j["state"] == "going" and j["kind"] == "design":
             j["state"] = "ready"
         if j["state"] == "going":
@@ -520,14 +583,20 @@ def turn(cid) -> str:
     W["cid"] = cid
     if K.busy():
         return ""
+    w = K.due()
     with K._L:
         q = K.load().get("queue") or []
-        x = q.pop(0) if q else None
+        x = q.pop(0) if q and not (w and w["src"] != "self") else None
         if x:
             K.save()
     if x:
         try:
             return K.start(_done(cid), fault=x.get("fault", ""), words=x["words"], build=x["build"], src=x["src"], n=x.get("n"), design=x.get("design", False))
+        except RuntimeError:
+            return ""
+    if w:
+        try:
+            return K.start(_done(cid), again=w, words=w["words"], stop=(lambda: not W["free"]()) if w["src"] == "self" else None)
         except RuntimeError:
             return ""
     return K.step(_done(cid), lambda: not W["free"]())

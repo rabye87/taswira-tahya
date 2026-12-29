@@ -72,7 +72,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "9.8"                    # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "9.9"                    # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -1952,13 +1952,23 @@ if LIPSYNC and os.environ.get("HANDS_SCHOOL", "on").lower() != "off":
 threading.Thread(target=prefetch, daemon=True).start()
 
 
-def take_update() -> str:
+def broke_before(commit) -> int:
+    """9.9 is this the engineer's release that the server left by itself? → its number"""
+    m = sys.modules.get("coder")
+    return m.bad_release(commit) if m else 0
+
+
+def take_update(back="") -> str:
     """6.12 The owner's tap: the last published commit is named by its number, all its files are brought and checked, then it is approved
-    (updates.py), and app.py runs that one. '' when all is well, else what to tell. With an older app.py in the Space: as before."""
+    (updates.py), and app.py runs that one. '' when all is well, else what to tell. With an older app.py in the Space: as before.
+    9.9 back: the number of the version that ran just before a release of the engineer's (coder_bot._return). He had approved it then; it is checked like a new one."""
     if not updates.pinned():
         return ""
     try:
-        new = updates.latest()
+        new = back or updates.latest()
+        bad = not back and broke_before(new)
+        if bad:
+            return f"✋ النسخة الأخيرة فيها التصليحة {bad} اللي عملت غلطة، وعلى خاطرها رجع السرفار وحدو. اضغط «↩️ رجّع التصليحة {bad}» أول، ومبعد /update."
         want = updates.check(new)
         folder = None
         if os.environ.get("HF_TOKEN", "").strip():
@@ -1969,7 +1979,7 @@ def take_update() -> str:
                 print("[update] no private copy of the approval:", type(e).__name__, flush=True)
         updates.approve(new, want, folder)
         if folder:
-            agent.memory().push([], "the owner approved an update")
+            agent.memory().push([], "the server went back to the version before" if back else "the owner approved an update")
         return ""
     except Exception as e:  # noqa: BLE001
         print("[update] refused:", type(e).__name__, str(e)[:160], flush=True)
@@ -2010,8 +2020,9 @@ def news_loop():
     while True:
         time.sleep(1500)
         try:
-            _, at, files = updates.read(updates.latest())
-            if updates.changed(files) and at != told:
+            new = updates.latest()
+            _, at, files = updates.read(new)
+            if updates.changed(files) and at != told and not broke_before(new):
                 told = at
                 for o in OWNER_IDS:
                     outbox.append({"method": "sendMessage", "params": {"chat_id": o, "text": f"🔄 فمّا نسخة جديدة للسرفار (رقمها {at[:10]}). اضغط الزرّ لوطى ويتحدّث وحدو (دقيقتين).",
@@ -3841,7 +3852,7 @@ def start_coder():
         import contractors
         import lipsync_agent as agent
         contractors.log_event(agent.memory(), icon, text)
-    coder_bot.wire(tell=tell, out=outbox, link=report_link, dir=report_files_dir, update=take_update, restart=restart, commit=updates.running, idle=server_idle, log=log, free=gym_quiet)
+    coder_bot.wire(tell=tell, out=outbox, link=report_link, dir=report_files_dir, update=take_update, **{"return": take_update if updates.pinned() else None}, restart=restart, commit=updates.running, idle=server_idle, log=log, free=gym_quiet)
     print("[engineer]", bench.walls() or "ready, behind its walls", flush=True)
     for c in report_chats()[:1]:
         coder_bot.hello(c)
@@ -3888,6 +3899,12 @@ def coder_do(request: Request, init_data: str = Form(...), act: str = Form(...),
         raise HTTPException(422, "what?")
 
 
+def lessons_may() -> bool:
+    """9.9 the lessons and the engineer ask the same free models: while he works, they rest, so that his work gets the share of the minute"""
+    m = sys.modules.get("coder")
+    return gym_quiet() and not (m and m.busy() and m.S["now"] != "school")
+
+
 def painter_lesson(turn: int) -> dict:
     """Every second lesson is the painter's; and once in the evening its copy goes to the owner's chat."""
     if not painter_on():
@@ -3897,7 +3914,7 @@ def painter_lesson(turn: int) -> dict:
     import painter_bot
     for c in report_chats()[:1] if bridge_ok() else []:
         painter_bot.evening(c)
-    return painter.step(lambda: not gym_quiet() or painter.busy()) if turn % 2 and not brush.ready() else {}
+    return painter.step(lambda: not lessons_may() or painter.busy()) if turn % 2 and not brush.ready() else {}
 
 
 def gym_loop():
@@ -3907,11 +3924,11 @@ def gym_loop():
         wait = 150
         try:
             import gym
-            if gym_quiet():
+            if lessons_may():
                 turn += 1
                 p = painter_lesson(turn)
                 if not p or p.get("why") == "wall":
-                    r = gym.step(lambda: not gym_quiet())
+                    r = gym.step(lambda: not lessons_may())
                     gym_say(r)
                 else:
                     r = p

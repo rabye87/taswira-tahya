@@ -299,14 +299,14 @@ OK = "```check\ndef check():\n    import small\n    assert small.add(10, 1) == 1
 def test_a_witness_that_did_not_see_the_repair(little, tmp_path, monkeypatch, w, agrees):  # noqa: F811
     monkeypatch.setitem(K.S, "wit", "gemini-4-hydrogen")
     r = K.repair(little, brain(FIX, FIX), tmp_path, fault=FAULT, witness=lambda p: w)
-    assert r["ok"] and r["witness"] is agrees and r["doubt"] is (agrees is False)
+    assert r["ok"] and r["witness"] is agrees and r["doubt"] is (agrees is not True)          # 9.9 what nobody could show is not sure
 
 
 @walled
 def test_a_small_models_no_is_no_proof(little, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setitem(K.S, "wit", "gemma")
     r = K.repair(little, brain(FIX), tmp_path, fault=FAULT, witness=lambda p: OK.replace("== 11", "== 12"))
-    assert r["ok"] and r["witness"] is None and not r["doubt"]
+    assert r["ok"] and r["witness"] is None and r["doubt"]
 
 
 @walled

@@ -62,6 +62,7 @@ class Tree:
             file = file if "/" in file else "server/" + file
         last = name.rsplit(".", 1)[-1]
         l = [f for f in self.every() if f.name == name or f.name.rsplit(".", 1)[-1] == last and (not file or f.file == file)]
+        l = [f for f in l if f.file == file] or l                       # 9.9 the one in that file, when it is there
         mod = name.split(".")[0] if "." in name else ""
         best = [f for f in l if f.name == name or Path(f.file).stem == mod]
         return best or l
@@ -221,7 +222,7 @@ def look(tree: Tree, files=None) -> list:
 
 # ------------------------------------------------------------------ what may never be changed, whoever asks
 # the doors, the keys, the walls, the releases, and the engineer itself: a mistake there is repaired by a person
-SHUT = re.compile(r"server/(?:app|pin|csp|ahead|updates|guard|sessions|weights|pkgs|cage|way|surf|brush|faults|code_map|bench|coder|coder_bot|ship|elders|eyes|designer|chatdb|cloud|forge)\.py")
+SHUT = re.compile(r"server/(?:app|pin|csp|ahead|updates|guard|sessions|weights|pkgs|cage|way|surf|brush|faults|code_map|bench|keeper|coder|coder_bot|ship|elders|eyes|designer|chatdb|cloud|forge)\.py")
 DOORS = {"check_request", "owner_only", "is_owner", "painter_owner", "coder_owner", "check_hook", "own", "signed", "sign", "same", "compare_digest", "allowed", "fullmatch", "relative_to", "resolve", "raise HTTPException"}
 SECRET = re.compile(r"\b(?:BOT_TOKEN|HF_TOKEN|GEMINI_KEY|GEMINI_API_KEY|GITHUB\w*|\w*SECRET\w*|\w*PASSWORD\w*|OWNER_IDS?|ALLOWED_USERS|ALLOWED_ORIGIN|SURF_ALLOW_UNSANDBOXED|hook_key|SPACE_ID|approved|_token)\b")
 RUNS = {"eval", "exec", "compile", "__import__", "breakpoint", "globals", "vars", "setattr", "delattr", "input"}

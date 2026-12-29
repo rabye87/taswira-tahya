@@ -43,7 +43,7 @@ Nothing has to be added. The secrets `BOT_TOKEN`, `GEMINI_API_KEY`, `HF_TOKEN` s
 | `SURF_ALLOW_UNSANDBOXED` | not set | `1` lets the agent's browser run without walls. **Do not set it** |
 
 | `GITHUB_FIX_KEY` (secret) | not set | 8.2: lets the engineer publish a repair after the owner's tap. A fine-grained GitHub key, for `taswira-tahya` only, «Contents: read and write» and nothing else, with an end date. Whoever has it can write in the repository: only in the Space's secrets, never in a chat. Without it repairs are given as a file |
-| `CODER` | `on` | `off`: the engineer doesn't work and doesn't listen |
+| `CODER` | `on` | `off`: the engineer doesn't work and doesn't listen, and the server never goes back by itself after a release of its |
 
 | Gone | Instead |
 |---|---|

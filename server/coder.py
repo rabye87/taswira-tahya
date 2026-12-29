@@ -14,7 +14,10 @@
 
  10. doubts     9.3 a second one writes a test from the same words without seeing the repair (testify), and the proofs of what was repaired once stay: no later change, and
                no later version, may bring a mistake back without being told (kept, guard, watch)
- 11. looks     9.3 how the app looks and feels is its work too: designer.py, with the eyes of eyes.py
+ 11. keeps     9.9 keeper.py, without any AI: nothing disappears, the old function and the new one get the same hundreds of inputs and may only differ where it was broken, and
+               every piece and every word of the change that the proof doesn't need goes back to what it was. The error is called up again without AI too, when that can be done
+ 12. remembers 9.9 its own wrong answers: the same one isn't tried twice, what was refused once is shown to it the next time, and the habits that made it fail most stand in its rules
+ 13. looks     9.3 how the app looks and feels is its work too: designer.py, with the eyes of eyes.py
 
 school: past mistakes of this server with a proof that it never sees. It repairs them first alone, that is the number that is told; only then it reads how it was done.
 
@@ -37,17 +40,22 @@ import bench
 import code_map as C
 import elders
 import faults
+import keeper as P
 
 HERE = Path(__file__).resolve().parent
 _L, _work = threading.RLock(), threading.Lock()
 _D = {"d": None}
 S = {"now": None, "stop": lambda: False, "commit": lambda: "", "tell": None, "who": ""}
-FRESH = {"n": 0, "faults": {}, "jobs": [], "did": [], "looked": "", "lessons": [], "school": {}, "rules": []}
+FRESH = {"n": 0, "faults": {}, "jobs": [], "did": [], "looked": "", "lessons": [], "school": {}, "rules": [], "slips": {}, "tries": {}}
 TRIES, A_DAY = 4, 4
 
 
 class Away(Exception):
-    """The free share is used up, or the owner needs the server: nothing is learned from half of it."""
+    """Nobody answers now (why: "day" the share of the day is used up, "minute" or "busy" soon again; until: when), or the owner needs the server: nothing is learned from half of it."""
+
+    def __init__(self, said, why="", until=0.0):
+        super().__init__(said)
+        self.why, self.until = why, until
 
 
 # ------------------------------------------------------------------ what is kept
@@ -109,13 +117,32 @@ def heard(l: list):
                 x["state"] = "back"
                 if S["tell"]:
                     S["tell"]("back", x)
+            j = blame(d, f)
+            if j and S["tell"]:
+                j["state"] = "breaks"
+                S["tell"]("broke", (j, x))
         save()
+
+
+def bad_release(commit: str):
+    """The number of its release that broke something, when this commit is that one: nobody is sent back into it; else 0"""
+    return next((j["id"] for j in load()["jobs"] if j["state"] in ("breaks", "returned") and j.get("commit") == commit), 0)
+
+
+def blame(d, f):
+    """9.9 A new mistake, right after one of its own releases, in a function that this release changed: the release → its job, else None"""
+    if f.get("kind") != "bug":
+        return None
+    way = {f"{s['file']}:{s['fn']}" for s in f["steps"]}
+    old = d["faults"].get(faults.sign(f)) or {}
+    return next((j for j in reversed(d["jobs"]) if j["state"] == "live" and j["kind"] != "design" and 0 < f["t"] - j.get("at", 0) < 86400 and old.get("first", f["t"]) >= j["at"] and way & set(j.get("touched") or [])), None)
 
 
 # ------------------------------------------------------------------ who thinks
 def brains(prompt: str, tokens=2200, temp=.2, best=False) -> str:
     """The free models, one after the other: the strongest first (elders.py), the full Gemini a few times a day (its share is small, others need it too), then Gemma,
-    Google's open model with a big share of its own. '' when nobody answered."""
+    Google's open model with a big share of its own, and when that one can't answer, whoever is still awake. '' when the key isn't taken.
+    9.9 «no answer» isn't «the share is used up»: each one says why and until when, it is waited for just so long, and what is told to the owner is that"""
     import crew
     import gem
     import lipsync_agent as AG
@@ -131,15 +158,37 @@ def brains(prompt: str, tokens=2200, temp=.2, best=False) -> str:
             return ""
         except RuntimeError:
             pass
-    for i in range(4):
+    end, others = time.time() + PATIENT, False
+    while True:
         r = _gemma(crew, AG, prompt, tokens, temp)
         if r:
             S["who"] = "gemma"
             return r
-        if S["stop"]():
-            raise Away("the server is needed")
-        time.sleep(62)                                                    # its share is counted by the minute
-    raise Away("no answer")
+        if not others and _share():
+            others = True
+            try:
+                t, S["who"] = elders.ask(prompt, tokens, temp, deep=tokens > 1000)
+                return t
+            except elders.Nobody:
+                S["who"] = ""
+        why, until = _asleep(crew.gemma_models(AG.GEMINI_API, AG.GEMINI_KEY)[:3])
+        if until > end:
+            print("[engineer] nobody answers:", why, {n: x[1] for n, x in _G.items()}, flush=True)          # in the Space's log: which one said what
+            raise Away("no answer", why, until)
+        while time.time() < until:
+            if S["stop"]():
+                raise Away("the server is needed")
+            time.sleep(min(5, max(.05, until - time.time())))
+
+
+PATIENT = 840
+_G: dict = {}                                                            # {model: (it rests until, why)}
+
+
+def _asleep(names) -> tuple:
+    """(why nobody answers, when the first one is awake again)"""
+    l = [_G[n] for n in names if n in _G]
+    return (l and min(l)[1] or "busy"), max(time.time() + 5, min(l)[0] if l else time.time() + 60)
 
 
 def advice(prompt: str) -> tuple:
@@ -182,9 +231,13 @@ def _share() -> bool:
 
 
 def _gemma(crew, AG, prompt, tokens, temp) -> str:
-    """The biggest open model first: here care counts, not seconds"""
+    """The biggest open model first: here care counts, not seconds. Who says no is asked again when it said, not before (_G)"""
+    import gem
     names = sorted(crew.gemma_models(AG.GEMINI_API, AG.GEMINI_KEY), key=lambda n: -int((re.search(r"-(\d+)b", n) or [0, 0])[1]))
-    for m in names[:2]:
+    for m in names[:3]:
+        if _G.get(m, (0,))[0] > time.time():
+            continue
+        no = (time.time() + 60, "busy")
         for think in ({"thinkingLevel": "high"}, None):
             try:
                 r = crew.web.post(f"{AG.GEMINI_API}/{m}:generateContent", headers={"x-goog-api-key": AG.GEMINI_KEY}, timeout=280,
@@ -195,10 +248,23 @@ def _gemma(crew, AG, prompt, tokens, temp) -> str:
                 continue
             if r.status_code == 200:
                 try:
-                    return "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought")).strip()
+                    t = "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought")).strip()
                 except (KeyError, IndexError, TypeError):
-                    pass
+                    t = ""
+                if t:
+                    _G.pop(m, None)
+                    return t
+                if think:                                                 # it thought until its words were used up: once more without
+                    continue
+            elif r.status_code == 429:
+                w = gem.room(getattr(r, "text", ""))
+                no = (gem.midnight() + 120, "day") if w is None else (time.time() + w + 1, "minute")
+                if w is not None:
+                    crew.S["off"] = max(crew.S["off"], no[0])               # the lessons that ask the same one leave it in peace too
+            elif r.status_code in (400, 403, 404):
+                no = (time.time() + 86400, "gone")
             break
+        _G[m] = no
     return ""
 
 
@@ -236,6 +302,9 @@ THE CODE
 {code}
 
 {form}"""
+SHOWN = """
+THE SAME ERROR, CALLED UP AGAIN on a copy of the server with this check(). It must go through after your change, and every input that works today must give the same as before:
+{check}Send only WHY and the edits."""
 WORDS = """{rules}
 WHAT THE OWNER SAYS (he is not a programmer, he writes Tunisian Arabic; it is a description, not code): «{words}»
 {hints}{learnt}
@@ -259,7 +328,7 @@ AGAIN = """
 You answered this before:
 {was}
 It was tried: {wrong}
-{advice}{keep}Think again about the cause, then answer in the same form."""
+{advice}{keep}{same}Think again about the cause, then answer in the same form."""
 REAL = """A programmer repaired a small Python server after its owner's words. There was no error message to go by, so his proof may show a situation that he made up. Find that out.
 THE OWNER SAYS (Tunisian Arabic): «{words}»
 THE CODE that it is about
@@ -366,7 +435,7 @@ def lessons(fault=None, words="", files=(), code="", skip=(), most=3) -> list:
 
 def told(l: list, alone=False) -> str:
     """as it stands in the question"""
-    rules = [] if alone else load()["rules"][-8:]
+    rules = [] if alone else habits() + load()["rules"][-6:]
     if not l and not rules:
         return ""
     return "\nPAST REPAIRS of this server by a stronger programmer. Learn the way of thinking from them; this mistake is another one, so copy nothing that doesn't fit:\n" * bool(l) + "\n".join(f"- It was wrong: {x['wrong'][:400]}\n  The right way: {x['right'][:500]}\n" + "\n".join("    " + c[:200] for c in x["code"].split("\n")[:12]) for x in l) \
@@ -385,6 +454,60 @@ def learn(who: str, err: list, files, wrong: str, right: str, code: str, words="
         d["lessons"] = (d["lessons"] + [x])[-60:]
         save()
     return True
+
+
+# 9.9 what it learns from its own wrong answers: the reason why an answer was refused, and the habit that would have saved it
+SLIPS = (("same", r"the same answer again", "Never send again what was refused: change the idea, not the words."),
+         ("copy", r"old lines were found|old lines are empty|there is no file", "Copy the old lines of an edit letter by letter from THE CODE, with their spaces, and take enough of them to be found only once."),
+         ("form", r"no edit block|no check block|not Python any more|check itself is broken", "Close every bracket and every block, and keep the indentation of the lines around your change."),
+         ("upside", r"upside down|passes with the code as it is now", "Write a check that only calls the function and asserts the right result: no try, no except, no sign that the error is there."),
+         ("staged", r"stages the error", "Let the error come out of the server's own code; a fake only gives back what the real thing would give."),
+         ("else", r"fails for another reason|breaks with something else", "Give your fakes everything that the function asks for before the line that breaks."),
+         ("more", r"changes more than what was broken|breaks what worked", "Touch only the case that broke: every input that worked must give exactly the same as before."),
+         ("gone", r"taken out|doesn't take the same things|now wants|any more: that case", "Take nothing away: no function, no name, no argument, no step that others use."),
+         ("hide", r"throws the error away", "Don't catch the error, prevent it: ask before the line that breaks whether the value is there."),
+         ("wall", r"not allowed", "Use only what the file already uses: no new import, address, file or program."),
+         ("cause", r"still fails after it|independent test|something else than what the owner", "Follow the values from where they are made to the line that breaks before you change anything."))
+
+
+def slip(wrong: str) -> str:
+    """which habit made this answer wrong"""
+    return next((k for k, w, _ in SLIPS if re.search(w, wrong)), "")
+
+
+def slipped(k: str):
+    if k:
+        with _L:
+            s = load()["slips"]
+            s[k] = s.get(k, 0) + 1
+
+
+def habits(most=3) -> list:
+    """what would have saved it most often, the first one first"""
+    s = load()["slips"]
+    return [next(c for k, _, c in SLIPS if k == n) for n in sorted((k for k in s if s[k] > 1 and any(k == z[0] for z in SLIPS)), key=lambda k: -s[k])[:most]]
+
+
+def _work_of(fault, words) -> str:
+    return faults.sign(fault) if fault else hashlib.sha256(re.sub(r"\s+", " ", words).strip().encode()).hexdigest()[:16]
+
+
+def refused(fault, words) -> list:
+    """[{edit, said}]: what it tried for the same thing another day"""
+    return [x for x in load()["tries"].get(_work_of(fault, words), {}).get("l", [])][-3:]
+
+
+def remember(fault, words, l: list):
+    """the wrong answers of a work that failed; they go when it is done"""
+    with _L:
+        d, k = load(), _work_of(fault, words)
+        if not l:
+            d["tries"].pop(k, None)
+            return
+        x = d["tries"].setdefault(k, {"l": []})
+        x.update(t=time.time(), l=(x["l"] + [{"edit": e[:900], "said": s[:300]} for e, s in l])[-5:])
+        for old in sorted(d["tries"], key=lambda z: d["tries"][z]["t"])[:-30]:
+            d["tries"].pop(old)
 
 
 def later(tree) -> int:
@@ -462,6 +585,43 @@ def _about(text) -> str:
         return ""
 
 
+def _arabic(t: str) -> set:
+    """the Arabic words of a text, without the small things that hang on them (ال، و، ب، ف، ل) and with one way of writing"""
+    t = re.sub(r"[\u064b-\u0652\u0640]", "", t)
+    t = re.sub(r"[أإآ]", "ا", t).replace("ة", "ه").replace("ى", "ي")
+    l = {re.sub(r"^[وفبل]?ال(?=\w{3})|^[وفبل](?=\w{4})", "", w) for w in re.findall(r"[\u0621-\u064a]{3,}", t)}
+    return {w for w in l if len(w) > 2}
+
+
+def spoken(tree, words: str, most=8) -> list:
+    """9.9 what he reads on his screen stands in the code as he reads it: the functions that say his own rare words, the nearest first → [(points, function)]"""
+    want, l, seen = _arabic(words), [], {}
+    if not want:
+        return []
+    for f in tree.every():
+        if C.SHUT.fullmatch(f.file) or f.file.startswith("server/ov_") or not re.search(r"[\u0621-\u064a]", f.src):
+            continue
+        has = _arabic(f.src) & want
+        l.append((has, f))
+        for w in has:
+            seen[w] = seen.get(w, 0) + 1
+    out = [(sum(1 / seen[w] for w in has) * min(3, len(has)) / (1 + len(f.src) / 9000), f) for has, f in l if has]
+    return sorted(out, key=lambda x: -x[0])[:most]
+
+
+def _calls(tree, f) -> list:
+    """the functions of ours that this one asks, those of other files first"""
+    also = dict((b, a) for a, b in re.findall(r"^\s*import (\w+) as (\w+)", tree.text[f.file], re.M))
+    out = []
+    for n in dict.fromkeys(re.findall(r"(?<![\w.])([A-Za-z_]\w*(?:\.[a-z_]\w*)?)\(", f.src)):
+        m, _, x = n.rpartition(".")
+        m = also.get(m, m)
+        g = next((g for k in ("server", "motion") for g in tree.functions(f"{k}/{m}.py") if g.name == x), None) if m else next((g for g in tree.functions(f.file) if g.name == x), None)
+        if g and g != f and g not in out and not C.SHUT.fullmatch(g.file):
+            out.append(g)
+    return sorted(out, key=lambda g: g.file == f.file)
+
+
 def places(tree, words: str, ask, build=False) -> list:
     """The functions that the owner's words are about: names from a model, found by counting, chosen by a model"""
     asks = "wants this new thing" if build else "says that this is wrong"
@@ -478,7 +638,12 @@ def places(tree, words: str, ask, build=False) -> list:
         for w in b:
             seen[w] = seen.get(w, 0) + 1
     score = [sum((1 + .3 * min(n, 5)) * (3 if w in _stem(f.name) else 1) / (1 + seen[w] / 12) for w, n in b.items()) * (1.8 if f.file in fav else 1) / (1 + len(f.src) / 14000) for f, b in zip(every, bags)]
-    top = [every[i] for i in sorted(range(len(every)), key=lambda i: -score[i])[:45] if score[i] > 0]
+    said = [f for _, f in spoken(tree, words)]
+    next_ = said[:3]
+    for _ in range(2):                                                    # and what these ask to do the work, two steps deep: he sees the last one only
+        next_ = list(dict.fromkeys(g for f in next_ for g in _calls(tree, f)[:7] if g not in said))[:16]
+        said += next_
+    top = said + [f for f in [every[i] for i in sorted(range(len(every)), key=lambda i: -score[i])[:62 - len(said)] if score[i] > 0] if f not in said]
     if not top:
         return []
     l = "\n".join(f"{f.file.split('/')[-1]}:{f.name}: {f.doc[:130] or f.src.split(chr(10))[0].strip()[:110]}" for f in top)
@@ -675,7 +840,7 @@ def watch(tree) -> list:
 
 def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, base=None, on=lambda t: None, tries=TRIES, advise=None, skip=(), room=None, alone=False, given="", witness=None) -> dict:
     """The whole work on one thing. tree: the code; folder: an empty folder for the copies; ask(prompt, tokens) → text.
-    advise(prompt) → (text, who): somebody stronger, asked after two wrong answers. skip: lessons that are not shown; alone: its own rules neither. room: (lines, files) that may change
+    advise(prompt) → (text, who): somebody stronger, asked as soon as it is seen that the cause wasn't understood, else after two wrong answers. skip: lessons that are not shown; alone: its own rules neither. room: (lines, files) that may change
     → {"ok", "why", "check", "diff", "files": {name: text}, "tried": [...], "say": why it stopped}"""
     copy = Path(folder) / "copy"
     if not copy.exists():
@@ -700,7 +865,12 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
     if not fns:
         r["say"] = "place"
         return r
-    looked, was, wrong, kept, adv = 0, "", "", "", ""
+    looked, was, wrong, kept, adv, shown, refuse, asked = 0, "", "", "", "", "", [], 0
+    before, missed = [] if given or alone else refused(fault, words), 0
+    if fault and not given:                                               # 9.9 the hardest part for a small model is done without one
+        on("يعاود يطيّح الغلطة وحدو باش يفهمها")
+        shown = P.show(copy, tree, fault) if fault["type"] != "AssertionError" else ""
+        kept, r["shown"] = shown, bool(shown)
     r["saw"] = {} if given else {f"{f.file}:{f.name}": f.src for f in fns[:2] if len(f.src) < 9000}
     for i in range(tries):
         if S["stop"]():
@@ -717,7 +887,14 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
                              at=", ".join(f"{a}: {b}" for a, b in (fault.get("at") or {}).items())[:700] or "not known", **k)
         else:
             p = (BUILD.replace("{mod}", Path(files[0]).stem) if build else WORDS).format(words=words, **{x: v for x, v in k.items() if x != "rules" or not build})
-        if advise and wrong and i == 2:
+        if shown:                                                         # nothing about how to write a proof: it has one
+            i3, i4 = p.find("3. First prove the mistake"), p.find("THE ERROR that the server met")
+            p = p[:i3] + "3. The check() that proves the mistake is written already, it stands at the end. Send none.\n\n" + p[i4:]
+            p = re.sub(r"^In check\(\) call .*\n", "", p, count=1, flags=re.M).replace("```check\ndef check():\n    ...\n```\n", "", 1) + SHOWN.format(check=shown)
+        if before:
+            p += "\n\nYOU TRIED THIS ANOTHER DAY and it was refused, so don't send it again:\n" + "\n".join(f"- {x['edit'][:500]}\n  refused: {x['said']}" for x in before)
+        if advise and wrong and asked < 2 and (i >= 2 or slip(wrong) in ("more", "cause", "gone", "hide", "same")):          # it copied badly: it can do that again alone. It didn't understand: it asks at once
+            asked += 1
             on("حصل، يشاور اللي أقوى منّو")
             what = f"The error: {fault['type']}: {fault.get('said', '')}" if fault else f"What the owner says: «{words}»"
             adv, who = advise(ADVISE.format(what=what, code=code[:16000], was=was[-3000:], wrong=wrong[:1200]))
@@ -725,7 +902,7 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
                 r["asked"] = who
                 r["tried"].append({"step": "advice", "said": who})
         on("يكتب التصليحة" if not i else "يعاود من جديد: الأولى ما نجحتش")
-        t = ask(p + (AGAIN.format(was=was[-3200:], wrong=wrong[:1500], advice="A stronger programmer looked at it and says:\n" + adv[:1800] + "\n" if adv else "", keep="Your check is good and is kept: leave it out, send only WHY and every edit again. " if kept and "check" not in wrong[:60] else "") if wrong else ""), 2200, best=i in (0, 2))
+        t = ask(p + (AGAIN.format(was=was[-3200:], wrong=wrong[:1500], advice="A stronger programmer looked at it and says:\n" + adv[:1800] + "\n" if adv else "", keep="Your check is good and is kept: leave it out, send only WHY and every edit again. " if kept and "check" not in wrong[:60] else "", same="This was refused more than once: another idea is needed. " if slip(wrong) == "same" else "") if wrong else ""), 2200, best=i in (0, 2))
         a = read(t)
         if a["look"] and looked < 2:
             looked += 1
@@ -737,14 +914,17 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
         was = t
         tree.back()
         try:
-            a["check"] = a["check"] or kept
+            a["check"] = shown or a["check"] or kept
             if not a["edits"]:
                 raise C.Wrong("there was no edit block in your answer")
+            key = re.sub(r"\s+", " ", " ".join(n for _, _, n in a["edits"])).strip()
+            if any(key == x for x, _ in refuse) or any(key[:900] == x["edit"] for x in before):
+                raise C.Wrong("you sent the same answer again that was refused already. It was refused because: " + (next((s for x, s in refuse if x == key), "") or next((x["said"] for x in before if x["edit"] == key[:900]), ""))[:600])
             for f, o, n in a["edits"]:
                 tree.put(f or files[0], o, n, seen)
             if not a["check"]:
                 raise C.Wrong("there was no check block with def check() in your answer")
-            a["check"] = upright(a["check"], bool(fault))
+            a["check"] = shown or upright(a["check"], bool(fault))
             no = _honest(a["check"], bool(fault))
             if no:
                 raise C.Wrong(no)
@@ -789,6 +969,25 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
             g = bench.check(copy, a["check"])
             if not g["ok"]:
                 raise C.Wrong("your check fails before your change, as it should, but it still fails after it: " + _wrong(g) + ("\nwhat it printed: " + g["out"][-300:] if g.get("out") else ""))
+            on("يقارن القديم والجديد باش ما يتكسّر شي")
+            no = P.gone(tree, bool(fault) and not given)
+            if no:
+                raise C.Wrong("your repair works, but it takes something away: " + "; ".join(no))
+
+            def good():
+                lay()
+                for m in set(changed) - set(tree.changed()):                  # a file whose whole change was taken out again
+                    (copy / m).write_text(tree.old[m], encoding="utf-8")
+                return bool(tree.changed()) and bench.check(copy, a["check"])["ok"]
+            changed = tree.changed()
+            r["less"] = 0 if build or given or words and S["who"] not in ("", "gemma") else P.trim(tree, good) + P.restore(tree, good)
+            good()
+            if r["less"] and C.may(tree, *(room or (90, 2))):
+                raise C.Wrong("this change is not allowed")
+            r["twin"] = P.twin(copy, tree, a["check"], fault)
+            no, same = P.verdict(r["twin"], bool(fault) and fault["type"] != "AssertionError" and not given)
+            if no:
+                raise C.Wrong(no)
             on("يحلّ السرفار الكل في البلاصة المسكّرة")
             s = bench.start(copy)
             bad = {m: w for m, w in (s.get("bad") or {}).items() if base is None or m not in (base.get("bad") or {})}
@@ -823,18 +1022,32 @@ def repair(tree: C.Tree, ask, folder: Path, fault=None, words="", build=False, b
                 if v.get("ends") is False and S["who"] not in ("", "gemma"):               # a small model refuses right ones too: its doubt is told to the owner, a strong one's sends it back
                     kept, r["doubt"] = "", False
                     raise C.Wrong(f"your check and your change are about something else than what the owner means: the real place is {str(v.get('real_place'))[:120]}, yours is {str(v.get('proof_place'))[:120]}. {str(v.get('why'))[:300]}. Write another check() that puts the real place into that state")
+            r["doubt"] = r["doubt"] or not given and bool(fault) and not same and r["witness"] is not True          # nothing shows that it changed only what was broken
             r["tried"].append({"step": "good", "said": ""})
+            if not alone:
+                remember(fault, words, [])
             r.update(ok=True, why=a["why"], check=a["check"], diff=tree.diff(), files={n: tree.text[n] for n in tree.changed()}, before=_wrong(b)[:300], tests=len((base or {}).get("tests") or {}))
             return r
         except C.Wrong as e:
             wrong = str(e)
             r["tried"].append({"step": "wrong", "said": wrong[:400]})
+            k = re.sub(r"\s+", " ", " ".join(n for _, _, n in a["edits"])).strip()
+            if k and (re.search(r"changes more|breaks what worked|takes something away|not allowed|doesn't start|these tests fail|repaired before", wrong) or shown and "still fails after it" in wrong):          # the edit was wrong, not only its proof
+                refuse.append((k, wrong))
+            if not alone and not given:
+                slipped(slip(wrong))
+            missed += bool(shown) and "still fails after it" in wrong
+            if missed == 2:                                               # perhaps what was called up isn't what he meets: from now on it writes its own proof
+                shown = kept = ""
+                refuse.clear()
             r["last"] = {"why": a["why"], "check": a["check"], "diff": tree.diff()[:6000]}
         finally:
             for n in tree.changed():
                 (copy / n).write_text(tree.old[n], encoding="utf-8")
     r["say"] = "tries"
     tree.back()
+    if refuse and not alone and not given:
+        remember(fault, words, [(k[:900], s) for k, s in refuse])
     return r
 
 
@@ -884,9 +1097,9 @@ def busy() -> bool:
     return _work.locked()
 
 
-def start(done, fault="", words="", build=False, src="owner", ask=None, n=None, stop=None, given="", of=None, design=False) -> str:
+def start(done, fault="", words="", build=False, src="owner", ask=None, n=None, stop=None, given="", of=None, design=False, again=None) -> str:
     """One work begins (RuntimeError when another one is going on). done(job) when it is over. → its number. given: the answer that Claude gave to packet(of);
-    design: it is about how the app looks (designer.py): with words his wish, without words the whole round"""
+    design: it is about how the app looks (designer.py): with words his wish, without words the whole round; again: a job that had to wait goes on, with the answers that it got before"""
     why = "" if design else bench.walls()
     if why:
         raise RuntimeError("wall: " + why)
@@ -894,10 +1107,18 @@ def start(done, fault="", words="", build=False, src="owner", ask=None, n=None, 
         raise RuntimeError("busy")
     with _L:
         d = load()
-        d["n"] += 1
+        if again:
+            fault, design = again.get("fault", ""), again["kind"] == "design"
         f = d["faults"].get(fault)
-        j = {"id": d["n"], "t": time.time(), "state": "work", "say": "يبدا", "src": src, "kind": "design" if design else "build" if build else "fault" if f else "words", "words": words[:600], "fault": fault if f else "", "base": S["commit"](), "files": {}, **({"n": n} if n else {}), **({"of": of} if of else {})}
-        d["jobs"].append(j)
+        if not again:
+            d["n"] += 1
+        j = again or {"id": d["n"], "t": time.time(), "state": "work", "say": "يبدا", "src": src, "kind": "design" if design else "build" if build else "fault" if f else "words", "words": words[:600], "fault": fault if f else "", "base": S["commit"](), "files": {}, **({"n": n} if n else {}), **({"of": of} if of else {})}
+        if again:
+            if again["base"] != S["commit"]():                            # another version runs now: what was answered was about the old one
+                forget(again["id"])
+            again.update(state="work", say="يكمّل من البلاصة اللي وصلها", base=S["commit"]())
+        else:
+            d["jobs"].append(j)
         if f:
             f.update(state="work", tried=f.get("tried", 0) + 1)
         save()
@@ -908,7 +1129,7 @@ def start(done, fault="", words="", build=False, src="owner", ask=None, n=None, 
         try:
             _design(j, folder, ask or brains, given) if design else _one(j, f, folder, ask or brains, given)
         except Away as e:
-            j.update(state="wait", say="الحصّة المجانية متاع الذكاء كملت توّا، نكمّلوها وحدنا مبعد." if "answer" in str(e) else "السرفار يلزمك إنت توّا، نكمّلوها مبعد.")
+            rest(j, e)
         except Exception as e:  # noqa: BLE001
             print("[engineer]", type(e).__name__, str(e)[:200], flush=True)
             j.update(state="failed", say="صارت غلطة عندي وأنا نخدم فيها. نعاود نجرّبها مبعد.")
@@ -916,7 +1137,9 @@ def start(done, fault="", words="", build=False, src="owner", ask=None, n=None, 
             shutil.rmtree(folder, ignore_errors=True)
             with _L:
                 if f:
-                    f["state"] = {"ready": "ready", "wait": "new"}.get(j["state"], "hard")
+                    f["state"] = {"ready": "ready", "wait": "wait"}.get(j["state"], "hard")
+                if j["state"] != "wait":
+                    forget(j["id"])
                 save(push=True)
             S["now"] = None
             _work.release()
@@ -926,6 +1149,91 @@ def start(done, fault="", words="", build=False, src="owner", ask=None, n=None, 
             print("[engineer] not told:", type(e).__name__, flush=True)
     threading.Thread(target=go, daemon=True, name="coder").start()
     return str(j["id"])
+
+
+# ------------------------------------------------------------------ a work that had to wait (9.9)
+LONG = 5 * 86400
+
+
+def rest(j, e: Away):
+    """It goes on by itself (due), from where it was: when, and why it stopped, in his words"""
+    import gem
+    now = time.time()
+    j.setdefault("since", now)
+    j["paused"] = j.get("paused", 0) + ("answer" in str(e))
+    if "answer" not in str(e):
+        j.update(state="wait", next=now + 300, say="السرفار يلزمك إنت توّا. نكمّلها وحدي كي يرتاح.")
+    elif now - j["since"] > LONG or j["paused"] > 40:
+        j.update(state="failed", say="النماذج المجانية ما كفّاوش باش نكمّلها. شاور Claude.")
+    elif e.why == "day":
+        j.update(state="wait", next=e.until, say=f"حصّة الذكاء المجانية متاع اليوم كملت. نكمّلها وحدي بعد {gem.hour()}، من البلاصة اللي وصلتلها.")
+    else:
+        m = min(120, 15 * max(1, j["paused"]))
+        j.update(state="wait", next=max(now + m * 60, e.until if e.why != "gone" else 0), say=f"النماذج المجانية ما جاوبوش توّا. نكمّلها وحدي بعد {'ربع ساعة' if m == 15 else 'نص ساعة' if m == 30 else str(m) + ' دقيقة'}، من البلاصة اللي وصلتلها.")
+
+
+def due():
+    """the work that waited long enough, his own first; None"""
+    d = load()
+    l = [j for j in d["jobs"] if j["state"] == "wait" and j.get("next", 0) <= time.time() and (j["kind"] != "fault" or (d["faults"].get(j.get("fault")) or {}).get("state") == "wait")]
+    return min(l, key=lambda j: (j["src"] == "self", j["t"])) if l else None
+
+
+_M = threading.RLock()
+
+
+def _mem(new=None) -> dict:
+    p = _file().with_name("coder-mem.json")
+    with _M:
+        if new is not None:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            q = p.with_name("coder-mem.new")
+            q.write_text(json.dumps(new, ensure_ascii=False), encoding="utf-8")
+            q.replace(p)
+            return new
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+
+def forget(i):
+    with _M:
+        m = _mem()
+        if m.pop(str(i), None) is not None:
+            _mem(m)
+
+
+def recall(j, ask, one=True):
+    """What was answered before the work had to wait isn't asked again: the same question at the same place of the same work → the same answer.
+    ask gives a text (who said it stands in S["who"]); one=False: it gives (text, who) itself"""
+    n = [0]
+
+    def asked(p, *a, **k):
+        n[0] += 1
+        key = f"{'q' if one else 'a'}{n[0]}:" + hashlib.sha256((p[:80] + p[-80:] + str(a[:1])).encode()).hexdigest()[:12]
+        got = _mem().get(str(j["id"]), {}).get(key)
+        if got:
+            S["who"] = got[1] if one else S["who"]
+            return got[0] if one else tuple(got)
+        r = ask(p, *a, **k)
+        if r and (one or r[0]):
+            with _M:
+                m = _mem()
+                m.setdefault(str(j["id"]), {})[key] = [r, S["who"]] if one else list(r)
+                for old in list(m)[:-6]:
+                    m.pop(old)
+                _mem(m)
+        return r
+    return asked
+
+
+# what a small change of our own files can't be: a new model, a new program, a graphics card. Said at once, and nobody's share is spent on it
+BIG = re.compile(r"super.?resolution|diffusion|\bGAN\b|\bDiT\b|transformer|\bLoRA\b|fine.?tun|checkpoint|\bweights\b|\bmodels?\b|موديل|نموذج جديد|open.?source|مفتوح(?:ة)? المصدر|github|hugging.?face|\bpip\b|\blibrary\b|مكتبة|\bcuda\b|\bgpu\b", re.I)
+
+
+def too_big(words: str) -> bool:
+    return bool(BIG.search(words))
 
 
 def _one(j, f, folder, ask, given=""):
@@ -940,8 +1248,10 @@ def _one(j, f, folder, ask, given=""):
     on("يشوف السرفار كيفاش يخدم قبل ما يبدّل")
     base = bench.start(tree.root)
     base["tests"] = bench.tests(tree.root) if _pytest() else {}
-    S["who"] = ""
-    r = repair(tree, ask, folder, fault=f, words=j["words"], build=j["kind"] == "build", base=base, on=on, **({"tries": 1, "room": (260, 3), "given": given} if given else {"advise": advice if ask is brains else None, "witness": second_test if ask is brains else S.get("witness")}))
+    S["who"], mine = "", ask is brains
+    if mine:
+        ask = recall(j, brains)
+    r = repair(tree, ask, folder, fault=f, words=j["words"], build=j["kind"] == "build", base=base, on=on, **({"tries": 1, "room": (260, 3), "given": given} if given else {"advise": recall(j, advice, False) if mine else None, "witness": second_test if mine else S.get("witness")}))
     j.update(tried=[x["said"][:200] for x in r["tried"] if x["step"] == "wrong"], turns=len(r["tried"]), who="claude" if given else S["who"], asked=r.get("asked", ""), lessons=r.get("lessons", []))
     if not r["ok"] and given:
         j.update(state="failed", why=(r.get("last") or {}).get("why", ""), saw=(one(j.get("of")) or {}).get("saw", {}), wrong=(r["tried"] or [{"said": ""}])[-1]["said"], say="جواب Claude ما عدّاش الامتحان. انسخ السؤال من جديد، فيه توّا علاش ما خدمش.")
@@ -959,7 +1269,9 @@ def _one(j, f, folder, ask, given=""):
             raise
         s = {"good": False, "seen": False, "risk": "", "broke": "", "change": ""}
     a, b = C.size(tree)
-    j.update(doubt=r["doubt"], saw=r["saw"] if r["doubt"] else {}, files=r["files"], diff=r["diff"][:40000], check=r["check"], why=r["why"], proof={"before": r["before"], "tests": len([1 for v in base["tests"].values() if v == "passed"]), "start": True, "witness": r["witness"], "kept": len(kept())}, size=[a, b], second=s,
+    was = {(n, x.name): x.src for n in r["files"] for x in C._Old(tree).functions(n)}
+    s_ = (r.get("twin") or {}).get("sums") or {}
+    j.update(touched=[f"{n}:{x.name.rsplit('.', 1)[-1]}" for n in r["files"] for x in tree.functions(n) if was.get((n, x.name)) != x.src][:12], doubt=r["doubt"], saw=r["saw"] if r["doubt"] else {}, files=r["files"], diff=r["diff"][:40000], check=r["check"], why=r["why"], proof={"before": r["before"], "tests": len([1 for v in base["tests"].values() if v == "passed"]), "start": True, "witness": r["witness"], "kept": len(kept()), "same": s_.get("same", 0), "other": s_.get("other", 0), "less": r.get("less", 0)}, size=[a, b], second=s,
              broke=s["broke"] or (j["words"][:170] if j["words"] else "غلطة في السرفار تعاودت " + str(f.get("n", 1)) + " مرّات."), change=s["change"] or "تصليحة صغيرة في الكود، والباقي كيف ما هو.")
     j.update(state="ready", say="")
     j["seal"] = seal(j)
