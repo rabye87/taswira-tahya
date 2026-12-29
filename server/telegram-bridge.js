@@ -9,12 +9,14 @@
 // the chat back when the Space asks for it, keeps the index pinned, and comes at once when it is called (POST /poke).
 // 3 (9.8): the free GPU of this Cloudflare account paints and thinks for the Space (POST /ai). Add the binding «Workers AI» with the
 // name AI. Its free share is 10,000 neurons a day (some 90 pictures); on the free plan Cloudflare stops there and nothing is ever paid.
+// 4 (9.9.1): the Space can't always reach this Worker either, so nothing depends on it any more: every minute the Worker goes to the Space, stays
+// there for that minute (GET /hook/outbox?wait=20), takes the questions for the GPU (/hook/ask) and brings the answers back (/hook/answer).
 
 const SPACE = "https://rabye-taswira-bot.hf.space"; // the Space's direct address (variable SPACE_URL changes it)
 const METHODS = new Set(["sendMessage", "editMessageText", "sendVideo", "sendDocument", "sendChatAction",
   "setMyCommands", "setChatMenuButton", "editMessageMedia", "pinChatMessage", "getChat"]); // the only Telegram calls the Space may ask for
 const MAX_FILE = 15 * 1024 * 1024, MOST = 20 * 1024 * 1024; // MOST: what Telegram gives back to a bot
-const VERSION = "3";
+const VERSION = "4";
 let here = ""; // this Worker's own address, once somebody called it (variable BRIDGE_URL says it from the first minute)
 const enc = new TextEncoder();
 
@@ -90,6 +92,35 @@ async function rounds(env, key, n) { // what waits in the Space, and what our ow
   for (let i = 0; i < n; i++) { const out = await toSpace(env, key, "/hook/outbox"); if (!out.actions?.length) return; await run(env, key, out); }
 }
 
+// 4: we can always reach the Space, it can't always reach us. So for the whole minute somebody of us stands there: a message goes at once,
+// and a question for the free GPU is taken, asked here, and its answer brought back
+async function stay(env, key) {
+  const end = Date.now() + 57000, work = [];
+  for (let calls = 0; calls < 40 && Date.now() < end;) { // the free plan lets one minute call 50 times
+    const out = await toSpace(env, key, "/hook/outbox?wait=20"); calls++;
+    for (const a of (out.ask || []).slice(0, 4)) { calls += 2; work.push(ask(env, key, a).catch(() => {})); }
+    if (out.actions?.length) { calls += 2 * out.actions.length; await run(env, key, out).catch(() => {}); } // Telegram that doesn't answer doesn't send us home
+    if (!out.held) { if (out.actions?.length) await rounds(env, key, 1); break; } // an older Space, or nobody there
+  }
+  await Promise.all(work);
+}
+
+async function ask(env, key, a) {
+  if (!/^[\w-]{8,40}$/.test(a?.id || "")) return;
+  const q = await fetch(space(env) + "/hook/ask/" + a.id, { headers: { "x-hook-key": key } });
+  if (!q.ok) return;
+  const r = await gpu(env, String(a.model || ""), q.headers.get("content-type") || "", q);
+  await fetch(`${space(env)}/hook/answer/${a.id}?status=${r.status}`, { method: "POST", headers: { "x-hook-key": key, "content-type": "application/octet-stream" }, body: await r.arrayBuffer() });
+}
+
+async function gpu(env, model, type, q) { // the question and the answer go through as they are
+  if (!env.AI) return new Response("no AI binding", { status: 501 });
+  if (!/^@cf\/[\w.-]+\/[\w.-]+$/.test(model)) return new Response("no such model", { status: 400 });
+  try {
+    return await env.AI.run(model, type.startsWith("multipart/") ? { multipart: { body: q.body, contentType: type } } : await q.json(), { returnRawResponse: true });
+  } catch (e) { return new Response(String(e?.message || e).slice(0, 300), { status: 502 }); }
+}
+
 async function bringFile(env, key, f) { // a photo or voice someone sent: from Telegram to the Space
   let body = new ArrayBuffer(0), ok = false;
   const g = await telegram(env, "getFile", { file_id: String(f.file_id) });
@@ -116,13 +147,7 @@ export default {
     }
     if (req.method === "POST" && u.pathname === "/ai") { // the Space asks this account's free GPU; only the Space has the key
       if (!same(await keyed(env, "taswira-hook"), req.headers.get("x-hook-key") || "")) return new Response("not allowed", { status: 403 });
-      if (!env.AI) return new Response("no AI binding", { status: 501 });
-      const model = req.headers.get("x-ai-model") || "", type = req.headers.get("content-type") || "";
-      if (!/^@cf\/[\w.-]+\/[\w.-]+$/.test(model)) return new Response("no such model", { status: 400 });
-      try { // the question and the answer go through as they are
-        const ask = type.startsWith("multipart/") ? { multipart: { body: req.body, contentType: type } } : await req.json();
-        return await env.AI.run(model, ask, { returnRawResponse: true });
-      } catch (e) { return new Response(String(e?.message || e).slice(0, 300), { status: 502 }); }
+      return gpu(env, req.headers.get("x-ai-model") || "", req.headers.get("content-type") || "", req);
     }
     if (req.method === "POST" && u.pathname === "/telegram") { // a chat message, from Telegram
       if (req.headers.get("x-telegram-bot-api-secret-token") !== tgSecret) return new Response("not allowed", { status: 403 });
@@ -146,7 +171,7 @@ export default {
       await run(env, key, setup);
       const msg = !set.ok ? "⚠️ Telegram: " + (set.description || "no answer")
         : !setup.actions ? "⚠️ Telegram ✅ · the Space didn't answer (asleep? BOT_TOKEN the same in both?)"
-        : "✅ taswira bridge 3: Telegram ⇄ bridge ⇄ Space" + (env.AI ? "\n✅ تصاور بثواني: حاضرة" : "\n⚠️ تصاور بثواني: ناقص تزيد Workers AI في Bindings باسم AI");
+        : "✅ taswira bridge 4: Telegram ⇄ bridge ⇄ Space" + (env.AI ? "\n✅ تصاور بثواني: حاضرة" : "\n⚠️ تصاور بثواني: ناقص تزيد Workers AI في Bindings باسم AI");
       return new Response(msg, { headers: { "content-type": "text/plain; charset=utf-8" } });
     }
     return new Response("taswira bridge", { status: 404 });
@@ -154,6 +179,6 @@ export default {
   async scheduled(event, env, ctx) { // every minute: finished videos and progress
     if (!env.BOT_TOKEN) return;
     const key = await keyed(env, "taswira-hook");
-    ctx.waitUntil(rounds(env, key, 2));
+    ctx.waitUntil(stay(env, key));
   },
 };

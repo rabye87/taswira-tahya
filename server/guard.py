@@ -273,7 +273,7 @@ def signed(what: str, name: str, sig: str, now=None) -> bool:
 
 # ------------------------------------------------------------------ sizes, and what every answer says to the browser
 SIZES = [("/send", 51), ("/lipsync", 56), ("/hands", 31), ("/move", 56), ("/render", 31), ("/enhance", 41), ("/captions", 41), ("/voice", 41), ("/library/add", 41),
-         ("/hook/file", 51), ("/hook/db", 21), ("/db/put", 13), ("/db/open", 5), ("/studio/", 40), ("/mate", 14), ("/agent", 14)]
+         ("/hook/file", 51), ("/hook/db", 21), ("/hook/answer", 13), ("/db/put", 13), ("/db/open", 5), ("/studio/", 40), ("/mate", 14), ("/agent", 14)]
 OTHER_MB = 3
 QUIET = 60                                    # seconds without one more piece of a file: the line is closed
 _flying, _fly_lock = [0], threading.Lock()

@@ -69,14 +69,15 @@ def C(B, bridge, monkeypatch, tmp_path):
     monkeypatch.setitem(chatdb.bridge, "v", 3)
     monkeypatch.setitem(chatdb.bridge, "at", bridge)
     monkeypatch.setitem(chatdb.bridge, "ai", True)
+    monkeypatch.setitem(chatdb.bridge, "heard", time.time())
     monkeypatch.setattr(cloud, "KEY", B.hook_key)
     monkeypatch.setattr(cloud, "FILE", tmp_path / "cloud.json")
     monkeypatch.setattr(cloud.time, "sleep", lambda s: None)
-    cloud._S.update(day=cloud._day(), used=0.0, others=0.0, words=0.0, off=0.0, read=True)
+    cloud._S.update(day=cloud._day(), used=0.0, others=0.0, words=0.0, off=0.0, bad=0, why="", read=True)
     cloud.set = lambda **k: httpx.post(bridge + "/_", json=k).json()
     cloud.set(mode="ok", ai=True)
     yield cloud
-    cloud._S.update(day=0, used=0.0, others=0.0, words=0.0, off=0.0)
+    cloud._S.update(day=0, used=0.0, others=0.0, words=0.0, off=0.0, bad=0, why="")
 
 
 MINUTE = r"""
@@ -96,7 +97,7 @@ def test_the_first_minute_says_where_the_bridge_is(tmp_path, at):
     shutil.copy(ROOT / "server/telegram-bridge.js", tmp_path / "bridge.mjs")
     (tmp_path / "minute.mjs").write_text(MINUTE)
     r = subprocess.run([NODE, "minute.mjs", "bridge.mjs", TOKEN, at], cwd=tmp_path, capture_output=True, text=True, timeout=30)
-    assert json.loads(r.stdout) == [["https://x-y.hf.space/hook/outbox", at, "1"]], r.stderr[-300:]
+    assert json.loads(r.stdout) == [["https://x-y.hf.space/hook/outbox?wait=20", at, "1"]], r.stderr[-300:]
 
 
 def test_only_the_space_reaches_the_gpu(B, C, bridge):
@@ -159,7 +160,7 @@ def test_busy_is_tried_twice(C):
 def test_no_binding_no_painter(C, bridge):
     import httpx
     page = httpx.get(bridge + "/").text
-    assert "bridge 3" in page and "ناقص" not in page
+    assert "bridge 4" in page and "ناقص" not in page
     C.set(mode="ok", ai=False)
     assert "ناقص" in httpx.get(bridge + "/").text                         # the owner reads there what is missing
     with pytest.raises(C.Out):
@@ -260,14 +261,12 @@ def D(C, monkeypatch):
 
 
 def paint_all(D):
-    for j in sorted(D.jobs.values(), key=lambda x: x["t"]):
-        if j["state"] != "wait":
-            continue
-        try:
-            D._run(j)
-            j["state"] = "done"
-        except ValueError:
-            j["state"] = "error"
+    import cloud
+    for _ in range(80):
+        if not any(x["state"] == "wait" for x in D.jobs.values()):
+            break
+        if not D._fast_one() and not D._slow_one():
+            cloud._S["off"] = 0.0                                                                    # a minute went by
     return list(D.jobs.values())
 
 
@@ -315,7 +314,7 @@ def test_the_painter_of_the_server_goes_on(D, C, mode):
     k = D.keep_plan(OWNER, FILM, "9:16", True)
     D.paint_plan(OWNER, k, [0, 2, 3])
     l = paint_all(D)
-    assert all(x["state"] == "done" and x["jpg"] == b"\xff\xd8\xffhere" and "by" not in x for x in l) and [x["words"] for x in D.asked] == ["face 25", "face 78", "photograph of a boat"]
+    assert all(x["state"] == "done" and x["jpg"] == b"\xff\xd8\xffhere" and x["by"] == "cpu" for x in l) and [x["words"] for x in D.asked] == ["face 25", "face 78", "photograph of a boat"]
     assert D.asked[1]["like"] and not any(Path(x["out"]).exists() or Path(x["out"] + ".like").exists() for x in l)
 
 
@@ -324,7 +323,7 @@ def test_the_ages_of_a_face_come_from_one_hand(D, C):
     C._S["used"] = C.MOST - 2.5 * C.PICTURE                                 # room for one or two, not for all the ages
     D.paint_plan(OWNER, k, [2, 3])
     l = paint_all(D)
-    assert not any(x.get("by") for x in l) and C.set() == []
+    assert all(x["by"] == "cpu" for x in l) and C.set() == []
 
 
 def test_the_phone_is_told(B, web, D, C, monkeypatch):
@@ -356,3 +355,160 @@ def test_the_owner_has_no_limit_of_the_day(B):
     assert not studio.allowed("o", True, 30)
     studio.used.clear()
     assert B.limits(OWNER)["day"] >= 1000 and B.limits(ALICE)["day"] == 6 and B.limits(-5)["day"] == 4
+
+
+# ------------------------------------------------------------------ 9.9.1 the bridge comes for the questions itself, and nobody stands behind the slow painter
+STAND = r"""
+import { pathToFileURL } from "node:url";
+const PIC = process.argv[5], AI = { async run(model, q, o) { if (q.multipart) { const f = await new Response(q.multipart.body, { headers: { "content-type": q.multipart.contentType } }).formData(); console.log("ask " + f.get("prompt")); if (f.get("prompt") === "gone") throw new Error("nobody here"); return new Response(JSON.stringify({ image: PIC })); } console.log("ask " + q.messages[0].content); return new Response(JSON.stringify({ choices: [{ message: { content: '{"say":"ok"}' } }] })); } };
+const real = fetch; globalThis.fetch = (u, o) => { if (!String(u).startsWith(process.argv[4])) { console.log("telegram " + u.split("/").pop()); return Promise.resolve(new Response('{"ok":true,"result":{}}')); } return real(u, o); };
+const B = (await import(pathToFileURL(process.argv[2]))).default, wait = [], t = Date.now();
+await B.scheduled({}, { BOT_TOKEN: process.argv[3], SPACE_URL: process.argv[4], AI }, { waitUntil: p => wait.push(p) }); await Promise.all(wait); console.log("end " + (Date.now() - t));
+"""
+
+
+@pytest.fixture
+def stands(B, C, tmp_path, monkeypatch):
+    """the real bridge stands in the real server, over a real line; the bridge's own address is wrong on purpose: nothing may need it"""
+    import socket
+    import threading
+    import chatdb
+    import uvicorn
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    srv = uvicorn.Server(uvicorn.Config(B.app, log_level="error", lifespan="off"))
+    threading.Thread(target=srv.run, kwargs={"sockets": [s]}, daemon=True).start()
+    for _ in range(200):
+        if srv.started:
+            break
+        threading.Event().wait(.05)
+    shutil.copy(ROOT / "server/telegram-bridge.js", tmp_path / "bridge.mjs")
+    (tmp_path / "stand.mjs").write_text(STAND)
+    monkeypatch.setitem(chatdb.bridge, "at", "https://nobody.invalid.workers.dev")
+    monkeypatch.setitem(chatdb.bridge, "ai", False)
+    monkeypatch.setitem(chatdb.bridge, "heard", 0.0)
+    p = subprocess.Popen([NODE, "stand.mjs", "bridge.mjs", TOKEN, f"http://127.0.0.1:{s.getsockname()[1]}", base64.b64encode(picture()).decode()], cwd=tmp_path, stdout=subprocess.PIPE, text=True)
+    for _ in range(200):
+        if C.there():
+            break
+        threading.Event().wait(.05)
+    yield p
+    p.kill()
+    p.wait()
+    srv.should_exit = True
+
+
+def test_the_bridge_comes_for_the_questions(B, C, stands):
+    assert C.there() and C.on()
+    t = time.monotonic()
+    b = C.paint("a boat", "1:1", 5, picture((200, 10, 10)))
+    assert b[:3] == b"\xff\xd8\xff" and time.monotonic() - t < 5
+    assert C.think([{"text": "say ok"}]) == {"say": "ok"}
+    with pytest.raises(C.Out):
+        C.paint("gone")
+    B.outbox.append({"method": "sendMessage", "params": {"chat_id": OWNER, "text": "x"}})             # and a message goes at once
+    said = [stands.stdout.readline().strip() for _ in range(5)]
+    assert said[:2] == ["ask a boat", "ask say ok"] and said[2:] == ["ask gone", "ask gone", "telegram sendMessage"] and not C._asks
+
+
+def test_only_the_bridge_takes_questions(B, C, web):
+    import threading
+    import chatdb
+    chatdb.bridge["v"] = 4
+    c, k, got = web(), {"x-hook-key": B.hook_key(), "x-bridge": "4", "x-bridge-ai": "1"}, []
+    th = threading.Thread(target=lambda: got.append(C._round("@cf/a/b", 8, {"json": {"q": 1}})))
+    th.start()
+    r = c.get("/hook/outbox?wait=5", headers=k).json()
+    i = r["ask"][0]["id"]
+    assert r["held"] and r["ask"][0]["model"] == "@cf/a/b" and c.get(f"/hook/ask/{i}", headers={"x-hook-key": "no"}).status_code == 403 and c.post(f"/hook/answer/{i}", content=b"x").status_code == 403
+    assert c.post(f"/hook/answer/{i}", headers=k, content=b"x").json() == {"ok": False}               # nobody took it yet
+    q = c.get(f"/hook/ask/{i}", headers=k)
+    assert q.json() == {"q": 1} and c.get(f"/hook/ask/{i}", headers=k).status_code == 404              # given once
+    assert c.post(f"/hook/answer/{i}?status=429", headers=k, content=b"busy").json() == {"ok": True}
+    th.join(5)
+    assert (got[0].status_code, got[0].text) == (429, "busy") and c.post(f"/hook/answer/{i}", headers=k, content=b"x").json() == {"ok": False}
+    assert "held" not in c.get("/hook/outbox", headers=k).json()                                      # the bridge of before is answered as before
+
+
+def test_a_failed_call_forgets_nothing(B, C, monkeypatch):
+    """before, one call that failed took the bridge's address away, and with it the quick painter"""
+    import threading
+    import chatdb
+    import httpx
+    no, did = threading.Event(), []
+
+    def fail(*a, **k):
+        did.append(a)
+        no.set()
+        raise httpx.ConnectError("no line")
+    at = chatdb.bridge["at"]
+    monkeypatch.setattr(httpx, "post", fail)
+    monkeypatch.setattr(B.time, "sleep", lambda s: None)
+    B._poked[0] = 0.0
+    B.poke()
+    assert no.wait(3)
+    B.poke()
+    threading.Event().wait(.1)
+    assert chatdb.bridge["at"] == at and C.there() and len(did) == 1
+    B._poked[0] = 0.0
+
+
+def test_a_line_that_failed_once(C, monkeypatch):
+    import httpx
+    real, n = C.web.post, []
+
+    def post(*a, **k):
+        n.append(1)
+        if len(n) == 1:
+            raise httpx.ConnectError("no line")
+        return real(*a, **k)
+    monkeypatch.setattr(C.web, "post", post)
+    assert C.paint("a boat")[:3] == b"\xff\xd8\xff" and C.on()
+
+
+def test_nobody_starts_the_slow_painter_for_a_minute(D, C, monkeypatch):
+    C._rest(time.time() + 60, "x")
+    i = D.start(OWNER, "a boat", "9:16", own=True)
+    assert C.soon() and not D._fast_one() and not D._slow_one() and D.jobs[i]["state"] == "wait"
+    C._S["off"] = 0.0
+    assert D._fast_one() and D.jobs[i]["by"] == "gpu" and D.jobs[i]["state"] == "done"
+    C._rest(time.time() + 3600, "the whole hour")
+    i = D.start(OWNER, "a boat", "9:16", own=True)
+    assert not C.soon() and not D._fast_one() and D._slow_one() and D.jobs[i]["by"] == "cpu"
+
+
+def test_nothing_stands_behind_a_slow_picture(D, C, monkeypatch):
+    import threading
+    go, began, tell, stopped = threading.Event(), threading.Event(), D._tell, []
+
+    def slow(j, most, **ask):
+        if "look" in ask:
+            return tell(j, most, **ask)
+        j["p"] = .3
+        began.set()
+        go.wait(10)
+        raise RuntimeError("the painter stopped")
+    monkeypatch.setattr(D, "_tell", slow)
+    monkeypatch.setattr(D, "_stop", lambda W=D.P: (stopped.append(W is D.P), go.set()))
+    C._rest(time.time() + 3600, "away")
+    a = D.start(ALICE, "a slow boat", "9:16")
+    th = threading.Thread(target=D._slow_one)
+    th.start()
+    assert began.wait(5) and D.jobs[a]["state"] == "work"
+    b = D.start(OWNER, "a quick boat", "9:16", own=True)
+    assert D.look(OWNER, b)["ahead"] == 1
+    C._S.update(off=0.0, bad=0)
+    assert D._fast_one() and D.jobs[b]["state"] == "done" and D.jobs[b]["by"] == "gpu" and D.jobs[a]["state"] == "work"      # it didn't wait
+    assert D._fast_one() and D.jobs[a]["state"] == "done" and D.jobs[a]["by"] == "gpu" and stopped == [True]                  # and the slow one was taken over
+    th.join(5)
+    assert not th.is_alive() and D.jobs[a]["state"] == "done" and D.jobs[a]["jpg"][:3] == b"\xff\xd8\xff" and not D._fast_one() and not D._slow_one()
+
+
+def test_who_looks_goes_first(D, C):
+    C._rest(time.time() + 3600, "away")
+    a = D.start(ALICE, "left", "9:16")
+    D.jobs[a]["t"] -= 200
+    b = D.start(OWNER, "watched", "9:16", own=True)
+    assert D._slow_one() and D.jobs[b]["state"] == "done" and D.jobs[a]["state"] == "wait"
+    D.paint_plan(OWNER, D.keep_plan(OWNER, FILM, "9:16", True), [0, 1])
+    assert D.look(ALICE, a)["ahead"] == 0                                                            # a film waits for single pictures

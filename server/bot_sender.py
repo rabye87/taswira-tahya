@@ -28,6 +28,7 @@ holds the same BOT_TOKEN (a Worker secret); both prove themselves with a key mad
 The engine is Ampixa talkinghead (Apache-2.0), pinned to the reviewed source commit. On a ZeroGPU Space each video is
 made on Hugging Face's GPU; when that can't be had it is made on the CPU with the ONNX Runtime renderer. One at a time.
 """
+import asyncio
 import hashlib
 import hmac
 import json
@@ -72,7 +73,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "9.9"                    # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "9.9.1"                    # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -2360,7 +2361,7 @@ def poke():
     """The new bridge comes at once when it is called; else it comes by itself every minute"""
     import chatdb
     at = chatdb.bridge["at"]
-    if not at or time.time() - _poked[0] < 6:
+    if not at or chatdb.bridge["v"] >= 4 or time.time() - _poked[0] < 6:            # 9.9.1 bridge 4 stands here already (hook_outbox)
         return
     _poked[0] = time.time()
 
@@ -2373,7 +2374,7 @@ def poke():
                 raise RuntimeError(f"HTTP {r.status_code}")
             _poked[0] = 0.0
         except Exception as e:  # noqa: BLE001
-            chatdb.bridge["at"] = ""                 # it can't be reached from here: every minute then
+            _poked[0] = time.time() + 600            # it can't be reached from here: every minute then. 9.9.1 its address stays: the quick painter was forgotten with it
             print("[chatdb] the bridge isn't reached from here:", type(e).__name__, flush=True)
     threading.Thread(target=go, daemon=True).start()
 
@@ -2382,10 +2383,12 @@ def bridge_said(request: Request):
     """What the bridge says of itself on every call (its key was checked): its version and its own address"""
     import chatdb
     v = request.headers.get("x-bridge", "1")
-    chatdb.bridge["v"] = int(v) if re.fullmatch(r"\d{1,2}", v) else 1
+    chatdb.bridge["v"], chatdb.bridge["heard"] = int(v) if re.fullmatch(r"\d{1,2}", v) else 1, time.time()
     at = request.headers.get("x-bridge-at", "")
     if re.fullmatch(r"https://[a-z0-9.-]{3,120}\.workers\.dev", at):
         chatdb.bridge["at"], chatdb.bridge["ai"] = at, request.headers.get("x-bridge-ai") == "1"
+    elif chatdb.bridge["v"] >= 4:                    # 9.9.1 it comes for the questions itself: its address isn't needed
+        chatdb.bridge["ai"] = request.headers.get("x-bridge-ai") == "1"
 
 
 def chat_person(request: Request, init_data: str) -> int:
@@ -3358,7 +3361,7 @@ async def draw_set(request: Request, init_data: str = Form(...), items: str = Fo
         if isinstance(f, list) and len(f) == 2 and str(f[1]).isdigit():
             out[n] = {"en": draw.face(str(f[0]), int(f[1])), "plain": "portrait of a person looking at the camera", "face": 1, "age": max(1, int(f[1])), "sex": str(f[0]), **({"like": x["like"]} if isinstance(x.get("like"), int) and 0 <= x["like"] < n else {})}
     import cloud
-    return {"plan": draw.keep_plan(uid, out, ratio, own), "fast": cloud.on(own, len(out) + 2), "l": [{"i": n, "no": 1} if not w.get("en") else {"i": n, "en": w["en"], "plain": w.get("plain", ""), "q": w.get("q", "")} for n, w in enumerate(out)], "photos": draw.photos()}
+    return {"plan": draw.keep_plan(uid, out, ratio, own), "fast": cloud.on(own, len(out) + 2) or cloud.soon(own), "l": [{"i": n, "no": 1} if not w.get("en") else {"i": n, "en": w["en"], "plain": w.get("plain", ""), "q": w.get("q", "")} for n, w in enumerate(out)], "photos": draw.photos()}
 
 
 @app.post("/draw/set/{key}/paint")
@@ -5354,10 +5357,45 @@ async def hook_link(request: Request):
 
 
 @app.get("/hook/outbox")
-def hook_outbox(request: Request, x_hook_key: str = Header("")):
-    """Every minute: finished videos to send, and the progress messages to bring up to date."""
+async def hook_outbox(request: Request, wait: int = 0, x_hook_key: str = Header("")):
+    """Every minute: finished videos to send, and the progress messages to bring up to date. 9.9.1 wait (bridge 4): it stands here until there is
+    something, at most that many seconds, so a message goes at once and a question for the free GPU is taken at once (cloud.py)"""
+    from starlette.concurrency import run_in_threadpool
+    import cloud
     check_hook(x_hook_key)
     bridge_said(request)
+    acts, till = await run_in_threadpool(_outbox_now), time.monotonic() + max(0, min(wait, 25))
+    asks = cloud.waiting() if wait > 0 else []
+    while not acts and not asks and time.monotonic() < till:
+        await asyncio.sleep(.35)
+        if await request.is_disconnected():                # nobody is there to take anything
+            return {"actions": []}
+        asks = cloud.waiting()
+        if outbox:
+            acts = await run_in_threadpool(_outbox_now)
+    return {"actions": acts, **({"ask": asks, "held": True} if wait > 0 else {})}
+
+
+@app.get("/hook/ask/{aid}")
+def hook_ask(aid: str, x_hook_key: str = Header("")):
+    """9.9.1 one question for the free GPU, as it must be asked; it is given once"""
+    import cloud
+    check_hook(x_hook_key)
+    q = cloud.take(aid)
+    if not q:
+        raise HTTPException(404, "no such question")
+    return Response(q[1], media_type=q[0])
+
+
+@app.post("/hook/answer/{aid}")
+async def hook_answer(aid: str, request: Request, status: int = 200, x_hook_key: str = Header("")):
+    import cloud
+    check_hook(x_hook_key)
+    return {"ok": cloud.back(aid, status if 200 <= status <= 599 else 502, await request.body())}
+
+
+def _outbox_now() -> list:
+    """what goes to Telegram now"""
     sweep()
     acts = []
     while outbox and len(acts) < 10:
@@ -5377,7 +5415,7 @@ def hook_outbox(request: Request, x_hook_key: str = Header("")):
         if j["state"] == "failed" or (j["state"] == "done" and (j.get("sent") or j.get("send_error"))):
             j["status_msg"] = None
             shown.pop(jid, None)
-    return {"actions": acts}
+    return acts
 
 
 COMMANDS = [{"command": "start", "description": "ابدا"},

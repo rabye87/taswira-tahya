@@ -4,8 +4,10 @@ import { open } from "./mate.js";
 const el = (n, c, t) => { const e = document.createElement(n); if (c) e.className = c; if (t != null) e.textContent = t; return e; };
 const btn = (c, t, f) => { const b = el("button", c, t); b.type = "button"; b.onclick = f; return b; };
 const DASH = "https://dash.cloudflare.com/?to=/:account/workers-and-pages", TRY = "قطّوس برتقالي فوق سطح في مدينة تونس وقت الغروب";
+// 9.9.1 pictures, not days: the number never stands without what it counts
+const pics = n => n === 1 ? "تصويرة وحدة" : n === 2 ? "زوز تصاور" : `${n} ${n < 11 ? "تصاور" : "تصويرة"}`;
 // what is said in one line on the home page: "" when there is nothing to say yet
-export const line = me => { const c = me?.server?.cloud; return !c ? "" : c.ai ? c.left ? `باقي ${c.left} اليوم` : "يرجعو غدوة" : "مازالت ما تركّبتش"; };
+export const line = me => { const c = me?.server?.cloud; return !c ? "" : c.ai ? c.left ? `باقي ${pics(c.left)} لليوم` : "يرجعو غدوة" : "مازالت ما تركّبتش"; };
 // Cloudflare's own buttons, one after the other: ["a", "b"] is tap a, then b; a line of words stays words, with «...» for what is written there as it is
 const words = t => { const p = el("p"); for (const [i, x] of t.split(/«([^»]+)»/).entries()) if (i % 2) { const b = el("bdi", "cf-k", x); b.dir = "ltr"; p.append(b); } else p.append(x); return p; };
 const taps = l => { const p = el("p", "cf-w"); l.forEach((x, i) => { const s = el("span"), b = el("bdi", "cf-k", x); b.dir = "ltr"; if (i) s.append(el("i", "", "←")); s.append(b); p.append(s); }); return p; };
@@ -35,11 +37,11 @@ export function sheet(box, S, toast, renew) {
       catch (e) { if (live) toast(e.message); } if (live) { b.disabled = false; b.textContent = "عاود جرّب"; } }); s.append(el("p", "tl-n", `«${TRY}»`), b); return s;
   }
   function draw(me) {
-    const c = me?.server?.cloud, k = JSON.stringify([c?.bridge, c?.at, c?.ai, c?.left, c?.rests, S.late("9.8")]);
+    const c = me?.server?.cloud, k = JSON.stringify([c?.bridge, c?.at, c?.ai, c?.left, c?.rests, c?.why, S.late("9.8")]);
     if (told && c && !c.ai) { told = false; toast(c.bridge >= 3 ? "الكود في بلاصتو. ناقص كان Workers AI باسم AI." : "مازال: الكود الجديد ما وصلش للجسر."); }
     if (k === was) return; was = k;
-    const top = el("div", "en-1"), h = el("h3", "", c?.ai ? "تخدم" : "بلاش، ومرّة وحدة"), p = el("p", "cf-p");
-    if (c?.ai) { p.textContent = c.left ? `باقي ${c.left} من ${c.of} تصويرة سريعة اليوم. كي يوفاو، السرفار يكمّل يرسم وحدو بلا حدّ.` : "التصاور السراع متاع اليوم كمّلو، ويرجعو وحدهم غدوة. السرفار يرسم توّا وحدو، أبطى شويّة وبلا حدّ."; top.append(h, p, trial()); }
+    const top = el("div", "en-1"), h = el("h3", "", c?.ai ? "تخدم" : "بلاش، ومرّة وحدة"), p = el("p", "cf-p"), low = c?.ai && c.rests && c.left ? el("p", "tl-n", `الرسّام السريع مرتاح شويّة، ويرجع وحدو في دقيقة.${c.why ? ` (${c.why})` : ""}`) : "";
+    if (c?.ai) { p.textContent = c.left ? `باقي ${pics(c.left)} سريعة لليوم. كل ليلة يرجعو ${pics(c.of)}، ديما وبلاش. كي يوفاو، السرفار يكمّل يرسم وحدو بلا حدّ.` : "التصاور السراع متاع اليوم كمّلو، ويرجعو وحدهم غدوة. السرفار يرسم توّا وحدو، أبطى شويّة وبلا حدّ."; top.append(h, p, low, trial()); }
     else { p.textContent = "حسابك المجاني في Cloudflare فيه رسّام قويّ: قريب 90 تصويرة كل نهار، ونفس الوجه يبقى في الفيلم الكل. كي يوفاو، السرفار يكمّل وحدو."; top.append(h, p, setup(c)); }
     box.replaceChildren(top);
   }

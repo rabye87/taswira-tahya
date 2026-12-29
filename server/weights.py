@@ -102,7 +102,10 @@ def bring(name: str, folder) -> Path:
     """All the files of one model, in folder, checked. RuntimeError when one is not the expected one."""
     repo, rev, files = FILES[name]
     folder = Path(folder)
-    with _lock:
+    folder.mkdir(parents=True, exist_ok=True)
+    import fcntl
+    with _lock, open(folder / ".lock", "w") as one:       # 9.9.1 two processes of this server may want the same model at the same time
+        fcntl.flock(one, fcntl.LOCK_EX)
         for f, want in files.items():
             p = folder / f
             if _same(p, want):

@@ -33,8 +33,7 @@ One Space does three jobs:
    ⚡ 9.8 The same Worker can lend the Space its free GPU (pictures in seconds, a second brain): Worker → Bindings → Add binding → **Workers AI**,
    variable name `AI` → Add binding; then Edit code → paste the new `telegram-bridge.js` → Deploy. The app shows these taps to the owner («تصاور بثواني»)
    and says when it is there. The free plan stops by itself at 10,000 neurons a day; nothing is paid. Without it everything works as before.
-   Optional: the variable `BRIDGE_URL` with the Worker's own address (`https://….workers.dev`): the Space then finds the painter in the first minute after it starts
-   again; without it, at the first message that somebody writes to the bot.
+   Bridge 4 needs no address of its own: it comes to the Space every minute and stays there. (`BRIDGE_URL`, the Worker's own address, was for bridge 3)
 
    **Moving to Telegram's own free server** ([Telegram Serverless](https://core.telegram.org/bots/serverless), a beta with a waiting list): `telegram/` is the same
    bridge for it. When BotFather opens it for the bot: write `/telegram` to the bot (the Space makes a word that works once, for an hour), then in `telegram/`

@@ -3,6 +3,7 @@
   photos   9.7 SDXL-Lightning in 2 steps (OpenRAIL++), its int8 copy for OpenVINO, pinned; about 4.5 GB, fetched once: pictures that look like photographs, and the
            same invented face at every age. It takes over when this machine has the room for it; the small one stays for the others
   the GPU  9.8 a free one, when the owner has it (cloud.py): it paints first, in seconds; what it can't do is painted here
+  lines    9.9.1 two: what the GPU can paint never stands behind a slow picture, and a slow picture that is not ready yet is taken over by the GPU when it is back
   checker  Falconsai's picture classifier (Apache-2.0), ONNX: an indecent picture is never given back, whoever painted it
 The words arrive in English (the agent writes them, helper.py); refused() stops what must not be drawn before any work."""
 import io
@@ -355,18 +356,19 @@ def describe_set(gem, items: list, hero: str) -> list:
 
 # ------------------------------------------------------------------ the jobs: the model lives in its own process, so all its memory goes back when it rests
 jobs, line, P = {}, threading.Condition(), {"p": None, "used": 0.0, "on": False}
+E = {"p": None, "used": 0.0}                           # 9.9.1 the eyes are a process of their own: they look at the GPU's pictures while the painter paints
 
 
-def _worker():
+def _worker(W):
     import json
     env = {**os.environ, "OMP_NUM_THREADS": str(THREADS)}
     p = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "worker"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env, bufsize=1)
-    P["p"] = p
+    W["p"] = p
     return p, json
 
 
-def _stop():
-    p, P["p"] = P["p"], None
+def _stop(W=P):
+    p, W["p"] = W["p"], None
     if p and p.poll() is None:
         p.kill()
         p.wait()
@@ -374,8 +376,9 @@ def _stop():
 
 def _tell(j, most, **ask) -> dict:
     """one thing asked of the painter's own process -> what it says when it is done. most: seconds"""
-    p, json = (P["p"], __import__("json")) if P["p"] and P["p"].poll() is None else _worker()
-    timer = threading.Timer(most, _stop)
+    W = E if "look" in ask else P
+    p, json = (W["p"], __import__("json")) if W["p"] and W["p"].poll() is None else _worker(W)
+    timer = threading.Timer(most, _stop, (W,))
     timer.start()
     try:
         p.stdin.write(json.dumps(ask) + "\n")
@@ -385,6 +388,9 @@ def _tell(j, most, **ask) -> dict:
                 continue
             d = json.loads(row[2:])
             if "p" in d:
+                if W is P and j["state"] != "work" and d["p"] >= .1:          # the GPU was faster
+                    _stop()
+                    break
                 j["p"], j["stage"] = d["p"], d["stage"]
             elif d.get("ok"):
                 return d
@@ -425,18 +431,28 @@ def _gpu(j, words, plain, seed, shown) -> bytes:
     return best[1]
 
 
+def _may(j) -> bool:
+    """can the free GPU paint this one now?"""
+    import cloud
+    if j.get("gpu") is False:                              # it was asked, and it can't paint this one
+        return False
+    others = [x for x in list(jobs.values()) if x.get("set") == j["set"] and x.get("face") and x["n"] != j["n"]] if j.get("face") else []
+    if any(x.get("jpg") and x.get("by") != "gpu" for x in others):                              # the ages of a face come from one hand: all of them there, or all of them here
+        return False
+    return cloud.on(bool(j.get("own")), 2 + sum(x["state"] == "wait" for x in others))
+
+
 def _quick(j) -> bool:
     """is it painted by the free GPU? False: the painter of this server does it"""
     import cloud
-    own, sid, film, age, others = bool(j.get("own")), j.get("set"), j.get("film") or j.get("set"), j.get("age"), []
+    sid, film, age = j.get("set"), j.get("film") or j.get("set"), j.get("age")
     if refused(j["en"]):
         raise ValueError("refused")
-    if j.get("face"):                                      # the ages of a face come from one hand: all of them there, or all of them here
-        others = [x for x in list(jobs.values()) if x.get("set") == sid and x.get("face") and x is not j]
-        if any(x.get("jpg") and x.get("by") != "gpu" for x in others):
-            return False
-    if not cloud.on(own, 2 + sum(x["state"] == "wait" for x in others)):
+    if not _may(j):
         return False
+    j["tries"] = j.get("tries", 0) + 1
+    if j["tries"] > 3:
+        j["gpu"] = False
     try:
         seed, shown, words = j["seed"] if j.get("seed") is not None else int(time.time() * 1000) % (1 << 30), None, j["en"]
         if sid and age and (j.get("face") or age > 5):
@@ -451,23 +467,22 @@ def _quick(j) -> bool:
                     first[film] = b
                 shown = first[film]
             if j.get("face") and 21 <= age <= 29:
-                j["jpg"] = shown
+                j.update(by="gpu", jpg=shown)
                 return True
             words = (AGED if j.get("face") else THERE) + words
-        j["jpg"] = _gpu(j, words, j.get("plain") or j["en"], seed + j.get("n", 0) * 7, shown)
+        j.update(by="gpu", jpg=_gpu(j, words, j.get("plain") or j["en"], seed + j.get("n", 0) * 7, shown))
         return True
     except cloud.Out as e:
         print("draw: the free GPU can't now:", str(e)[:80], flush=True)
     except RuntimeError as e:
+        j["gpu"] = False
         print("draw: the free GPU:", str(e)[:160], flush=True)
     return False
 
 
-def _run(j):
+def _slow(j) -> bytes:
+    """the painter of this server"""
     try:
-        if _quick(j):
-            j["by"] = "gpu"
-            return
         base = jobs.get(j.get("like") or "", {}).get("jpg")
         if j.get("like") and not base:
             raise RuntimeError("the first face isn't there")
@@ -475,32 +490,104 @@ def _run(j):
             Path(j["out"] + ".like").write_bytes(base)
         # the first time it fetches up to 5 GB; never longer than that
         _tell(j, 2700, words=j["en"], ratio=j["ratio"], seed=j["seed"], out=j["out"], plain=j.get("plain", ""), like=j["out"] + ".like" if base else "")
-        j["jpg"] = Path(j["out"]).read_bytes()
+        return Path(j["out"]).read_bytes()
     finally:
         Path(j["out"]).unlink(missing_ok=True)
         Path(j["out"] + ".like").unlink(missing_ok=True)
 
 
-def _loop():
-    while True:
-        with line:
-            j = next((x for x in sorted(jobs.values(), key=lambda x: bool(x.get("set"))) if x["state"] == "wait"), None)       # a single picture is asked for by somebody who looks at the screen: before the films
-            if not j:
-                line.wait(60)
-                if P["p"] and time.time() - P["used"] > 420 and not any(x["state"] == "wait" for x in jobs.values()):
-                    _stop()
-                continue
-            j["state"] = "work"
-        try:
-            _run(j)
-            j["state"] = "done"
-        except ValueError:
-            j.update(state="error", why="هذي ما نجّموش نرسموها.")
-        except Exception as e:  # noqa: BLE001
+NEVER, HALF = "هذي ما نجّموش نرسموها.", "الرسّام وقف في النصّ. عاود بعد شويّة."
+
+
+def _next(fast: bool):
+    """the next picture of a line. A single one is asked for by somebody who looks at the screen: before the films, and before those that nobody looks at any more"""
+    import cloud
+    now = time.time()
+    w = sorted((x for x in jobs.values() if x["state"] == "wait"), key=lambda x: (bool(x.get("set")), now - x.get("seen", x["t"]) > 90))
+    if fast:
+        return next((x for x in w if _may(x)), None) or next((x for x in jobs.values() if x["state"] == "work" and x.get("by") == "cpu" and _may(x)), None)
+    return next((x for x in w if not _may(x) and not cloud.soon(bool(x.get("own")))), None)
+
+
+def _rests(W):
+    """nothing to do in this line: when something waits it looks again soon, and a process that nobody needs gives its memory back"""
+    busy = any(x["state"] in ("wait", "work") for x in jobs.values())
+    line.wait(3 if busy else 60)
+    if W["p"] and time.time() - W["used"] > 420 and not any(x["state"] in ("wait", "work") for x in jobs.values()):
+        _stop(W)
+
+
+def _fast_one() -> bool:
+    """one picture of the GPU's line"""
+    with line:
+        j = _next(True)
+        if not j:
+            return False
+        over = j["state"] == "work"                        # the slow painter has it: who is ready first gives it
+        k = {**j, "out": j["out"] + ".q"} if over else j
+        k["state"] = "work"
+    ok, why = False, ""
+    try:
+        ok = _quick(k)
+    except ValueError:
+        ok, why = True, NEVER
+    except Exception as e:  # noqa: BLE001
+        k["gpu"] = False
+        print("draw: the quick line:", str(e)[:200], flush=True)
+    finally:
+        Path(k["out"]).unlink(missing_ok=True)
+    with line:
+        E["used"] = time.time()
+        j.update({x: k[x] for x in ("gpu", "tries") if x in k})
+        if ok and j["state"] == "work":
+            j.update(**({"why": why} if why else {"jpg": k["jpg"], "by": "gpu"}), end=time.time())
+            j["state"] = "error" if why else "done"
+            if over and j["p"] >= .1:                      # it paints already: it can stop. (While it still fetches its files it goes on with that, and stops then: _tell)
+                _stop()
+        elif not ok and not over:
+            j.update(state="wait", p=0.0, stage="في الصف")
+        line.notify_all()
+    return True
+
+
+def _slow_one() -> bool:
+    """one picture of this server's own painter"""
+    with line:
+        j = _next(False)
+        if not j:
+            return False
+        j.update(state="work", by="cpu")
+    try:
+        end = {"jpg": _slow(j), "state": "done"}
+    except ValueError:
+        end = {"why": NEVER, "state": "error"}
+    except Exception as e:  # noqa: BLE001
+        end = {"why": HALF, "state": "error"}
+        if j["state"] == "work":
             print("draw:", str(e)[:200], flush=True)
-            j.update(state="error", why="الرسّام وقف في النصّ. عاود بعد شويّة.")
             _stop()
-        P["used"] = j["end"] = time.time()
+    with line:
+        P["used"] = time.time()
+        if j["state"] == "work":
+            j["end"] = time.time()
+            for a, b in end.items():
+                j[a] = b
+        line.notify_all()
+    return True
+
+
+def _loop(one, W):
+    while True:
+        if not one():
+            with line:
+                _rests(W)
+
+
+def _open():
+    if not P["on"]:
+        P["on"] = True
+        for one, W in ((_fast_one, E), (_slow_one, P)):
+            threading.Thread(target=_loop, args=(one, W), daemon=True).start()
 
 
 def start(uid, en: str, ratio: str, seed=None, own=False) -> str:
@@ -513,9 +600,7 @@ def start(uid, en: str, ratio: str, seed=None, own=False) -> str:
             raise RuntimeError("busy")
         i = secrets.token_urlsafe(12)
         jobs[i] = {"uid": uid, "en": en, "ratio": ratio if ratio in SIZES else "9:16", "seed": seed, "state": "wait", "p": 0.0, "stage": "في الصف", "own": own, "t": time.time(), "out": str(Path(tempfile.gettempdir()) / f"draw_{i}.jpg")}
-        if not P["on"]:
-            P["on"] = True
-            threading.Thread(target=_loop, daemon=True).start()
+        _open()
         line.notify_all()
     return i
 
@@ -566,9 +651,7 @@ def start_set(uid, items: list, ratio: str, own=False, film=None) -> str:
             ids.append(i)
             jobs[i] = {"uid": uid, "set": sid, "n": n, "en": x["en"], "plain": x.get("plain", ""), **{k: x[k] for k in ("face", "age", "sex") if x.get(k)}, "own": own, "film": film, "ratio": ratio if ratio in SIZES else "9:16", "seed": seed, "state": "wait", "p": 0.0, "stage": "في الصف", "t": time.time() + n / 1000,
                        "like": ids[x["like"]] if isinstance(x.get("like"), int) and 0 <= x["like"] < n else None, "out": str(Path(tempfile.gettempdir()) / f"draw_{i}.jpg")}
-        if not P["on"]:
-            P["on"] = True
-            threading.Thread(target=_loop, daemon=True).start()
+        _open()
         line.notify_all()
     return sid
 
@@ -593,7 +676,9 @@ def look(uid, i: str) -> dict:
     j = jobs.get(i)
     if not j or j["uid"] != uid:
         raise KeyError(i)
-    return {"state": j["state"], "p": round(j["p"], 2), "stage": j["stage"], "ahead": sum(x["state"] in ("wait", "work") and x["t"] < j["t"] for x in jobs.values()), "why": j.get("why", ""), "en": j["en"], "secs": round((j.get("end") or time.time()) - j["t"])}
+    j["seen"] = time.time()
+    before = [x for x in list(jobs.values()) if x is not j and (x["state"] == "work" or x["state"] == "wait" and x["t"] < j["t"] and not x.get("set"))] if j["state"] == "wait" else []       # the films wait for the single pictures
+    return {"state": j["state"], "p": round(j["p"], 2), "stage": j["stage"], "ahead": len(before), "why": j.get("why", ""), "en": j["en"], "secs": round((j.get("end") or time.time()) - j["t"])}
 
 
 if __name__ == "__main__" and sys.argv[1:] == ["worker"]:

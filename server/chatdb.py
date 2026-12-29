@@ -44,7 +44,7 @@ _ix: dict = {}                        # uid -> its index
 _wait: dict = {}                      # uid -> {"t": last piece, "go": send now, "l": [pieces ready for a pack]}
 _got: dict = {}                       # uid -> (day, bytes)
 _ask: dict = {}                       # pack -> when it was asked of the bridge
-bridge = {"v": 1, "at": "", "ai": False}           # what the bridge says of itself (ai: it may ask Cloudflare's free GPU, cloud.py)
+bridge = {"v": 1, "at": "", "ai": False, "heard": 0.0}           # what the bridge says of itself (ai: it may ask Cloudflare's free GPU, cloud.py), and when it was here last
 log = lambda *a: print("[chatdb]", *a, flush=True)
 send = None                           # set by bot_sender: send(uid, action)
 
