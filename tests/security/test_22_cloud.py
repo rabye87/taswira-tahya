@@ -79,6 +79,26 @@ def C(B, bridge, monkeypatch, tmp_path):
     cloud._S.update(day=0, used=0.0, others=0.0, words=0.0, off=0.0)
 
 
+MINUTE = r"""
+import { pathToFileURL } from "node:url";
+const seen = [], wait = []; globalThis.fetch = async (u, o) => { seen.push([String(u), o?.headers?.["x-bridge-at"], o?.headers?.["x-bridge-ai"]]); return new Response("{}"); };
+const B = (await import(pathToFileURL(process.argv[2]))).default;
+await B.scheduled({}, { BOT_TOKEN: process.argv[3], SPACE_URL: "https://x-y.hf.space", AI: {}, ...(process.argv[4] && { BRIDGE_URL: process.argv[4] }) }, { waitUntil: p => wait.push(p) });
+await Promise.all(wait); console.log(JSON.stringify(seen));
+"""
+
+
+@pytest.mark.parametrize("at", ["", "https://a-b.c-d.workers.dev"])
+def test_the_first_minute_says_where_the_bridge_is(tmp_path, at):
+    """after the Space starts again, nobody has to write to the bot before the quick painter is found"""
+    if not NODE:
+        pytest.skip("no node here")
+    shutil.copy(ROOT / "server/telegram-bridge.js", tmp_path / "bridge.mjs")
+    (tmp_path / "minute.mjs").write_text(MINUTE)
+    r = subprocess.run([NODE, "minute.mjs", "bridge.mjs", TOKEN, at], cwd=tmp_path, capture_output=True, text=True, timeout=30)
+    assert json.loads(r.stdout) == [["https://x-y.hf.space/hook/outbox", at, "1"]], r.stderr[-300:]
+
+
 def test_only_the_space_reaches_the_gpu(B, C, bridge):
     import httpx
     for key in ("", "x", B.hook_key()[:-1], B.hook_key() + "0", B.hook_key2(), TOKEN):

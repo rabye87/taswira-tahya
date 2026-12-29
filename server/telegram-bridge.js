@@ -15,7 +15,7 @@ const METHODS = new Set(["sendMessage", "editMessageText", "sendVideo", "sendDoc
   "setMyCommands", "setChatMenuButton", "editMessageMedia", "pinChatMessage", "getChat"]); // the only Telegram calls the Space may ask for
 const MAX_FILE = 15 * 1024 * 1024, MOST = 20 * 1024 * 1024; // MOST: what Telegram gives back to a bot
 const VERSION = "3";
-let here = ""; // this Worker's own address, once somebody called it
+let here = ""; // this Worker's own address, once somebody called it (variable BRIDGE_URL says it from the first minute)
 const enc = new TextEncoder();
 
 async function keyed(env, what) { // hex HMAC-SHA256(BOT_TOKEN, what)
@@ -38,7 +38,7 @@ async function telegram(env, method, params) {
 
 async function toSpace(env, key, path, init = {}) {
   try {
-    const r = await fetch(space(env) + path, { ...init, headers: { ...(init.headers || {}), "x-hook-key": key, "x-bridge": VERSION, "x-bridge-at": here, "x-bridge-ai": env.AI ? "1" : "0" } });
+    const r = await fetch(space(env) + path, { ...init, headers: { ...(init.headers || {}), "x-hook-key": key, "x-bridge": VERSION, "x-bridge-at": here || String(env.BRIDGE_URL || ""), "x-bridge-ai": env.AI ? "1" : "0" } });
     return r.ok ? await r.json() : {};
   } catch { return {}; } // the Space may be asleep or restarting: the next message or minute tries again
 }
