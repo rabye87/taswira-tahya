@@ -298,7 +298,7 @@ function sticker(g, W, H, o, x, left) {
   g.save(); g.translate(o.x * W, o.y * H - (o.anim === "bounce" ? Math.abs(Math.sin(w)) * size * .18 : 0)); if (o.anim === "shake") g.rotate(Math.sin(w * 2.500) * .16); const s = pop * (o.anim === "pulse" ? 1 + .1 * Math.sin(w) : 1); g.scale(s, s); g.globalAlpha = still ? 1 : clamp(left / .15, 0, 1);
   g.font = `${size}px "Noto Color Emoji", "Apple Color Emoji", sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(o.e, 0, 0); g.restore();
 }
-const now = c => { const m = media.get(c.m); return m?.img || (m?.el?.readyState >= 2 ? m.el : null); };
+const now = (c, s) => { const m = media.get(c.m); return m?.img || (m?.el?.readyState >= 2 ? m.el : little(c, s ?? 0)); };      // 9.6 while a video looks for its place the small picture of that second is shown, not a black page
 const paint = () => { draw(cx, cv.width, cv.height, T, now); if (lines0?.x || lines0?.y) { cx.save(); cx.strokeStyle = "#f2b33d"; cx.lineWidth = 2; cx.setLineDash([10, 8]); cx.beginPath(); if (lines0.x) { cx.moveTo(cv.width / 2, 0); cx.lineTo(cv.width / 2, cv.height); } if (lines0.y) { cx.moveTo(0, cv.height / 2); cx.lineTo(cv.width, cv.height / 2); } cx.stroke(); cx.restore(); } };
 
 // ------------------------------------------------------------------ music goes down while someone talks
