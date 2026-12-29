@@ -72,7 +72,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "9.7"                    # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "9.8"                    # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -198,7 +198,8 @@ def surf_state() -> dict:
 
 
 def owner_state() -> dict:
-    return {"gate": {"proxies": guard.net["hops"], "how": guard.net["how"], "seen": guard.net["seen"]}, "running": updates.running()[:10], "surf": surf_state(), "db": db_state(), "watch": watch_state(), "vault": vault_state(), "note": bot_state["note"]}
+    import cloud
+    return {"gate": {"proxies": guard.net["hops"], "how": guard.net["how"], "seen": guard.net["seen"]}, "running": updates.running()[:10], "surf": surf_state(), "db": db_state(), "watch": watch_state(), "vault": vault_state(), "cloud": cloud.state(), "note": bot_state["note"]}
 
 
 def _guest_key() -> bytes:
@@ -300,7 +301,7 @@ def me(request: Request, x_init_data: str = Header("")):
 
 def limits(uid) -> dict:
     if is_owner(uid):
-        return {"day": 60, "busy": 3, "lipsync_sec": LIPSYNC_SEC, "enh_sec": float(os.environ.get("ENH_MAX_SEC", "30"))}
+        return {"day": 1000, "busy": 3, "lipsync_sec": LIPSYNC_SEC, "enh_sec": float(os.environ.get("ENH_MAX_SEC", "30"))}
     if isinstance(uid, int) and uid < 0:
         return {"day": 4, "busy": 1, "lipsync_sec": 15.0, "enh_sec": 10.0}
     return {"day": 6, "busy": 1, "lipsync_sec": 15.0, "enh_sec": 10.0}
@@ -317,7 +318,7 @@ async def ai_turn(request: Request, uid: int, name, most: int, guests: int) -> N
     their place's number and everybody's together."""
     import studio
     owner = is_owner(uid)
-    if studio.full(name, most if owner else guests):
+    if studio.full(name, most if owner else guests, owner):
         raise HTTPException(429, "too many today")
     if not owner:
         await guard.seat(request, uid)
@@ -2373,7 +2374,7 @@ def bridge_said(request: Request):
     chatdb.bridge["v"] = int(v) if re.fullmatch(r"\d{1,2}", v) else 1
     at = request.headers.get("x-bridge-at", "")
     if re.fullmatch(r"https://[a-z0-9.-]{3,120}\.workers\.dev", at):
-        chatdb.bridge["at"] = at
+        chatdb.bridge["at"], chatdb.bridge["ai"] = at, request.headers.get("x-bridge-ai") == "1"
 
 
 def chat_person(request: Request, init_data: str) -> int:
@@ -3306,7 +3307,7 @@ async def draw_now(request: Request, init_data: str = Form(...), text: str = For
     await ai_turn(request, uid, ("draw", uid), 200, 12)
     try:
         en = await run_in_threadpool(draw.describe, lambda parts, n: crew.ask(parts, n, good=lambda d: d.get("ok") is False or bool(d.get("en"))), text, ratio)
-        return {"id": draw.start(uid, en, ratio)}
+        return {"id": draw.start(uid, en, ratio, own=is_owner(uid))}
     except ValueError as e:
         return {"no": str(e).partition(": ")[2] or "هذي ما نجّموش نرسموها."}
     except RuntimeError as e:
@@ -3337,13 +3338,16 @@ async def draw_set(request: Request, init_data: str = Form(...), items: str = Fo
         return {"no": str(e).partition(": ")[2] or "هذي ما نجّموش نرسموها."}
     except RuntimeError as e:
         raise HTTPException(502, "the painter: " + str(e)[:60])
-    for (n, _), w in zip(said, words):
-        out[n] = w
+    sex, own = "f" if re.search(r"\b(?:wo\w+n|girl|female)\b", hero) else "m", is_owner(uid)
+    for (n, x), w in zip(said, words):
+        age = re.search(r"\b(\d{1,2}) year", str(x.get("who") or "")) if hero else None          # 9.8 the invented person of the film is in this one, at this age: the free GPU is shown their face
+        out[n] = {**w, **({"age": max(1, int(age[1])), "sex": sex} if age and w.get("en") else {})}
     for n, x in enumerate(l):
         f = x.get("face")
         if isinstance(f, list) and len(f) == 2 and str(f[1]).isdigit():
-            out[n] = {"en": draw.face(str(f[0]), int(f[1])), "plain": "portrait of a person looking at the camera", **({"like": x["like"]} if isinstance(x.get("like"), int) and 0 <= x["like"] < n else {})}
-    return {"plan": draw.keep_plan(uid, out, ratio), "l": [{"i": n, "no": 1} if not w.get("en") else {"i": n, "en": w["en"], "plain": w.get("plain", ""), "q": w.get("q", "")} for n, w in enumerate(out)], "photos": draw.photos()}
+            out[n] = {"en": draw.face(str(f[0]), int(f[1])), "plain": "portrait of a person looking at the camera", "face": 1, "age": max(1, int(f[1])), "sex": str(f[0]), **({"like": x["like"]} if isinstance(x.get("like"), int) and 0 <= x["like"] < n else {})}
+    import cloud
+    return {"plan": draw.keep_plan(uid, out, ratio, own), "fast": cloud.on(own, len(out) + 2), "l": [{"i": n, "no": 1} if not w.get("en") else {"i": n, "en": w["en"], "plain": w.get("plain", ""), "q": w.get("q", "")} for n, w in enumerate(out)], "photos": draw.photos()}
 
 
 @app.post("/draw/set/{key}/paint")
@@ -4570,6 +4574,14 @@ def link_word() -> str:
     w = secrets.token_urlsafe(32)
     _link.update(h=hashlib.sha256(w.encode()).hexdigest(), end=time.time() + 3600, bad=0)
     return w
+
+
+def _cloud_key():
+    import cloud
+    cloud.KEY = hook_key if BOT_TOKEN else None
+
+
+_cloud_key()
 
 
 def bridge_ok() -> bool:

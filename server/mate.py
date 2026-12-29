@@ -284,7 +284,7 @@ def _think(run, parts, first, words):
             d = {**d, "do": []}
         return d, by
     try:
-        return gem.ask(parts, 4000, temp=.2, wait=28, total=42), "Gemini"
+        return gem.ask(parts, 4000, temp=.2, wait=28, total=42, spare=True), "Gemini"
     except (gem.Out, gem.Refused, RuntimeError):
         d, by, _ = crew.ask([p for p in parts if "text" in p], 3000, good=_good)
         return d, by

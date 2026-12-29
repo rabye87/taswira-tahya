@@ -7,18 +7,25 @@
 // The Worker and the Space prove themselves with keys made from BOT_TOKEN; nothing else is shared.
 // 2 (8.1): each person's own chat is their database. The Worker tells the Space which file a message holds, brings a file of
 // the chat back when the Space asks for it, keeps the index pinned, and comes at once when it is called (POST /poke).
+// 3 (9.8): the free GPU of this Cloudflare account paints and thinks for the Space (POST /ai). Add the binding «Workers AI» with the
+// name AI. Its free share is 10,000 neurons a day (some 90 pictures); on the free plan Cloudflare stops there and nothing is ever paid.
 
 const SPACE = "https://rabye-taswira-bot.hf.space"; // the Space's direct address (variable SPACE_URL changes it)
 const METHODS = new Set(["sendMessage", "editMessageText", "sendVideo", "sendDocument", "sendChatAction",
   "setMyCommands", "setChatMenuButton", "editMessageMedia", "pinChatMessage", "getChat"]); // the only Telegram calls the Space may ask for
 const MAX_FILE = 15 * 1024 * 1024, MOST = 20 * 1024 * 1024; // MOST: what Telegram gives back to a bot
-const VERSION = "2";
+const VERSION = "3";
 let here = ""; // this Worker's own address, once somebody called it
 const enc = new TextEncoder();
 
 async function keyed(env, what) { // hex HMAC-SHA256(BOT_TOKEN, what)
   const k = await crypto.subtle.importKey("raw", enc.encode(env.BOT_TOKEN), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return [...new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(what)))].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+function same(a, b) { // are the two keys the same? (it takes as long whatever is wrong)
+  let bad = a.length ^ b.length;
+  for (let i = 0; i < a.length; i++) bad |= a.charCodeAt(i) ^ (b.charCodeAt(i) || 0);
+  return !bad;
 }
 const space = env => String(env.SPACE_URL || SPACE).replace(/\/+$/, "");
 
@@ -31,7 +38,7 @@ async function telegram(env, method, params) {
 
 async function toSpace(env, key, path, init = {}) {
   try {
-    const r = await fetch(space(env) + path, { ...init, headers: { ...(init.headers || {}), "x-hook-key": key, "x-bridge": VERSION, "x-bridge-at": here } });
+    const r = await fetch(space(env) + path, { ...init, headers: { ...(init.headers || {}), "x-hook-key": key, "x-bridge": VERSION, "x-bridge-at": here, "x-bridge-ai": env.AI ? "1" : "0" } });
     return r.ok ? await r.json() : {};
   } catch { return {}; } // the Space may be asleep or restarting: the next message or minute tries again
 }
@@ -102,11 +109,20 @@ export default {
     const tgSecret = (await keyed(env, "taswira-telegram")).slice(0, 64);
     if (u.protocol === "https:") here = u.origin;
     if (req.method === "POST" && u.pathname === "/poke") { // the Space has something now: don't wait for the minute
-      const key = await keyed(env, "taswira-hook"), said = req.headers.get("x-hook-key") || "";
-      let bad = said.length ^ key.length; for (let i = 0; i < key.length; i++) bad |= key.charCodeAt(i) ^ (said.charCodeAt(i) || 0);
-      if (bad) return new Response("not allowed", { status: 403 });
+      const key = await keyed(env, "taswira-hook");
+      if (!same(key, req.headers.get("x-hook-key") || "")) return new Response("not allowed", { status: 403 });
       ctx.waitUntil(rounds(env, key, 2));
       return new Response("ok");
+    }
+    if (req.method === "POST" && u.pathname === "/ai") { // the Space asks this account's free GPU; only the Space has the key
+      if (!same(await keyed(env, "taswira-hook"), req.headers.get("x-hook-key") || "")) return new Response("not allowed", { status: 403 });
+      if (!env.AI) return new Response("no AI binding", { status: 501 });
+      const model = req.headers.get("x-ai-model") || "", type = req.headers.get("content-type") || "";
+      if (!/^@cf\/[\w.-]+\/[\w.-]+$/.test(model)) return new Response("no such model", { status: 400 });
+      try { // the question and the answer go through as they are
+        const ask = type.startsWith("multipart/") ? { multipart: { body: req.body, contentType: type } } : await req.json();
+        return await env.AI.run(model, ask, { returnRawResponse: true });
+      } catch (e) { return new Response(String(e?.message || e).slice(0, 300), { status: 502 }); }
     }
     if (req.method === "POST" && u.pathname === "/telegram") { // a chat message, from Telegram
       if (req.headers.get("x-telegram-bot-api-secret-token") !== tgSecret) return new Response("not allowed", { status: 403 });
@@ -130,7 +146,7 @@ export default {
       await run(env, key, setup);
       const msg = !set.ok ? "⚠️ Telegram: " + (set.description || "no answer")
         : !setup.actions ? "⚠️ Telegram ✅ · the Space didn't answer (asleep? BOT_TOKEN the same in both?)"
-        : "✅ taswira bridge 2: Telegram ⇄ bridge ⇄ Space";
+        : "✅ taswira bridge 3: Telegram ⇄ bridge ⇄ Space" + (env.AI ? "\n✅ تصاور بثواني: حاضرة" : "\n⚠️ تصاور بثواني: ناقص تزيد Workers AI في Bindings باسم AI");
       return new Response(msg, { headers: { "content-type": "text/plain; charset=utf-8" } });
     }
     return new Response("taswira bridge", { status: 404 });

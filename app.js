@@ -6,7 +6,7 @@ import * as db from "./js/db.js";
 import { MOVES } from "./js/moves.js";
 import * as keys from "./js/keys.js";
 
-const VERSION = "9.7";
+const VERSION = "9.8";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
@@ -1250,6 +1250,7 @@ addEventListener("popstate", () => {
   if (id === "srvSheet") $("kMedia").replaceChildren();
   if (id === "histSheet") clearTimeout(mineT);
   if (id === "gymSheet") { gymEnd?.(); gymEnd = null; $("gymBox").replaceChildren(); gymUI(); }
+  if (id === "fastSheet") { fastEnd?.(); fastEnd = null; $("fastBox").replaceChildren(); fastUI(); }
   if (id === "paintSheet") { paintEnd?.(); paintEnd = null; $("paintBox").replaceChildren(); }
   if (id === "teamSheet") clearTimeout(teamT);
   if (id === "setSheet") teamUI();
@@ -1364,7 +1365,7 @@ async function connect() {
     if (!(await S.ensureId())) return;
     await S.check(60000);
     const me = await S.me();
-    teamUI(); gymUI(); paintUI(); limitsUI(me); refresh(); import("./js/renew.js").then(R => S.late() && R.offer()).catch(() => {});
+    teamUI(); gymUI(); paintUI(); fastUI(); limitsUI(me); refresh(); import("./js/renew.js").then(R => S.late() && R.offer()).catch(() => {});
     const M = MODES[mode]; if (M.vid) $("vidLbl").innerHTML = `${ico("film")} ${M.vid} <span class="muted">${vidHint(mode)}</span>`;
   } catch (e) { logErr("connect", e?.message || e); }
 }
@@ -1424,6 +1425,10 @@ gymUI();
 let paintEnd = null; const paintUI = () => $("toPaint").classList.toggle("hidden", !meNow().owner);
 $("toPaint").onclick = async () => { haptic(); openSheet("paintSheet"); paintEnd?.(); const [P, S] = await Promise.all([import("./js/painter.js"), import("./js/server.js")]); paintEnd = P.sheet($("paintBox"), S, toast, async () => { (await import("./js/renew.js")).offer(true, true); closeSheet(); }); };
 paintUI();
+// 9.8 the quick free painter (js/fastbrush.js): the owner's
+let fastEnd = null; const fastUI = () => { const me = meNow(); $("toFast").classList.toggle("hidden", !me.owner); if (me.owner) import("./js/fastbrush.js").then(F => { $("fastN").textContent = F.line(me); }).catch(() => {}); };
+$("toFast").onclick = async () => { haptic(); openSheet("fastSheet"); fastEnd?.(); const [F, S] = await Promise.all([import("./js/fastbrush.js"), import("./js/server.js")]); fastEnd = F.sheet($("fastBox"), S, toast, async () => { (await import("./js/renew.js")).offer(true, true); closeSheet(); }); };
+fastUI();
 // 8.2 the engineer (js/engineer.js): the owner's
 let fixEnd = null; const fixUI = () => $("toFix").classList.toggle("hidden", !meNow().owner);
 $("toFix").onclick = async () => { haptic(); openSheet("fixSheet"); fixEnd?.(); const [E, S] = await Promise.all([import("./js/engineer.js"), import("./js/server.js")]); fixEnd = E.sheet($("fixBox"), S, toast, ask, async () => { (await import("./js/renew.js")).offer(true, true); closeSheet(); }); };

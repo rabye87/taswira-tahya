@@ -2,7 +2,8 @@
   model    LCM Dreamshaper v7 (MIT), Intel's int8 copy for OpenVINO (Apache-2.0), pinned; about 1 GB, fetched once
   photos   9.7 SDXL-Lightning in 2 steps (OpenRAIL++), its int8 copy for OpenVINO, pinned; about 4.5 GB, fetched once: pictures that look like photographs, and the
            same invented face at every age. It takes over when this machine has the room for it; the small one stays for the others
-  checker  Falconsai's picture classifier (Apache-2.0), ONNX: an indecent picture is never given back
+  the GPU  9.8 a free one, when the owner has it (cloud.py): it paints first, in seconds; what it can't do is painted here
+  checker  Falconsai's picture classifier (Apache-2.0), ONNX: an indecent picture is never given back, whoever painted it
 The words arrive in English (the agent writes them, helper.py); refused() stops what must not be drawn before any work."""
 import io
 import os
@@ -206,9 +207,41 @@ def painted(words: str, ratio="9:16", seed=None, on=lambda p, t: None, like=None
     return best[1]
 
 
+def _checker():
+    """the checker alone, with no painter beside it"""
+    if not S.get("safe"):
+        import onnxruntime as ort
+        import weights
+        weights.bring("safe", ROOT / "safe")
+        o = ort.SessionOptions()
+        o.intra_op_num_threads = THREADS
+        S["safe"] = ort.InferenceSession(str(ROOT / "safe/onnx/model_int8.onnx"), o, providers=["CPUExecutionProvider"])
+    return S["safe"]
+
+
+def seen(raw: bytes, plain: str) -> tuple:
+    """9.8 a picture that came from the free GPU is looked at here before anybody sees it -> (JPEG, how well it shows its words, is that enough?). ValueError: it must not be shown"""
+    from PIL import Image, ImageFilter
+    img = Image.open(io.BytesIO(raw)).convert("RGB")
+    if indecent(img) > .6:
+        raise ValueError("refused")
+    k = 1080 / min(img.size)
+    if k > 1:
+        img = img.resize((round(img.width * k), round(img.height * k)), Image.LANCZOS).filter(ImageFilter.UnsharpMask(1.4, 40, 2))
+    b = io.BytesIO()
+    img.save(b, "JPEG", quality=92)
+    try:
+        import eye
+        f = eye.fit([b.getvalue()], plain)[0]
+        return b.getvalue(), [float(v) for v in f], bool(eye.good(f))
+    except Exception as e:  # noqa: BLE001 - without the eye the picture is taken as it is
+        print("eye:", str(e)[:120], file=sys.stderr, flush=True)
+        return b.getvalue(), [0.0, 0.0], True
+
+
 def indecent(img) -> float:
     x = np.asarray(img.convert("RGB").resize((224, 224), 2), np.float32) / 127.5 - 1
-    s = S["m"]["safe"]
+    s = (S["m"] or {}).get("safe") or _checker()
     y = s.run(None, {s.get_inputs()[0].name: x.transpose(2, 0, 1)[None]})[0][0]
     e = np.exp(y - y.max())
     return float(e[1] / e.sum())                       # labels: 0 normal, 1 nsfw
@@ -339,17 +372,13 @@ def _stop():
         p.wait()
 
 
-def _run(j):
+def _tell(j, most, **ask) -> dict:
+    """one thing asked of the painter's own process -> what it says when it is done. most: seconds"""
     p, json = (P["p"], __import__("json")) if P["p"] and P["p"].poll() is None else _worker()
-    timer = threading.Timer(2700, _stop)                       # the first time it fetches up to 5 GB; never longer than that
+    timer = threading.Timer(most, _stop)
     timer.start()
     try:
-        base = jobs.get(j.get("like") or "", {}).get("jpg")
-        if j.get("like") and not base:
-            raise RuntimeError("the first face isn't there")
-        if base:
-            Path(j["out"] + ".like").write_bytes(base)
-        p.stdin.write(json.dumps({"words": j["en"], "ratio": j["ratio"], "seed": j["seed"], "out": j["out"], "plain": j.get("plain", ""), "like": j["out"] + ".like" if base else ""}) + "\n")
+        p.stdin.write(json.dumps(ask) + "\n")
         p.stdin.flush()
         for row in p.stdout:
             if not row.startswith("@@"):
@@ -358,13 +387,96 @@ def _run(j):
             if "p" in d:
                 j["p"], j["stage"] = d["p"], d["stage"]
             elif d.get("ok"):
-                j["jpg"] = Path(j["out"]).read_bytes()
-                return
+                return d
             else:
                 raise (ValueError if d.get("err") == "refused" else RuntimeError)(d.get("err") or "failed")
         raise RuntimeError("the painter stopped")
     finally:
         timer.cancel()
+
+
+# 9.8 the free GPU paints first (cloud.py). It is shown the person of the film, so every moment has the same face; what it paints is looked at here like everything else
+first = {}                                             # a film (its plan) -> the portrait of its invented person, made once
+AGED, THERE = "The same person as in the picture, the same pose, the same frame and the same light, now: ", "The same person as in the picture, in a completely new scene, with other clothes: "
+
+
+def _gpu(j, words, plain, seed, shown) -> bytes:
+    """words -> a picture that was looked at; the better one of two when the first doesn't show its words. ValueError: nothing that may be shown; cloud.Out: it can't now"""
+    import cloud
+    best = None
+    for k in range(2):
+        j["p"], j["stage"] = .15 + .4 * k, "الرسّام السريع يرسم"
+        try:
+            Path(j["out"]).write_bytes(cloud.paint(words, j["ratio"], seed + 101 * k, shown, bool(j.get("own"))))
+        except RuntimeError:                               # the second one can't be had: the first is good enough
+            if best:
+                break
+            raise
+        try:
+            d = _tell(j, 900, look=j["out"], plain=plain)
+        except ValueError:
+            continue
+        if best is None or d["fit"] > best[0]:
+            best = (d["fit"], Path(j["out"]).read_bytes())
+        if d["good"]:
+            break
+    if not best:
+        raise ValueError("refused")
+    return best[1]
+
+
+def _quick(j) -> bool:
+    """is it painted by the free GPU? False: the painter of this server does it"""
+    import cloud
+    own, sid, film, age, others = bool(j.get("own")), j.get("set"), j.get("film") or j.get("set"), j.get("age"), []
+    if refused(j["en"]):
+        raise ValueError("refused")
+    if j.get("face"):                                      # the ages of a face come from one hand: all of them there, or all of them here
+        others = [x for x in list(jobs.values()) if x.get("set") == sid and x.get("face") and x is not j]
+        if any(x.get("jpg") and x.get("by") != "gpu" for x in others):
+            return False
+    if not cloud.on(own, 2 + sum(x["state"] == "wait" for x in others)):
+        return False
+    try:
+        seed, shown, words = j["seed"] if j.get("seed") is not None else int(time.time() * 1000) % (1 << 30), None, j["en"]
+        if sid and age and (j.get("face") or age > 5):
+            faces = [x for x in list(jobs.values()) if (x.get("film") or x.get("set")) == film and x["uid"] == j["uid"] and x.get("face") and x.get("jpg") and x.get("by") == "gpu"]
+            if faces and not j.get("face"):
+                shown = min(faces, key=lambda x: abs(x["age"] - age))["jpg"]
+            else:
+                if film not in first:
+                    b = _gpu(j, face(j.get("sex", "m"), 25), "portrait of a person looking at the camera", seed, None)
+                    while len(first) >= 6:
+                        first.pop(next(iter(first)))
+                    first[film] = b
+                shown = first[film]
+            if j.get("face") and 21 <= age <= 29:
+                j["jpg"] = shown
+                return True
+            words = (AGED if j.get("face") else THERE) + words
+        j["jpg"] = _gpu(j, words, j.get("plain") or j["en"], seed + j.get("n", 0) * 7, shown)
+        return True
+    except cloud.Out as e:
+        print("draw: the free GPU can't now:", str(e)[:80], flush=True)
+    except RuntimeError as e:
+        print("draw: the free GPU:", str(e)[:160], flush=True)
+    return False
+
+
+def _run(j):
+    try:
+        if _quick(j):
+            j["by"] = "gpu"
+            return
+        base = jobs.get(j.get("like") or "", {}).get("jpg")
+        if j.get("like") and not base:
+            raise RuntimeError("the first face isn't there")
+        if base:
+            Path(j["out"] + ".like").write_bytes(base)
+        # the first time it fetches up to 5 GB; never longer than that
+        _tell(j, 2700, words=j["en"], ratio=j["ratio"], seed=j["seed"], out=j["out"], plain=j.get("plain", ""), like=j["out"] + ".like" if base else "")
+        j["jpg"] = Path(j["out"]).read_bytes()
+    finally:
         Path(j["out"]).unlink(missing_ok=True)
         Path(j["out"] + ".like").unlink(missing_ok=True)
 
@@ -391,7 +503,7 @@ def _loop():
         P["used"] = j["end"] = time.time()
 
 
-def start(uid, en: str, ratio: str, seed=None) -> str:
+def start(uid, en: str, ratio: str, seed=None, own=False) -> str:
     import secrets
     import tempfile
     with line:
@@ -400,7 +512,7 @@ def start(uid, en: str, ratio: str, seed=None) -> str:
         if sum(x["state"] in ("wait", "work") and not x.get("set") for x in jobs.values()) >= 6 or sum(x["uid"] == uid and x["state"] in ("wait", "work") and not x.get("set") for x in jobs.values()) >= 3:
             raise RuntimeError("busy")
         i = secrets.token_urlsafe(12)
-        jobs[i] = {"uid": uid, "en": en, "ratio": ratio if ratio in SIZES else "9:16", "seed": seed, "state": "wait", "p": 0.0, "stage": "في الصف", "t": time.time(), "out": str(Path(tempfile.gettempdir()) / f"draw_{i}.jpg")}
+        jobs[i] = {"uid": uid, "en": en, "ratio": ratio if ratio in SIZES else "9:16", "seed": seed, "state": "wait", "p": 0.0, "stage": "في الصف", "own": own, "t": time.time(), "out": str(Path(tempfile.gettempdir()) / f"draw_{i}.jpg")}
         if not P["on"]:
             P["on"] = True
             threading.Thread(target=_loop, daemon=True).start()
@@ -411,14 +523,14 @@ def start(uid, en: str, ratio: str, seed=None) -> str:
 plans = {}                                             # the words of a film that were read and are not painted yet: the phone tries the free generators with them first, and asks for the rest
 
 
-def keep_plan(uid, l: list, ratio: str) -> str:
+def keep_plan(uid, l: list, ratio: str, own=False) -> str:
     import secrets
     for k in [k for k, x in plans.items() if time.time() - x["t"] > 21600 or x["uid"] == uid]:
         plans.pop(k)
     while len(plans) >= 60:
         plans.pop(min(plans, key=lambda k: plans[k]["t"]))
     k = secrets.token_urlsafe(12)
-    plans[k] = {"uid": uid, "l": l, "ratio": ratio if ratio in SIZES else "9:16", "t": time.time()}
+    plans[k] = {"uid": uid, "own": own, "l": l, "ratio": ratio if ratio in SIZES else "9:16", "t": time.time()}
     return k
 
 
@@ -429,14 +541,14 @@ def paint_plan(uid, key: str, which: list) -> tuple:
         raise KeyError(key)
     l, w = p["l"], {n for n in which if isinstance(n, int) and 0 <= n < len(p["l"])}
     w |= {l[n]["like"] for n in w if l[n] and isinstance(l[n].get("like"), int) and l[n]["like"] < n}                      # a face at another age is made from the first one
-    keep = [n for n in sorted(w) if l[n] and l[n].get("en")]
+    keep = [n for n in sorted(w, key=lambda n: (not (l[n] or {}).get("face"), n)) if l[n] and l[n].get("en")]          # the faces first: the free GPU is shown them for the other moments
     if not keep:
         raise ValueError("refused")
     new = {n: i for i, n in enumerate(keep)}
-    return start_set(uid, [{**l[n], "like": new.get(l[n].get("like"))} for n in keep], p["ratio"]), new
+    return start_set(uid, [{**l[n], "like": new.get(l[n].get("like"))} for n in keep], p["ratio"], p.get("own", False), key), new
 
 
-def start_set(uid, items: list, ratio: str) -> str:
+def start_set(uid, items: list, ratio: str, own=False, film=None) -> str:
     """9.7 the pictures of a film, one after the other. items: [{en, plain, like: the number of an earlier one}] -> the set's id"""
     import secrets
     import tempfile
@@ -452,7 +564,7 @@ def start_set(uid, items: list, ratio: str) -> str:
         for n, x in enumerate(items):
             i = secrets.token_urlsafe(12)
             ids.append(i)
-            jobs[i] = {"uid": uid, "set": sid, "n": n, "en": x["en"], "plain": x.get("plain", ""), "ratio": ratio if ratio in SIZES else "9:16", "seed": seed, "state": "wait", "p": 0.0, "stage": "في الصف", "t": time.time() + n / 1000,
+            jobs[i] = {"uid": uid, "set": sid, "n": n, "en": x["en"], "plain": x.get("plain", ""), **{k: x[k] for k in ("face", "age", "sex") if x.get(k)}, "own": own, "film": film, "ratio": ratio if ratio in SIZES else "9:16", "seed": seed, "state": "wait", "p": 0.0, "stage": "في الصف", "t": time.time() + n / 1000,
                        "like": ids[x["like"]] if isinstance(x.get("like"), int) and 0 <= x["like"] < n else None, "out": str(Path(tempfile.gettempdir()) / f"draw_{i}.jpg")}
         if not P["on"]:
             P["on"] = True
@@ -504,6 +616,12 @@ if __name__ == "__main__" and sys.argv[1:] == ["worker"]:
                     tell(p=.05, stage=S["stage"])
         threading.Thread(target=beat, daemon=True).start()
         try:
+            if o.get("look"):                              # 9.8 only looked at: no painter is loaded for it
+                b, fit, good = seen(Path(o["look"]).read_bytes(), o.get("plain", ""))
+                Path(o["look"]).write_bytes(b)
+                tell(ok=True, fit=fit, good=good)
+                go.set()
+                continue
             Path(o["out"]).write_bytes(painted(o["words"], o["ratio"], o["seed"], on=lambda p, t: tell(p=p, stage=t), like=Path(o["like"]).read_bytes() if o.get("like") else None, plain=o.get("plain", "")))
             tell(ok=True)
         except Exception as e:  # noqa: BLE001

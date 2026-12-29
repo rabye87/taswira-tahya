@@ -54,10 +54,10 @@ def loads(t: str):
     return d if isinstance(d, dict) else None
 
 
-def _gemma(parts, n, wait, read=None):
+def _gemma(parts, n, wait, read=None, spare=False):
     import lipsync_agent as AG
     if time.time() < S["off"]:
-        return None
+        return _spare(parts, n, wait, read) if spare else None
     for m in gemma_models(AG.GEMINI_API, AG.GEMINI_KEY):
         r = web.post(f"{AG.GEMINI_API}/{m}:generateContent", headers={"x-goog-api-key": AG.GEMINI_KEY}, timeout=wait,
                        json={"contents": [{"role": "user", "parts": parts}], "generationConfig": {"temperature": 0.2, "maxOutputTokens": n}})
@@ -65,7 +65,16 @@ def _gemma(parts, n, wait, read=None):
             return (read or loads)("".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought")))
         if r.status_code == 429:
             S["off"] = time.time() + 60
-    return None
+    return _spare(parts, n, wait, read) if spare else None
+
+
+def _spare(parts, n, wait, read=None):
+    """9.8 the same open brain on Cloudflare's free share (cloud.py), when Google's says no; only for somebody who waits, never for lessons"""
+    try:
+        import cloud
+        return cloud.think(parts, n, .2, read, wait)
+    except RuntimeError:
+        return None
 
 
 def _strong(parts, n, wait):
@@ -132,7 +141,7 @@ def sure(parts, n=1800, wait=14, good=lambda d: True, same=lambda a, b: False, o
     jobs[pool.submit(run, "Gemini+", lambda: _strong(parts, n, wait))] = "Gemini+"
     jobs[pool.submit(run, "Gemini", lambda: agents_team._gemini(parts, n, fast=True, wait=wait))] = "Gemini"
     if all("text" in p for p in parts):
-        jobs[pool.submit(run, "Gemma", lambda: _gemma(parts, n, wait))] = "Gemma"
+        jobs[pool.submit(run, "Gemma", lambda: _gemma(parts, n, wait, spare=True))] = "Gemma"
     _compare(soon, jobs, same, good)
     soon = patient(soon)
     left, pick, by = set(jobs), None, ""
@@ -186,7 +195,7 @@ def ask(parts, n=1800, wait=12, good=lambda d: True):
         return d if ok else None
     jobs[pool.submit(run, "Gemini", lambda: agents_team._gemini(parts, n, fast=True, wait=wait))] = "Gemini"
     if all("text" in p for p in parts):                                     # it reads; the sound is for Gemini
-        jobs[pool.submit(run, "Gemma", lambda: _gemma(parts, n, wait))] = "Gemma"
+        jobs[pool.submit(run, "Gemma", lambda: _gemma(parts, n, wait, spare=True))] = "Gemma"
     left = set(jobs)
     while left and time.time() - t0 < wait * 2:
         done, left = wait_for(left, timeout=wait * 2, return_when=FIRST_COMPLETED)

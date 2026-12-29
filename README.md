@@ -253,6 +253,14 @@ Telegram Mini App + installable PWA, no server, no build step (plain static file
 - The app only: the server did not change. With a server that is awake the words come from the free AI, otherwise from the phone's own lines.
 - 9.6.1: a line of the AI with a broken word in it (a Latin letter inside an Arabic word, `broken` in `js/maker.js`) is not written on a film; the name the person gave is the name on the film; while a video looks for its place its small picture is shown, not a black page.
 
+### 9.8 Pictures in seconds, free, and no end when that is used up
+- The free Cloudflare account that already carries the bot's messages also has a GPU: 10,000 «neurons» a day, about 90 pictures. The bridge (`server/telegram-bridge.js`, version 3) gives it to the Space, and to nobody else: `POST /ai` wants the same key as the messages. No new account, no new key.
+- `server/cloud.py`: FLUX.2 klein (Black Forest Labs, Apache-2.0) paints and can be shown a face that must stay the same; Gemma 4 answers questions when Gemini's free share is used up (only for somebody who waits, never for lessons). It counts what it uses and stops before the free share ends; when Cloudflare says «used up», it isn't asked again before midnight, Greenwich. On the free plan Cloudflare can't charge anything.
+- `server/draw.py`: the free GPU first, then the painter of the server, slower and without any limit. One portrait of the invented person per film, shown to the GPU for every moment they are in. The same rules as before, whoever paints: the refused words are never sent, every picture is looked at on the server (the checker, then the eye) before anybody sees it, and it is painted once more when it doesn't show its words.
+- `js/shots.js`: when the server says that there is room for the whole film, it paints it first; what it refused is sent to no other generator.
+- `js/fastbrush.js`: «تصاور بثواني», the owner's page for it: is it there, how many are left today, the taps that put it there (with the code ready to copy), a first picture.
+- The owner has no limit of the day any more on their own server (their numbers are for one hour, against something that asks again and again by mistake). Everybody else's limits are what they were, and they may use about a third of the free GPU.
+
 ### 9.7 The director: a long written prompt becomes the film it describes
 - A whole prompt with its scenes and seconds (Arabic, French or English, «SCENE 2 (06–14 seconds)», «المشهد 3 (14-22 ثانية)», «0:18–0:30») is pasted in the chat of the editor. The film is there in some seconds, exactly as long as asked, in its format and frame rate, and plays at once; its pictures come one by one, each into its own shot.
 - `js/scenario.js` (no screen, no network): reads the prompt: the scenes and their times, what is seen, the camera, the graphics, the sounds, the music, the exact words on the screen, the person of the film and their age in each scene, the black at the end.

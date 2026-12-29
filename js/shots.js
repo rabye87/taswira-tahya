@@ -1,5 +1,6 @@
 // 📷 9.7 the pictures of a film are got here, one after the other, while the film is already on the timeline: the free generators of Hugging Face first (they keep the face of the person from
 // picture to picture), then the painter of the server, then a real photograph that was looked at and does show its scene. A picture that shows something else is never taken.
+// 9.8 when the server has a free GPU and room for the whole film (E.fast), it paints first: some seconds each, looked at by the server, the same face; the others only do what it couldn't.
 // E (P.epic, it lives in the project, so a film goes on after the app was closed): { l: [{ k, sc, kind, clip, t, en, plain, q, real, far, sure, who, age, face, m, by, no }], base, seed, ratio, hero, plan, set, at, seen, end }
 import * as S from "./server.js";
 import { PROVIDERS, runOne, errText, isQuota, isNetwork } from "./remote.js";
@@ -24,12 +25,12 @@ export async function fill(c, E, signal) {
   // 1. all the moments are read at once: what each picture shows, in the words of a painter (a new server; an older one leaves the words of the app)
   if (!E.plan && !E.noplan && navigator.onLine) try {
     c.on("نقراو المشاهد"); if (!(await srv.ensureId())) throw new Error("no server"); const first = E.l.findIndex(x => x.face), r = await srv.filmStart(E.l.map((x, i) => x.face ? { face: [E.hero?.sex || "m", x.face], ...(i !== first && first >= 0 && { like: first }) } : { t: x.far ? "" : x.t, who: x.who || "", en: x.far || x.en }), E.ratio, E.hero ? E.hero.sex === "f" ? "a woman with long dark wavy hair and brown eyes, blue clothes" : "a man with short dark curly hair and brown eyes, blue clothes" : "", signal);
-    E.plan = r.plan; E.photos = r.photos; for (const w of r.l) { const x = E.l[w.i]; if (!x) continue; if (w.no) { x.no = "refused"; continue; } if (!x.face && !x.far) Object.assign(x, { en: LOOK[0] + w.en.replace(/^(?:a |an )?(?:35mm )?(?:film )?photo(?:graph)? of /i, "") + LOOK[1], plain: w.plain, q: x.q || w.q, read: 1 }); } c.save();
+    E.plan = r.plan; E.photos = r.photos; E.fast = r.fast ? 1 : 0; for (const w of r.l) { const x = E.l[w.i]; if (!x) continue; if (w.no) { x.no = "refused"; continue; } if (!x.face && !x.far) Object.assign(x, { en: LOOK[0] + w.en.replace(/^(?:a |an )?(?:35mm )?(?:film )?photo(?:graph)? of /i, "") + LOOK[1], plain: w.plain, q: x.q || w.q, read: 1 }); } c.save();
   } catch (e) { if (gone()) return; console.warn("film words:", e.message); if (e.no) { for (const x of left()) if (!safe(x)) x.no = "refused"; } if (e.status === 404 || e.status === 405 || e.no) E.noplan = 1; }
   if (gone()) return;
   const photos = real(c, E, srv, left().filter(x => x.real), gone);       // 2. hands and old objects: a real photograph shows them better, looked for meanwhile
-  const ask = () => free(c, E, run, W, H, signal, left, gone).catch(e => console.warn("free pictures:", errText(e))); await ask(); await photos; if (gone()) return; for (const x of left()) if (x.real) x.late = 1; if (left().some(x => x.late)) await ask(); if (gone()) return;
-  if (left().length) await server(c, E, srv, left, gone, signal).catch(e => console.warn("server pictures:", e.message)); if (gone()) return;
+  const quick = () => server(c, E, srv, () => left().filter(x => !x.off && (!x.real || x.late)), gone, signal, true).catch(e => console.warn("quick pictures:", e.message)), open = () => left().filter(x => !x.off), ask = async () => { if (E.fast && E.plan) await quick(); if (!gone() && open().length) await free(c, E, run, W, H, signal, open, gone).catch(e => console.warn("free pictures:", errText(e))); }; await ask(); await photos; if (gone()) return; for (const x of left()) if (x.real) x.late = 1; if (left().some(x => x.late)) await ask(); if (gone()) return;
+  if (open().length) await server(c, E, srv, open, gone, signal).catch(e => console.warn("server pictures:", e.message)); if (gone()) return;
   await real(c, E, srv, left(), gone); if (gone()) return; return finish(c, E);
 }
 function finish(c, E) { E.end = Date.now(); c.save(); return { got: E.l.filter(x => x.m).length, of: E.l.length }; }
@@ -43,16 +44,16 @@ async function free(c, E, run, W, H, signal, left, gone) {
   const todo = left().filter(x => (!x.real || x.late) && safe(x)).sort((a, b) => !!b.face - !!a.face || !!b.who - !!a.who); let k = 0, stop = null; await Promise.all([0, 1].map(async () => { while (k < todo.length && !stop && !gone()) { const x = todo[k++]; if (x.m) continue; if (!list.some(usable)) return; try { const img = base && (x.face || x.who && x.age > 5) ? base : null, words = x.face ? FACE(E.hero?.sex === "f", x.face) : x.en, r = await make(words, E.seed + x.k * 7 + (x.again || 0) * 1009, img, x.face, x.face ? "The same person as in the picture, the same pose, the same frame and light, now: " : "The same person as in the picture: "); if (gone()) return; await c.put(x, r.b, "gen"); } catch (e) { if (gone()) return; x.tries = (x.tries || 0) + 1; if (x.tries < 2 && !isQuota(errText(e))) todo.push(x); else if (!list.some(usable)) stop = e; } } }));
 }
 // the painter of the server: it goes on alone when the app is closed; what it has done is fetched when the film is opened again
-async function server(c, E, srv, left, gone, signal) {
-  if (!navigator.onLine || !(await srv.ensureId())) return;
+async function server(c, E, srv, left, gone, signal, only = false) {
+  if (only && !E.set && !left().length || !navigator.onLine || !(await srv.ensureId())) return;
   // the ages of a face come from one hand: when the free generators gave only some of them, all are painted here
   const f = E.l.filter(x => x.face), lack = f.filter(x => !x.m).length; if (E.plan && lack && lack < f.length && !E.set) for (const x of f) { x.m = ""; x.by = ""; }
   if (E.plan) {
     if (!E.set) { const r = await srv.filmPaint(E.plan, left().map(x => E.l.indexOf(x))); E.set = r.set; E.at = r.at; c.save(); } const of = Object.fromEntries(Object.entries(E.at).map(([a, b]) => [b, E.l[+a]])); let off = 0; const seen = new Set();
     while (!gone()) { let s; try { s = await srv.filmLook(E.set); off = 0; } catch (e) { if (e.status === 404) { delete E.set; delete E.plan; E.noplan = 1; break; } if (++off > 40) return; await pause(6000); continue; } c.on(s.ahead ? `الرسّام عندو ${s.ahead} قبلنا` : s.stage || "الرسّام يرسم", s.p);
-      for (const q of s.l) { const x = of[q.n]; if (!x || seen.has(q.id)) continue; if (q.state === "done") { seen.add(q.id); if (x.m) continue; const b = await srv.filmPic(q.id).catch(() => null); if (b && !gone()) await c.put(x, b, "srv"); } else if (q.state === "error") seen.add(q.id); }
+      for (const q of s.l) { const x = of[q.n]; if (!x || seen.has(q.id)) continue; if (q.state === "done") { seen.add(q.id); if (x.m) continue; const b = await srv.filmPic(q.id).catch(() => null); if (b && !gone()) await c.put(x, b, "srv"); } else if (q.state === "error") { seen.add(q.id); if (E.fast && !x.m) x.off = 1; } }
       if (!s.l.some(q => q.state === "wait" || q.state === "work")) { delete E.set; return; } await pause(c.pace || 5000); }
-    if (gone() || E.plan) return;
+    if (gone() || E.plan || only) return;
   }
   let lost = 0; for (const x of left()) { if (gone()) return; if (BAD.test(x.t + " " + x.en)) { x.no = "refused"; continue; } if (x.real && !x.far || x.face && f.filter(q => q.m).length > 2) continue; try { c.on("الرسّام يرسم"); const r = await srv.draw(x.face ? FACE(E.hero?.sex === "f", x.face) : x.far || x.en || x.t, E.ratio, q => c.on(q.stage || "الرسّام يرسم", q.p), signal); await c.put(x, r, "srv"); } catch (e) { if (gone()) return; if (e.no) x.no = "refused"; if (/^(?:404|429|503)$/.test(e.status) || !e.status && !e.no && ++lost > 1) return; } }
 }

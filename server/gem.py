@@ -182,9 +182,10 @@ def loads(t):
     return d
 
 
-def ask(parts, tokens=None, temp=0.2, light=False, quick=False, wait=45.0, total=None, k=None, patient=0.0, note=None, read=None) -> dict:
+def ask(parts, tokens=None, temp=0.2, light=False, quick=False, wait=45.0, total=None, k=None, patient=0.0, note=None, read=None, spare=False) -> dict:
     """One question with its pictures and sounds -> the answer (a JSON object). light: the light models first (seconds count more
-    than care); quick: no long thinking. read: turns the words of the answer into a dict when it isn't JSON (7.0: a drawing program). Raises Out (used up), Refused (the key) or RuntimeError (nobody answered)."""
+    than care); quick: no long thinking. read: turns the words of the answer into a dict when it isn't JSON (7.0: a drawing program). spare: somebody waits for this answer: when Gemini's share of the day is used up, the free brain of cloud.py is asked (9.8; never for lessons).
+    Raises Out (used up), Refused (the key) or RuntimeError (nobody answered)."""
     k = k or key()
     if not k:
         raise Refused("no key")
@@ -194,6 +195,12 @@ def ask(parts, tokens=None, temp=0.2, light=False, quick=False, wait=45.0, total
             return _round(parts, tokens, temp, light, quick, wait, total or wait * 1.6, k, note, read)
         except Out as e:
             if e.secs is None or time.time() + e.secs > late:
+                if spare:
+                    try:
+                        import cloud
+                        return cloud.think(parts, tokens, temp, read, wait)
+                    except Exception as x:  # noqa: BLE001  the other one doesn't answer either: Gemini's own word stands
+                        print("the spare brain:", type(x).__name__, str(x)[:80], flush=True)
                 raise
             time.sleep(e.secs + .5)
 

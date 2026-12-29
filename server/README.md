@@ -30,6 +30,10 @@ One Space does three jobs:
    the answers, and every minute it takes finished videos and progress (one chat message with the steps and the share
    done). Without the bridge the app still gets each video: it downloads to the phone when you open the app.
 
+   ⚡ 9.8 The same Worker can lend the Space its free GPU (pictures in seconds, a second brain): Worker → Bindings → Add binding → **Workers AI**,
+   variable name `AI` → Add binding; then Edit code → paste the new `telegram-bridge.js` → Deploy. The app shows these taps to the owner («تصاور بثواني»)
+   and says when it is there. The free plan stops by itself at 10,000 neurons a day; nothing is paid. Without it everything works as before.
+
    **Moving to Telegram's own free server** ([Telegram Serverless](https://core.telegram.org/bots/serverless), a beta with a waiting list): `telegram/` is the same
    bridge for it. When BotFather opens it for the bot: write `/telegram` to the bot (the Space makes a word that works once, for an hour), then in `telegram/`
    `npm install`, `npx tgcloud push` with the CLI token in `TGCLOUD_TOKEN` (never in a file), then write `/start` to the bot: it gets its own key by itself and
@@ -49,6 +53,8 @@ All the variables, moving to 6.12 and going back: [`SECURITY_DEPLOYMENT_GUIDE.md
   only the owner's own are kept, in the owner's private dataset.
 - What is sent is looked at before ffmpeg opens it (`media.py`); models and packages only at the reviewed version and SHA-256
   (`weights.py`, `pkgs.py`); the agent's browser runs behind walls or not at all (`surf.py`, `cage.py`, `way.py`).
+- With the Worker's binding `AI` (9.8), the words of pictures to paint, the film's invented face, and (when Gemini is used up) the questions that were for it go
+  to Cloudflare's Workers AI. Only the Space can ask it, with the bridge's key.
 - With `GEMINI_API_KEY`, words, small pictures and sound go to Google's Gemini. On its free tier Google may use them to improve its
   products: don't send anything secret. Without the key nothing goes there.
 - `ENGINE=off` (variable) turns the video engine off and keeps the bot.

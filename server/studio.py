@@ -524,8 +524,9 @@ def read_project(text: str, empty: bool = False) -> dict:
     return p
 
 
-def full(uid, most: int) -> bool:
-    return sum(1 for t in used.get(uid, ()) if time.time() - t < 86400) >= most
+# 9.8 on their own server the owner has no limit of the day any more: their number is for one hour, and only stops something that asks again and again by mistake
+def full(uid, most: int, owner=False) -> bool:
+    return sum(1 for t in used.get(uid, ()) if time.time() - t < (3600 if owner else 86400)) >= most
 
 
 def allowed(uid, owner: bool, most: int = 200, guests: int = 8) -> bool:
@@ -533,7 +534,7 @@ def allowed(uid, owner: bool, most: int = 200, guests: int = 8) -> bool:
     last["t"] = now
     while q and now - q[0] > 86400:
         q.popleft()
-    if len(q) >= (most if owner else guests):
+    if full(uid, most if owner else guests, owner):
         return False
     q.append(now)
     return True
@@ -564,7 +565,7 @@ Full = gem.Out                  # every model is used up; .secs: how long until 
 def _call(key, parts, temp=0.4, wait=75, patient=0) -> dict:
     """One careful question answered in JSON (gem.py knows which model answers today).
     patient: when every model says «too many this minute», wait as long as it asks (at most so many seconds) and try once more"""
-    return gem.ask(parts, temp=temp, wait=wait, k=key, patient=patient)
+    return gem.ask(parts, temp=temp, wait=wait, k=key, patient=patient, spare=True)
 
 
 # ------------------------------------------------------------------ 👀 6.4 a video is watched once, and the agent that talks knows it from then on
@@ -575,7 +576,7 @@ Only what is really there. Say what a person does and wears, never who it is, an
 
 
 def see(key, pics: list, times: list, sound: bytes, dur: float) -> dict:
-    d = gem.ask(_parts(pics, sound) + [{"text": SEE.format(what="video" if dur else "picture", times=times, dur=round(dur, 1), snd=", and its sound" if sound else "")}], 2600, temp=.1, light=True, quick=True, wait=25, total=32, k=key)
+    d = gem.ask(_parts(pics, sound) + [{"text": SEE.format(what="video" if dur else "picture", times=times, dur=round(dur, 1), snd=", and its sound" if sound else "")}], 2600, temp=.1, light=True, quick=True, wait=25, total=32, k=key, spare=True)
     line, top = lambda v, n: re.sub(r"\s+", " ", str(v or "")).strip()[:n], max(dur, .1)  # noqa: E731
     at = lambda v: round(_n(v, 0, top), 1)  # noqa: E731
     rows = lambda k, f, n, most: [{"t": at(x["t"]), f: line(x.get(f), n)} for x in (d.get(k) if isinstance(d.get(k), list) else []) if isinstance(x, dict) and _has(x.get("t")) and line(x.get(f), n)][:most]  # noqa: E731
