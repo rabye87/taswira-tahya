@@ -1,5 +1,5 @@
 {
- "commit": "c3aa2f0871d407d25301f07cda89e55bf6eb4382",
+ "commit": "5e60e59d283e17c8d0a6ff403333a8366e5d9524",
  "files": {
   "motion/engine.py": "1a5a391cd3a7ac791c52ceff24b896324e3856467e3037f9de8a8c35809898d8",
   "motion/learn.py": "a3048398e1746c4da4ec2784b2b77c3471f4304884431e64e2fdf89f98feac43",
@@ -10,7 +10,7 @@
   "server/agents_team.py": "df74a97b452ed503912d10e738a900cb45f5e2083f74af45c50233b601432838",
   "server/alive.py": "7031e97c9279225af0cef968bad80306ba282458450864dc02abb29877753397",
   "server/bench.py": "60d60cc0f4cb903a0dd4fb002567ca0d0964a02da5f72b4fe33711257b6d57ae",
-  "server/bot_sender.py": "e3c0e7baae54263486925ecd716e7cd20bd823e5ab04583944fa8c10188b6d5f",
+  "server/bot_sender.py": "c9a74886932a17b10d2c7958576fe0c5b7f1faa5d484414f9e55e94a41710943",
   "server/brain_report.py": "29655065d6dafa8cbadf08b85b5088775c32f9de136d8a80a6f1951354bf93b6",
   "server/brush.js": "5e5740b4708a9f9a321e3562808b42ed0c6ece7702c3d4d342d7f38fcdb33a18",
   "server/brush.py": "38985b489680a5e7ed102434f09dd5bc33ff5539a5ce31a9aa6150a6819e5532",
@@ -24,6 +24,7 @@
   "server/coder_bot.py": "df48e29f3b991faad328609534c44de407ddae971a6228c98b07d92ac30285f7",
   "server/contractors.py": "774bbd102c4339dc5c85e528912845130c655b3e8745260d1572f1a02aff6b7b",
   "server/crew.py": "cf71662bc761fabf44a084247623dc3c18a77578971abe0a706909d4ea2712ec",
+  "server/cutter.py": "0eb1c790f4e64dd401f1f478907bd34de0697a44dade005032db7495e99d7c45",
   "server/designer.py": "7f100d3288b82efedcb03be3b9bdeca942aca1e0faba70f9fd4b73e611bc0180",
   "server/director_agent.py": "2ff91d3e2e29b4ca5b43ce6b3c35ff798527a04d4ddf623621eb07b90228c80c",
   "server/draw.py": "b65d49f4cdb8da1c451b6376277b0881cd1aba01e3ca96b740c91383e22e5f15",
