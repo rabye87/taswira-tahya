@@ -260,6 +260,7 @@ Telegram Mini App + installable PWA, no server, no build step (plain static file
 - `js/shots.js`: when the server says that there is room for the whole film, it paints it first; what it refused is sent to no other generator.
 - `js/fastbrush.js`: «تصاور بثواني», the owner's page for it: is it there, how many are left today, the taps that put it there (with the code ready to copy), a first picture.
 - The owner has no limit of the day any more on their own server (their numbers are for one hour, against something that asks again and again by mistake). Everybody else's limits are what they were, and they may use about a third of the free GPU.
+- 9.8.1 (the app only): in a film where a face grows older, the count of the years begins when the chapter's name has gone, with the age of the face that is seen then.
 
 ### 9.7 The director: a long written prompt becomes the film it describes
 - A whole prompt with its scenes and seconds (Arabic, French or English, «SCENE 2 (06–14 seconds)», «المشهد 3 (14-22 ثانية)», «0:18–0:30») is pasted in the chat of the editor. The film is there in some seconds, exactly as long as asked, in its format and frame rate, and plays at once; its pictures come one by one, each into its own shot.
