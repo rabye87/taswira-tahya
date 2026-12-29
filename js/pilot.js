@@ -11,6 +11,7 @@ const OFF = "pilot", LIKE = "pilot_like", SECS = 12, el = (n, t = "", c = "") =>
 export const asks = () => { try { return localStorage.getItem(OFF) !== "off"; } catch { return true; } }, setAsks = v => { try { v ? localStorage.removeItem(OFF) : localStorage.setItem(OFF, "off"); } catch {} };
 // what they chose the last times: twice the same, and it is proposed first
 const likes = () => { try { return JSON.parse(localStorage.getItem(LIKE) || "{}") || {}; } catch { return {}; } }, vote = o => { const l = likes(); for (const k in o) l[k] = [o[k], ...(l[k] || [])].slice(0, 3); try { localStorage.setItem(LIKE, JSON.stringify(l)); } catch {} }, usual = k => { const l = likes()[k] || []; return l.length > 1 && l[0] === l[1] ? l[0] : undefined; };
+export const taste = () => usual("dir") || "", asking = t => /^(?:شاورني|ما عادش تشاورني)/.test(plain(t));
 const LONG = [[0, "على قدّو"], [15, "15 ثانية"], [30, "30 ثانية"], [60, "دقيقة"]], SHAPE = [["9:16", "بالطول"], ["1:1", "مربّع"], ["16:9", "بالعرض"]];
 let now = null;
 export const isOpen = () => !!now?.box.isConnected, close = () => { now?.end(); now = null; };

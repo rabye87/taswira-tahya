@@ -33,6 +33,8 @@ function none(d, l, q, text) { const ps = Sp.weigh(l).filter(p => p.s > -9).sort
 // undo: how it was before this order, in one tap
 const done = (d, n0, ...more) => { d.ag.buttons([...more, ["وريني الكلام", () => page(d)], ["غالط، رجّعها", () => { d.stepsBack(n0); d.log("", "رجّعتها كيما كانت."); }, true]]); };
 
+// 9.6 the same without a word said about it, for js/layersdesk.js: silences, «اممم» and what was said twice go; secs: only the best of it, this long
+export async function tidyUp(d, l, secs = 0) { const all = d.total(), t = await take(d, join([...Sp.cuts(l, [...new Set([...Sp.hums(l), ...Sp.again(l)])], all), ...Sp.pauses(l, all)])); if (secs && d.total() > secs + 1) { const w = Sp.words(d.P(), d.media); await take(d, Sp.tight(w, Sp.best(w, secs), d.total())); } return t; }
 // ------------------------------------------------------------------ one order. false: it isn't about what is said after all
 export async function run(d, w, text) {
   let l; const quit = new AbortController(); if (d.isBusy()) return true; const n0 = d.steps();

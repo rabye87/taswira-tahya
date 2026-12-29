@@ -9,6 +9,7 @@
 | 🕺 يقلّد البدن | تصويرة + فيديو ← البدن واليدين يعاودو الحركة | سرفارك، بالكود |
 | 🗣️ يحكي | تصويرة + صوت ← الوجه يحكي | سرفارك |
 | 🧑‍🏫 شخص يحكي (9.4) | كلام ← شخصية ولا تصويرتك تقولو: صوت، فم، حركات وكتابة | **التلفون**، والصوت من سرفارك |
+| 🎬 فيديو نهائي طبقة بطبقة (9.6) | فيديواتك وتصاورك ← قصّ، تحريك، ألوان، جرافيك، كتابة، مؤثرات وصوت، ومراجعة؛ كل طبقة تتخبّى، تتبدّل ولا تتنحّى وحدها | **التلفون**، والكلام أحلى مع سرفارك |
 | ✂️ مونتاج من الكلام (9.5) | فيديو تحكي فيه ← ينحّي «اممم» والمعاود والسكوت، تضغط على كلمة تتقصّ، وتصاور تجي كي تقول الكلمة | **التلفون**، والسمع من سرفارك |
 | 🎬 السيناريو بالوقت (9.5) | «من 0 لـ 3 الفيديو الثاني، من 3 لـ 5 التصويرة...» ← يركّب الفيديوات متاعك | **التلفون** |
 | ⚡ يحكي خفيف | تصويرة + صوت ← الفم والعينين والراس يتحرّكو مع الصوت | **التلفون، بلا إنترنت** |
@@ -243,6 +244,13 @@ Telegram Mini App + installable PWA, no server, no build step (plain static file
 - `js/speechdesk.js`: does it in the editor. A page shows what is said: a tap on a word crosses it out, one button cuts. Something can also come at a word («حط تصويرة قهوة كي نقول القهوة», «زوم على كلمة السعر»). Captions are written from the same words, on what was kept.
 - `js/board.js`: a storyboard with the person's own files, by times, by scenes or one after the other; orders about several pieces at once (change places, two seconds of each, one over another full screen); and several orders in one sentence, one after the other, one button to take them all back.
 - `server/cutter.py` (`/studio/cut`): what needs a head (what has nothing to do with the subject, the order that makes sense, the best short clips) is asked of the free AI. Only the numbers of the sentences come back. With an older server the phone does it by its own rules.
+
+### 9.6 The finished film from the person's own files, layer by layer
+- «فيديو نهائي طبقة بطبقة» (or «منتجو», «layer by layer», the button «فيديو نهائي») makes the whole film at once from the videos, photos, voice and music that are there: cut, camera, colour, graphics, writing, effects, sound, then the doctor looks at everything. Each layer is seen while it is made. One tap on «undo» takes all of it back.
+- `js/layers.js` (no screen, no network): what was asked (`wants`), and the counting: which seconds of which file, on the beats of the music, how long each shot stays in each of the styles, where the writing fits.
+- `js/layersdesk.js`: does it in the editor with what the studio already had (`js/maker.js` styles, `js/slate.js` writing, `js/grade.js`, `js/keys.js`, `js/doctor.js`). Three ways by itself: a showreel; somebody who talks (silences and repeated sentences go, captions word by word, the other pictures come over the talk); a recorded voice with pictures under it. What the person placed by hand stays on the same picture.
+- The page «الطبقات» works for every project, also one made by hand: the eye hides a layer and gives it back exactly as it was, the arrow makes it another way, and the same by words («خبّي طبقة الكتابة», «بدّل طبقة الألوان», «خلّي كان طبقة الصوت», «رجّع كل الطبقات»). Hidden layers are saved with the project (`P.hidden`).
+- The app only: the server did not change. With a server that is awake the words come from the free AI, otherwise from the phone's own lines.
 
 ### 8.2 The engineer (the server repairs its own code, with its owner's word)
 - `server/faults.py`: every error that our code prints in an `except`, or that nobody catches, is written down once: its kind, the lines of our code it went through, the kinds of the values there. The words of its message are kept only where Python or the code wrote them; what a stranger can write (a name, a file, a message) becomes `<text, 43 letters>` and never reaches the model.
