@@ -101,13 +101,15 @@ def turn(l, n) -> list:
     return l[k:] + l[:k]
 
 
-def table(d, w) -> dict:
+def table(d, w, own=False) -> dict:
     """what may be chosen today"""
     n, kind = int(d.get("n") or 0) + len(d.get("films", [])), w["kind"]
     ways = fresh([k for k, v in WAYS.items() if kind in v[5].split()] or list(WAYS), used(d, "way", 6), 4)
     if w["hard"]["voice"] == "none":
         ways = ["silent"] + [x for x in ways if x != "silent"][:2]
-    elif w["hard"]["voice"]:
+    elif own:                                                            # 10.3 a painted film is told by voices: most of the empty minutes came from here
+        ways = [x for x in ways if x != "silent"] or ways
+    if w["hard"]["voice"] in ("F", "M"):
         ways = [x for x in ways if WAYS[x][3] == 1] or ways
     g = w["hard"]["voice"] if w["hard"]["voice"] in ("F", "M") else {"F": "M", "M": "F"}.get((used(d, "voice", 1) or ["x"])[0][0], "")      # a woman after a man, a man after a woman
     return {"ways": turn(ways, n)[:4], "palettes": turn(fresh(list(PALETTES), used(d, "palette", 8), 5), n)[:5], "looks": turn(fresh(list(LOOKS), used(d, "look", 5), 4), n)[:5],
@@ -121,14 +123,19 @@ def free(w) -> bool:
     return w["kind"] != "news" and not h["spans"] and max([x["s"] for x in det] + [0]) < 2 and sum(x["k"] in ("scene", "say") for x in det) < 4
 
 
+def has_story(w) -> bool:
+    """10.3 does the order bring its story? A known tale, or what happens in it: then no other idea is laid over it, it is told as it is"""
+    return w["kind"] == "story" or sum(x["k"] in ("scene", "say") for x in w["details"]) > 1
+
+
 def _word(v, among, e):
     v = re.sub(r"[^\w ]", " ", str(v or "")).strip().lower()
     return next((x for x in among if x.lower() == v), next((x for x in among if re.search(rf"\b{re.escape(x.lower())}\b", v)), e))
 
 
-def design(w, d, ask, lang, secs, on=lambda t, j=None: None, gpu=False) -> dict:
+def design(w, d, ask, lang, secs, on=lambda t, j=None: None, gpu=False, own=False) -> dict:
     """-> {way, idea, hook, last, why, ideas, palette, cols, look, letters, voice, voice2, music, page, scenes, secs, pace}"""
-    t, h, open_ = table(d, w), w["hard"], free(w)
+    t, h, open_ = table(d, w, own), w["hard"], free(w) and not (own and has_story(w))
     ways = t["ways"]
     media = turn(fresh([m for m in MEDIA if (gpu or m in PRINTS or m == "drawn") and (m != "drawn" or w["kind"] in ("story", "poem") and not any(set(MF.of(x)) & {"cam", "fx"} for x in w["details"])) and (m != "photo1970" or w["kind"] != "ad")], used(d, "medium", 4), 4), t["n"])[:4] if w["kind"] != "news" and h.get("hand") != "draw" and not any(x["k"] == "style" and not MF.of(x) for x in w["details"]) else ["drawn"]
     a = {}

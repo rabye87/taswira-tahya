@@ -14,6 +14,7 @@
   {"space": "victor/ace-step-jam", "name": "ACE-Step", "licence": "MIT", "set": {}}
  ],
  "video": [
+  {"space": "upsampler/wan-2-2-14b-image-to-video", "name": "Wan 2.2", "licence": "Apache-2.0", "set": {"steps": 6, "negative_prompt": "blurry, deformed, melted face, extra limbs, extra fingers, second copy of a character, text, watermark, morphing, flicker"}},
   {"space": "zerogpu-aoti/wan2-2-fp8da-aoti-faster", "name": "Wan 2.2", "licence": "Apache-2.0", "set": {"steps": 4}}
  ]
 }

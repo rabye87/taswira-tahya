@@ -225,15 +225,17 @@ def small(jpg: bytes, most=504) -> bytes:
 
 
 def paint(words: str, ratio="9:16", seed=None, face=None, own=True) -> bytes:
-    """English words -> the picture as it came (nobody has looked at it yet: draw.py does, before anybody sees it). face: a picture of the person who must be in it"""
-    if left(own) < PICTURE + SHOWN:
+    """English words -> the picture as it came (nobody has looked at it yet: draw.py does, before anybody sees it). face: a picture of the person who must be in it;
+    10.3 or a list of at most four: everybody who must be in it, each on his own"""
+    faces = [face] if isinstance(face, bytes) else list(face or [])[:4]
+    if left(own) < PICTURE + SHOWN * max(1, len(faces)):
         raise Out("used up")
     w, h = SIZES.get(ratio, SIZES["9:16"])
     form = {"prompt": (None, words[:1800]), "width": (None, str(w)), "height": (None, str(h)), **({"seed": (None, str(int(seed) % (1 << 31)))} if seed is not None else {})}
-    if face:
-        form["input_image_0"] = ("face.jpg", small(face), "image/jpeg")
+    for i, x in enumerate(faces):
+        form[f"input_image_{i}"] = (f"face{i}.jpg", small(x), "image/jpeg")
     d = _call(PAINTER, 90, files=form)
-    _spent(PICTURE + (SHOWN if face else 0), own)
+    _spent(PICTURE + SHOWN * len(faces), own)
     try:
         b = base64.b64decode(d["image"], validate=False)
     except (KeyError, TypeError, ValueError):

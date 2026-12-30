@@ -176,10 +176,104 @@ def loads(t):
     try:
         d = json.loads(t)
     except ValueError:
-        d = json.loads(t[t.find("{"): t.rfind("}") + 1])
+        try:
+            d = json.loads(t[t.find("{"): t.rfind("}") + 1])
+        except ValueError:
+            d = json.loads(mended(t))                                    # 10.3 one missing bracket of a small free brain threw a whole script away
     if not isinstance(d, dict):
         raise ValueError("not an object")
     return d
+
+
+def mended(t) -> str:
+    """JSON that breaks off in the middle or has a bracket too few or a comma too many -> as much of it as is whole. Nothing is added but brackets"""
+    i = t.find("{")
+    if i < 0:
+        raise ValueError("not an object")
+    out, open_, k, n, good = [], [], i, len(t), None                    # good: up to here everything is whole, and what is still open there
+    want = lambda: open_[-1][1] if open_ else ""  # noqa: E731           # in an object: k = a name comes, : = the colon, v = a value, "," = a comma or the end
+    while k < n:
+        c = t[k]
+        if c in " \t\r\n":
+            k += 1
+            continue
+        if c == '"':
+            e = k + 1
+            while e < n and t[e] != '"':
+                e += 2 if t[e] == "\\" else 1
+            if e >= n:
+                break                                                    # the words break off
+            s = t[k:e + 1]
+            try:
+                json.loads(s)
+            except ValueError:                                          # a real line break inside the words
+                s = json.dumps(re.sub(r"\s+", " ", s[1:-1]).replace('\\"', '"'), ensure_ascii=False)
+            if want() == ",":                                           # the comma was forgotten
+                out.append(",")
+                open_[-1][1] = "k" if open_[-1][0] == "{" else "v"
+            out.append(s)
+            k = e + 1
+            if want() == "k":
+                open_[-1][1] = ":"
+                continue
+        elif c in "{[":
+            if want() == ",":
+                out.append(",")
+            elif want() in ("k", ":"):                                  # a new thing begins where a name should stand: the one before it wasn't closed
+                if want() == ":" or not open_ or len(open_) < 2:
+                    break
+                while out and out[-1] == ",":
+                    out.pop()
+                out += ["}", ","]
+                open_.pop()
+            if open_:
+                open_[-1][1] = ","
+            out.append(c)
+            open_.append([c, "k" if c == "{" else "v"])
+            k += 1
+            continue
+        elif c in "}]":
+            while out and out[-1] == ",":
+                out.pop()
+            mine = "{" if c == "}" else "["
+            if not any(q[0] == mine for q in open_):
+                k += 1
+                continue
+            if want() in (":", "v") and open_[-1][0] == "{":
+                break
+            while open_[-1][0] != mine:
+                out.append("}" if open_.pop()[0] == "{" else "]")
+            out.append(c)
+            open_.pop()
+            k += 1
+            if not open_:
+                return "".join(out)
+        elif c == ",":
+            if want() == ",":
+                out.append(",")
+                open_[-1][1] = "k" if open_[-1][0] == "{" else "v"
+            k += 1
+            continue
+        elif c == ":":
+            if want() == ":":
+                out.append(":")
+                open_[-1][1] = "v"
+            k += 1
+            continue
+        else:
+            m = re.match(r"(?:-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)(?=[\s,}\]])", t[k:k + 40])
+            if not m or want() not in ("v", ","):
+                break
+            if want() == ",":
+                break
+            out.append(m[0])
+            k += len(m[0])
+        if open_ and want() != ",":
+            open_[-1][1] = ","
+        good = (len(out), [list(q) for q in open_])
+    if not good:
+        raise ValueError("nothing whole in it")
+    return "".join(out[:good[0]]) + "".join("}" if q[0] == "{" else "]" for q in reversed(good[1]))
 
 
 def ask(parts, tokens=None, temp=0.2, light=False, quick=False, wait=45.0, total=None, k=None, patient=0.0, note=None, read=None, spare=False) -> dict:

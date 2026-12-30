@@ -6,6 +6,7 @@
   lines    9.9.1 two: what the GPU can paint never stands behind a slow picture, and a slow picture that is not ready yet is taken over by the GPU when it is back
   checker  Falconsai's picture classifier (Apache-2.0), ONNX: an indecent picture is never given back, whoever painted it
 The words arrive in English (the agent writes them, helper.py); refused() stops what must not be drawn before any work."""
+import contextlib
 import io
 import os
 import re
@@ -356,6 +357,7 @@ def describe_set(gem, items: list, hero: str) -> list:
 
 # ------------------------------------------------------------------ the jobs: the model lives in its own process, so all its memory goes back when it rests
 jobs, line, P = {}, threading.Condition(), {"p": None, "used": 0.0, "on": False}
+_EYES = threading.Lock()
 E = {"p": None, "used": 0.0}                           # 9.9.1 the eyes are a process of their own: they look at the GPU's pictures while the painter paints
 
 
@@ -377,6 +379,11 @@ def _stop(W=P):
 def _tell(j, most, **ask) -> dict:
     """one thing asked of the painter's own process -> what it says when it is done. most: seconds"""
     W = E if "look" in ask else P
+    with _EYES if W is E else contextlib.nullcontext():                 # 10.3 four shots of a film come at the same time: they are looked at one after the other
+        return _told(W, j, most, ask)
+
+
+def _told(W, j, most, ask) -> dict:
     p, json = (W["p"], __import__("json")) if W["p"] and W["p"].poll() is None else _worker(W)
     timer = threading.Timer(most, _stop, (W,))
     timer.start()
@@ -406,11 +413,11 @@ first = {}                                             # a film (its plan) -> th
 AGED, THERE = "The same person as in the picture, the same pose, the same frame and the same light, now: ", "The same person as in the picture, in a completely new scene, with other clothes: "
 
 
-def _gpu(j, words, plain, seed, shown) -> bytes:
-    """words -> a picture that was looked at; the better one of two when the first doesn't show its words. ValueError: nothing that may be shown; cloud.Out: it can't now"""
+def _gpu(j, words, plain, seed, shown, tries=2) -> bytes:
+    """words -> a picture that was looked at; the better one of two (tries) when the first doesn't show its words. ValueError: nothing that may be shown; cloud.Out: it can't now"""
     import cloud
     best = None
-    for k in range(2):
+    for k in range(tries):
         j["p"], j["stage"] = .15 + .4 * k, "الرسّام السريع يرسم"
         try:
             Path(j["out"]).write_bytes(cloud.paint(words, j["ratio"], seed + 101 * k, shown, bool(j.get("own"))))

@@ -81,6 +81,7 @@ def start(order, done, of=None, wish="") -> str:
                 import traceback
                 print("[director]", type(e).__name__, str(e)[:200], traceback.format_exc()[-600:], flush=True)
                 j.update(state="failed", say="ما لقيتش مصدر موثوق للخبر هذا، وما نحبّش نخترع. ابعثلي الخبر بتفاصيلو ونعملو." if str(e) == "no facts" else
+                         "التصاور المجانية متاع اليوم وفاو. الفيلم متاعك قاعد كيما هو، عاود اطلب التبديلة غدوة." if str(e) == "no pictures left" else
                          "الذكاء المجاني ما جاوبش توّا. عاود بعد شويّة." if "answer" in str(e) or "no plan" in str(e) else "ما نجّمتش نكمّل الفيديو. عاود ابعثلي الطلب.")
         done(j)
     threading.Thread(target=go, daemon=True).start()
@@ -273,7 +274,7 @@ def _there(uid):
 
 def _row(x) -> dict:
     r = made.get(x["id"])
-    return {"id": x["id"], "title": x["title"], "order": x["order"], "secs": x["secs"], "ratio": x["ratio"], "done": x["last"], "why": x.get("why", ""), "rate": x.get("rate", 0), "live": bool(r), "film": _mp4(x["id"]).exists() and jobs.get("v" + x["id"], {}).get("state") != "film",
+    return {"id": x["id"], "title": x["title"], "order": x["order"], "secs": x["secs"], "ratio": x["ratio"], "done": x["last"], "marks": {"all": x["marks"]["all"], "parts": [{"t": M.MK.PARTS[k][0], "v": v} for k, v in x["marks"]["parts"].items() if k in M.MK.PARTS]} if x.get("marks") else None, "why": x.get("why", ""), "rate": x.get("rate", 0), "live": bool(r), "film": _mp4(x["id"]).exists() and jobs.get("v" + x["id"], {}).get("state") != "film",
             "list": [{"t": q["what"], "q": next((y["q"] for y in (r or {}).get("last", []) if y["what"] == q["what"]), ""), "ok": q["ok"], "how": q["how"], "why": q["why"]} for q in x["list"]],
             "notes": M.notes(r) if r else [], "layers": jobs.get("l" + x["id"], {}).get("got")}
 
@@ -288,7 +289,7 @@ def view(uid) -> dict:
     j = next((j for j in jobs.values() if j["state"] in ("make", "film")), None)
     bad = next((j for j in sorted(jobs.values(), key=lambda j: -j["t"]) if j["state"] == "failed" and time.time() - j["t"] < 900), None)
     return {"now": j and {"id": j["id"], "order": j["order"][:300], "say": _bare(j["say"]), "steps": j["steps"], "state": j["state"], "film": j.get("film", ""), "pic": bool(j.get("jpg"))}, "bad": bad and {"id": bad["id"], "say": bad["say"], "order": bad["order"][:6000]},
-            "films": [_row(x) for x in reversed(d["films"][-8:])], "n": len(d["films"]), "rules": [{"t": r.get("ar") or r["rule"], "his": bool(r.get("his")), "id": k} for k, r in enumerate(d["rules"]) if not r.get("off")]}
+            "films": [_row(x) for x in reversed(d["films"][-8:])], "n": len(d["films"]), "level": M.MK.level(d), "rules": [{"t": r.get("ar") or r["rule"], "his": bool(r.get("his")), "id": k} for k, r in enumerate(d["rules"]) if not r.get("off")]}
 
 
 def do(uid, act, text="", i="") -> dict:

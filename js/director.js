@@ -10,7 +10,7 @@ const HOW = { 1: "تطبّقت", .5: "نصّها", 0: "ناقصة" }, count = n 
 // box: where it is written; S: js/server.js; toast: a short line; renew: the server is an old one; edit(film): opens its layers in the editor; first: words to begin with
 export function sheet(box, S, toast, renew, edit, first = "", go1 = false) {
   let live = true, timer = 0, view = null, open = null, was = "", waits = "", changing = false, all = false, bringing = false; const urls = new Map();
-  const form = el("form", "dr-f"), say = el("textarea"), foot0 = el("div", "dr-n"), size = el("small"), go = el("button", "btn", "اعمل الفيديو"), tries = el("div", "pt-i"), top = el("div"), body = el("div"), rest = el("section", "tl"), rules = el("section", "tl");
+  const form = el("form", "dr-f"), say = el("textarea"), foot0 = el("div", "dr-n"), size = el("small"), go = el("button", "btn", "اعمل الفيديو"), tries = el("div", "pt-i"), top = el("div"), body = el("div"), rest = el("section", "tl"), lev = el("div"), rules = el("section", "tl");
   say.rows = 4; say.maxLength = 6000; say.dir = "rtl"; say.value = first || localStorage.getItem("director_say") || ""; say.placeholder = "جملة وحدة ولا برومبت كامل، بأي لغة: شنوّة نشوفو، الستيل، الوقت، الصوت، الكتابة..."; say.setAttribute("aria-label", "الطلب متاع الفيديو");
   const grow = () => { say.dir = say.value ? "auto" : "rtl"; say.style.height = "auto"; say.style.height = Math.min(320, Math.max(112, say.scrollHeight + 2)) + "px"; size.textContent = say.value.length > 300 ? `${say.value.length} من 6000 حرف` : ""; localStorage.setItem("director_say", say.value); }; say.oninput = grow;
   go.type = "submit"; foot0.append(size, go); form.append(say, foot0);
@@ -57,22 +57,34 @@ export function sheet(box, S, toast, renew, edit, first = "", go1 = false) {
     const l = el("ul"); for (const q of show) { const i = el("li", q.ok === 1 ? "ok" : q.ok ? "half" : "no"), t = el("span"); t.append(line("b", "", q.q || q.t)); if (q.ok < 1 && q.why) t.append(line("small", "", q.why)); i.append(el("i", "", HOW[q.ok]), t); l.append(i); } if (show.length) s.append(l);
     s.append(btn("tl-m", all ? "خبّي القايمة" : "وريني القايمة الكل", () => { all = !all; was = ""; draw(); })); return s;
   }
+  // 10.3 what was measured in a film, in percent: the mark, and each thing that it is made of
+  const bars = l => { const s = el("div", "dr-m"); for (const q of l) { const r = el("div", "gy-b"), b = el("span"), i = el("i"), n = el("b", "", q.v + "%"); n.dir = "ltr"; i.style.width = q.v + "%"; b.append(i); r.append(el("small", "", q.t), b, n); s.append(r); } return s; };
+  function mark(x) {
+    const s = el("section", "dr-w"), h = el("div", "dr-h"), n = el("b", "", x.marks.all + "%"); n.dir = "ltr"; h.append(n, el("span", "", "علامة الفيلم هذا، مقيوسة على كل لقطة")); s.append(h, bars(x.marks.parts)); return s;
+  }
+  const points = n => n === 2 ? "زوز نقاط" : n < 11 ? n + " نقاط" : n + " نقطة";
+  function level(v) {
+    const s = el("section", "dr-w dr-l"), h = el("div", "dr-h"), n = el("b", "", v.now + "%"), up = v.before == null ? 0 : v.now - v.before; n.dir = "ltr";
+    h.append(n, el("span", "", (v.n < 2 ? "مستوى المخرج في أول فيلم" : `مستوى المخرج في آخر ${v.n < 5 ? "الأفلام" : "5 أفلام"}`) + (up > 1 ? `. طلع ${points(up)}` : up < -1 ? `. هبط ${points(-up)}` : "") + `. الهدف \u2066${v.goal}%\u2069`)); s.append(h);
+    if (v.weak) s.append(el("p", "tl-n", "توّا يخدم على أضعف حاجة عندو: " + v.weak)); return s;
+  }
   function one(x) {
     const s = el("section", "pt-1"), busy = !!view.now || !!waits || bringing; s.append(line("h3", "", x.title)); if (x.why) s.append(line("p", "dr-i", x.why));
     if (x.film) { const v = el("video", "pt-v"); v.controls = v.playsInline = true; v.preload = "metadata"; bring(x.id, "mp4", v); s.append(v, el("p", "tl-n", "الفيديو بعثناهولك في Telegram زادة.")); } else if (x.live) s.append(pic(x.id, "المشاهد متاع الفيديو: " + x.title));
     if (x.live && !x.film) { const b = btn("btn", waits === "film" + x.id ? "يبدا..." : "ركّب الفيديو", () => act("film", x.id)); b.disabled = busy; s.append(b); }
     if (x.live) { s.append(((b) => (b.disabled = busy, b))(btn("btn ghost", "فكرة أخرى لنفس الطلب", () => act("again", x.id)))); const two = el("div", "pt-2"); two.append(btn("btn ghost sm", "بدّل حاجة", () => { changing = !changing; was = ""; draw(); }), btn("btn ghost sm", bringing ? "نحلّو فيه..." : "افتحو في المونتاج", () => x.layers ? lay(x.id) : act("layers", x.id))); for (const b of two.children) b.disabled = busy; s.append(two); }
     if (changing && !busy) { const f = el("form", "gy-f"), i = el("input"), b = el("button", "", "بدّل"); i.placeholder = "مثلاً: المشهد الثاني في الليل، والعنوان بالأصفر"; i.maxLength = 600; i.dir = "auto"; i.setAttribute("aria-label", "شنوّة نبدّلو في الفيديو"); b.type = "submit"; f.append(i, b); f.onsubmit = e => { e.preventDefault(); const t = i.value.trim(); if (t) { i.blur(); act("change", x.id, t); } }; s.append(f); setTimeout(() => i.focus(), 60); }
-    for (const t of x.notes) s.append(el("p", "tl-n", t)); if (x.done[1] > 2) s.append(wishes(x));
+    for (const t of x.notes) s.append(el("p", "tl-n", t)); if (x.done[1] > 2) s.append(wishes(x)); if (x.marks?.parts?.length) s.append(mark(x));
     const r = el("div", "pt-r"); for (const [k, t, v] of [["up", "عجبني", 1], ["down", "ما عجبنيش", -1]]) { const b = btn(x.rate === v ? "on " + k : "", t, () => { if (x.rate !== v) act(k, x.id).then(ok => { if (ok && k === "down" && x.live) { changing = true; was = ""; draw(); } }); }); b.setAttribute("aria-pressed", x.rate === v); b.disabled = !!waits; r.append(b); } s.append(r);
     return s;
   }
   function draw(force) {
     if (!live || !view) return; const j = view, x = j.films.find(f => f.id === open) || j.films[0], a = document.activeElement, typing = body.contains(a) && a.value;
     const key = JSON.stringify([j.now?.id, j.now?.say, x, j.films.map(d => d.id + d.rate), waits, changing, all, bringing, j.bad?.id, j.rules.length]); if (!force && (key === was || typing)) return; was = key;
-    if (!form.isConnected) { box.replaceChildren(form, tries, top, body, rest, rules); grow(); } go.disabled = !!j.now || !!waits; tries.classList.toggle("hidden", !!j.now || !!j.films.length && !say.value);
+    if (!form.isConnected) { box.replaceChildren(form, tries, top, body, lev, rest, rules); grow(); } go.disabled = !!j.now || !!waits; tries.classList.toggle("hidden", !!j.now || !!j.films.length && !say.value);
     const bad = j.bad && !j.now ? [el("p", "tl-n pt-bad", j.bad.say)] : []; if (bad.length && !say.value && j.bad.id[0] === "j") bad.push(btn("tl-m", "رجّع الطلب متاعي", () => { say.value = j.bad.order; grow(); say.focus(); })); top.replaceChildren(...(j.now ? [working(j.now)] : bad));
     const v = body.querySelector("video"); if (!(v && !v.paused && body.dataset.id === x?.id)) { body.replaceChildren(...(x && !(j.now && !j.now.film) ? [one(x)] : [])); body.dataset.id = x?.id || ""; }
+    lev.replaceChildren(...(j.level && !j.now ? [level(j.level)] : []));
     const more = j.films.filter(d => d !== x); rest.classList.toggle("hidden", !more.length); if (more.length) rest.replaceChildren(el("h3", "", "فيديوات قبل"), ...more.map(d => { const r = el("div", "tl-r"), s = el("span"); s.append(line("bdi", "", d.title)); r.append(s, btn("tl-m", d.live || d.film ? "حلّو" : "التفاصيل", () => { open = d.id; changing = false; was = ""; draw(); box.closest(".panel")?.scrollTo({ top: 0, behavior: "smooth" }); })); return r; }));
     rules.classList.toggle("hidden", !j.rules.length); if (j.rules.length) rules.replaceChildren(el("h3", "", "قواعد تعلّمهم من غلطاتو ومن كلامك"), ...j.rules.map(q => { const r = el("div", "tl-r"); r.append(line("span", "", q.t), btn("tl-m", "نحّيها", () => act("unrule", String(q.id)))); return r; }));
   }

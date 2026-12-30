@@ -18,7 +18,7 @@ FPS = 30
 CAMS = {"hold": (1.05, 1.08, 0, 0, 0, 0), "push": (1.03, 1.20, 0, 0, 0, -.02), "pull": (1.22, 1.03, 0, 0, -.02, 0), "left": (1.13, 1.15, .05, -.05, 0, 0), "right": (1.13, 1.15, -.05, .05, 0, 0),
         "rise": (1.14, 1.12, 0, 0, .05, -.05), "drop": (1.12, 1.14, 0, 0, -.05, .05), "orbit": (1.14, 1.19, -.06, .06, .01, -.02), "follow": (1.12, 1.17, -.06, .06, 0, 0), "shake": (1.12, 1.16, 0, .01, 0, 0)}
 GRADE = {   # what each hand does to a photo: contrast, colour, warmth, light
-    "news": (1.08, .92, -.02, -.02), "docu": (1.10, .82, .05, -.05), "hype": (1.16, 1.22, .01, 0), "story": (1.02, 1.12, .04, .03), "clean": (1.05, 1.03, 0, .01)}
+    "news": (1.08, .92, -.02, -.02), "docu": (1.10, .82, .05, -.05), "hype": (1.16, 1.22, .01, 0), "story": (1.02, 1.12, .04, .03), "clean": (1.05, 1.03, 0, .01), "film": (1.0, 1.0, 0, 0)}      # film: painted pictures have their light already
 
 
 class Photo:
@@ -55,8 +55,12 @@ class Photo:
             d, self.much = d[yy:yy + h, xx:xx + w], 1.0
         else:                                                           # no depth is known: the lower part is nearer, as it is in most pictures
             d, self.much = np.repeat(np.linspace(.15, .85, h, dtype=np.float32)[:, None], w, 1), .35
-        self.d = cv2.GaussianBlur(d, (0, 0), max(2, w / 160))
-        self.X, self.Y = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+        # 10.3 the way of each point is worked out on a grid of half the size: quicker, and smooth. What is near is a little wider than it is, so that its edge moves with it and only the ground behind it stretches
+        self.gw, self.gh = max(2, w // 2), max(2, h // 2)
+        d = cv2.resize(d, (self.gw, self.gh), interpolation=cv2.INTER_AREA)
+        r = max(3, round(w / 110))
+        self.d = cv2.GaussianBlur(cv2.dilate(d, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (r | 1, r | 1))), (0, 0), max(1, w / 420))
+        self.X, self.Y = np.meshgrid((np.arange(self.gw, dtype=np.float32) + .5) * w / self.gw - .5, (np.arange(self.gh, dtype=np.float32) + .5) * h / self.gh - .5)
 
     def at(self, cam, k, by=1.0):
         """the picture at k (0 to 1) of its shot"""
@@ -67,11 +71,24 @@ class Photo:
         if cam == "shake":
             x += math.sin(k * 41) * 3
             y += math.sin(k * 53) * 3
-        q = (self.d - .5) * .85 * self.much                            # each point has its own distance
-        zz = z * (1 + q * (z - 1) * .55)
-        mx = (self.X - self.w / 2) / zz + self.w / 2 - x * (1 + q * 1.1)
-        my = (self.Y - self.h / 2) / zz + self.h / 2 - y * (1 + q * 1.1)
-        return self.cv2.remap(self.a, mx, my, self.cv2.INTER_LINEAR, borderMode=self.cv2.BORDER_REFLECT_101)
+        cv2, kx, ky = self.cv2, self.gw / self.w, self.gh / self.h
+
+        def way(q):
+            """where a point of the page comes from in the picture, when the thing there has the distance q"""
+            q = (q - .5) * .85 * self.much
+            zz = z * (1 + q * (z - 1) * .55)
+            return (self.X - self.w / 2) / zz + self.w / 2 - x * (1 + q * 1.1), (self.Y - self.h / 2) / zz + self.h / 2 - y * (1 + q * 1.1)
+        # which thing stands at a point of the page is only known once it has moved: it is looked up where it comes from. Asked at the point itself (as until 10.2) a face that
+        # moves out from under its own distance gets bent. What is near goes first, for it hides what is behind it
+        far = max(3, int((abs(x) + abs(y)) * 1.1 * kx + abs(z - 1) * .24 * self.gh)) | 1      # as far as two things can come apart
+        there = lambda d, q: cv2.remap(d, (q[0] + .5) * kx - .5, (q[1] + .5) * ky - .5, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)  # noqa: E731
+        q = there(cv2.dilate(self.d, cv2.getStructuringElement(cv2.MORPH_RECT, (far, far))) if self.much == 1 else self.d, way(.5))
+        for i in range(5):
+            was, q = q, there(self.d, way(q))
+            q = q if i < 2 else (q + was) * .5                          # at an edge it would go to and fro between two answers
+        mx, my = way(cv2.GaussianBlur(q, (0, 0), 1.2))
+        big = (self.w, self.h)
+        return cv2.remap(self.a, cv2.resize(mx, big, interpolation=cv2.INTER_LINEAR), cv2.resize(my, big, interpolation=cv2.INTER_LINEAR), cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT_101)
 
 
 def times(F) -> list:
@@ -137,7 +154,7 @@ def picture(F, s, w, h, G, d, n, at=None):
             p.at(sf.getCanvas(), t, d)
             yield buf[..., :3].copy()
     elif s["src"] == "photo":
-        p = Photo(s["file"], w, h, s.get("depth"), F["theme"], s.get("focus"))
+        p = Photo(s["file"], w, h, s.get("depth"), F.get("grade") or F["theme"], s.get("focus"))
         for t in ks:
             yield p.at(s.get("cam") or "push", t / d, s.get("by", 1.0))
     elif s["src"] == "own":
@@ -204,7 +221,7 @@ def _hit(a, b, gap=0.0) -> float:
 def settle(F, G) -> list:
     """No word stands on another one: the small signs and the captions move to where there is room. -> what could not be settled"""
     left, S = [], sorted(F["signs"], key=lambda s: (WEIGHT.get(s["k"], 2), s["t"]))
-    done = []
+    done = [((q[0] * G.w, q[1] * G.h, q[2] * G.w, q[3] * G.h), {"t": a, "d": b - a, "k": "face"}) for a, b, q in F.get("faces") or []]      # 10.3 nobody's face is written over
     gap = 14 * G.u
     for s in S:
         b = _blocks(G, s)
@@ -222,7 +239,9 @@ def settle(F, G) -> list:
             s["at"], b = best[1], best[2]
             if best[0] > 0:                                             # two big things at the same time: the later one waits, or the first one leaves earlier
                 o = next((o for q, o in done if _hit(b[0], q, gap) and o["t"] < s["t"] + s["d"] and s["t"] < o["t"] + o["d"]), None)
-                if o and s["t"] > o["t"] + 1.4 and o["k"] not in ("ticker", "bug", "headline"):
+                if o and o["k"] == "face":                               # a close-up fills the page: the place where it covers least
+                    pass
+                elif o and s["t"] > o["t"] + 1.4 and o["k"] not in ("ticker", "bug", "headline"):
                     o["d"] = s["t"] - o["t"]
                     s["at"] = was
                     b = _blocks(G, s)
@@ -237,11 +256,11 @@ def settle(F, G) -> list:
                 s.pop("at", None)
         done += [(q, s) for q in b]
     import skia
-    base = .70 if G.tall else .80
-    spots = [base, base - .06, base + .06, .60, .54, .30, .22, .15, .46]
+    base = F.get("base") or (.70 if G.tall else .80)
+    spots = [base, base - .06, base + .06, .60, .54, .30, .22, .15, .46] if not F.get("base") else [base, base + .05, base - .06, base - .12, base - .19, base - .27, .14]      # in a film the line has its place: it doesn't jump about
     for g in F.get("caps") or []:
         t0, t1 = g["w"][0][0], g["w"][-1][1]
-        near = [q for q, o in done if o["t"] < t1 and t0 < o["t"] + o["d"] - .25]
+        near = [(q, .25 if o["k"] == "face" else 1) for q, o in done if o["t"] < t1 and t0 < o["t"] + o["d"] - .25]
         best = None
         for y in ([g["y"]] if g.get("fixed") else spots):
             r = skia.PictureRecorder()
@@ -249,14 +268,15 @@ def settle(F, G) -> list:
             G.caption(r.beginRecording(skia.Rect.MakeWH(G.w, G.h)), g["w"], t0 + .3, F.get("capstyle") or "", y * G.h)
             r.finishRecordingAsPicture()
             b, G.blocks = G.blocks, []
-            bad = sum(_hit(b[-1], q, gap) for q in near) if b else 0
+            bad = sum(_hit(b[-1], q, gap) * v for q, v in near) if b else 0
+            words = sum(_hit(b[-1], q, gap) for q, v in near if v == 1) if b else 0
             bad += 1e9 if b and (b[-1][1] < G.h * .05 or b[-1][3] > G.h * .97) else 0
             if best is None or bad < best[0]:
-                best = (bad, y)
+                best = (bad, y, words)
             if not bad:
                 break
         g["y"] = best[1]
-        if best[0] > (G.w * G.h) * .002:
+        if best[2] > (G.w * G.h) * .002:
             g["off"] = True                                             # a page full of words that says it already
     # the line stays where it is while one talks, it doesn't jump at each word
     caps = [g for g in F.get("caps") or [] if not g.get("off")]
@@ -346,6 +366,50 @@ def _motes(cv, G, t, k):
         cv.drawCircle(x * G.w, y * G.h, q, p)
 
 
+def _drift(cv, G, t, k, kind):
+    """10.3 what hangs in the air of a painted picture: snow, sparks of a fire, fireflies, leaves, thin fog. Near ones are big and soft"""
+    r, sk = random.Random(5), G.sk
+    if kind == "fog":
+        for i in range(5):
+            z, y = .5 + r.random(), .38 + .13 * i
+            x = (r.random() + t * .012 * z * (1 if i % 2 else -1)) % 1.6 - .3
+            q = (.34 + .18 * r.random()) * G.w
+            p = sk.Paint()
+            p.setShader(sk.GradientShader.MakeRadial((0, 0), q, [sk.Color(226, 232, 238, int(38 * max(0, k))), sk.Color(226, 232, 238, 0)]))
+            cv.save()
+            cv.translate(x * G.w, y * G.h)
+            cv.scale(1.9, .55)
+            cv.drawCircle(0, 0, q, p)
+            cv.restore()
+        return
+    n = {"snow": 90, "sparks": 26, "fireflies": 22, "leaves": 16}.get(kind, 0)
+    for i in range(n):
+        z, x, y, s = r.random(), r.random(), r.random(), r.random()
+        if kind == "snow":
+            x, y = (x + math.sin(t * .7 + i) * .012 + t * .01) % 1.05, (y + t * (.05 + .10 * z)) % 1.1 - .05
+            p, q = G.paint("#ffffff", max(0, k) * (.75 - .35 * z)), (2 + 8 * z * z) * G.u
+        elif kind == "sparks":
+            v = (y + t * (.10 + .12 * s)) % 1
+            x, y = (.5 + (x - .5) * (.5 + .7 * v) + math.sin(t * 2 + i) * .012) % 1, 1.02 - v
+            p, q = G.paint("#ffb45a", max(0, k) * (1 - v) ** 1.4 * .9), (1.4 + 2.6 * z) * G.u
+        elif kind == "fireflies":
+            x, y = (x + math.sin(t * .5 + i * 1.7) * .03) % 1, (y + math.cos(t * .37 + i) * .02) % 1
+            p, q = G.paint("#f6f2a0", max(0, k) * max(0, math.sin(t * (.8 + s) + i * 2.1)) * .9), (2.4 + 3 * z) * G.u
+        else:
+            x, y = (x + t * .05 * (.6 + s) + math.sin(t * 1.3 + i) * .02) % 1.1 - .05, (y + t * (.05 + .06 * z)) % 1.1 - .05
+            p, q = G.paint(("#b5622a", "#d79a3a", "#7d3f22")[i % 3], max(0, k) * .8), (5 + 11 * z) * G.u
+            cv.save()
+            cv.translate(x * G.w, y * G.h)
+            cv.rotate(t * 70 * (s - .3) + i * 40)
+            cv.scale(1, .3 + .6 * abs(math.sin(t * 2 + i)))
+            p.setMaskFilter(sk.MaskFilter.MakeBlur(sk.kNormal_BlurStyle, max(.5, z * z * 4 * G.u)))
+            cv.drawOval(sk.Rect.MakeXYWH(-q, -q * .45, 2 * q, .9 * q), p)
+            cv.restore()
+            continue
+        p.setMaskFilter(sk.MaskFilter.MakeBlur(sk.kNormal_BlurStyle, max(.6, q * (.9 if kind == "fireflies" else .35))))
+        cv.drawCircle(x * G.w, y * G.h, q, p)
+
+
 def _finish(cv, F, G, t, dur):
     """over the pictures, under the signs: a shade where words stand, soft edges, in from black and out to black"""
     sk, w, h = G.sk, G.w, G.h
@@ -353,7 +417,14 @@ def _finish(cv, F, G, t, dur):
         if x.get("rain") and a <= t < b:
             _rain(cv, G, t, min(1, (t - a) / .5, (b - t) / .4))
         elif x.get("air") and a <= t < b:
-            _motes(cv, G, t, min(1, (t - a) / .5, (b - t) / .4))
+            j = 1 if F.get("painted") and x.get("tr") == "cut" else min(1, (t - a) / .5)
+            k = min(j, 1 if F.get("painted") else (b - t) / .4)
+            _motes(cv, G, t, k) if x["air"] in (True, "motes") else _drift(cv, G, t, k, x["air"])
+        if x.get("glow") and a <= t < b:                                 # a flame never stands still, nor does its light
+            v = .5 + .22 * math.sin(t * 9.1) + .16 * math.sin(t * 14.7 + 1) + .12 * math.sin(t * 23.3 + 2)
+            q = G.paint("#ffb765", .02 + .07 * v)
+            q.setBlendMode(sk.BlendMode.kSoftLight)
+            cv.drawRect(sk.Rect.MakeWH(w, h), q)
     dark = 0.0
     for s in F["signs"]:                                                # words without a panel of their own ask for a calmer picture
         if s.get("hc"):                                                 # dark letters on a bright picture: it stays bright
@@ -372,13 +443,19 @@ def _finish(cv, F, G, t, dur):
             dark = max(dark, min(v, o) * (.62 if s["k"] == "end" else .40 if s["k"] == "title" else .26))
     if dark:
         cv.drawRect(sk.Rect.MakeWH(w, h), G.paint(G.deep, dark))
-    if F["theme"] in ("docu", "clean") and any(not g.get("off") for g in F.get("caps") or []) and not any(x.get("lay") for x in F["scenes"]):
+    if F["theme"] in ("docu", "clean") and not F.get("painted") and any(not g.get("off") for g in F.get("caps") or []) and not any(x.get("lay") for x in F["scenes"]):
         cv.drawRect(sk.Rect.MakeXYWH(0, h * .52, w, h * .48), G.grad("#000000", "#000000", 0, h * .52, 0, h, 0, .5))
-    if F["theme"] in ("docu", "hype", "news") and not (F.get("page") and any(a <= t < b and x["src"] == "page" for (a, b, _), x in zip(times(F), F["scenes"]))):
+    if F.get("painted"):                                                 # a little less light at the edges, a little calm under the line that is read
+        p = sk.Paint()
+        p.setShader(sk.GradientShader.MakeRadial((w / 2, h * .46), math.hypot(w, h) * .56, [sk.Color(0, 0, 0, 0), sk.Color(0, 0, 0, 0), sk.Color(0, 0, 0, 74)], [0, .58, 1]))
+        cv.drawRect(sk.Rect.MakeWH(w, h), p)
+        if any(not g.get("off") and g["w"][0][0] - .3 <= t < g["w"][-1][1] + .3 for g in F.get("caps") or []):
+            cv.drawRect(sk.Rect.MakeXYWH(0, h * .62, w, h * .38), G.grad("#000000", "#000000", 0, h * .62, 0, h, 0, .42))
+    elif F["theme"] in ("docu", "hype", "news") and not (F.get("page") and any(a <= t < b and x["src"] == "page" for (a, b, _), x in zip(times(F), F["scenes"]))):
         p = sk.Paint()
         p.setShader(sk.GradientShader.MakeRadial((w / 2, h / 2), math.hypot(w, h) * .56, [sk.Color(0, 0, 0, 0), sk.Color(0, 0, 0, 0), sk.Color(0, 0, 0, 105)], [0, .55, 1]))
         cv.drawRect(sk.Rect.MakeWH(w, h), p)
-    k = max(1 - t / .25 if F["theme"] != "hype" and not F["scenes"][0].get("lay") else 0, 1 - (dur - t) / .5)
+    k = max(1 - t / .25 if F["theme"] != "hype" and not F["scenes"][0].get("lay") else 0, 1 - (dur - t) / F.get("out", .5))
     if k > 0:
         cv.drawRect(sk.Rect.MakeWH(w, h), G.paint("#000000", CG.clamp(k)))
 

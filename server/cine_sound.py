@@ -503,7 +503,7 @@ def speech(x) -> np.ndarray:
 
 
 def mix(secs, voice=(), music_=None, effects=(), places=(), level=1.0) -> np.ndarray:
-    """voice: [(from, mono)] · effects: [(when, name or sound, how loud)] · places: [(from, sound, how loud)] -> stereo at -14 LUFS, no peak over -1 dB. The music steps back while somebody talks"""
+    """voice: [(from, mono)] · effects: [(when, name or sound, how loud)] · places: [(from, sound, how loud)] -> stereo at -14 LUFS, no peak over -2 dB, not even between two samples. The music steps back while somebody talks"""
     N = int(secs * RATE)
     V, E, P = Track(secs), Track(secs), Track(secs)
     for t, x in voice:
@@ -522,11 +522,14 @@ def mix(secs, voice=(), music_=None, effects=(), places=(), level=1.0) -> np.nda
         out = out + music_[:N] * (.62 if not len(voice) else .46) * level * duck[:, None]
     g = 10 ** ((-14 - loud(out)) / 20)
     out = out * min(6, g)
-    top = .89
+    top = .74                                                            # 10.3 -2.6 dB between the samples too: an mp4 adds a little, and what is over 0 crackles in a phone
+    from scipy.signal import resample_poly
     over = np.abs(out).max(1)
+    if over.max() > .5:
+        over = np.maximum(over, np.abs(resample_poly(out, 4, 1, axis=0)).max(1)[:4 * len(over)].reshape(-1, 4).max(1))
     if (over > top).any():                                              # what is too high is held, without a click
         from scipy.ndimage import maximum_filter1d, uniform_filter1d
-        gain = np.minimum(1, top / np.maximum(1e-6, maximum_filter1d(over, 441)))
+        gain = np.minimum(1, top / np.maximum(1e-6, maximum_filter1d(over, 883)))
         out = out * uniform_filter1d(gain, 441)[:, None]
     return np.clip(out, -.95, .95).astype(np.float32)
 

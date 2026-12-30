@@ -73,7 +73,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "10.2"                     # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "10.3"                     # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -4038,6 +4038,10 @@ def director_facts(q):
     return None
 
 
+_houses = threading.Lock()
+HOUSES_GIVE = 10                     # so many pictures the free houses outside are counted for, a day: some days it is more, some days nothing comes
+
+
 def start_director():
     whole.wait(120)
     try:
@@ -4057,9 +4061,80 @@ def start_director():
             import cloud
             return cloud.on(True, n)
         quick.ready = ready
+
+        def shot(words, ratio, refs, seed, plain):
+            """10.3 one shot of a painted film: the portraits of those who are in it are shown to the painter (makhrej_shots.py). Four of these may be asked at once"""
+            import cloud
+            import draw
+            if draw.refused(plain) or draw.refused(words):
+                return None
+            ratio = ratio if ratio in cloud.SIZES else "9:16"
+            if cloud.on(True, 1):
+                try:
+                    with tempfile.TemporaryDirectory() as t:
+                        return draw._gpu({"out": t + "/p.jpg", "ratio": ratio, "own": True}, words, plain[:200], seed, refs or None, 1)
+                except cloud.Out as e:
+                    print("[director] the bridge:", str(e)[:80], flush=True)
+            return house(words, ratio, refs, seed, plain)
+
+        def house(words, ratio, refs, seed, plain):
+            """the same shot by a free house outside (mcp_client.py), when today's share of the bridge is used up: the portraits go there side by side, as one picture"""
+            import draw
+            import makhrej_shots
+            import mcp_client
+            if not mcp_client.TOKEN():
+                return None
+            with _houses:                                                # one after the other: they give each account one place in the row
+                if not mcp_client.makers("edit" if refs else "picture"):
+                    return None
+                one = None
+                if refs:
+                    one = makhrej_shots.sheet([makhrej_shots._image(b) for b in refs], [""] * len(refs), 640) if len(refs) > 1 else refs[0]
+                    words = re.sub(r"reference image (\d)", lambda m: "the reference picture" + (f" (figure {m[1]} from the left)" if len(refs) > 1 else ""), words)
+                try:
+                    b, _ = mcp_client.make("edit" if refs else "picture", words, ratio, seed=seed, image=one, most=100)
+                except (mcp_client.Off, ValueError) as e:
+                    print("[director] the houses:", str(e)[:80], flush=True)
+                    return None
+            return draw.seen(b, plain[:200])[0]
+
+        def left():
+            import cloud
+            import mcp_client
+            n = int(cloud.left(True) // (cloud.PICTURE + 2 * cloud.SHOWN)) if cloud.on(True, 1) else 0
+            return n + (HOUSES_GIVE if mcp_client.TOKEN() and mcp_client.makers("edit") and mcp_client.makers("picture") else 0)
+        quick.shot, quick.left = shot, left
+
+        def move(words, jpg, ratio, secs):
+            """10.3 a painted shot that really moves, by the free houses that turn a picture into film (mcp_client.py): only with the owner's own free key, a few a day. Looked at like every picture"""
+            import cv2
+            import draw
+            import media
+            import mcp_client
+            from PIL import Image
+            if not mcp_client.TOKEN() or draw.refused(words):
+                return None
+            b, _ = mcp_client.make("video", words, ratio, secs=secs, image=jpg, most=170)
+            with tempfile.TemporaryDirectory() as t:
+                p = Path(t, "v.mp4")
+                p.write_bytes(b)
+                media.check(p, media.VIDEO, 30)
+                c = cv2.VideoCapture(str(p))
+                n, seen_ = int(c.get(7)), 0
+                for k in (0, n // 2, max(0, n - 2)):
+                    c.set(1, k)
+                    ok, f = c.read()
+                    if ok:
+                        if draw.indecent(Image.fromarray(f[:, :, ::-1])) > .6:
+                            return None
+                        seen_ += 1
+                c.release()
+            return b if seen_ else None
+        makhrej.MOVE = move
         makhrej.GPU = quick
 
         def found(q):
+            import agents_team                                           # 10.3 it was missing here: the eye that picks the right photo never looked
             import finder
             return finder.find("photo", q, [], (lambda parts, n: agents_team._gemini(parts, n, fast=True, wait=10)) if GEMINI_KEY else None)
         makhrej_bot.wire(tell=tell, out=outbox, link=report_link, dir=report_files_dir, ffmpeg=ffmpeg(), ask=painter._owner_ask, say=director_voice, facts=director_facts, find=found, workers=max(1, min(3, os.cpu_count() or 1)))

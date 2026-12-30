@@ -15,6 +15,7 @@ import base64
 import io
 import json
 import re
+import sys
 import threading
 import time
 from pathlib import Path
@@ -25,6 +26,8 @@ import cine_sound as CS
 import makhrej_fazat as MF
 import makhrej_idea as MI
 import makhrej_set as MS
+import makhrej_marks as MK
+import makhrej_shots as SH
 
 MOST_SECS, MOST_SCENES, OPENING = 90, 12, 2.4
 SHEET = 3                                                                # how many scenes one look has
@@ -208,9 +211,32 @@ def _details(l, start=0) -> list:
         x = _dict(x)
         w = _s(x.get("what"), 180)
         if w:
-            k = _s(x.get("k"), 12).lower().replace("color", "colour")
+            k = re.split(r"\W", _s(x.get("k"), 40).lower().replace("color", "colour"))[0]
             out.append({"q": _s(x.get("q"), 200), "what": w, "k": k if k in K else "other", "s": int(x["s"]) if isinstance(x.get("s"), (int, float)) and 0 <= x["s"] <= 40 else 0})
-    return out[:44]
+    return _parted(out)[:44]
+
+
+_SORT = [("length", r"\b\d+[- ]?(?:s|sec|seconds?|minutes?|min)\b|ثاني|ثواني|دقيق"), ("shape", r"vertical|horizontal|square|\b\d+:\d+\b|عمودي|بالطول|portrait format"), ("text", r"subtitle|caption|words? on (?:the )?screen|كتابة|sous-titre"), ("music", r"music|موسيق|musique|soundtrack"),
+         ("voice", r"voice|narrat|صوت|voix"), ("camera", r"camera|كاميرا|cam[ée]ra|zoom|tracking shot"), ("style", r"style|look\b|realistic|cinematic|cartoon|anime|ستيل|ستايل|3d\b"), ("cut", r"transition|\bcuts?\b|انتقال")]
+
+
+def _parted(l) -> list:
+    """10.3 a small brain puts four wishes into one line, and then one of the four is enough for it. Each one gets its own line"""
+    out = []
+    for d in l:
+        t = d["what"]
+        parts = [x.strip(" .") for x in re.split(r"\s*;\s*", t) if x.strip(" .")]
+        if len(parts) < 2 and d["k"] in ("scene", "subject", "other", "style", "length", "shape", "music", "voice") and t.count(",") > 1 and not re.search(r"\d,\d|[«»\"“”]", t):
+            q = [x.strip(" .") for x in re.split(r"\s*,\s*(?:and |then )?", t) if x.strip(" .")]
+            parts = q if sum(any(re.search(r, x, re.I) for _, r in _SORT) for x in q) > 1 or min(len(x.split()) for x in q) > 1 and sum(len(x.split()) for x in q) / len(q) > 3 else parts
+        if len(parts) < 2 or d["k"] in ("say", "avoid"):
+            out.append(d)
+            continue
+        qs = [x.strip(" .") for x in re.split(r"\s*[;,،]\s*(?:and |then )?", d["q"]) if x.strip(" .")]
+        for i, x in enumerate(parts):
+            k = next((k for k, r in _SORT if re.search(r, x, re.I)), None) if d["k"] in ("other", "style", "subject", "length", "shape") or len(x.split()) < 4 else None
+            out.append({"q": qs[i] if len(qs) == len(parts) else d["q"], "what": x, "k": k or (d["k"] if d["k"] not in ("other", "style", "length", "shape") else "scene" if len(x.split()) > 3 else "other"), "s": d["s"]})
+    return out
 
 
 TUNIS = re.compile(r"(?<!\w)(?:ا?عمللي|ا?خلقلي|ا?صنعلي|متاع\w*|باش|تو[ّ]?ا|شنو[ّ]?\w*|نحبو?|موش|مو[ّ]?ش|برش[ةا]|هكا|كيما|كيفاش|علاش|وقتاش|فم[ّ]?ا|اللي|ثم[ّ]?ا|زادة|برك|ياسر|هوني|بربي|يعيشك|قهاوي|حانوت|الشقف)(?!\w)")
@@ -272,6 +298,9 @@ def read(order, ask, on=lambda t, j=None: None) -> dict:
     kind = _s(a.get("kind"), 10).lower()
     if re.search(r"نيوز|أخبار|اخبار|نشر[ةه]|\bnews\b|journal t[ée]l[ée]|\bjt\b|موجز", order, re.I):
         kind = "news"
+    if kind not in KINDS or kind == "other":                             # 10.3 the order says it itself, or it names a tale that everybody knows
+        import makhrej_tales as MT
+        kind = "story" if MT.known(order) or re.search(r"\b(?:tells?|telling) (?:the|a|an) (?:\w+ ){0,3}(?:story|tale)\b|\bbedtime story\b|raconte[rz]? (?:l'|une |la )?(?:histoire|conte)|(?:احكي|إحكي|حكاية|قصّة|قصة|خرافة)\s", order, re.I) else "ad" if re.search(r"\b(?:ad|advert|advertisement|commercial|promo(?:tional)?)\b|publicit|\bpub\b|إعلان|اعلان|إشهار|اشهار", order, re.I) else "explain" if re.search(r"\bexplain|\bhow (?:does|do|to)\b|expliqu|اشرح|إشرح|شرح\s|كيفاش (?:يخدم|تخدم|تصير)", order, re.I) else kind
     lang = _s(a.get("language"), 5).lower()[:2]
     lang = lang if re.fullmatch(r"[a-z]{2}", lang) else "ar" if CG.arabic(order) else "en"
     return {"order": order, "title": _s(a.get("title"), 60) or " ".join(order.split()[:4]), "about": _s(a.get("about"), 120) or order[:120], "kind": kind if kind in KINDS else "other", "lang": lang, "tn": bool(a.get("tunisian") or TUNIS.search(order)) and lang == "ar" and kind != "news",
@@ -373,7 +402,7 @@ CAMWORDS = r"push(?:es|ing)?[- ]?in|zoom(?:s|ing)?[- ]?in|dolly in:push|zoom(?:s
 
 
 def learned(d, w) -> str:
-    l = [r["rule"] for r in d["rules"] if not r.get("off")][-7:]
+    l = [r["rule"] for r in d["rules"] if not r.get("off")][-7:] + MK.lessons(d)
     return "What you learned from your own mistakes, and from the owner:\n" + "\n".join("- " + x for x in l) if l else ""
 
 
@@ -528,6 +557,18 @@ def _word_of(v, l, other):
     return next((q for q in re.findall(r"[a-z]+", _s(v, 60).lower()) if q in l), other)
 
 
+def music_of(w, word) -> str:
+    """the music: what the order says about it, else what the plan chose"""
+    mus = _word_of(word, CS.KINDS, MUSIC[w["kind"]])
+    said = " ".join(d["q"] + " " + d["what"] for d in w["details"] if d["k"] == "music")
+    for r, k in ((r"oud|عود|darbou?k|دربوك|شعبي|orient|تونسي|عربي", "warm"), (r"epic|ملحمي|[ée]pique", "epic"), (r"sad|حزين|triste|melanch", "sad"), (r"calm|هادي|هادئ|calme|relax|soft|lo-?fi", "calm"), (r"piano|بيانو", "sad" if re.search("sad|حزين", said) else "calm"),
+                 (r"upbeat|energetic|hype|حماس|dynami|rythm[ée]|fast|سريع", "hype"), (r"cinema|سينمائ|orchest|string", "cinema"), (r"electro|techno|synth|tech", "tech"), (r"myster|suspense|غموض|تشويق", "mystery"), (r"child|kids|أطفال|مرح|cute|playful", "cute"), (r"news|أخبار|اخبار", "news")):
+        if re.search(r, said, re.I):
+            mus = k
+            break
+    return "none" if w["hard"]["music"] == "none" else mus
+
+
 def tidy(a, w, secs, n, photos) -> dict | None:
     """what came back, put in order: only what exists, only what fits"""
     if not isinstance(a.get("scenes"), list):
@@ -633,14 +674,7 @@ def tidy(a, w, secs, n, photos) -> dict | None:
         res = res[:len(h["spans"])]
         for s, (a_, b_) in zip(res, h["spans"]):
             s["secs"] = b_ - a_
-    mus = _word_of(a.get("music"), CS.KINDS, MUSIC[w["kind"]])
-    said = " ".join(d["q"] + " " + d["what"] for d in w["details"] if d["k"] == "music")
-    for r, k in ((r"oud|عود|darbou?k|دربوك|شعبي|orient|تونسي|عربي", "warm"), (r"epic|ملحمي|[ée]pique", "epic"), (r"sad|حزين|triste|melanch", "sad"), (r"calm|هادي|هادئ|calme|relax|soft|lo-?fi", "calm"), (r"piano|بيانو", "sad" if re.search("sad|حزين", said) else "calm"),
-                 (r"upbeat|energetic|hype|حماس|dynami|rythm[ée]|fast|سريع", "hype"), (r"cinema|سينمائ|orchest|string", "cinema"), (r"electro|techno|synth|tech", "tech"), (r"myster|suspense|غموض|تشويق", "mystery"), (r"child|kids|أطفال|مرح|cute|playful", "cute"), (r"news|أخبار|اخبار", "news")):
-        if re.search(r, said, re.I):
-            mus = k
-            break
-    return {"n": n, "look": _word_of(a.get("look"), pf, "cinema"), "music": "none" if h["music"] == "none" else mus, "scenes": res, "new": [{"name": re.sub(r"[^a-z_]", "", _s(x.get("name"), 24).lower().replace(" ", "_")), "what": _s(x.get("what"), 260)} for x in (a.get("new") if isinstance(a.get("new"), list) else []) if isinstance(x, dict) and _s(x.get("what"))][:2]}
+    return {"n": n, "look": _word_of(a.get("look"), pf, "cinema"), "music": music_of(w, a.get("music")), "scenes": res, "new": [{"name": re.sub(r"[^a-z_]", "", _s(x.get("name"), 24).lower().replace(" ", "_")), "what": _s(x.get("what"), 260)} for x in (a.get("new") if isinstance(a.get("new"), list) else []) if isinstance(x, dict) and _s(x.get("what"))][:2]}
 
 
 GLOBAL = {"music", "voice", "length", "shape", "style", "colour", "avoid"}
@@ -1065,6 +1099,7 @@ def _parts(see, P) -> list:
     return list(dict.fromkeys(q.split(":")[0] for x in t for q in ([x] if x in names else [P._SAME[x]] if x in P._SAME else [P._SAME[x[:-1]]] if x[:-1] in P._SAME else [x[:-1]] if x[:-1] in names else [])))[:7]
 
 
+MOVE = None                           # 10.3 set by bot_sender.py: English words, a JPEG, a ratio, seconds -> an mp4 in which this picture really moves (mcp_client.py), or None
 GPU = None                            # set by bot_sender.py: English words, a ratio -> a picture painted in seconds and looked at (draw.py), or None
 
 
@@ -1239,7 +1274,7 @@ def compose(p, w, f, voices, d) -> dict:
             v0 = min(v0, max(a, dur - len(x) / CS.RATE - .12)) if i == len(sc) - 1 else v0
             F["voice"].append((v0, x, i))
             if h["caps"] != "none":
-                F["caps"] += grouped(words_at(s["say"], x, v0), 5 if F["theme"] != "hype" else 3, 28 if p["ratio"] != "16:9" else 38)
+                F["caps"] += SH.lines(words_at(s["say"], x, v0), 32 if p["ratio"] != "16:9" else 46) if p.get("painted") else grouped(words_at(s["say"], x, v0), 5 if F["theme"] != "hype" else 3, 28 if p["ratio"] != "16:9" else 38)
         for j, g in enumerate(s["signs"]):
             if s.get("lay") and g["k"] in ("title", "text", "end") and 0 < len(str(g.get("v") or "").split()) <= 7 and not F["scenes"][i + off].get("word"):      # it stands inside the picture (cine_print.py)
                 F["scenes"][i + off]["word"] = {"v": g["v"], "k": g["k"], "sub": g.get("sub", "")}
@@ -1329,8 +1364,8 @@ def _img(j):
     return {"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(j).decode()}}
 
 
-def check(w, p, F, ask, on=lambda t, j=None: None, pr=None) -> list:
-    """Each detail against the film -> [{id, what, k, ok: 1 | .5 | 0, how: measured|seen|unsure, why}]"""
+def check(w, p, F, ask, on=lambda t, j=None: None, pr=None, seen=None) -> list:
+    """Each detail against the film -> [{id, what, k, ok: 1 | .5 | 0, how: measured|seen|unsure, why}]. seen: {id: 1 | .5 | 0}, what somebody looked at already"""
     h, sc = w["hard"], p["scenes"]
     shown = _norm(" ".join(_s(g.get("v"), 300) + " " + _s(g.get("sub")) + " " + " ".join(map(str, g.get("items") or [])) + (f" {g['n']:g} {g.get('unit', '')}" if g["k"] == "stat" else "") for g in F["signs"] + [x["word"] for x in F["scenes"] if x.get("word")]))
     said = _norm(" ".join(s["say"] for s in sc)) if F["voice"] else ""
@@ -1396,6 +1431,9 @@ def check(w, p, F, ask, on=lambda t, j=None: None, pr=None) -> list:
             put(d, 1 if not m or tr & set(m.split()) else 0, "measured", " ".join(sorted(x for x in tr if x)))
         else:
             look.append(d)
+    for d in [d for d in look if d["id"] in (seen or {})]:
+        put(d, seen[d["id"]], "seen", "")
+        look.remove(d)
     if look:
         on("يتفرّج في الفيديو ويراجع التفاصيل")
     T = C.times(F)
@@ -1638,9 +1676,21 @@ def prepare(order, ask, say=None, look_up=None, finder=None, on=lambda t, j=None
     f = base["facts"] if base else facts(w, look_up)
     if w["kind"] == "news" and not f["own"] and not f["text"]:
         raise RuntimeError("no facts")
-    g = base.get("design") or {} if base else MI.design(w, d, ask, tongue(w), length(w), on, bool(GPU) and getattr(GPU, "ready", lambda n: True)(10))
+    own = SH.wanted(w, sys.modules[__name__]) if not base else bool(base["plan"].get("painted"))      # 10.3 a film from one hand: the same people in every shot (makhrej_shots.py)
+    g = base.get("design") or {} if base else MI.design(w, d, ask, tongue(w), length(w), on, bool(GPU) and getattr(GPU, "ready", lambda n: True)(10), own)
     step("design")
-    p = plan(w, f, ask, d, on, tries, base["raw"] if base and wish else None, wish, g)
+    if own:
+        try:
+            r = SH.prepare(w, f, g, order, ask, say, on, d, sys.modules[__name__], tries, base, wish, log, step)
+            step("repaired")
+            return kept(d, w, f, g, order, ask, log, t0, **r)
+        except SH.NoPaint as e:
+            print("[director] no painted film:", e, flush=True)
+            if base:                                                     # his film stays as it is: he doesn't get another one because today's pictures are used up
+                raise RuntimeError("no pictures left") from e
+            on("الرسّام السريع ما ينجّمش توّا، نكمّلو بالطريقة الأخرى")
+            g = {**g, "medium": "drawn"} if w["kind"] in ("story", "poem") or w["hard"]["hand"] == "draw" else g
+    p = plan(w, f, ask, d, on, tries, base["raw"] if base and wish else None, wish or "", g)
     if not p:
         raise RuntimeError("no plan")
     if w["tn"]:
@@ -1754,13 +1804,20 @@ def prepare(order, ask, say=None, look_up=None, finder=None, on=lambda t, j=None
     step("repaired")
     at = [a + (b - a) * .62 for a, b, _ in C.times(F)]
     board = _jpg(C.stills(F, at, .4), 560)
+    return kept(d, w, f, g, order, ask, log, t0, p, raw, F, voices, first, last, board)
+
+
+def kept(d, w, f, g, order, ask, log, t0, plan, raw, F, voices, first, last, board) -> dict:
+    """the film is remembered, and what went wrong with it is learned from"""
+    p = plan
     i = f"m{int(time.time() * 1000) % 10 ** 9}"
+    marks = MK.film(p, w, F, last)
     with _L:
         d["n"] += 1
-        d["films"].append({"id": i, "order": order[:300], "title": w["title"], "kind": w["kind"], "at": int(time.time()), "first": score(first), "last": score(last), "secs": round(F["dur"], 1), "ratio": F["ratio"], "look": p["look"], "way": g.get("way", ""), "idea": g.get("idea", ""), "end": g.get("last", ""), "why": g.get("why", ""), "palette": g.get("palette", ""), "letters": p.get("letters", ""), "voice": g.get("voice", ""), "music": p["music"], "page": g.get("page", ""), "medium": p.get("medium", "drawn"), "pics": [s["pic"] for s in p["scenes"] if s.get("pic")], "tricks": p.get("tricks") or [], "theme": F["theme"], "took": round(time.time() - t0),
+        d["films"].append({"id": i, "marks": marks, "order": order[:300], "title": w["title"], "kind": w["kind"], "at": int(time.time()), "first": score(first), "last": score(last), "secs": round(F["dur"], 1), "ratio": F["ratio"], "look": p["look"], "way": g.get("way", ""), "idea": g.get("idea", ""), "end": g.get("last", ""), "why": g.get("why", ""), "palette": g.get("palette", ""), "letters": p.get("letters", ""), "voice": g.get("voice", ""), "music": p["music"], "page": g.get("page", ""), "medium": p.get("medium", "drawn"), "pics": [s["pic"] for s in p["scenes"] if s.get("pic")], "tricks": p.get("tricks") or [], "theme": F["theme"], "took": round(time.time() - t0),
                            "list": [{q: x[q] for q in ("what", "k", "ok", "how", "why")} for x in last]})
     learn(d, w, first, last, ask)
-    return {"id": i, "at": time.time(), "order": order, "w": w, "plan": p, "raw": raw, "F": F, "voices": voices, "facts": f, "first": first, "last": last, "title": w["title"], "board": board, "log": log, "design": g}
+    return {"id": i, "at": time.time(), "order": order, "w": w, "plan": p, "raw": raw, "F": F, "voices": voices, "facts": f, "first": first, "last": last, "marks": marks, "title": w["title"], "board": board, "log": log, "design": g}
 
 
 def layers(r, folder, ff="ffmpeg", on=lambda t, j=None: None, scale=1.0) -> dict:
@@ -1836,7 +1893,7 @@ def told(r, most=6) -> str:
     """the owner reads what was done and, first of all, what wasn't"""
     a, b = score(r["last"])
     g = r.get("design") or {}
-    l = [f"🎬 «{r['title']}» · {r['F']['dur']:.0f} ثانية"] + ([f"💡 {g['why']}"] if g.get("why") else []) + ([f"طبّقت {_n(a)} من {b} تفصيلة طلبتها."] if b > 2 else [])
+    l = [f"🎬 «{r['title']}» · {r['F']['dur']:.0f} ثانية"] + ([f"💡 {g['why']}"] if g.get("why") else []) + ([f"طبّقت {_n(a)} من {b} تفصيلة طلبتها."] if b > 2 else []) + ([MK.told(r["marks"])] if r.get("marks") else [])
     miss = [x for x in r["last"] if x["ok"] < 1]
     if miss:
         l.append("\nناقص ولا نصّ:")

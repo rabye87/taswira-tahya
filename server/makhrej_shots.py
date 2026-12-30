@@ -1,0 +1,1210 @@
+"""🎬 10.3 The painted film: a story, an advert, an explanation told shot by shot like a real film, all of it from one hand. makhrej.py comes here when the owner's
+free painter (cloud.py) has pictures left for today; without it the film is made the old way.
+
+  1 the book    who is in it (at most four, each with one exact look), where it plays, and the film shot by shot: one sentence, one picture that shows this very sentence
+  2 the doctor  reads it like a stranger: a sentence whose picture shows something else, a moment that nobody sees, an ending that gives nothing. The book is repaired
+  3 the cast    each one is painted once on a plain ground; this portrait is shown to the painter in every shot in which he is, so he stays himself
+  4 the shots   several at a time, in one material; a painted frame is cut away, the distance of each thing is measured: the camera goes into the picture
+  5 the eye     looks at every shot beside the portraits: does it show its sentence, is it he, is something wrong? What is weak is painted again and the better one stays
+  6 the voices  each one his own. The film is as long as what is said: nobody waits in silence, nothing comes after the end
+
+What a good film needs is written down here (CRAFT, KIND, MODEL), so that a small free brain makes one too: nobody else is asked, no paid service, no other AI than the free ones."""
+import io
+import json
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import cine as C
+import cine_sound as CS
+
+MOST_SHOTS, MOST_CAST, PACE = 22, 4, 3.5                                  # one picture for about so many seconds
+AT_ONCE = 4                                                              # the bridge takes four questions at a time
+LEAST = 8                                                                # with fewer pictures left today the film is made the old way
+
+
+class NoPaint(Exception):
+    """The free painter can't be had: the film is made the old way."""
+
+
+# ------------------------------------------------------------------ what it is painted with
+STYLES = {   # name: (what the painter is told, which words of an order mean it)
+    "storybook": ("Full-bleed storybook illustration in gouache and coloured pencil, rich shadows, warm rim light, cinematic composition", r"story ?book|picture book|children'?s book|illustrat|fairy ?tale|gouache|قص[ةص] أطفال|رسوم أطفال|حكاي"),
+    "animation": ("A frame of a big-studio 3D animated feature film, expressive characters with large eyes, soft global illumination, volumetric light, rich textures, shallow depth of field", r"\b3 ?d\b|pixar|disney|dreamworks|animated (?:film|movie|feature)|cartoon|كرتون|كارتون|dessin anim|أنيميشن"),
+    "anime": ("A frame of a hand-drawn anime feature film, painted watercolour backgrounds, clean ink lines, soft cel shading, luminous sky and light", r"anime|ghibli|manga|أنمي|انمي"),
+    "film": ("A still from a feature film shot on 35mm, natural light, shallow depth of field, real skin and real materials, fine grain, restrained colour grade", r"cinemat|realis|photo ?real|live.action|\b35 ?mm|movie|سينمائ|واقعي|حقيقي|r[ée]alist"),
+    "clay": ("A frame of a stop-motion film, plasticine figures with fingerprints in them, a handmade miniature set, soft studio light, shallow depth of field", r"clay|plasticine|stop.?motion|طين|صلصال|p[âa]te [àa] modeler"),
+    "felt": ("A scene made of needle-felted wool, handmade miniature set, macro lens, soft window light", r"\bfelt|wool|صوف|لباد"),
+    "diorama": ("A handmade paper diorama photographed as a miniature set, layers of cut card, real soft shadows, warm light from behind", r"paper.?cut|papercraft|diorama|origami|cut paper|ورق"),
+    "comic": ("A full-bleed panel of a ligne claire comic, even ink outlines, flat colours, wide clear shapes, dramatic composition", r"comic|bande dessin|\bbd\b|graphic novel|كوميكس|قصص مصور"),
+    "flat": ("A flat vector illustration, bold simple shapes, a small harmonious palette, soft gradients, generous empty space, modern editorial design", r"\bflat\b|vector|2 ?d\b|minimal|infographic|فلات|بسيط"),
+    "watercolor": ("A loose watercolour painting on white paper, wet edges, glowing washes, a few exact ink lines, much light", r"water ?colou?r|aquarelle|ألوان مائية|مائي"),
+    "oil": ("An oil painting with thick visible strokes, one strong light, deep warm shadows, old-master composition", r"\boil\b|van gogh|impressionis|لوحة زيتية|زيتي|peinture"),
+    "noir": ("A black and white film noir still, one hard lamp, long shadows, smoke, wet streets", r"noir|black and white|أبيض و ?أسود|نوار"),
+    "photo1970": ("A found photograph from the 1970s, faded colour, slight blur, direct flash, real people caught unposed", r"vintage|retro|70s|1970|قديم|ريترو"),
+    "ink": ("A black ink drawing with one accent colour, dry brush, strong contrast, much empty paper", r"\bink\b|sketch|charcoal|حبر|sumi")}
+FITS = {"story": ("storybook", "animation", "anime"), "ad": ("film", "animation"), "poem": ("anime", "oil", "film"), "sport": ("film", "comic"), "explain": ("flat", "animation", "diorama"), "other": ("film", "animation", "storybook")}
+WHOLE = "One single continuous picture that fills the whole frame to its edges. No border, no frame, no split screen, no text, no letters."
+PLACE_FOR = {"9:16": "Tall picture: the faces are in the upper two thirds; the lowest quarter is calm, only ground, cloth or shadow.", "4:5": "The faces are in the upper two thirds; the lowest fifth is calm.", "1:1": "The lowest fifth is calm, without faces.", "16:9": "The lowest fifth is calm, without faces."}
+
+FRAMES = {   # framing: (what the painter is told, how the camera goes)
+    "wide": ("Wide establishing shot, the figures are small in a large place, something dark and near at the edge gives depth", ("push", "left", "right", "rise")),
+    "full": ("Full shot, the figures are seen from head to feet", ("push", "left", "follow")),
+    "medium": ("Medium shot at eye level, the figures from the waist up", ("push", "right", "left")),
+    "close": ("Close-up, one face fills most of the frame, the eyes are sharp, the background is soft", ("push", "hold", "pull")),
+    "over": ("Over-the-shoulder shot, one figure from behind large and dark at the edge, the other one in the light", ("right", "left", "push")),
+    "low": ("Low angle shot from near the ground, the figure towers above us", ("rise", "push")),
+    "high": ("High angle shot from above, the figure looks small", ("drop", "pull")),
+    "detail": ("Extreme close-up of one single thing, everything else is soft", ("push", "hold"))}
+
+# ------------------------------------------------------------------ what a good film needs
+CRAFT = """1. One shot = one sentence = one picture of exactly this moment. The picture shows WHO does WHAT, with which face, where. Never a symbol, never only a mood. When the voice says «the wolf took the shortcut», one sees the wolf racing through the thicket, not fog.
+2. Somebody who sees the pictures without the sound understands the story: first a cause, then what comes of it. Nobody acts who wasn't seen before, and the decisive moment is SEEN: it never happens between two shots.
+3. The first sentence and the first picture make one ask something. After a quarter of the film the trouble is there. The strongest moment comes at four fifths. Then one quiet picture, and the end.
+4. The people of the story talk themselves, at least every third sentence, short, each one in his own way. The narrator says only what can't be seen: a reason, a thought, a smell, how long, what nobody knew.
+5. Sentences of 4 to 13 words, spoken language, one thing in each. No praise, no empty words («amazing», «journey», «unforgettable»), nothing that would fit another film.
+6. The framing changes at every shot: wide so that one knows where, medium for what is done, close when it is felt, detail for the thing that matters, over when two talk, low when somebody is strong, high when somebody is lost. After a question comes the face of the one who hears it.
+7. "see" is 18 to 40 words in English: who (by the id), what the body does, the face, where in the frame, what stands in front and behind, the light. At most two figures, three at most. Hands do simple things. No writing in the picture.
+8. A place keeps its look and its light as long as the scene lasts. A film of 30 seconds has 2 or 3 places, one of 60 has 3 or 4.
+9. The last shot answers the first one, and shows how it ended for each one we care about. Then nothing more comes."""
+KIND = {"story": "A story: somebody definite wants one thing, something stands in the way, one decision changes it, and at the end somebody has learned it with his own skin. An old tale keeps its own famous moments and words; each of them gets its shot.",
+        "ad": "An advert: the thing itself is in the cast (its exact look). Somebody has a small real trouble, the thing is seen at work, close; one true reason, shown and not praised. The last shot is the thing alone, large, with its name in the end words.",
+        "explain": "An explanation: one question that one really has; then step by step, each step seen on a thing of daily life that does the same; one wrong idea is shown and falls; at the end one sentence that can be told again.",
+        "poem": "A poem in pictures: few words, each one concrete; the pictures carry one thing through its changes; the first picture comes back at the end and has changed.",
+        "sport": "Sport: the body, the sweat, the clock. Short sentences like breaths. It fails once before it works.",
+        "other": "It has somebody or something definite in its middle, a trouble, a turn and an end that stays."}
+MODEL = """{"title":"The Last Lamp","cast":[{"id":"keeper","look":"a thin seventy year old man with a white beard, a dark blue wool cap, a yellow oilskin coat, a crooked nose","voice":"M5"},{"id":"gull","look":"a plump white seagull with a red scarf, one grey wing and very serious eyes","voice":"F4"}],
+"places":[{"id":"tower","look":"the round lamp room of an old lighthouse, brass and glass, a big lamp in the middle, black sea outside"}],"music":"mystery",
+"shots":[{"place":"tower","light":"night, only the small flame of a match","frame":"close","cast":["keeper"],"see":"keeper holds a burning match before his face, his eyes are wide with fear, behind him the big lamp is dark","who":"narrator","say":"In forty years the lamp had never gone out.","sounds":["wind"],"does":[1]},
+{"place":"tower","light":"night, only the small flame of a match","frame":"detail","cast":[],"see":"the glass of the big brass lamp, broken in the middle, a thin line of smoke climbs out of it","who":"keeper","say":"And tonight there is a ship out there.","sounds":["sea"],"does":[2]},
+{"place":"tower","light":"night, moonlight through the window","frame":"over","cast":["gull","keeper"],"see":"from behind the keeper's shoulder: gull stands on the window sill in the moonlight and lifts one wing, sure of itself","who":"gull","say":"You still have me, old man. Lift me up!","sounds":[],"does":[3]}],
+"end":"Somebody has to shine."}"""
+
+SPINE = """You tell a story to somebody who has never heard it. Not the pictures yet, only what happens, in {n} beats. The order:
+<<<
+{order}
+>>>
+Its wishes, numbered:
+{details}
+{facts}{idea}
+Beat 1: who it is about, what they want, and what they lack or were warned of. Then each beat happens BECAUSE of the one before. In beat 2 or 3 the trouble comes. The decisive act is a beat of its own: one sees who does it, and how. The last beat shows how it ended for each one we met.
+A tale that people know keeps its own plot, its own order and its own famous lines: nothing is added to it, no new object, no other ending than the known one or the one of the order. {kind}
+{help}
+ONE JSON: {{"beats":[{{"what":"who does what, where, in English, 10 to 22 words","because":"why it happens, at most 10 words","line":"the one sentence that is said here by somebody of the story, {lang}, or empty","does":[numbers of the wishes]}}]}}"""
+
+BOOK = """You write and direct short films that people watch to the end. You think in pictures. The order:
+<<<
+{order}
+>>>
+Its wishes, numbered. ALL of them are carried out:
+{details}
+{facts}{idea}{beats}What is fixed:
+{rules}
+
+How it gets good. Obey every line:
+{craft}
+{kind}
+{learned}
+ONE JSON in this form. The example is the beginning of ANOTHER film: take its form and its exactness, nothing of its story:
+{model}
+
+title = the words that stand big on the first shot, 1 to 5 words, in the language of the film. end = the last words on the screen, at most 6 words, they land the point; never «the end».
+cast = everybody and every thing that must look the same in more than one shot, at most {cast}. id = one English word. look = 15 to 30 words in English: what it is, age, face, hair or fur, clothes with their colours, one odd detail; everybody is fully dressed. It is how he looks when one sees him the FIRST time: a disguise, a wound, what he puts on or takes later stands only in "see". voice = one of {voices}; a thing that never talks has "".
+places = at most 4. light = the time of day and where the light comes from.
+frame = wide|full|medium|close|over|low|high|detail. who = narrator or an id. say = what is heard here, in the language of the film.
+sounds = at most 2 of: {sounds}. music = {music}. does = the numbers of the wishes that this shot carries out; every number comes up at least once.
+"shots" has {least} to {most} shots, and all "say" together have {words} words. Write every shot down, the whole film."""
+
+PIECE = """You write a few shots of a short film, in exact English pictures.
+{before}
+Now comes this. Write exactly these {n} shots, in this order, one for each line, and nothing that happens later:
+{slots}
+
+Who is in it. Use these ids: {cast}
+Where it is. Use these ids: {places}. A place keeps its light as long as the scene lasts.
+How it gets good. Obey every line:
+{craft}
+{kind}
+Every "see" shows another moment than the shot before it. No "say" is empty, no sentence comes twice. Everything that is heard is {lang}.
+The form, from ANOTHER film: {model}
+who = narrator or an id. sounds = at most 2 of: {sounds}.
+ONE JSON: {{"shots":[{n} shots in this form]}}. Then stop."""
+TELLER = """These are all the sentences of a film, in order. Beside each stands what one sees while it is heard.
+{l}
+
+The narrator's sentences sound like notes. Write each of them again, the way a good teller says it aloud by the fire: a whole sentence of {per}, with «the girl» or «she» and never the bare «girl», in the past, each one leading to the next. It says what the picture can't show: a reason, a thought, a smell, what nobody knew. Nothing that comes later is given away, no sentence comes twice, no new thing or person comes in. What the others say isn't touched. Everything is {lang}.
+ONE JSON: {{"lines":[{{"n":number,"say":"the new sentence"}}]}}, only the narrator's: {who}."""
+# how a sentence can begin when it isn't «The girl ...» again: a small brain that is told the first word finds the rest by itself
+OPEN = {"en": ["But", "When", "Nobody", "And so", "There", "Only", "By then", "Still"], "fr": ["Mais", "Quand", "Personne", "Alors", "Là", "Seul", "Déjà", "Pourtant"],
+        "ar": ["لكن", "وحين", "لا أحد", "وهكذا", "هناك", "وحده", "ومنذ تلك اللحظة", "ومع ذلك"], "tn": ["أما", "وقت اللي", "حتى حد", "وهكّاكة", "غادي", "كان", "من وقتها", "ومع هذا"]}
+ONE = """One shot of a film isn't right yet.
+Before it one sees: {before}
+After it one sees: {after}
+The shot: {shot}
+What is wrong: {what}
+Who is in the film: {cast}
+Where: {places}
+Write this ONE shot again, in the same form, with all its fields. Only what is wrong changes. "see" is 18 to 40 words in English: who does what, the face, what stands behind; only what IS there.
+ONE JSON: the shot."""
+CASTING = """A short film is made from this:
+{beats}
+ONE JSON, nothing else: {{"title":"1 to 5 words, {lang}","cast":[{{"id":"one English word","look":"15 to 30 words in English: what it is, age, face, hair or fur, clothes with their colours, one odd detail","voice":"one of {voices}"}}],"places":[{{"id":"one English word","look":"the place in 10 to 20 words"}}],"music":"{music}","end":"the last words on the screen, at most 6 words, {lang}"}}
+cast = everybody who comes in more than one beat, at most {cast}; how they look when one sees them the first time. places = at most 4."""
+# 10.3 somebody plays along and nobody said how he looks: so he looks the same in every shot anyway
+ANYBODY = {"grandmother": "a small old woman with white hair in a bun, a kind wrinkled face, a long white nightgown and a grey wool shawl", "grandfather": "a thin old man with a white beard, a brown wool waistcoat and round glasses", "mother": "a woman of forty with brown hair in a bun, a green dress and a white apron",
+           "father": "a man of forty-five with a dark beard, a brown leather vest and rolled up sleeves", "girl": "a ten year old girl with a brown braid, a red dress and brown boots", "boy": "a ten year old boy with short black hair, a blue shirt and brown trousers", "woman": "a woman of thirty with black shoulder-long hair, a dark green coat and a grey scarf",
+           "man": "a man of thirty-five with short dark hair, a grey coat and a blue scarf", "king": "an old king with a grey beard, a golden crown and a long dark red coat", "queen": "a tall queen with black hair, a silver crown and a dark blue dress", "hunter": "a tall man with a brown beard, a green hat with a feather and a leather coat",
+           "wolf": "a big grey wolf with thin legs, yellow eyes and a scar across his nose", "dog": "a brown and white dog with one hanging ear and a red collar", "cat": "a slim black cat with white paws and green eyes"}
+
+DOCTOR = """This is the script of a film of {secs:g} seconds, shot by shot. You see it for the first time and you are strict:
+{l}
+The order was: «{order}»
+{beats}What is wrong with it? Only what a viewer would really notice: a sentence whose picture shows something else; a moment that one must SEE and that no shot shows; somebody who comes or acts without a reason; two shots that show the same; words that nobody says like that; an ending that leaves one with nothing.
+ONE JSON: {{"problems":[{{"shot":number,"what":"the problem, at most 16 words","do":"exactly how to change it, at most 24 words"}}]}}, the worst first, at most 5; an empty list when it is good."""
+AGAIN = """
+You wrote this:
+{book}
+What is wrong with it:
+{miss}
+Repair it. ONE JSON {{"shots":[...]}} with only the shots that are new or change, each with all its fields, and "place_in_film": the number of the shot whose place it takes, or a number between two for a new one (4.5 comes after shot 4). A shot that has to go: {{"place_in_film":7,"gone":true}}. "cast", "places", "title", "end" only when they change (then whole). What isn't in your answer stays as it is."""
+LONGER = """These sentences of a film leave too much silence. Give each one a little more to say, about the number of words that stands there: a reason, a thought, a detail that one doesn't see. The same language, the same speaker, nothing invented about real facts, spoken and simple.
+{l}
+ONE JSON: {{"lines":[{{"n":the number,"say":"..."}}]}}"""
+EYE = """You are the supervising director of a film: exact, nothing slips through. {cast}The other picture: {n} shots of the film, from left to right, each with its number above it.
+{l}
+For each shot:
+shows = yes|partly|no: does one see what this shot must show, so that a stranger understands it?
+same = yes|no: is each character the one of the portraits (kind, face, hair, clothes), and there only once?
+flaw = what is painted wrong: a second copy of somebody, an arm or leg too many or missing, a melted face, wrong eyes, letters, a frame around the picture, a thing that floats. Empty when nothing is.
+face = where the most important face is, [left, top, right, bottom] in percent of this shot, or []
+mark = 1 to 10, as a picture for the cinema
+fix = when something isn't right: what has to be seen instead, one exact sentence in English for the painter. Else empty.
+{wishes}ONE JSON: {{"shots":[{{"n":number,"shows":"yes","same":"yes","flaw":"","face":[30,10,70,40],"mark":8,"fix":""{wish}}}]}}"""
+
+
+# ------------------------------------------------------------------ is it for us?
+def wanted(w, M) -> bool:
+    """a painted film: not the news and no documentary (a painted picture isn't what happened), not when the order wants real photos, and only with enough pictures left for today"""
+    return bool(M.GPU and getattr(M.GPU, "shot", None)) and w["kind"] not in ("news", "docu") and w["hard"]["hand"] != "photo" and M.GPU.left() >= LEAST
+
+
+def style(w, d=None) -> tuple:
+    """what the whole film is painted with -> (name, words for the painter). The order's own words first"""
+    l = [x for x in w["details"] if x["k"] in ("style", "colour")]
+    t = " ".join(x["what"] + " " + x["q"] for x in l if x["k"] == "style").lower()
+    for text in (t, w["order"].lower() if w["hard"]["hand"] != "photo" else ""):
+        hit = [(m.start(), k) for k, (_, r) in STYLES.items() for m in [re.search(r, text, re.I)] if m] if text else []
+        if hit:
+            k = min(hit)[1]
+            return k, STYLES[k][0]
+    fit = FITS.get(w["kind"], FITS["other"])
+    if w["hard"]["hand"] == "draw":
+        fit = [k for k in fit if k != "film"] or ["storybook"]
+    last = [x.get("medium") for x in (d or {}).get("films", [])[-3:]]
+    k = next((x for x in fit if x not in last), fit[0])
+    own = "; ".join(x["what"] for x in l)[:160]                          # a style that nobody has a name for: his words go to the painter as they are
+    return k, STYLES[k][0] + (f". {own}" if own else "")
+
+
+# ------------------------------------------------------------------ the book
+def _s(v, n=200):
+    return re.sub(r"\s+", " ", str(v if v is not None else "")).strip()[:n]
+
+
+def _id(v):
+    return re.sub(r"[^a-z0-9]+", "_", _s(v, 40).lower()).strip("_")[:24]
+
+
+def counted(t) -> int:
+    return len(re.findall(r"\w+(?:['’]\w+)?", str(t)))
+
+
+def size(secs, lang, talks=True) -> dict:
+    """how many shots and how many words a film of this length has"""
+    n = max(4, min(MOST_SHOTS - 2, round(secs / PACE)))
+    per = {"ar": 2.05, "fr": 2.6, "en": 2.55}.get(lang, 2.4)
+    return {"n": n, "least": max(4, n - 1), "most": min(MOST_SHOTS, n + 3), "words": (round(secs * per * .78), round(secs * per * .93)) if talks else (0, 0)}
+
+
+def tidy(a, w, g=None) -> dict | None:
+    """what came back, put in order: only what exists, only what fits"""
+    if not isinstance(a, dict) or not isinstance(a.get("shots"), list):
+        return None
+    import makhrej_idea as MI
+    cast, places = [], []
+    for x in a.get("cast") if isinstance(a.get("cast"), list) else []:
+        if isinstance(x, dict) and _id(x.get("id")) and _id(x["id"]) != "narrator" and len(_s(x.get("look"))) > 8 and _id(x["id"]) not in [c["id"] for c in cast]:
+            cast.append({"id": _id(x["id"]), "look": _s(x["look"], 260), "voice": next((v for v in MI.VOICES if v in str(x.get("voice"))), "")})
+    cast = cast[:MOST_CAST]
+    for c in cast:                                                       # what he only puts on later isn't how he looks: «wearing the grandmother's cap» gave the wolf away in the first picture
+        l = re.split(r"(?<=[,;])\s+", c["look"])
+        l = [x for i, x in enumerate(l) if not i or not re.search(r"\bdisguise|\b(?!" + re.escape(c["id"].split("_")[0]) + r")(?:" + "|".join([re.escape(q["id"].replace("_", " ")) for q in cast if q is not c] + list(ANYBODY)) + r")(?:'s|’s|s')\s", x, re.I)]
+        c["look"] = re.sub(r"\b(?:face (?:is )?(?:heavily |deeply )?scarred|(?:heavily |deeply )?scarred face)\b", "one thin old scar on the cheek", " ".join(l).rstrip(",; "), flags=re.I)      # «scarred» was painted as fresh wounds
+    for x in a.get("places") if isinstance(a.get("places"), list) else []:
+        if isinstance(x, dict) and _id(x.get("id")):
+            places.append({"id": _id(x["id"]), "look": _s(x.get("look"), 220) or _id(x["id"]).replace("_", " ")})
+    guess = []                                                           # who plays along and stands in no list
+    inn = [[_id(q) for q in x["cast"]] if isinstance(x.get("cast"), list) else [] for x in a["shots"] if isinstance(x, dict)]
+    who_ = {_id(x.get("who")) for x in a["shots"] if isinstance(x, dict)}
+    for l in inn + [list(who_)] if cast else []:
+        for i in l:
+            if not (i in who_ or set(i.split("_")) & set(ANYBODY) or sum(i in q for q in inn) > 1):
+                continue                                                 # a thing that is there once needs no portrait
+            if i and i not in ("narrator", "nobody", "none", "voice", "everybody", "all") and i not in {c["id"] for c in cast} and not any(i in c["id"].split("_") or c["id"] in i.split("_") for c in cast) and len(cast) < MOST_CAST:
+                cast.append({"id": i, "look": next((v for k, v in ANYBODY.items() if k in i.split("_")), "one " + i.replace("_", " ")), "voice": ""})
+                guess.append(i)
+    ids, where, shots, mute = [c["id"] for c in cast], {x["id"] for x in places}, [], w["hard"]["voice"] == "none"
+    said = set()
+    for x in a["shots"]:
+        if not isinstance(x, dict) or not (_s(x.get("see")) or _s(x.get("say"))):
+            continue
+        same = (re.sub(r"\W+", " ", _s(x.get("see")).lower()), re.sub(r"\W+", " ", _s(x.get("say")).lower()))
+        if same in said:                                                 # a small brain that has nothing more to tell begins again from the first shot
+            continue
+        said.add(same)
+        if same[1] and ("say", same[1]) in said and counted(same[1]) > 4:     # another picture with the same sentence: it is heard once
+            x = {**x, "say": ""}
+        said.add(("say", same[1]))
+        see = re.sub(r"\s*\b(?:with|showing) (?:the )?(?:text|words?|letters)\b[^.,;]*", "", _s(x.get("see"), 420), flags=re.I)
+        see = re.sub(r"(?:^|,|;)\s*(?:and |but )?(?:no|not|without|nobody|nothing)\s[^,.;]*(?=[,.;]|$)", "", see, flags=re.I).strip(" ,;") or see            # what is NOT there gets painted when a painter hears its name
+        inside = [i for i in (_id(q) for q in (x.get("cast") if isinstance(x.get("cast"), list) else [])) if i in ids]
+        bare = re.sub(r"\b[\w-]+(?:'s|’s|s')\s+(?!(?:\w+\s+){0,2}(?:hands?|face|eyes?|arms?|fingers?|paws?|mouth|lips|heads?|shoulders?|foot|feet|back|hair|teeth|claws|tail|legs?|knees?|cheeks?|smile|gaze|chest|lap|ears?|neck|nose|figure|body|side)\b)", " ", see, flags=re.I)      # her cap, her chair, her house: she herself isn't in the picture
+        named = lambda i, q: re.search(rf"\b{re.escape(i)}(?:'s|’s)?\b", q.lower().replace(" ", "_") if "_" in i else q, re.I)  # noqa: E731,B023
+        inside = [i for i in inside if named(i, bare) or not named(i, see)]   # only something of hers is there: she goes out again, even when the brain put her on the list
+        inside += [i for i in ids if i not in inside and named(i, bare)]
+        who = _id(x.get("who"))
+        fr = next((f for f in FRAMES if f in _s(x.get("frame"), 30).lower()), "medium")
+        shots.append({"place": _id(x.get("place")) if _id(x.get("place")) in where else shots[-1]["place"] if shots else places[0]["id"] if places else "", "light": _s(x.get("light"), 120) or (shots[-1]["light"] if shots else ""), "frame": fr, "cast": inside[:3],
+                      "see": see or _s(x.get("say"), 200), "who": who if who in ids else "narrator", "say": "" if mute else re.sub(r"[*#«»\"“”]", "", _s(x.get("say"), 320)).strip(), "sounds": [_s(q, 40) for q in (x.get("sounds") if isinstance(x.get("sounds"), list) else [])][:2],
+                      "does": [int(q) for q in (x.get("does") if isinstance(x.get("does"), list) else []) if str(q).isdigit()], **({"own": True} if x.get("own") is True else {})})
+    if len(shots) < 3:
+        return None
+    if sum(len(s["does"]) for s in shots) > 2.5 * len(shots):            # «every shot does everything»: then the words themselves are asked
+        import makhrej as M
+        for s in shots:
+            b = M._bag(f"{s['see']} {s['say']} {s['light']} " + " ".join(c["look"] for c in cast if c["id"] in s["cast"]) + " " + " ".join(s["cast"]))
+            s["does"] = [d["id"] for d in w["details"] if d["id"] in s["does"] and len(M._bag(d["what"]) & b) >= .45 * max(1, len(M._bag(d["what"])))]
+    return {"title": re.sub(r"[*«»\"“”]", "", _s(a.get("title"), 60)), "end": re.sub(r"[*«»\"“”]", "", _s(a.get("end"), 80)), "music": _s(a.get("music"), 20).lower(), "cast": cast, "places": places, "shots": shots[:MOST_SHOTS], "guess": guess}
+
+
+OURS = re.compile(r"subtitle|caption|sound effect|transition|high quality|professional|\b(?:4k|hd|1080p?)\b", re.I)      # the montage does this by itself
+
+
+def lacks(b, w, z, M) -> list:
+    """what code alone finds wrong in a book"""
+    out, sh = [], b["shots"]
+    n, got = sum(counted(s["say"]) for s in sh), {i for s in sh for i in s["does"]}
+    for d in w["details"]:
+        if d["k"] not in M.GLOBAL | {"camera", "cut", "time"} and d["id"] not in got and not OURS.search(d["what"]) and not (d["k"] == "text" and any(M._norm(q) and M._norm(q) in M._norm(d["what"] + " " + d["q"]) and M._norm(q) in M._norm(b["title"] + " " + b["end"]) for q in w["hard"]["quotes"])):
+            out.append(f"wish {d['id']} is nowhere: {d['what']}")
+    every = M._norm(" ".join(s["say"] for s in sh) + " " + b["title"] + " " + b["end"])
+    out += [f"the exact words «{q}» are nowhere: put them into a \"say\"" + (", the title or the end" if len(q.split()) < 7 else "") for q in w["hard"]["quotes"] if M._norm(q) not in every]
+    if z["words"][1] and n < z["words"][0] * .86:
+        out.append(f"all sentences together have {n} words; the film needs {z['words'][0]} to {z['words'][1]}, else it is silent for seconds: give the shots with few or no words something to say")
+    if z["words"][1] and n > z["words"][1] * 1.12:
+        out.append(f"all sentences together have {n} words, that doesn't fit into the time: {z['words'][0]} to {z['words'][1]}")
+    if len(sh) < z["least"] - 1:
+        out.append(f"there are only {len(sh)} shots, there have to be {z['least']} to {z['most']}: show the moments that are missing")
+    for i in b.get("guess", ()):
+        out.append(f"{i} plays along but isn't in the cast: give the whole \"cast\" again with {i} and how {i} looks")
+    for c in b["cast"]:
+        if not any(c["id"] in s["cast"] for s in sh):
+            out.append(f"{c['id']} is in the cast and in no shot")
+    for i in range(2, len(sh)):
+        if sh[i]["frame"] == sh[i - 1]["frame"] == sh[i - 2]["frame"]:
+            out.append(f"shots {i - 1}, {i} and {i + 1} have the same framing: change the middle one")
+            break
+    bags = [M._bag(s["see"]) for s in sh]
+    for i in range(1, len(sh)):
+        if len(bags[i]) > 4 and len(bags[i] & bags[i - 1]) > .85 * max(len(bags[i]), len(bags[i - 1])):
+            out.append(f"shots {i} and {i + 1} show the same: shot {i + 1} needs another picture")
+    if w["kind"] == "story" and b["cast"] and z["words"][1] and not any(s["who"] != "narrator" for s in sh):
+        out.append("nobody of the story talks himself: give at least a third of the sentences to them")
+    if not b["end"]:
+        out.append("\"end\" is empty: write the last words of the screen")
+    return out
+
+
+def mended(was, a) -> dict:
+    """the shots that were written again go into the book that was there; nothing is put after its last shot"""
+    out = {**was, **{k: a[k] for k in ("title", "end", "music") if _s(a.get(k))}, **{k: a[k] for k in ("cast", "places") if isinstance(a.get(k), list) and a[k]}}
+    new = [x for x in a.get("shots") or [] if isinstance(x, dict)] if isinstance(a.get("shots"), list) else []
+    n = len(was["shots"])
+    if len(new) >= max(4, .7 * n) and not any("place_in_film" in x for x in new):       # the whole film again
+        return {**out, "shots": new}
+    l = {float(i + 1): x for i, x in enumerate(was["shots"])}
+    for x in new:
+        try:
+            q = float(x.get("place_in_film"))
+        except (TypeError, ValueError):
+            continue
+        if x.get("gone"):
+            if len(l) > 4:
+                l.pop(q, None)
+            continue
+        if q > n:
+            q = n - .5                                                  # after the end there is nothing
+        while q % 1 and q in l:
+            q += .01
+        l[q] = {k: v for k, v in x.items() if k != "place_in_film"}
+    return {**out, "shots": [l[k] for k in sorted(l)]}
+
+
+def cut(b, z) -> dict:
+    """a long sentence gets two pictures: the second one is the first one from nearer, on the face. It costs nothing and nobody looks at one picture for too long"""
+    out = []
+    for s in b["shots"]:
+        l = [x for x in re.split(r"(?<=[.!?؟])\s+|(?<=[،,;؛:])\s+", s["say"]) if x]
+        if counted(s["say"]) > 14 and len(l) > 1 and len(out) + 1 < MOST_SHOTS:
+            k = min(range(1, len(l)), key=lambda i: abs(sum(map(len, l[:i])) - sum(map(len, l[i:]))))
+            a, c = " ".join(l[:k]), " ".join(l[k:])
+            if min(counted(a), counted(c)) > 3:
+                out += [{**s, "say": a}, {**s, "say": c, "near": True, "sounds": []}]
+                continue
+        out.append(dict(s))
+    return {**b, "shots": out}
+
+
+def slots(told, n) -> list:
+    """the beats -> the shots that show them: [{beat, first, who, line, why, frame}]. A sentence that somebody says has its own shot; what is left over goes to the beginning, the strongest moment and the end"""
+    l = []
+    for x in told:
+        lines = []
+        for q in re.split(r"\s+/\s+", _s(x.get("line"), 260)):
+            m = re.match(r"([^\W\d_][\w' -]{1,30}?)\s*:\s*(.+)", q)
+            if q:
+                lines.append((_id(m[1]), m[2].strip(" «»\"“”")) if m else ("", q.strip(" «»\"“”")))
+        l.append(lines)
+    many, m = [max(1, len(x)) for x in l], len(told)
+    like = [0, min(m - 1, round(m * .8) - 1), m - 1, *range(m)]
+    for i in (like * n)[: max(0, n - sum(many)) * 3 * m]:                # the ones with the fewest shots first
+        if sum(many) >= n:
+            break
+        if many[i] == min(many[k] for k in set(like[:3]) if many[k] < 3) if any(many[k] < 2 for k in like[:3]) and i in like[:3] else many[i] <= min(many) + 1 and many[i] < 3:
+            many[i] += 1
+    out, turn = [], {"first": ["wide", "medium", "low", "wide", "high"], "said": ["close", "over", "close", "medium"], "more": ["detail", "close", "medium", "high"]}
+    for i, x in enumerate(told):
+        for j in range(many[i]):
+            k = j - (many[i] - len(l[i]))                                 # first where one is, then what is said
+            how = "first" if j == 0 else "said" if k >= 0 else "more"
+            f = next(q for q in turn[how] if not out or q != out[-1]["frame"])
+            turn[how].remove(f)
+            turn[how].append(f)
+            out.append({"beat": i, "first": j == 0, "who": l[i][k][0] if k >= 0 else "", "line": l[i][k][1] if k >= 0 else "", "why": _s(x.get("because"), 120), "frame": f, "what": _s(x["what"], 220)})
+    return out
+
+
+def apart(told, a, w, z, ask, M) -> dict | None:
+    """10.3 the whole film was too much for the brain that answered (it stopped early, or told the same shots again and again). So who and where come first, and then a few shots
+    at a time, each with its place in the story and, where somebody talks, with his words"""
+    import makhrej_idea as MI
+    beats, lang, mute = "\n".join(f"{i + 1}. {_s(x['what'], 220)}" + (f" «{_s(x.get('line'), 160)}»" if _s(x.get("line")) else "") for i, x in enumerate(told)), M.tongue(w), not z["words"][1]
+    a = dict(a) if isinstance(a, dict) else {}
+    if not (isinstance(a.get("cast"), list) and a["cast"] and isinstance(a.get("places"), list) and a["places"]):
+        c = ask([{"text": CASTING.format(beats=beats, lang=lang, voices=", ".join(MI.VOICES), music="|".join(CS.KINDS), cast=MOST_CAST)}], 1200, None)
+        if not isinstance(c, dict):
+            return None
+        a = {**c, **{k: v for k, v in a.items() if v and k != "shots"}}
+    if not _s(a.get("end")):                                             # his own last words need no brain
+        a["end"] = next((q for q in reversed(w["hard"]["quotes"]) if len(q.split()) < 8 and re.search(r"last|end|final|clos|اللخر|الأخير|النهاية|dernier|fin", " ".join(d["what"] for d in w["details"] if M._norm(q) in M._norm(d["what"] + " " + d["q"])) + " " + w["order"][max(0, w["order"].find(q) - 60):][:60], re.I)), "")
+    b = tidy({**a, "shots": [{"see": x["what"], "say": f"x{i}", "cast": [k for k in ANYBODY if re.search(rf"\b{k}\b", x["what"].lower())]} for i, x in enumerate(told)]}, w)
+    if not b:
+        return None
+    sl, ids, out = slots(told, z["n"]), [c["id"] for c in b["cast"]], []
+    per = "" if mute else f"{max(5, round(sum(z['words']) / 2 / len(sl)) - 1)} to {max(8, round(sum(z['words']) / 2 / len(sl)) + 4)} words"
+    who = lambda q: next((i for i in ids if i == q or set(i.split("_")) & set(q.split("_"))), "") if q else ""  # noqa: E731
+    parts = [list(range(k, min(k + 5, len(sl)))) for k in range(0, len(sl), 5)]
+    if len(parts) > 1 and len(parts[-1]) < 2:
+        parts[-2] += parts.pop()
+    for l in parts:
+        lines = []
+        for j, i in enumerate(l):
+            s = sl[i]
+            say = "nobody talks" if mute else f"{who(s['who'])} says exactly: «{s['line']}»" if s["line"] and who(s["who"]) else f"one hears exactly: «{s['line']}»" if s["line"] else f"the narrator tells in {per}, in his own words, why this happens: {s['why']}" if s["first"] and s["why"] else f"the narrator tells in {per} {('what one hears or smells here', 'what goes through the head of the one we see', 'what nobody here knows yet')[i % 3]}"
+            lines.append(f"{j + 1}. [{s['frame']}] " + (s["what"].rstrip(".") if s["first"] or not j else "The same moment goes on: another face, the hands, or the thing that matters") + f". {say}")
+        seen = "This is the beginning of the film: the first shot makes one ask something." if not out else "One has seen so far: " + " ".join(_s(x["what"], 160).rstrip(".") + "." for x in told[:sl[l[0]]["beat"] + 1][-3:]) + f" The last picture was: {_s(out[-1].get('see'), 200)}"
+        r = ask([{"text": PIECE.format(before=seen, n=len(l), slots="\n".join(lines), cast="; ".join(f"{c['id']}: {c['look']}" for c in b["cast"]), places="; ".join(f"{x['id']}: {x['look']}" for x in b["places"]), craft=CRAFT, kind=KIND.get(w["kind"], KIND["other"]), lang=lang,
+                                       model="{" + MODEL[MODEL.index('"shots"'):MODEL.rindex('"end"')].strip().rstrip(",") + "}", sounds=", ".join(CS.PLACES + CS.EFFECTS))}], 260 * len(l) + 300, None)
+        got = [x for x in (r.get("shots") if isinstance(r, dict) and isinstance(r.get("shots"), list) else []) if isinstance(x, dict)][:len(l)]
+        for i, x in zip(l, got):                                          # what stands fast is put there by code: the words of the tale, who says them, how it is framed
+            s = sl[i]
+            x["frame"] = s["frame"]
+            if s["line"] and not mute:
+                x["own"] = True
+                x["say"], x["who"] = s["line"], who(s["who"]) or _id(x.get("who"))
+                if who(s["who"]) and isinstance(x.get("cast"), list) and who(s["who"]) not in [_id(q) for q in x["cast"]]:
+                    x["cast"] = [*x["cast"][:1], who(s["who"])]
+            x["_"], x["does"] = M._bag(f"{s['what'] if s['first'] else ''} {x.get('see')} {x.get('say')} {x.get('place')}"), []
+        out += got
+    own = [d for d in w["details"] if d["k"] not in M.GLOBAL | {"camera", "cut", "time"}]
+    for j, d in enumerate(own if out else []):                           # which shot carries out which wish: the words say it, not the brain that would tick every box
+        b_ = M._bag(d["what"])
+        fit = [len(b_ & x["_"]) / max(1, len(b_)) for x in out]
+        at = (j + .5) / len(own) * len(out)                              # the wishes of an order come in the order of the film: of two that fit as well, the nearer one
+        for i, x in enumerate(out):
+            if fit[i] >= .7 or fit[i] >= .3 and i == min(range(len(out)), key=lambda k: (-fit[k], abs(k - at))):
+                x["does"].append(d["id"])
+    for x in out:
+        x.pop("_")
+    for i in range(1, len(out)):                                         # one shot somewhere else in the middle of a scene is a slip, unless its picture speaks of that place
+        at, was, then = _id(out[i].get("place")), _id(out[i - 1].get("place")), _id(out[i + 1].get("place")) if i + 1 < len(out) else ""
+        if at != was == then and not any(len(q) > 3 and q in str(out[i].get("see")).lower() for q in at.split("_")):
+            out[i]["place"] = out[i - 1]["place"]
+        if _id(out[i].get("place")) == was and _s(out[i - 1].get("light")):   # a place keeps its light as long as the scene lasts
+            out[i]["light"] = out[i - 1]["light"]
+    return {**a, "cast": b["cast"], "places": b["places"], "shots": out} if len(out) > 3 else None
+
+
+def finished(b, w, z, g, ask, M, beats, on) -> dict:
+    """a film that was written in pieces: the narrator's notes become sentences, a stranger reads it, and only the shot that he means is written again"""
+    sh, talks = b["shots"], bool(z["words"][1])
+    n = [i for i, s in enumerate(sh) if s["who"] == "narrator" and s["say"]]
+    per = f"{max(6, round(sum(z['words']) / 2 / len(sh)))} to {max(10, round(sum(z['words']) / 2 / len(sh)) + 5)} words"
+    if talks and n:
+        have, begun, spare = {M._norm(s["say"]) for s in sh}, [], {}
+        ways = OPEN.get("tn" if w.get("tn") else w["lang"], [])
+        first = {i: ways[q % len(ways)] if ways else "" for q, i in enumerate(n)}
+        tells = lambda i: next((d["what"] for d in w["details"] if d["id"] in sh[i].get("does", ()) and d["k"] in ("scene", "event", "person") and not any(d["id"] in s.get("does", ()) for s in sh[:i])), "")  # noqa: E731
+        for k in range(2):                                               # a small brain finds one good sentence and then writes it ten times: what begins like another one is asked for once more
+            r = ask([{"text": TELLER.format(l="\n".join(f"{i + 1}. {s['who']}: «{s['say']}» (one sees: {_s(s['see'], 110)})" for i, s in enumerate(sh)), per=per, lang=M.tongue(w), who=", ".join(str(i + 1) for i in n)) + (" These sentences are missing. Their first words stand here already, go on from them: " + " ".join(f"{i + 1}. «{first[i]} ...»" + (f" (it tells that {tells(i)})" if tells(i) else "") + ";" for i in n) if k else "")}], 60 * len(n) + 200, None)
+            for x in r.get("lines") if isinstance(r, dict) and isinstance(r.get("lines"), list) else []:
+                i = int(x["n"]) - 1 if isinstance(x, dict) and str(x.get("n")).isdigit() else -1
+                new = re.sub(r"[*#«»\"“”]", "", _s(x.get("say"), 240)).strip() if i in n else ""
+                if new and k and first[i] and M._norm(new).split()[0] != M._norm(first[i]).split()[0] and new[:1].islower():
+                    new = f"{first[i]} {new}"                            # only the rest came back
+                begin = " ".join(re.findall(r"\w+", new)[:2])             # «The girl, unaware ...», «The girl, trusting ...»: twice in a film, not ten times
+                if 4 <= counted(new) <= 18:
+                    spare[i] = new
+                if 4 <= counted(new) <= 18 and M._norm(new) not in have and begun.count(begin) < 2 and not any(q in sh[i]["say"] for q in w["hard"]["quotes"]):
+                    have.add(M._norm(new))
+                    begun.append(begin)
+                    sh[i]["say"] = new
+                    n = [q for q in n if q != i]
+            if not n:
+                break
+        for i in n:                                                      # it begins like others, but it is a sentence: better than a note
+            if i in spare and M._norm(spare[i]) not in have:
+                sh[i]["say"] = spare[i]
+    on("واحد آخر يقرا السيناريو وينقد فيه")
+    q = ask([{"text": DOCTOR.format(secs=b.get("secs") or round(z["n"] * PACE), order=w["order"][:600], beats=beats and "What it has to tell. " + beats, l=read_(b))}], 900, None)
+    seen = set()
+    for x in (q.get("problems") if isinstance(q, dict) and isinstance(q.get("problems"), list) else [])[:4]:
+        i = int(x["shot"]) - 1 if isinstance(x, dict) and str(x.get("shot")).isdigit() else -1
+        if not 0 <= i < len(sh) or i in seen or not _s(x.get("what")):
+            continue
+        seen.add(i)
+        if len(seen) == 1:
+            on("نصلّحو اللقطات اللي لقى فيهم غلطة")
+        s = {k: sh[i][k] for k in ("place", "light", "frame", "cast", "see", "who", "say", "sounds")}
+        r = ask([{"text": ONE.format(before=sh[i - 1]["see"] if i else "nothing, it is the first one", after=sh[i + 1]["see"] if i + 1 < len(sh) else "nothing, it is the last one", shot=json.dumps(s, ensure_ascii=False), what=_s(x["what"], 160).rstrip(".") + ". " + _s(x.get("do"), 200),
+                                    cast="; ".join(f"{c['id']}: {c['look']}" for c in b["cast"]), places="; ".join(f"{c['id']}: {c['look']}" for c in b["places"]))}], 420, None)
+        r = (r.get("shots") or [r])[0] if isinstance(r, dict) and isinstance(r.get("shots", []), list) else None
+        y = tidy({**b, "shots": [r, *({"see": f"x{k}", "say": f"y{k}"} for k in range(3))]}, w) if isinstance(r, dict) and counted(r.get("see")) > 7 else None
+        if y and y["shots"][0]["see"][:2] != "x0":
+            new = y["shots"][0]
+            new["cast"] = [k for k in new["cast"] if k in [c["id"] for c in b["cast"]]]
+            if len(new["cast"]) > max(2, len(s["cast"])):                 # a repair that brings a crowd in is none
+                continue
+            alike = lambda q: max(len(M._bag(q) & M._bag(sh[k]["see"])) / max(1, min(len(M._bag(q)), len(M._bag(sh[k]["see"])))) for k in (i - 1, i + 1) if 0 <= k < len(sh))  # noqa: E731,B023
+            if alike(new["see"]) > max(.6, alike(s["see"]) + .1):        # now it shows what the shot beside it shows
+                continue
+            fixed = s["who"] != "narrator" or any(q in s["say"] for q in w["hard"]["quotes"])                      # what somebody of the story says stays his own
+            sh[i] = {**sh[i], **{k: new[k] for k in ("place", "light", "see", "cast")}, **({} if fixed or not new["say"] else {"who": new["who"], "say": new["say"]})}
+    return b
+
+
+def read_(b) -> str:
+    """the film as somebody reads it who hasn't seen it"""
+    return "\n".join(f"{i + 1}. [{s['frame']}, {s['place']}] one sees: {s['see']} | {s['who']} says: «{s['say']}»" for i, s in enumerate(b["shots"])) + f"\nlast words on the screen: «{b['end']}»"
+
+
+def write(w, f, g, ask, d, M, on=lambda t, j=None: None, tries=2, was=None, wish="") -> dict | None:
+    """the order -> the book of the film"""
+    import makhrej_idea as MI
+    import makhrej_tales as MT
+    h, lang = w["hard"], w["lang"]
+    secs = M.length(w, g)
+    talks = h["voice"] != "none" and g.get("talks", 1) != 0
+    z = size(secs, lang, talks)
+    rules = [f"- The film lasts {secs:g} seconds" + (": " + ", ".join(f"part {i + 1} from {a:g} to {b:g} s" for i, (a, b) in enumerate(h["spans"])) if h["spans"] else ""),
+             f"- Everything that is heard and read is {M.tongue(w)}", "- Nobody talks: every \"say\" is empty, the pictures tell it alone" if not talks else "", f"- {w['tone']}" if w["tone"] else "",
+             "- These words are copied letter by letter where they belong: " + " | ".join(h["quotes"][:14]) if h["quotes"] else ""]
+    facts = f"The facts. Nothing else is said as true, no other number, name or date:\n{f['text'][:3000]}\n" if f["text"] else "Say as true only what everybody knows: no invented number, name, date or quote.\n" if w["kind"] == "explain" else ""
+    idea = ""
+    if g.get("idea"):
+        idea = f"The film has its idea already. Carry it out, don't fall back into something ordinary:\nHow it is told: {MI.WAYS[g['way']][0]}.\nThe idea: {g['idea']}\n" + (f"The first sentence that is heard, exactly: «{g['hook']}»\n" if g["hook"] and talks else "") + (f"\"end\", exactly: «{g['last']}»\n" if g["last"] else "") + (f"The hero: {g['hero']}\n" if g.get("hero") else "")
+    text = lambda beats: BOOK.format(order=w["order"][:5000], details="\n".join(f"{x['id']}. {x['what']}" + (f" («{x['q']}»)" if x["k"] in ("text", "say") and x["q"] and x["q"] not in x["what"] else "") for x in w["details"]), facts=facts, idea=idea, beats=beats, rules="\n".join(r for r in rules if r), craft=CRAFT, kind=KIND.get(w["kind"], KIND["other"]),
+                       learned=M.learned(d, w), model=MODEL, cast=MOST_CAST, voices=", ".join(f"{k} {v}" for k, v in MI.VOICES.items()), sounds=", ".join(CS.PLACES + CS.EFFECTS), music="|".join(CS.KINDS), least=z["least"], most=z["most"], words=f"{z['words'][0]} to {z['words'][1]}" if talks else "no")
+    best, beats, told = None, "", []
+    if not was:                                                          # first what happens, then how it is shown: a small brain that does both at once forgets the middle of the story
+        on("نرتّبو الحكاية: شنوّة يصير وعلاش")
+        a = ask([{"text": SPINE.format(n=max(5, min(9, round(z["n"] * .55))), order=w["order"][:4000], details="\n".join(f"{x['id']}. {x['what']}" for x in w["details"] if x["k"] not in M.GLOBAL | {"camera", "cut", "time"}), facts=facts, idea=idea, kind=KIND.get(w["kind"], ""), help=MT.help_(w), lang=M.tongue(w))}], 1500, None)
+        l = [x for x in (a.get("beats") if isinstance(a, dict) and isinstance(a.get("beats"), list) else []) if isinstance(x, dict) and _s(x.get("what"))][:10]
+        if len(l) < 4 and MT.known(w["order"], w["title"]):
+            l = [{"what": x[0], "because": x[1], "line": x[2]} for x in MT.known(w["order"], w["title"])[1]]
+        if len(l) > 3:
+            told = l
+            beats = "What happens, beat by beat. Each beat gets one, two or three shots, in this order; none is left out and nothing is added that changes it:\n" + "\n".join(f"{i + 1}. {_s(x['what'], 220)}" + (f" (because {_s(x.get('because'), 90)})" if _s(x.get("because")) else "") + (f" «{_s(x.get('line'), 160)}»" if _s(x.get("line")) else "") for i, x in enumerate(l)) + "\n"
+    on("نكتبو الفيلم لقطة بلقطة")
+    if was:                                                              # it was shown already: the same film, with his words in it
+        best = ([f"The owner saw the film and says: «{wish}». Do exactly that. What he doesn't speak of stays word for word as it is"], was, tidy(was, w))
+    for k in range(tries + 1):
+        a = ask([{"text": text(beats) + (AGAIN.format(book=json.dumps({**best[1], "shots": [{"n": i + 1, **{q: s[q] for q in ("place", "light", "frame", "cast", "see", "who", "say", "sounds", "does") if q in s}} for i, s in enumerate(best[2]["shots"])]}, ensure_ascii=False)[:9000], miss="\n".join("- " + m for m in best[0])) if best else "")}], 6000 if not best else 4200, None)
+        a = a if isinstance(a, dict) else {}
+        if best:
+            a = mended({**best[1], "shots": best[2]["shots"]}, a)
+        b = tidy(a, w, g)
+        if k == 0 and told and (not b or len(b["shots"]) < z["least"] - 2 or sum(counted(s["say"]) for s in b["shots"]) < .66 * z["words"][0]):
+            on("نكتبو الفيلم طرف طرف")
+            c = apart(told, a, w, z, ask, M)
+            y = tidy(c, w, g) if c else None
+            if y and (not b or len(lacks(y, w, z, M)) <= len(lacks(b, w, z, M)) or len(y["shots"]) >= z["least"] - 1):
+                b = finished(y, w, z, g, ask, M, beats, on)
+                best = (lacks(b, w, z, M), {**c, "shots": b["shots"]}, b)
+                break                                                    # the same brain doesn't write the whole of it any better a second time
+        if not b:
+            continue
+        miss = lacks(b, w, z, M)
+        if best is None or was and k == 0 or len(miss) <= len(best[0]):
+            best = (miss, a, b)
+        if k < tries and len(miss) < 3 and not (was and k == 0):         # what code can't see: a stranger reads it
+            on("واحد آخر يقرا السيناريو وينقد فيه")
+            q = ask([{"text": DOCTOR.format(secs=secs, order=w["order"][:600], beats=beats and "What it has to tell. " + beats, l=read_(best[2]))}], 900, None)
+            l = [f"shot {x.get('shot')}: {_s(x.get('what'), 160)}. {_s(x.get('do'), 200)}" for x in (q.get("problems") if isinstance(q, dict) and isinstance(q.get("problems"), list) else []) if isinstance(x, dict) and _s(x.get("what"))][:5]
+            best = (best[0] + l, *best[1:])
+        if not best[0]:
+            break
+        if k < tries:
+            on(f"نصلّحو {len(best[0])} حوايج في السيناريو")
+    if not best:
+        return None
+    b = best[2]
+    b.pop("guess", None)
+    b["raw"] = {k: b[k] for k in ("title", "end", "music", "cast", "places")} | {"shots": [dict(s) for s in b["shots"]]}
+    b["secs"], b["z"] = secs, z
+    return cut(b, z)
+
+
+# ------------------------------------------------------------------ the pictures
+def _image(b):
+    from PIL import Image
+    return Image.open(io.BytesIO(b)).convert("RGB") if isinstance(b, bytes) else b
+
+
+def _bytes(im, q=92) -> bytes:
+    b = io.BytesIO()
+    im.save(b, "JPEG", quality=q)
+    return b.getvalue()
+
+
+def trimmed(im):
+    """a painter likes to leave a white edge around an illustration, torn or straight: it is cut away"""
+    import numpy as np
+    a = np.asarray(im.convert("RGB")).astype(np.int16)
+    h, w = a.shape[:2]
+    paper = (a.min(2) > 214) & (a.max(2) - a.min(2) < 34)
+    if paper.mean() > .55:                                               # a drawing on white paper: the paper belongs to it
+        return im
+    lines = [paper.mean(1), paper.mean(1)[::-1], paper.mean(0), paper.mean(0)[::-1]]
+    res = []
+    for l, n in zip(lines, (h, h, w, w)):
+        k, most = 0, int(n * .09)
+        while k < most and l[k] > .5:
+            k += 1
+        res.append(k if k < most else 0)                                 # it goes on and on: it is the sky, not an edge
+    if sum(r > 1 for r in res) < 3:
+        foot = next((k for k in range(int(h * .25)) if lines[1][k] < .12), 0)      # the ground runs out into white paper below: only that goes
+        if lines[1][:max(1, int(h * .03))].min() > .8 and foot and paper[:h - foot].mean() < .06:
+            k = 1 - (foot + h * .01) / h
+            return im.crop((int(w * (1 - k) / 2), 0, int(w * (1 + k) / 2), int(h * k))).resize((w, h), 1)
+        return im
+    m = [r + max(4, round(.012 * n)) for r, n in zip(res, (h, h, w, w))]
+    x0, y0, x1, y1 = m[2], m[0], w - m[3], h - m[1]
+    k = min((x1 - x0) / w, (y1 - y0) / h)                                # the same shape as before
+    cw, ch = int(w * k), int(h * k)
+    x, y = x0 + (x1 - x0 - cw) // 2, y0 + (y1 - y0 - ch) // 2
+    return im.crop((x, y, x + cw, y + ch)).resize((w, h), 1)
+
+
+def seam(im) -> tuple:
+    """a straight edge right across the picture: (how much of the width it takes, where, a line of one colour?). Measured on 52 painted pictures: whole ones stay under .58, one with a band
+    at its foot or with two pictures in it begins at .68"""
+    import numpy as np
+    a = np.asarray(im.convert("RGB").resize((180, 320), 1)).astype(float)
+    e, best = np.abs(a[2:] - a[:-2]).max(2), (0.0, 0.0, False)
+    for y in range(24, len(e) - 10):
+        near = np.median(np.concatenate([e[max(0, y - 12):y - 3], e[y + 4:y + 13]]), 0)
+        f = float((e[y - 1:y + 2].max(0) > 3 * near + 8).mean())
+        if f > best[0]:
+            r = [k for k in range(y - 1, y + 4) if a[k].std(0).max() < 16 and min(np.abs(a[k] - a[k - 5]).max(1).mean(), np.abs(a[k] - a[min(319, k + 5)]).max(1).mean()) > 34]
+            best = (f, (y + 1) / 320, bool(r))
+    return best
+
+
+def whole(im):
+    """-> (the picture without a band at its foot, is it two pictures in one?)"""
+    f, y, line = seam(im)
+    if f < .64:
+        turned = seam(im.transpose(2)) if im.width >= im.height else (0, 0, False)
+        return im, bool(turned[0] > .8 and turned[2] and .2 < turned[1] < .8)
+    if y > .7:                                                           # the calm lower part came out as an empty band: everything above it, in the same shape
+        w, h = im.size
+        k = y - .012
+        return im.crop((int(w * (1 - k) / 2), 0, int(w * (1 + k) / 2), int(h * k))).resize((w, h), 1), False
+    return im, f > .8 and line and y > .2                                # an edge in the middle without a line of its own is the sea, or a wall
+
+
+def half(im):
+    """the larger one of two pictures in one"""
+    w, h = im.size
+    f, y, _ = seam(im)
+    a, b = (0, int(h * y) - 4) if y > .5 else (int(h * y) + 6, h)
+    k = min(1, (b - a) * w / h / w)
+    return im.crop((int(w * (1 - k) / 2), a, int(w * (1 + k) / 2), b)).resize((w, h), 1) if f > .64 else im
+
+
+def simple(s) -> dict:
+    """the same shot with one single action. «The woodcutter breaks the door open, the axe swings, the wolf lunges out, the blade flashes» gets painted as two pictures or with two woodcutters"""
+    see = re.split(r"\s*[,;.—–]\s*(?:and |then |while )*|\s+(?:while|then|as)\s+", s["see"].replace("_", " "))
+    name = lambda i, q: re.search(rf"\b{re.escape(i.replace('_', ' '))}\b(?!['’]s)", q, re.I)  # noqa: E731
+    first = next((q for q in see if len(q.split()) > 2 and any(name(i, q) for i in s["cast"])), see[0])
+    rest = [i.replace("_", " ") for i in s["cast"] if not name(i, first)]
+    return {**s, "see": first + "".join(f". {i} is there too, close by" for i in rest)}
+
+
+def described(p, s, fix="") -> str:
+    """one shot in the words of the painter: how it is framed, what happens, who they are, where, the light, the material"""
+    c = [x for x in p["cast"] if x["id"] in s["cast"]]
+    pl = next((x["look"] for x in p["places"] if x["id"] == s["place"]), "")
+    names = lambda t: re.sub(r"\b(" + "|".join(map(re.escape, [x["id"].replace("_", " ") for x in c] + [x["id"] for x in c])) + r")\b", lambda m: "the " + m[1].replace("_", " "), t) if c else t  # noqa: E731
+    see = re.sub(r"\b(the|a|an) the\b", "the", names(s["see"].replace("_", " ")), flags=re.I)
+    look = " ".join(f"The {x['id'].replace('_', ' ')} is {x['look'].rstrip('.')}, exactly as in reference image {i + 1}." for i, x in enumerate(c))
+    return " ".join(x for x in (f"{FRAMES[s['frame']][0]}: {see.rstrip('.')}.", f"{_s(fix, 260).rstrip('.')}." if fix else "", look, f"Place: {pl.rstrip('.')}." if pl else "", f"Light: {s['light'].rstrip('.')}." if s["light"] else "", p["stuff"].rstrip(".") + ".", PLACE_FOR.get(p["ratio"], ""), WHOLE) if x)
+
+
+def portrait(p, c) -> str:
+    return f"Character sheet of one single character: {c['look'].rstrip('.')}. Seen whole from head to feet, from the front, relaxed, looking at us, fully dressed if it is a person, alone on a plain light grey ground. {p['stuff']}. No text, no frame."
+
+
+def _paint(M, words, ratio, refs, seed, plain):
+    try:
+        return M.GPU.shot(words, ratio, refs, seed, plain)
+    except Exception as e:  # noqa: BLE001 - this one picture only; when nobody can paint any more the caller sees it at the count
+        print("[director] a shot:", type(e).__name__, str(e)[:80], flush=True)
+        return None
+
+
+def paint_cast(p, M, on, old=None):
+    """each character once -> p["faces"]: id -> JPEG. A character whose look didn't change keeps his portrait"""
+    p["faces"] = {c["id"]: old["faces"][c["id"]] for c in p["cast"] if old and old.get("stuff") == p["stuff"] and c["id"] in old["faces"] and any(x["id"] == c["id"] and x["look"] == c["look"] for x in old["cast"])}
+    todo = [c for c in p["cast"] if c["id"] not in p["faces"] and any(c["id"] in s["cast"] for s in p["scenes"])]
+    if not todo:
+        return
+    on(f"نرسمو الشخصيات ({len(todo)}): كل واحد يقعد هو هو في الفيلم الكل")
+    with ThreadPoolExecutor(AT_ONCE) as ex:
+        for c, b in zip(todo, ex.map(lambda c: _paint(M, portrait(p, c), "1:1", [], p["seed"], c["look"]), todo)):
+            if b:
+                p["faces"][c["id"]] = b
+    if len(p["faces"]) < len(todo) / 2:
+        raise NoPaint("the cast")
+
+
+def paint_shots(p, M, on, which=None, fix=None, seed=0) -> dict:
+    """-> {shot: picture}, several at a time"""
+    todo, fix, done, out = [i for i in (which if which is not None else range(len(p["scenes"])))], fix or {}, [0], {}
+
+    def one(i):
+        s = p["scenes"][i]
+        faces = [p["faces"][c["id"]] for c in p["cast"] if c["id"] in s["cast"] and c["id"] in p["faces"]][:3]
+        paint = lambda n, s=s: _paint(M, described(p, s, fix.get(i, "")), p["ratio"], faces, p["seed"] + 17 * (i + 1) + seed + n, re.sub(r"_", " ", s["see"]))  # noqa: E731
+        b = paint(0)
+        im, two = whole(trimmed(_image(b))) if b else (None, False)
+        if two:                                                          # two moments of one sentence, painted above each other: only the first one is asked for
+            c = paint(7, simple(s))
+            im2, two2 = whole(trimmed(_image(c))) if c else (None, True)
+            b, im = (c, im2) if im2 is not None and not two2 else (b, half(im))
+        done[0] += 1
+        on(f"نرسمو اللقطات: {done[0]} من {len(todo)}", b)
+        return im
+    with ThreadPoolExecutor(AT_ONCE) as ex:
+        for i, im in zip(todo, ex.map(one, todo)):
+            if im is not None:
+                out[i] = im
+    return out
+
+
+def nearer(im, face, k=.66):
+    """the same picture from nearer, on the face"""
+    w, h = im.size
+    x, y = ((face[0] + face[2]) / 200, (face[1] + face[3]) / 200 + .06) if face else (.5, .42)
+    cw, ch = int(w * k), int(h * k)
+    a, b = int(max(0, min(w - cw, x * w - cw / 2))), int(max(0, min(h - ch, y * h - ch / 2)))
+    return im.crop((a, b, a + cw, b + ch)).resize((w, h), 1), (a / w, b / h, k)
+
+
+def distance(im):
+    """how near each thing in a painted picture is (alive.py), or None"""
+    try:
+        import alive
+        import numpy as np
+        with alive._lock:
+            return alive._depth(np.asarray(im)[:, :, ::-1])
+    except Exception as e:  # noqa: BLE001 - without it the camera moves over the picture instead of into it
+        print("[director] depth:", type(e).__name__, str(e)[:80], flush=True)
+        return None
+
+
+# ------------------------------------------------------------------ the eye
+def sheet(pics, names, high=600, row=6) -> bytes:
+    """pictures side by side, each with its name above it"""
+    from PIL import Image, ImageDraw, ImageFont
+    ims = [p.resize((round(p.width * high / p.height), high), 1) for p in pics]
+    font, rows = ImageFont.load_default(30), [list(range(i, min(i + row, len(ims)))) for i in range(0, len(ims), row)]
+    o = Image.new("RGB", (max(sum(ims[i].width + 10 for i in r) for r in rows) + 10, (high + 50) * len(rows)), (18, 18, 22))
+    dr = ImageDraw.Draw(o)
+    for k, r in enumerate(rows):
+        x = 10
+        for i in r:
+            dr.text((x + 4, k * (high + 50) + 6), str(names[i]), fill=(255, 255, 255), font=font)
+            o.paste(ims[i], (x, k * (high + 50) + 44))
+            x += ims[i].width + 10
+    return _bytes(o, 86)
+
+
+def look(p, w, ask, which, M, on) -> dict:
+    """the shots beside the portraits, four at a time -> {shot: {shows, same, flaw, face, mark, fix, wish, bad}}"""
+    out, sc = {}, p["scenes"]
+    see = {d["id"]: d for d in w["details"] if d["k"] not in M.GLOBAL}
+    for n in range(0, len(which), 4):
+        js = which[n:n + 4]
+        who = [c["id"] for c in p["cast"] if c["id"] in p["faces"] and any(c["id"] in sc[j]["cast"] for j in js)]
+        l, wish = [], False
+        for j in js:
+            x = [f"{i}. {see[i]['what']}" for i in sc[j]["does"] if i in see][:4]
+            wish = wish or bool(x)
+            l.append(f"shot {j + 1} must show: {sc[j]['see'].replace('_', ' ')}. In it: {', '.join(sc[j]['cast']) or 'nobody of the portraits'}. Meanwhile one hears: «{sc[j]['say']}»" + (f". Wishes: {'; '.join(x)}" if x else ""))
+        parts = ([M._img(sheet([_image(p["faces"][i]) for i in who], who, 420))] if who else []) + [M._img(sheet([sc[j]["file"] for j in js], [f"SHOT {j + 1}" for j in js], 640))]
+        on("يتفرّج في كل لقطة ويقارنها بالشخصيات", None)
+        a = ask([*parts, {"text": EYE.format(cast="The first picture: the portraits of its characters, with their names. " if who else "", n=len(js), l="\n".join(l), wishes="wish = for each wish that is named at the shot: is it seen? {\"its number\":\"yes|partly|no\"}\n" if wish else "", wish=',"wish":{"3":"yes"}' if wish else "")}], 260 * len(js) + 200, None)
+        for x in a.get("shots") if isinstance(a, dict) and isinstance(a.get("shots"), list) else []:
+            try:
+                j = int(x.get("n")) - 1
+                if j not in js:
+                    continue
+                f = [float(v) for v in x.get("face") or []]
+                f = f if len(f) == 4 and 0 <= f[0] < f[2] <= 100 and 0 <= f[1] < f[3] <= 100 else []
+                mark = max(1.0, min(10.0, float(x.get("mark") or 6)))
+            except (TypeError, ValueError, AttributeError):
+                continue
+            flaw = _s(x.get("flaw"), 120)
+            flaw = "" if re.match(r"^(?:none|no\b|nothing|empty|n/?a|-)", flaw, re.I) else flaw
+            sh, sa = _s(x.get("shows"), 8).lower(), _s(x.get("same"), 8).lower()
+            out[j] = {"shows": sh, "same": sa, "flaw": flaw, "face": f, "mark": mark, "fix": _s(x.get("fix"), 260), "wish": {int(k): str(v).lower() for k, v in x["wish"].items() if str(k).isdigit()} if isinstance(x.get("wish"), dict) else {},
+                      "bad": (4 if sh == "no" else 1.5 if sh == "partly" else 0) + (3 if sa == "no" else 0) + (2.5 if flaw else 0) + max(0, 7 - mark) * .8}
+    return out
+
+
+# ------------------------------------------------------------------ the shots that really move
+ACTS = r"\b(?:leap|jump|run|rac|chas|fly|flie|fall|fell|burst|break|smash|throw|swing|climb|danc|gallop|swim|div|blow|storm|pour|roar|explod|turn|open|wav|spin|rid|sail|crash|rush|walk)\w*"
+MOVES, WHOLE_WAIT = 3, 420                                                # so many shots, and so many seconds for all of them: the free houses give each account a little per day
+STAYS = """A picture of a film was brought to life. First the picture itself, then {n} moments of what came out, from left to right. It should be: {see}
+Is it good enough for the film? no, when a face or body melts or changes into somebody else, a second copy appears, arms or legs grow or vanish, or nothing at all moves.
+ONE JSON: {{"good":true or false,"what":"what is wrong, at most 10 words, or empty"}}"""
+
+
+def strongest(sc) -> list:
+    """which shots gain most when they really move: something is done in them, they come late in the film, they are long enough to be seen and not too long for a clip"""
+    def worth(i):
+        s = sc[i]
+        k = len(set(re.findall(ACTS, s["see"].lower())))
+        return 1.2 * min(3, k) + (1.4 if .6 < i / max(1, len(sc) - 1) < .92 else 0) + (.8 if not i else 0) - (1.5 if s["frame"] == "detail" else 0) - max(0, s["secs"] - 5) * .6 - (2 if s["secs"] < 1.8 else 0)
+    l = sorted((i for i in range(len(sc)) if not sc[i].get("near") and re.search(ACTS, sc[i]["see"], re.I)), key=worth, reverse=True)
+    return [i for i in l if worth(i) > 1][:MOVES]
+
+
+def moments(mp4, n=3) -> list:
+    import cv2
+    from PIL import Image
+    c = cv2.VideoCapture(str(mp4))
+    m, out = int(c.get(7)), []
+    for k in range(n):
+        c.set(1, int((m - 2) * (.35 + .65 * k / max(1, n - 1))))
+        ok, f = c.read()
+        if ok:
+            out.append(Image.fromarray(f[:, :, ::-1].copy()))
+    c.release()
+    return out
+
+
+def move(p, w, ask, on, M, most=WHOLE_WAIT):
+    """the strongest painted shots become real film for a few seconds, when a free house has room. What doesn't hold up is left as the painted picture with its camera"""
+    import tempfile
+    from pathlib import Path
+    if not getattr(M, "MOVE", None):
+        return
+    sc, end, d = p["scenes"], time.time() + most, Path(tempfile.gettempdir()) / "tahya-clips"
+    d.mkdir(exist_ok=True)
+    for f in d.glob("*.mp4"):
+        if time.time() - f.stat().st_mtime > 2 * 86400:
+            f.unlink(missing_ok=True)
+    l = [i for i in strongest(sc) if not sc[i].get("clip")][:MOVES - sum(bool(s.get("clip")) for s in sc)]
+    for k, i in enumerate(l):
+        if time.time() > end - 60:
+            break
+        s = sc[i]
+        on(f"نحرّكو اللقطات القويّة بالحقّ: {k + 1} من {len(l)}")
+        who = " ".join(f"The {c['id'].replace('_', ' ')} is {c['look'].split(',')[0]}." for c in p["cast"] if c["id"] in s["cast"])
+        try:
+            b = M.MOVE(f"{s['see'].replace('_', ' ').rstrip('.')}. {who} {_s(s['light'], 80)}. Natural continuous movement, the camera {({'push': 'moves slowly closer', 'pull': 'moves slowly back', 'left': 'glides to the left', 'right': 'glides to the right', 'rise': 'rises', 'drop': 'sinks', 'follow': 'follows'}).get(s['cam'], 'stands still')}. The drawing style stays exactly the same.", _bytes(s["file"]), p["ratio"], min(5.0, max(2.0, s["secs"])))
+        except Exception as e:  # noqa: BLE001 - nobody can now: the film is whole without it
+            print("[director] no moving shot:", type(e).__name__, str(e)[:100], flush=True)
+            return
+        if not b:
+            return
+        f = d / f"{int(time.time() * 1000):x}{i}.mp4"
+        f.write_bytes(b)
+        m = moments(f)
+        a = ask([M._img(sheet([s["file"], *m], ["THE PICTURE"] + [str(q + 1) for q in range(len(m))], 520)), {"text": STAYS.format(n=len(m), see=s["see"].replace("_", " "))}], 200, None) if len(m) > 1 else {}
+        if isinstance(a, dict) and a.get("good") is True:
+            s["clip"] = str(f)
+        else:
+            f.unlink(missing_ok=True)
+
+
+def fitted(clip, secs) -> str | None:
+    """a clip as long as its shot: a little slower or faster, never a standing picture at its end; new pictures between the old ones when it had few"""
+    import subprocess
+    from pathlib import Path
+    from media import ff
+    q = C.probe(clip, ff())
+    k = secs / max(.1, q["d"] - .05)
+    if k > 1.7:
+        return None
+    o = Path(clip).with_suffix(f".{round(secs * 100)}.mp4")
+    if not o.exists():
+        r = subprocess.run([ff(), "-y", "-loglevel", "error", "-i", str(clip), "-t", f"{q['d']:.3f}", "-an", "-vf", f"setpts={max(.6, k):.4f}*PTS,minterpolate=fps={C.FPS}:mi_mode=mci:mc_mode=aobmc:vsbmc=1,tpad=stop_mode=clone:stop_duration=1,unsharp=5:5:.5",
+                            "-t", f"{secs + .6:.3f}", "-c:v", "libx264", "-crf", "14", "-preset", "fast", "-pix_fmt", "yuv420p", str(o)], capture_output=True, timeout=240)
+        if r.returncode or not o.exists():
+            o.unlink(missing_ok=True)
+            return None
+    return str(o)
+
+
+# ------------------------------------------------------------------ the voices
+KID = r"\b(?:girl|boy|child|kid|toddler|little (?:girl|boy|prince|princess)|(?:[4-9]|1[0-2]|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -]years?[ -]old)\b"
+BIG = r"\b(?:giant|ogre|monster|dragon|bear|lion|wolf|troll|beast|robot|whale|elephant|huge)\b"
+HER = r"\b(?:girl|woman|lady|mother|grandmother|granny|grandma|queen|princess|witch|hen|cow|she|her|daughter|sister|nurse|bride)\b"
+HIM = r"\b(?:boy|man|father|grandfather|grandpa|king|prince|wizard|he|his|son|brother|wolf|woodcutter|hunter|soldier|beard|moustache)\b"
+SMALL = r"\b(?:mouse|bird|gull|chick|kitten|rabbit|squirrel|fairy|ant|bee|puppy|mosquito|frog|cricket)\b"
+
+
+def voices_of(p, w, g) -> dict:
+    """who talks with which voice: {id: (voice, how high)}. Each one another; a child is higher, a beast deeper"""
+    import makhrej_idea as MI
+    h = w["hard"]["voice"]
+    talk = [c for c in p["cast"] if any(s["who"] == c["id"] and s["say"] for s in p["scenes"])]
+    used, out = [], {}
+    n = g.get("voice") or ("M2" if w["kind"] in ("sport",) else "F3")
+    if h in ("F", "M") and n[0] != h:
+        n = {"F": "F3", "M": "M2"}[h]
+    out["narrator"] = (n, 1.0)
+    used.append(n)
+    for c in talk:
+        t = c["look"].lower() + " " + c["id"].replace("_", " ")
+        kid, big, small = re.search(KID, t), re.search(BIG, t), re.search(SMALL, t)
+        her, him = len(re.findall(HER, t)), len(re.findall(HIM, t))
+        sex = "F" if her > him or kid and not him else "M" if him > her or big else (c["voice"] or "M")[0]
+        old = re.search(r"\b(?:old|elderly|grand\w+|granny|wrinkled|[6-9]\d[ -]year)\b", re.sub(r"years?[ -]old", "", t))
+        like = (["F4", "F2"] if sex == "F" else ["F2", "F4"]) if kid else ["F5", "F1"] if sex == "F" and old else ["M5", "M2"] if sex == "M" and (old or big) else ["F1", "F2", "F3", "F4"] if sex == "F" else ["M4", "M1", "M3", "M2"]
+        if c["voice"] and c["voice"][0] == sex and not kid and not old:
+            like = [c["voice"], *like]
+        v = next((x for x in like if x not in used), next((x for x in MI.VOICES if x[0] == like[0][0] and x not in used), like[0]))
+        used.append(v)
+        out[c["id"]] = (v, 1.14 if kid and sex == "F" else 1.09 if kid else 1.16 if small else .86 if big else 1.0)
+    return out
+
+
+def pitched(x, k):
+    """the same voice, higher or deeper"""
+    if abs(k - 1) < .01:
+        return x
+    from scipy.signal import resample_poly
+    import numpy as np
+    return resample_poly(x, 100, round(100 * k)).astype(np.float32)
+
+
+def talk(p, w, g, say, ask, on, M) -> dict:
+    """each shot's sentence -> its sound; the shot lasts as long as it needs"""
+    import numpy as np
+    sc, who = p["scenes"], voices_of(p, w, g)
+    p["voices"] = who
+    n, total, fixed = len(sc), p["secs"], bool(w["hard"]["secs"])
+    got = {}
+    first = lambda i: not i or sc[i]["scene"] != sc[i - 1]["scene"]  # noqa: E731
+    last = lambda i: i == n - 1 or sc[i]["scene"] != sc[i + 1]["scene"]  # noqa: E731
+
+    def one(i, speed=1.0):
+        v, k = who.get(sc[i]["who"]) or who["narrator"]
+        try:
+            x = pitched(CS.read(say(sc[i]["say"], v, speed / k)), k)
+        except ValueError:
+            return
+        q = np.flatnonzero(np.abs(x) > .012)
+        got[i] = x[max(0, q[0] - 300):q[-1] + 1200] if len(q) else x
+    if say and any(s["say"] for s in sc):
+        on("كل شخصية تحكي بصوتها")
+        for i, s in enumerate(sc):
+            if s["say"]:
+                one(i)
+    lead = lambda i: .55 if not i else .30 if first(i) else .08  # noqa: E731
+    tail = lambda i: 2.3 if i == n - 1 else .42 if last(i) else .16  # noqa: E731
+    least = lambda i: 3.4 if i == n - 1 else 2.6 if not i else 1.7  # noqa: E731
+    need = lambda i: max(least(i), len(got[i]) / CS.RATE + lead(i) + tail(i)) if i in got else (2.4 if i and i < n - 1 else least(i))  # noqa: E731
+    whole = lambda: sum(need(i) for i in range(n))  # noqa: E731
+    if fixed and got:
+        if whole() > total * 1.03:                                       # too much is said: shorter words first, then a quicker voice
+            k = (total - sum(lead(i) + tail(i) for i in range(n))) / max(1, sum(len(x) for x in got.values()) / CS.RATE)
+            l = [i for i in sorted(got, key=lambda i: -len(got[i])) if sc[i]["who"] == "narrator" or not sc[i].get("own")][:max(3, round(len(got) * .7))]
+            a = ask([{"text": M.SHORT.format(l="\n".join(f"{i + 1}. (at most {max(3, int(counted(sc[i]['say']) * max(.5, k * .94)))} words) {sc[i]['say']}" for i in sorted(l)))}], 1400, None)
+            _said_again(a, sc, l, one, w, M, lambda new, old: counted(new) < counted(old))
+            k = whole() / total
+            for i in list(got) if k > 1.02 else []:
+                one(i, min(1.2, 1 + (k - 1) * 1.25))
+        elif whole() < total * .9:                                       # too little is said: more words, then a calmer voice; silence comes last
+            more = (total * .97 - whole()) * {"ar": 2.05, "fr": 2.6, "en": 2.55}.get(w["lang"], 2.4)
+            l = [i for i in sorted(got, key=lambda i: len(got[i])) if sc[i]["who"] == "narrator" or not sc[i].get("own")][:max(3, round(len(got) * .75))]      # the famous words stay as they are
+            a = ask([{"text": LONGER.format(l="\n".join(f"{i + 1}. ({sc[i]['who']}, about {counted(sc[i]['say']) + max(2, round(more / len(l)))} words) {sc[i]['say']}" for i in sorted(l)))}], 1600, None)
+            _said_again(a, sc, l, one, w, M, lambda new, old: counted(old) < counted(new) <= counted(old) + more / len(l) * 2 + 4)
+            k = whole() / total
+            for i in list(got) if k < .93 else []:
+                one(i, max(.9, k))
+    want = [need(i) for i in range(n)]
+    if fixed:
+        room = total - sum(want)
+        if room > 0:                                                     # what is left is breath: most of it where a scene opens and at the end
+            by = [(2.0 if not i else 1.6 if i == n - 1 else 1.0 if last(i) or i not in got else .45) for i in range(n)]
+            want = [a + room * b / sum(by) for a, b in zip(want, by)]
+        elif room < -.03 * total:
+            want = [a * total / sum(want) if i not in got else max(len(got[i]) / CS.RATE + .15, a * total / sum(want)) for i, a in enumerate(want)]
+    for s, x in zip(sc, want):
+        s["secs"] = round(x, 2)
+    return {i: (got[i], max(0.02, min(lead(i) + max(0, want[i] - need(i)) * .35, want[i] - len(got[i]) / CS.RATE - .05))) for i in got}
+
+
+def _said_again(a, sc, l, one, w, M, good):
+    for x in a.get("lines") if isinstance(a, dict) and isinstance(a.get("lines"), list) else []:
+        if not isinstance(x, dict) or not isinstance(x.get("n"), int) or x["n"] - 1 not in l:
+            continue
+        i, t = x["n"] - 1, re.sub(r"[*#«»\"“”]", "", _s(x.get("say"), 320)).strip()
+        old = sc[i]["say"]
+        if t and good(t, old) and M._nums(t) <= M._nums(old) and all(M._norm(q) in M._norm(t) for q in w["hard"]["quotes"] if M._norm(q) in M._norm(old)):
+            sc[i]["say"] = t
+            one(i)
+
+
+# ------------------------------------------------------------------ the film
+AIR = ((r"snow|ثلج", "snow"), (r"\bfire\b|flames?|embers|bonfire|forge|fireplace", "sparks"), (r"firefl", "fireflies"), (r"mist|fog|haze|smoke", "fog"), (r"autumn|leaves (?:fly|fall|whirl)|windy", "leaves"), (r"dust|sunbeam|rays|dawn|sunset|golden|attic|barn|forest|candle", "motes"))
+
+
+def staged(b, w, ratio, M) -> dict:
+    """the book -> the plan that the montage knows: each shot with its camera, its cut, its scene"""
+    sc, n, turns, was = [], 0, {}, None
+    for i, s in enumerate(b["shots"]):
+        here = (s["place"], s["light"])
+        if i and here != was:
+            n += 1
+        was = here
+        ways = FRAMES[s["frame"]][1]
+        k = turns.get(s["frame"], 0)
+        turns[s["frame"]] = k + (0 if s.get("near") else 1)
+        t = (s["see"] + " " + s["light"] + " " + next((x["look"] for x in b["places"] if x["id"] == s["place"]), "")).lower()
+        sc.append({**s, "scene": n, "src": "photo", "find": "", "mood": "day", "trick": {}, "head": "", "signs": [], "secs": 3.0, "cam": "push" if s.get("near") else ways[k % len(ways)], "cut": "cut" if i and sc[-1]["scene"] == n else "fade",
+                   "air": next((a for r, a in AIR if re.search(r, t)), None), "glow": bool(re.search(r"candle|lantern|torch|\bfire\b|fireplace|oil lamp", t))})
+    fast = w["kind"] in ("ad", "sport")
+    for i, s in enumerate(sc):
+        if i and s["cut"] == "fade" and fast:
+            s["cut"] = ("whip", "zoom", "slide")[s["scene"] % 3]
+    p = {"scenes": sc, "title": b["title"], "end": b["end"], "cast": b["cast"], "places": b["places"], "secs": b["secs"], "look": "cinema", "ratio": ratio, "music": M.music_of(w, b["music"]), "painted": True, "raw": b["raw"], "n": len(sc), "new": []}
+    return p
+
+
+def signs(p, w):
+    """a film has few words on the screen: its name on the first shot, the last words on the last one"""
+    sc, h = p["scenes"], w["hard"]
+    if p["title"] and h.get("caps") != "none" and not any(d["k"] == "avoid" and re.search(r"text|title|كتاب|عنوان", (d["what"] + d["q"]).lower()) for d in w["details"]):
+        sc[0]["signs"] = [{"k": "title", "v": p["title"], "at": "top"}]
+    if p["end"]:
+        sc[-1]["signs"] = [{"k": "end", "v": p["end"], "at": "top"}]
+
+
+def lines(ws, chars=32) -> list:
+    """the words as they stand on the screen: whole parts of a sentence, all about as long, nobody reads a word that stands alone"""
+    parts, now = [], []
+    for i, x in enumerate(ws):
+        now.append(x)
+        if re.search(r"[.!?؟،,؛;:]$", x[2]) or i + 1 < len(ws) and ws[i + 1][0] - x[1] > .35:
+            parts.append(now)
+            now = []
+    parts += [now] if now else []
+    long = lambda g: sum(len(x[2]) + 1 for x in g) - 1  # noqa: E731
+    i = 0
+    while i < len(parts) - 1:                                            # a short piece goes with its neighbour, unless a sentence ends between them
+        a, b = parts[i], parts[i + 1]
+        if min(len(a), len(b)) < 3 and long(a) + long(b) < chars and not re.search(r"[.!?؟]$", a[-1][2]):
+            parts[i:i + 2] = [a + b]
+        else:
+            i += 1
+    out = []
+    for g in parts:
+        n = min(len(g), -(-long(g) // chars))
+        while len(g):
+            if n < 2:
+                out.append(g)
+                break
+            want, k, c = long(g) / n, 0, 0
+            while k < len(g) - 1 and (not k or c + len(g[k][2]) / 2 < want):
+                c += len(g[k][2]) + 1
+                k += 1
+            k = max(1, min(k, len(g) - 1))
+            out.append(g[:k])
+            g, n = g[k:], n - 1
+    for a, b in zip(out, out[1:]):                                       # a line stays until the next one comes
+        if b[0][0] - a[-1][1] < .6:
+            a[-1] = (a[-1][0], b[0][0], a[-1][2])
+    if out:
+        a, b, t = out[-1][-1]
+        out[-1][-1] = (a, b + .25, t)
+    return [{"w": [(a, b, t) for a, b, t in g]} for g in out]
+
+
+def film(p, w, f, voices, d, M) -> dict:
+    """plan + voices + pictures -> the film of cine.py"""
+    F = M.compose(p, w, f, voices, d)
+    T = C.times(F)
+    F["grade"], F["painted"], F["out"], F["base"] = "film", True, .9, .77 if p["ratio"] in ("9:16", "4:5") else .84
+    F["capstyle"] = "tiktok" if w["kind"] in ("ad", "sport") else "film"
+    F["faces"] = []
+    for (a, b, _), s, x in zip(T, p["scenes"], F["scenes"]):
+        q = fitted(s["clip"], x["d"] + .1) if s.get("clip") else None
+        if q:
+            x.update(src="own", file=q, depth=None)
+            x.pop("fz", None)
+        x["by"] = max(.42, min(1.0, s["secs"] / 4.5))                    # a short shot goes a short way: no camera races
+        x["glow"] = bool(s.get("glow"))
+        q = s.get("face")
+        if q and s["frame"] == "wide" and not s.get("near") and (q[2] - q[0]) * (q[3] - q[1]) > 1400:      # small figures in a large place, and their faces fill a seventh of it? The eye guessed
+            q = None
+        if q:
+            F["faces"].append((a, b, tuple(v / 100 for v in q)))
+            x["focus"] = None
+    end = next((g for g in F["signs"] if g["k"] == "end"), None)
+    if end:                                                              # the last words come when the voice has said its own
+        v = max([t + len(x) / CS.RATE for t, x, _ in F["voice"]] + [0])
+        t = min(max(v + .1, T[-1][0] + .4), F["dur"] - 2.0)
+        end.update(t=t, d=F["dur"] - t)
+        F["sfx"] = [q for q in F["sfx"] if not (q[1] in ("sparkle", "hit") and q[0] > T[-1][0])] + [(t, "sparkle" if w["kind"] == "story" else "hit", .10)]
+    tt = next((g for g in F["signs"] if g["k"] == "title"), None)
+    if tt:
+        tt["t"], tt["d"] = .35, min(3.4, max(2.4, T[min(1, len(T) - 1)][1] - .5 if len(T) > 1 and p["scenes"][0]["secs"] < 2.6 else p["scenes"][0]["secs"] - .2))
+        if p["ratio"] in ("9:16", "4:5"):
+            tt["at"] = "top"                                             # above the figures; settle() moves it when a face is there
+    G = C.gfx(F)
+    F["left"] = C.settle(F, G)
+    C.legible(F, G)
+    return F
+
+
+def board(p) -> bytes:
+    return sheet([s["file"] for s in p["scenes"]], [str(i + 1) for i in range(len(p["scenes"]))], 420, 6 if p["ratio"] in ("9:16", "4:5") else 3)
+
+
+def prepare(w, f, g, order, ask, say, on, d, M, tries=2, base=None, wish="", log=None, step=lambda k: None) -> dict:
+    """the whole way of a painted film. NoPaint: the free painter can't be had"""
+    old = base["plan"] if base and base["plan"].get("painted") else None
+    b = write(w, f, g, ask, d, M, on, tries, old["raw"] if old else None, wish)
+    if not b:
+        raise RuntimeError("no plan")
+    if w["tn"]:
+        own = " ".join(w["hard"]["quotes"])
+        for s in b["shots"]:
+            s["say"] = s["say"] if s["say"] and s["say"] in own else M.tunis(s["say"])
+    step("plan")
+    p = staged(b, w, w["hard"]["ratio"] or "9:16", M)
+    p["medium"], p["stuff"] = (old["medium"], old["stuff"]) if old and not re.search(r"style|look|ستيل|رسم|dessin|3d|anime|cartoon|واقعي", wish, re.I) else style(w, d)
+    p["design"], p["take"], p["seed"] = g, int(g.get("n") or 0) + 1 if g else 0, old["seed"] if old else int(time.time()) % 9000 + 100
+    if g.get("cols") and not w["hard"]["cols"]:
+        p["five"] = g["cols"]
+    p["letters"] = "" if p["medium"] in ("storybook", "animation", "anime", "clay", "felt", "diorama", "watercolor") else g.get("letters") if g.get("letters") in ("thin", "giant", "side", "hollow") else ""
+    signs(p, w)
+    sc = p["scenes"]
+    kept = {}
+    for i, s in enumerate(sc):                                           # what he didn't speak of isn't painted again
+        o = next((x for x in old["scenes"] if x.get("file") is not None and not x.get("near") and (x["see"], x["frame"], x["place"], x["light"], x["cast"]) == (s["see"], s["frame"], s["place"], s["light"], s["cast"])), None) if old and old["stuff"] == p["stuff"] and old["ratio"] == p["ratio"] else None
+        if o:
+            kept[i] = o
+    paint_cast(p, M, on, old)
+    todo = [i for i, s in enumerate(sc) if not s.get("near") and i not in kept]
+    room = M.GPU.left()
+    if room < len(todo):                                                 # not enough for each shot: two sentences share a picture, seen from another side
+        spare = [i for i in todo[1:-1] if sc[i]["scene"] == sc[i - 1]["scene"]][::-1]
+        for i in spare[:len(todo) - room]:
+            todo.remove(i)
+    new = paint_shots(p, M, on, todo)
+    if len(new) + len(kept) < max(3, len(todo) * .5) or old and todo and not new:
+        raise NoPaint("the shots")
+    for i, s in enumerate(sc):
+        if i in new:
+            s["file"] = new[i]
+        elif i in kept:
+            s["file"], s["face"], s["seen"] = kept[i]["file"], kept[i].get("face"), kept[i].get("seen")
+            if kept[i].get("clip"):
+                s["clip"] = kept[i]["clip"]
+    step("pictures")
+    # the eye, and once more what is weak
+    mine = [i for i in new]
+    seen = look(p, w, ask, mine, M, on) if mine else {}
+    bad = sorted((i for i, x in seen.items() if x["bad"] >= 2), key=lambda i: -seen[i]["bad"])[:max(0, min(6, M.GPU.left()))]
+    first = {i: dict(x) for i, x in seen.items()}
+    for turn in range(max(0, min(2, tries))):
+        if not bad:
+            break
+        on(f"نعاودو نرسمو {len(bad)} لقطات ما عجبوناش")
+        again = paint_shots(p, M, on, bad, {i: (seen[i]["fix"] or f"Clearly seen: {sc[i]['see']}") + (f" Only one {', one '.join(sc[i]['cast'])} in the picture" if sc[i]["cast"] and seen[i]["flaw"] else "") for i in bad}, seed=977 * (turn + 1))
+        was = {i: sc[i]["file"] for i in again}
+        for i, im in again.items():
+            sc[i]["file"] = im
+        now = look(p, w, ask, list(again), M, on) if again else {}
+        for i in again:
+            if i in now and now[i]["bad"] < seen[i]["bad"]:
+                seen[i] = now[i]
+            else:
+                sc[i]["file"] = was[i]
+        bad = [i for i in bad if seen[i]["bad"] >= 4][:max(0, min(3, M.GPU.left()))]
+    for i, x in seen.items():
+        sc[i]["face"], sc[i]["seen"] = x["face"], x
+    for i, s in enumerate(sc):                                           # the ones that share a picture
+        if s.get("file") is None:
+            j = max((k for k in range(i) if sc[k].get("file") is not None and sc[k]["scene"] == s["scene"]), default=None)
+            j = j if j is not None else min((k for k in range(len(sc)) if sc[k].get("file") is not None and not sc[k].get("near")), key=lambda k: abs(k - i))
+            s["file"], (x, y, k) = nearer(sc[j]["file"], sc[j].get("face") or [])
+            q = sc[j].get("face")
+            s["face"] = [max(0, min(100, (v / 100 - o) / k * 100)) for v, o in zip(q, (x, y, x, y))] if q else []
+            s["seen"], s["near"] = sc[j].get("seen"), True
+    step("looked")
+    on("نقيسو العمق باش الكاميرا تدخل في التصويرة")
+    for s in sc:
+        s["depth"] = distance(s["file"])
+    voices = talk(p, w, g, say, ask, on, M)
+    p["mute"] = not voices and any(s["say"] for s in sc)
+    step("voice")
+    move(p, w, ask, on, M)
+    step("moved")
+    F = film(p, w, f, voices, d, M)
+    marks = {}
+    for i, s in enumerate(sc):
+        for k, v in ((s.get("seen") or {}).get("wish") or {}).items():
+            marks[k] = max(marks.get(k, (0, 0))[0], {"yes": 1, "partly": .5}.get(v, 0)), i
+    before = {k: max([{"yes": 1, "partly": .5}.get(x["wish"].get(k), 0) for x in first.values() if k in x["wish"]] + [0]) for k in marks}
+    last = M.check(w, p, F, ask, on, seen={k: v[0] for k, v in marks.items()})
+    p["worst"] = [(i, s["seen"]["flaw"]) for i, s in enumerate(sc) if s.get("seen") and s["seen"]["flaw"] and not s.get("near")]
+    return {"plan": p, "raw": p["raw"], "F": F, "voices": voices, "first": [{**x, "ok": before.get(x["id"], x["ok"])} if x["how"] == "seen" else x for x in last], "last": last, "board": board(p)}

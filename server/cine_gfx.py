@@ -752,7 +752,7 @@ class Gfx:
         """group: [(from, to, word)]: one line or two; the word that is said now is lit"""
         u, T = self.u, self.theme
         style = style or {"news": "bar", "docu": "clean", "hype": "big", "story": "round", "clean": "bar"}[T]
-        px = {"big": 88, "round": 66, "bar": 54, "clean": 52, "tiktok": 76}.get(style, 60) * (1 if self.tall else .86) * u
+        px = {"big": 88, "round": 66, "bar": 54, "clean": 52, "film": 74, "tiktok": 76}.get(style, 60) * (1 if self.tall else .86) * u
         L = self.lay(" ".join(w for _, _, w in group), px, 1000 if style in ("big", "tiktok") else 800, self.w * (.84 if self.tall else .66), 2, lead=1.3)
         now = max([i for i, q in enumerate(group) if t >= q[0] - .03] + [-1])
         y = (y if y is not None else self.h * (.70 if self.tall else .80)) - L["h"] / 2
@@ -764,7 +764,9 @@ class Gfx:
         hot = self.main if style != "round" else (self.main if light(self.main) < .55 else self.pop if light(self.pop) < .6 else "#d9480f")
         if style == "bar" and light(hot) < .34:
             hot = self.pop
-        self.words(cv, L, x, y, ink, hot, hit=now if style != "clean" else None, shade=.75 if style in ("clean", "big", "tiktok") else 0, stroke=("#000000", 8 * u) if style in ("big", "tiktok") else None,
+        if style == "film":                                              # over a painted picture: large, with a dark line around it, and the word that is said now is a warm one
+            hot = "#ffdf94"
+        self.words(cv, L, x, y, ink, hot, hit=now if style != "clean" else None, shade=.75 if style in ("clean", "big", "tiktok") else .95 if style == "film" else 0, stroke=("#000000", (5 if style == "film" else 8) * u) if style in ("big", "tiktok", "film") else None,
                    grow=1 if style not in ("big",) else mix(.86, 1, back(v / .22)), a=1 if style in ("big", "tiktok") else clamp(v / .12 + .4))
         self.blocks.append((x - L["w"] / 2, y, x + L["w"] / 2, y + L["h"]))
 
