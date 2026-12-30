@@ -1,5 +1,5 @@
 {
- "commit": "14c71e2bdfbf3d4ad9585efbe3c2f40e9fd9b5ea",
+ "commit": "4174b83893cd1b3b91f5bd49a73236a98b1dbdb6",
  "files": {
   "motion/engine.py": "1a5a391cd3a7ac791c52ceff24b896324e3856467e3037f9de8a8c35809898d8",
   "motion/learn.py": "a3048398e1746c4da4ec2784b2b77c3471f4304884431e64e2fdf89f98feac43",
@@ -58,7 +58,7 @@
   "server/gym_drills.py": "f2a91476132a406ec2607fb262affb7bd3eea820167d52674d8fc30d3a60d2a0",
   "server/gym_motion.py": "5d9b8d9c88c5fddc8542104501ca42b1c69c1965cbf1f42aebb0414d47113ea2",
   "server/gym_words.py": "a3775f631c3500438a7cbb16c72e0e1e749b6c90b4c9a403209249a5fb3606d6",
-  "server/helper.py": "dd2f431a824de8872e6ad3efe1053913fe90a403dbf6c7fa9e62efe776a564de",
+  "server/helper.py": "ef6124e5cb377ad8734a9b21142c8a641cddb693cc59f2c91a0bf5d7c1027f26",
   "server/keeper.py": "84ca59b02d659d7582d01ac68916c7716a858328402d1850ad693c991d670736",
   "server/latentsync_remote.py": "465e9a515208278db8f50d29d23633aaf91c916d5789d44a68b366651383dcc7",
   "server/light.py": "cc587bb5e2f1cca6491679c0963dccb50692799fa6b4dd310a49d5cd607d9843",
