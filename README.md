@@ -253,6 +253,15 @@ Telegram Mini App + installable PWA, no server, no build step (plain static file
 - The app only: the server did not change. With a server that is awake the words come from the free AI, otherwise from the phone's own lines.
 - 9.6.1: a line of the AI with a broken word in it (a Latin letter inside an Arabic word, `broken` in `js/maker.js`) is not written on a film; the name the person gave is the name on the film; while a video looks for its place its small picture is shown, not a black page.
 
+### 10.1 «الفازات»: camera moves, effects and looks of the big video studios, built here from nothing
+- 47 camera moves, 36 things that happen to the subject and 29 looks, for photos and (where it can be done without knowing what is behind the person) for videos. Free, on this server's processor and on the phone's own graphics chip; no video generator, no key, no paid service. Written from watching what each one does on a screen: no program, name or sign of anybody else is in here.
+- `server/fazat.fx` (the effects, one small program each) and `server/fazat.json` (the camera's ways as key moments) are read by both sides: `server/fazat.py` (Skia) and `js/fazat.js` (WebGL2). `tests/security/test_26_fazat.py` compares the two.
+- `fazat.stand()`: who stands out in a photo, from its distances alone, without the floor or the table. The subject and what is behind it are two layers, each with its own distance, so the camera goes through the photo and the words of a film stand behind the hero.
+- `js/fazatdesk.js`: the page «الفازات» (home, the menu of a piece, «ستيل», or in words: «كراش زوم», «يولّي ذهب», «نحّي الفازات»): everything moves on the person's own picture before it is chosen; a camera, an effect and a look can be mixed.
+- `server/makhrej_fazat.py`: the director uses them: what an order names is done and checked; otherwise about every second photo scene gets a real camera and one or two scenes something that happens, never what the last films had. In the news only the camera moves.
+- `POST /studio/behind`: a photo without its subject (LaMa, the painter of 8.0), for what makes somebody vanish, melt or fly. Signed in only, nothing is kept.
+- What this can't do: new people, a whole turn around somebody, a car chase. That needs a video generator.
+
 ### 10.0 The director: one sentence becomes a finished film, with an idea of its own
 - For the owner, in Rabyebot («مخرج: ...») and in the app (the home box, the editor's box and the sheet «المخرج»). One sentence or a whole written prompt, in any language. Free models only, nothing is paid for.
 - `server/makhrej.py`: reads every wish of the order one by one, designs, plans the scenes, records the voice, gets or paints each picture, puts it together, looks at every scene, repairs the weak ones, and keeps what was learnt. News: only what the order or a named source says, never a painted picture, no name or sign of a real channel.

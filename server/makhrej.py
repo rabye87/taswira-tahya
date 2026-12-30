@@ -22,6 +22,7 @@ from pathlib import Path
 import cine as C
 import cine_gfx as CG
 import cine_sound as CS
+import makhrej_fazat as MF
 import makhrej_idea as MI
 import makhrej_set as MS
 
@@ -150,7 +151,7 @@ How each scene is made ("src"):
 {hand}
 Write ONE JSON:
 {{"look":"one word for the painter: cinema|layers|gouache|papercut|riso|ink|neon|poster|watercolor|chalk|clay","music":"{music}",
-"scenes":[{{"secs":3.5,"src":"draw|photo|page","see":"in English, 1 or 2 plain sentences: what is seen, where, what moves, the light","find":"for a photo: one of the words above","mood":"sunset|dawn|day|golden|night|storm|sea|space|studio|room","cam":"push|pull|left|right|rise|drop|follow|orbit|hold","cut":"cut|fade|whip|zoom|wipe|slide|flash|iris|blur",
+"scenes":[{{"secs":3.5,"src":"draw|photo|page","see":"in English, 1 or 2 plain sentences: what is seen, where, what moves, the light","find":"for a photo: one of the words above","mood":"sunset|dawn|day|golden|night|storm|sea|space|studio|room","cam":"push|pull|left|right|rise|drop|follow|orbit|hold","trick":"empty, or one word of the tricks above when there are any","cut":"cut|fade|whip|zoom|wipe|slide|flash|iris|blur",
 "say":"what the voice says here, in the language of the video, or empty","signs":[{{"k":"title|text|lower|stat|chart|list|quote|compare|place|end","v":"the words on the screen","sub":"","n":0,"unit":"","items":["name: number"],"at":"top|mid|low"}}],"sounds":["sea"],"does":[1,2]}}]}}
 Signs: title = the big words of the opening, stat = one number that counts (n, unit, v = what it is), chart = 3 to 6 items «name: number», list = 2 to 5 short items, quote (sub = who said it), lower = a name and who it is (sub), place = where we are, end = the last words and what to do (sub). At most ONE sign in a scene, at most 6 words in it (a list or quote may have more); *stars* around the one word that counts.
 Sounds that exist: {places}; short ones: {effects}.
@@ -427,6 +428,8 @@ def plan(w, f, ask, d, on=lambda t, j=None: None, tries=2, was=None, wish="", g=
     ph = photo_words()
     if g.get("idea"):
         fx += MI.told(g, tongue(w))
+    if w["prints"] or h["hand"] == "photo":
+        hand += "\n" + MF.told(d, w)
     text = PLAN.format(order=w["order"][:5000], details="\n".join(f"{x['id']}. {x['what']}" + (f" («{x['q']}»)" if x["k"] in ("text", "say") and x["q"] and x["q"] not in x["what"] else "") + (f" [scene {x['s']}]" if x["s"] else "") for x in det), facts=fx, rules="\n".join(rules), parts=_painter_words(),
                        photos=", ".join(ph), hand=hand, music="|".join(CS.KINDS) + ("; or none" if h["music"] else ""), places=", ".join(CS.PLACES), effects=", ".join(CS.EFFECTS),
                        n=f"{n} scenes." if not h["spans"] else f"{n} scenes with exactly these times.", words="" if voice else "Nobody talks here.", learned=learned(d, w), count=n, longest=f"{max([8] + [b - a for a, b in h['spans']]):g}", divide=divided(w, n))
@@ -595,7 +598,7 @@ def tidy(a, w, secs, n, photos) -> dict | None:
         except (TypeError, ValueError):
             d = secs / n
         res.append({"secs": CG.clamp(d, 1.5, 12), "src": src, "see": see, "find": f, "mood": _word_of(x.get("mood"), "sunset dawn day golden night storm sea space studio room".split(), "day"), "cam": _word_of(x.get("cam"), C.CAMS, "push"),
-                    "cut": _word_of(x.get("cut"), CG.CUTS, "fade"), "say": "" if h["voice"] == "none" else re.sub(r"\*", "", _s(x.get("say"), 500)), "signs": signs[:2], "head": _s(x.get("head"), 110), "sounds": [_s(q, 40) for q in (x.get("sounds") if isinstance(x.get("sounds"), list) else [])][:3],
+                    "cut": _word_of(x.get("cut"), CG.CUTS, "fade"), "say": "" if h["voice"] == "none" else re.sub(r"\*", "", _s(x.get("say"), 500)), "trick": _word_of(x.get("trick"), MF.FZ.FX, ""), "signs": signs[:2], "head": _s(x.get("head"), 110), "sounds": [_s(q, 40) for q in (x.get("sounds") if isinstance(x.get("sounds"), list) else [])][:3],
                     "does": [int(q) for q in (x.get("does") if isinstance(x.get("does"), list) else []) if isinstance(q, (int, float)) or str(q).isdigit()]})
     res = [s for s in res if s["see"] or s["signs"] or s["say"]]
     for s in res if w["kind"] == "news" else []:                         # the bar below has the headline: a title that says the same is taken for it
@@ -1216,7 +1219,7 @@ def compose(p, w, f, voices, d) -> dict:
             x["tr"] = "cut"
         if re.search(r"\brain|\bdownpour|\bthunderstorm", s["see"], re.I) and s["src"] != "page" and not (s["src"] == "draw" and p["look"] in ("papercut", "layers")):
             x["rain"] = 1
-        for q in ("code", "own", "file", "depth", "made", "by", "air", "lay", "style"):
+        for q in ("code", "own", "file", "depth", "made", "by", "air", "lay", "style", "fz"):
             if s.get(q) is not None:
                 x[q] = s[q]
         F["scenes"].append(x)
@@ -1378,6 +1381,9 @@ def check(w, p, F, ask, on=lambda t, j=None: None, pr=None) -> list:
         elif k in ("say",):
             b = _bag(d["q"]) | set()
             put(d, 1 if F["voice"] and len(b & _bag(said)) >= .4 * max(1, len(b)) else .5 if F["voice"] else 0, "measured" if b & _bag(said) else "unsure", "")
+        elif MF.of(d) and any(s.get("fz") for s in sc):                    # a trick that was named
+            ok, a = MF.done(d, sc)
+            put(d, 1 if ok else 0, "measured", "" if ok else a)
         elif k == "camera":
             i = [j for j, s in enumerate(sc) if d["id"] in s["does"]] or ([d["s"] - 1] if 0 < d["s"] <= len(sc) else range(len(sc)))
             m = next((c for r, c in CAMERA if re.search(r, t)), "")
@@ -1654,10 +1660,12 @@ def prepare(order, ask, say=None, look_up=None, finder=None, on=lambda t, j=None
         p["show"], p["real"] = show_name(w)
     dress(p, w, g)
     force(p, w)
+    MF.wishes(p, w, alike)
     _colour_words(p, w)
     voices = talk(p, w, say, ask, on)
     p["mute"] = not voices and any(s["say"] for s in p["scenes"])
     step("voice")
+    import cine_print as CP
     used = set()
     if g.get("medium", "drawn") not in ("drawn", *MI.PRINTS) and not base:
         painted(p, w, g, on)
@@ -1687,12 +1695,20 @@ def prepare(order, ask, say=None, look_up=None, finder=None, on=lambda t, j=None
                 s["file"], s["depth"], s["credit"] = q["file"], q["depth"], q.get("by")
             else:
                 s["src"] = "draw" if s["see"] else "page"
+    stands = lambda s: s.get("depth") is not None and MF.FZ.stand(s["depth"], *s["file"].size)[1] < .3  # noqa: E731
+    for s in p["scenes"]:                                                # 10.1 something is to happen to somebody: a photo in which somebody stands out
+        x = (s.get("trick") or {}).get("fx")
+        if x and s["src"] == "photo" and s.get("file") is not None and MF.FZ.FX[x]["need"] and not stands(s):
+            q = next((q for y in alike(s, w)[:5] for _ in range(3) for q in [photo(y, used, KINDS[w["kind"]])] if q and stands(q)), None)
+            if q:
+                s["file"], s["depth"], s["pic"], s["credit"] = q["file"], q["depth"], q.get("id"), None
     for s in p["scenes"] if base else []:                                # what he didn't speak of isn't drawn again
         o = next((x for x in base["plan"]["scenes"] if x.get("code") and _norm(x["see"]) == _norm(s["see"]) and x["mood"] == s["mood"]), None)
         if o and s["src"] == "draw" and p["look"] == base["plan"]["look"]:
             s["code"], s["own"] = o["code"], o["own"]
     if g.get("open") and g.get("medium", "drawn") != "drawn":
         printed(p, g, w)
+    p["tricks"] = MF.give(p, w, g, {**d, "films": d["films"][:-1]} if base else d, stands)
     ids = [i for i, s in enumerate(p["scenes"]) if s["src"] == "draw" and not s.get("code")]
     if ids:
         on("الرسّام يرسم في المشاهد")
@@ -1741,7 +1757,7 @@ def prepare(order, ask, say=None, look_up=None, finder=None, on=lambda t, j=None
     i = f"m{int(time.time() * 1000) % 10 ** 9}"
     with _L:
         d["n"] += 1
-        d["films"].append({"id": i, "order": order[:300], "title": w["title"], "kind": w["kind"], "at": int(time.time()), "first": score(first), "last": score(last), "secs": round(F["dur"], 1), "ratio": F["ratio"], "look": p["look"], "way": g.get("way", ""), "idea": g.get("idea", ""), "end": g.get("last", ""), "why": g.get("why", ""), "palette": g.get("palette", ""), "letters": p.get("letters", ""), "voice": g.get("voice", ""), "music": p["music"], "page": g.get("page", ""), "medium": p.get("medium", "drawn"), "pics": [s["pic"] for s in p["scenes"] if s.get("pic")], "theme": F["theme"], "took": round(time.time() - t0),
+        d["films"].append({"id": i, "order": order[:300], "title": w["title"], "kind": w["kind"], "at": int(time.time()), "first": score(first), "last": score(last), "secs": round(F["dur"], 1), "ratio": F["ratio"], "look": p["look"], "way": g.get("way", ""), "idea": g.get("idea", ""), "end": g.get("last", ""), "why": g.get("why", ""), "palette": g.get("palette", ""), "letters": p.get("letters", ""), "voice": g.get("voice", ""), "music": p["music"], "page": g.get("page", ""), "medium": p.get("medium", "drawn"), "pics": [s["pic"] for s in p["scenes"] if s.get("pic")], "tricks": p.get("tricks") or [], "theme": F["theme"], "took": round(time.time() - t0),
                            "list": [{q: x[q] for q in ("what", "k", "ok", "how", "why")} for x in last]})
     learn(d, w, first, last, ask)
     return {"id": i, "at": time.time(), "order": order, "w": w, "plan": p, "raw": raw, "F": F, "voices": voices, "facts": f, "first": first, "last": last, "title": w["title"], "board": board, "log": log, "design": g}
@@ -1752,7 +1768,7 @@ def layers(r, folder, ff="ffmpeg", on=lambda t, j=None: None, scale=1.0) -> dict
     folder, F = Path(folder), r["F"]
     folder.mkdir(parents=True, exist_ok=True)
     made_ = {s["at"]: s["made"] for s in F["scenes"] if s.get("made") and Path(str(s["made"])).exists()}
-    if len(made_) < sum(s["src"] == "draw" for s in F["scenes"]):
+    if len(made_) < sum(C.slow(s) for s in F["scenes"]):
         C.shoot(F, folder, ff, scale, on=lambda k: on(f"يصوّر في المشاهد المرسومة {round(k * 100)}%"))
     D = F["dur"]
     on("يفصل الطبقات")

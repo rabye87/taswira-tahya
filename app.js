@@ -6,7 +6,7 @@ import * as db from "./js/db.js";
 import { MOVES } from "./js/moves.js";
 import * as keys from "./js/keys.js";
 
-const VERSION = "10.0";
+const VERSION = "10.1";
 const $ = id => document.getElementById(id);
 const tg = () => window.Telegram?.WebApp?.initData !== undefined && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
 // 3.2: inside Telegram, Telegram's signed data; anywhere else, this phone's guest pass from the server
@@ -1405,6 +1405,8 @@ $("pjTwin").onclick = async () => { const id = await (await PJ()).twin(pj.id); i
 $("pjDel").onclick = async () => { if (!(await ask(`نمسحو «${$("pjTitle").textContent}»؟ ما يرجعش.`))) return; const gone = await PJ().then(P => P.read(pj.id)); await (await PJ()).remove(pj.id); CL?.gone(pj.id, gone); closeSheet(); renderProjects(); toast("تمسح"); };
 // 🌊 8.0 real photos -> the editor, where they move at once (js/alive.js)
 $("toAlive").onclick = () => { haptic(); $("liveFile").click(); };
+$("toFazat").onclick = () => { haptic(); $("fazatFile").click(); };      // 10.1 a photo or a video, and the page of the moves opens on it
+$("fazatFile").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; toast("نحلّو الفازات..."); try { await (await PJ()).pass({ what: "fazat", files: [f] }); location.href = "studio.html#in"; } catch (x) { logErr("fazat", x?.message || x); toast("التلفون ما عندوش بلاصة كافية للملف"); } };
 $("liveFile").onchange = async e => { const l = [...e.target.files].filter(f => /^image\//.test(f.type)).slice(0, 12); e.target.value = ""; if (!l.length) return; toast(l.length > 1 ? "نحلّو التصاور..." : "نحلّو التصويرة..."); try { await (await PJ()).pass({ what: "alive", files: l }); location.href = "studio.html#in"; } catch (x) { logErr("alive", x?.message || x); toast("التلفون ما عندوش بلاصة كافية للتصاور"); } };
 $("toCopy").onclick = () => { haptic(); $("copyFile").click(); };
 // 🎬 6.11 one sentence -> a whole video (js/maker.js in the editor)

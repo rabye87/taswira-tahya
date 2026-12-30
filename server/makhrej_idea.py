@@ -3,6 +3,8 @@ each told in another way, takes the one that surprises and says why, and dresses
 What the last films had is off the table: the same sentence twice gives two different films. The owner's own wishes always win."""
 import re
 
+import makhrej_fazat as MF
+
 # way: what it is for the writer | scenes, seconds | who talks (1 a voice, 2 two of them, 0 nobody) | pace | what it suits
 WAYS = {
     "me": ("The thing itself speaks, «I», with a character of its own: vain, shy, tired, jealous. It wants something and admits a secret near the end", 6, 28, 1, "mid", "story ad explain sport other"),
@@ -128,7 +130,7 @@ def design(w, d, ask, lang, secs, on=lambda t, j=None: None, gpu=False) -> dict:
     """-> {way, idea, hook, last, why, ideas, palette, cols, look, letters, voice, voice2, music, page, scenes, secs, pace}"""
     t, h, open_ = table(d, w), w["hard"], free(w)
     ways = t["ways"]
-    media = turn(fresh([m for m in MEDIA if (gpu or m in PRINTS or m == "drawn") and (m != "drawn" or w["kind"] in ("story", "poem")) and (m != "photo1970" or w["kind"] != "ad")], used(d, "medium", 4), 4), t["n"])[:4] if w["kind"] != "news" and h.get("hand") != "draw" and not any(x["k"] == "style" for x in w["details"]) else ["drawn"]
+    media = turn(fresh([m for m in MEDIA if (gpu or m in PRINTS or m == "drawn") and (m != "drawn" or w["kind"] in ("story", "poem") and not any(set(MF.of(x)) & {"cam", "fx"} for x in w["details"])) and (m != "photo1970" or w["kind"] != "ad")], used(d, "medium", 4), 4), t["n"])[:4] if w["kind"] != "news" and h.get("hand") != "draw" and not any(x["k"] == "style" and not MF.of(x) for x in w["details"]) else ["drawn"]
     a = {}
     if open_:
         on("ندوّرو على فكرة ما عملناهاش قبل")

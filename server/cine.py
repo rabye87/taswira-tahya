@@ -89,13 +89,31 @@ def length(F) -> float:
     return times(F)[-1][1]
 
 
+SHOWN = ("ratio", "theme", "pal", "lang", "cols", "five", "letters", "page")
+
+
+def page_for(F, s, w, h, deep, z):
+    """the word that stands inside a photo with a camera (fazat.Deep), in the letters of the film"""
+    if not s.get("word"):
+        return None
+    import cine_print
+    return deep.write(cine_print.Print(gfx(F, w / CG.RATIO[F["ratio"]][0]), {**s, "lay": "real"}, w, h), z["cam"], z.get("a", 1.0))
+
+
 # ------------------------------------------------------------------ the pictures of one scene
 def picture(F, s, w, h, G, d, n, at=None):
     """yields the n pictures of a scene that lasts d seconds (at: only these moments), each w x h RGB"""
     import numpy as np
     from PIL import Image
     ks = at if at is not None else [i / max(1, n) * d for i in range(n)]
-    if s["src"] == "draw":
+    if s.get("fz") and s["src"] == "photo":                               # 10.1 a camera that goes through the photo, and what happens in it (fazat.py)
+        import fazat
+        z = s["fz"]
+        m = fazat.Deep(s["file"], w, h, s.get("depth"), focus=s.get("focus"), work=540)
+        p = page_for(F, s, w, h, m, z)
+        for t in ks:
+            yield m.film(z, t, d, [G.main, G.pop, G.deep] if G else None, p)
+    elif s["src"] == "draw":
         import brush
         own = float(s.get("own") or d)                                  # it was drawn for so many seconds: its movements are stretched to its place
         g = brush.frames(s["code"], wall=3000, times=[min(own - .03, t * own / d) for t in ks], scale=min(1.0, w / 1080 if h >= w else w / 1080), max=40)
@@ -105,6 +123,9 @@ def picture(F, s, w, h, G, d, n, at=None):
             if a.shape[:2] != (h, w):
                 import cv2
                 a = cv2.resize(a, (w, h), interpolation=cv2.INTER_CUBIC if a.shape[1] < w else cv2.INTER_AREA)
+            if s.get("fz"):                                              # a drawing that wears a look
+                import fazat
+                a = fazat.scaled(s["fz"]["look"], a, None, None, .5, 0.0, s["fz"].get("k", .6), [G.main, G.pop, G.deep] if G else None, (0, 0, 1, 1), 540)
             yield a
     elif s["src"] == "photo" and s.get("lay"):                            # 10.0 the photo as a designed page (cine_print.py)
         import cine_print
@@ -404,30 +425,56 @@ def _enc(ff, out, w, h, fps, sound=None, crf=18, preset="veryfast", more=()):
                             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
+def slow(s) -> bool:
+    """a scene that takes long: it is made once, before the film is put together"""
+    return s["src"] == "draw" or s["src"] == "photo" and bool((s.get("fz") or {}).get("fx") or (s.get("fz") or {}).get("look"))
+
+
 def shoot(F, folder, ff="ffmpeg", scale=1.0, workers=2, on=lambda k: None, only=None):
     """Each drawn scene is painted once into its own file (the slow part), two at a time; the others are made while the film is put together"""
     G, T, folder = gfx(F, scale), times(F), Path(folder)
-    todo = [i for i, s in enumerate(F["scenes"]) if s["src"] == "draw" and (only is None or i in only)]
+    todo = [i for i, s in enumerate(F["scenes"]) if slow(s) and (only is None or i in only)]
     done, lock = [0], threading.Lock()
     total = sum(int((T[i][1] - T[i][0]) * F.get("fps", FPS)) for i in todo) or 1
+
+    def tick():
+        with lock:
+            done[0] += 1
+            if done[0] % 10 == 0:
+                on(min(1, done[0] / total))
 
     def one(i):
         a, b, _ = T[i]
         n = int(round((b - a) * F.get("fps", FPS))) + 1
         f = folder / f"s{i}.mp4"
         p = _enc(ff, f, G.w, G.h, F.get("fps", FPS), crf=12, preset="ultrafast", more=("rgb",))
-        for x in picture(F, F["scenes"][i], G.w, G.h, None, b - a, n):
-            p.stdin.write(x.tobytes())
-            with lock:
-                done[0] += 1
-                if done[0] % 10 == 0:
-                    on(min(1, done[0] / total))
+        s, d = F["scenes"][i], b - a
+        if s["src"] == "photo":                                          # what happens to a photo is worked out by all the processors
+            import fazat
+            it = fazat.frames(s["file"], s.get("depth"), G.w, G.h, s["fz"], [k / n * d for k in range(n)], d, [G.main, G.pop, G.deep], folder, s.get("focus"), workers=max(1, workers),
+                               say={"F": {k: F.get(k) for k in SHOWN}, "s": {"word": s["word"], "seed": s.get("seed", 1), "style": s.get("style", "")}} if s.get("word") else None)
+        else:
+            it = picture(F, s, G.w, G.h, G, d, n)
+        at = 0
+        try:
+            for x in it:
+                p.stdin.write(x.tobytes())
+                at += 1
+                tick()
+        except RuntimeError as e:                                        # the helpers can't: the rest is made here, slower
+            print("[director]", e, flush=True)
+            for x in picture(F, s, G.w, G.h, G, d, n, at=[k / n * d for k in range(at, n)]):
+                p.stdin.write(x.tobytes())
+                tick()
         p.stdin.close()
         if p.wait():
             raise RuntimeError("scene: " + p.stderr.read()[-150:].decode(errors="replace"))
         F["scenes"][i]["made"] = str(f)
     with ThreadPoolExecutor(workers) as ex:
-        list(ex.map(one, todo))
+        list(ex.map(one, [i for i in todo if F["scenes"][i]["src"] == "draw"]))
+    for i in todo:
+        if F["scenes"][i]["src"] != "draw":
+            one(i)
 
 
 def _made(s, w, h, n, ff):

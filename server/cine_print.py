@@ -435,7 +435,7 @@ class Print:
         x = np.clip((x - .5) * 1.10 + .49, 0, 1) ** np.array([.96, 1.0, 1.06], np.float32)
         self.deepen((x * 255).astype(np.uint8), m)
 
-    def deepen(self, a, m):
+    def deepen(self, a, m, grown=False):
         self.m = m
         W, H = self.w, self.h
         self.behind = False
@@ -443,7 +443,7 @@ class Print:
         np = self.np
         if self.L and m is not None:
             import cv2
-            m = cv2.warpAffine(m, np.float32([[1.25, 0, -.125 * W], [0, 1.25, -.14 * H]]), (W, H))      # where the camera will have brought it
+            m = m if grown else cv2.warpAffine(m, np.float32([[1.25, 0, -.125 * W], [0, 1.25, -.14 * H]]), (W, H))      # where the camera will have brought it
             rows = np.where(m[:, int(W * .2):int(W * .8)].mean(1) > .10)[0]
             top = rows[0] if len(rows) else H
             half = max(x["w"] for x in self.L["rows"]) / 2
@@ -467,9 +467,23 @@ class Print:
             yy = (self.np.arange(H, dtype=self.np.float32) - y) / max(1, self.L["h"])
             k = self.np.clip(self.np.minimum((yy + .6) / .6, (1.5 - yy) / .5), 0, 1)[:, None, None] * max(need, .46 if .3 < g < .72 else .26)
             to = self.np.array(rgb(between(self.c["deep"], "#000000", .3) if g < .6 else "#ffffff"), self.np.float32)
+            self.calm = k, to
             a = (a * (1 - k) + to * k).astype(self.np.uint8)
         self.A = self.img(a)
         self.F = self.img(self.np.dstack([a, m * 255])) if m is not None else None
+
+    def layer(self, t):
+        """only the word at t, see-through -> (its picture, from which row, to which row) for fazat.Deep"""
+        np, sk = self.np, self.sk
+        if getattr(self, "_buf", None) is None:
+            self._buf = np.zeros((self.h, self.w, 4), np.uint8)
+            self._sf = sk.Surface(self._buf, colorType=sk.kRGBA_8888_ColorType)
+        cv = self._sf.getCanvas()
+        cv.clear(sk.ColorTRANSPARENT)
+        self.say(cv, self.y, t, self.wc)
+        self._sf.flushAndSubmit()
+        rows = np.where(self._buf[..., 3].any(1))[0]
+        return (self._buf[rows[0]:rows[-1] + 1], int(rows[0]), int(rows[-1]) + 1) if len(rows) else None
 
     def walk(self, t, d, near=0.0):
         """the camera: what is near moves more than what is far"""

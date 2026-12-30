@@ -377,3 +377,23 @@ def make(data: bytes) -> dict:
             return _seen[key]
     finally:
         _wait.release()
+
+
+def without(data: bytes, hole: bytes) -> bytes:
+    """10.1 the photo without its subject (white in the second picture), as a JPEG. The place is painted by the same small painter as above"""
+    if not _wait.acquire(blocking=False):
+        raise Busy("busy")
+    try:
+        im, m = photo(data), photo(hole)
+        if abs(im.shape[0] / im.shape[1] - m.shape[0] / m.shape[1]) > 0.05:
+            import media
+            raise media.Bad("the two pictures have not the same shape", 422)
+        m = cv2.resize(m[:, :, 1], (im.shape[1], im.shape[0]), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255
+        if not 0.002 < float((m > 0.5).mean()) < 0.95:
+            import media
+            raise media.Bad("nothing to take away", 422)
+        with _lock:
+            out = _fill(im, (m > 0.3).astype(np.float32))
+        return cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes()
+    finally:
+        _wait.release()

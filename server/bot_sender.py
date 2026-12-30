@@ -73,7 +73,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "10.0"                     # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "10.1"                     # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -3446,6 +3446,35 @@ async def studio_alive(request: Request, init_data: str = Form(...), photo: Uplo
         raise HTTPException(503, "busy")
     except Exception as e:  # noqa: BLE001
         print("alive:", type(e).__name__, str(e)[:200], flush=True)
+        raise HTTPException(502, "the photo could not be read")
+
+
+@app.post("/studio/behind")
+async def studio_behind(request: Request, init_data: str = Form(...), photo: UploadFile = File(...), mask: UploadFile = File(...)):
+    """✨ 10.1 a photo and the place of its subject (white) -> the photo without it, for what makes somebody vanish, melt or fly (js/fazat.js). Nothing kept."""
+    from starlette.concurrency import run_in_threadpool
+    uid = check_request(request, init_data)
+    if not alive_on() or not _alive["ready"]:
+        raise HTTPException(503, "the eye is still coming")
+    import alive
+    import media
+    data, hole = await photo.read(MAX_IN + 1), await mask.read(3_000_001)
+    if len(data) > MAX_IN or len(hole) > 3_000_000:
+        raise HTTPException(413, "too big")
+    try:
+        media.kind(data, media.PHOTO)
+        media.kind(hole, media.PHOTO)
+    except media.Bad as e:
+        raise HTTPException(e.code, str(e)[:80])
+    await ai_turn(request, uid, ("alive", uid), 300, 40)
+    try:
+        return Response(await run_in_threadpool(alive.without, data, hole), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    except media.Bad as e:
+        raise HTTPException(e.code, str(e)[:80])
+    except alive.Busy:
+        raise HTTPException(503, "busy")
+    except Exception as e:  # noqa: BLE001
+        print("behind:", type(e).__name__, str(e)[:200], flush=True)
         raise HTTPException(502, "the photo could not be read")
 
 
