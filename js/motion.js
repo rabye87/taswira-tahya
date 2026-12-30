@@ -4,13 +4,13 @@ import { dirOf, visual } from "./captions.js";
 import * as Pen from "./pen.js";
 import { slate } from "./slate.js";
 import { FONTS, bold, ready, need } from "./letters.js";
-import { ART, EPIC } from "./epicart.js";
+import { ART, EPIC } from "./epicart.js"; import { PAINT, PRO } from "./motionpro.js";
 export const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), TAU = Math.PI * 2, h = (i, k = 0) => { const v = Math.sin(i * 127.1 + k * 311.7 + 7) * 43758.5453; return v - Math.floor(v); };
 // no movement here is even: things leave fast and settle softly, a few go a little too far and come back
 export const out = t => 1 - (1 - t) ** 4, back = t => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2, io = t => t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2, spring = t => t >= 1 ? 1 : 1 - Math.exp(-6 * t) * Math.cos(10 * t) * (1 - t);
 export const on = (u, a, d, f = out) => f(clamp((u - a) / d));
-export const ACCENT = "#ffb52e"; const DARK = "#12151b";
-const lum = c => { const v = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); return v[0] * .3 + v[1] * .59 + v[2] * .11; }, over = c => lum(c) > 140 ? DARK : "#fff";
+export const ACCENT = "#ffb52e"; const DARK = "#12151b"; export const INK = DARK;
+export const lum = c => { const v = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); return v[0] * .3 + v[1] * .59 + v[2] * .11; }, over = c => lum(c) > 140 ? DARK : "#fff";
 let face = null; export const setFace = f => { face = f && FONTS[f] ? f : null; if (face && !ready(face)) need(face); };      // the letters that a film was given; Cairo until they are here
 export const font = (g, s, w = 800) => { const f = face && ready(face) ? FONTS[face] : null; g.font = f ? `${bold(face, w)} ${s * (f[3] || 1)}px "${f[1]}", Cairo, "Noto Color Emoji", sans-serif` : `${w} ${s}px Cairo, "Noto Color Emoji", sans-serif`; };
 export const box = (g, x, y, w, hh, r) => { g.beginPath(); g.roundRect(x, y, Math.max(0, w), Math.max(0, hh), Math.max(0, Math.min(r, w / 2, hh / 2))); };
@@ -24,16 +24,16 @@ export function set(g, text, size, max, most = 3, w = 800) {
   let n = 0; const sp = size * .27; return { size, w, dir, lh: size * 1.28, lines: lines.map(l => { l.forEach(q => { q.n = n++; }); const all = l.reduce((a, q) => a + q.w + sp, -sp); let x = -all / 2; for (const i of visual(l.map(q => q.t), dir)) { l[i].x = x + l[i].w / 2; x += l[i].w + sp; } return { l, w: all }; }), n };
 }
 // the words come up one after the other from behind a line that isn't seen; k: 1 = there, 0 = gone
-function rise(g, m, cx, cy, u, k, col, hot, gap = .07) {
+export function rise(g, m, cx, cy, u, k, col, hot, gap = .07) {
   font(g, m.size, m.w); g.textAlign = "center"; g.textBaseline = "middle"; g.direction = m.dir; const y0 = cy - (m.lines.length - 1) * m.lh / 2;
   m.lines.forEach(({ l, w }, i) => { const y = y0 + i * m.lh; g.save(); g.beginPath(); g.rect(cx - w / 2 - m.size, y - m.lh * .62, w + m.size * 2, m.lh * 1.24); g.clip(); for (const q of l) { const p = on(u, q.n * gap, .55), e = 1 - k; if (p <= 0) continue; g.save(); g.translate(cx + q.x, y + (1 - p) * m.lh * 1.25 - e * e * m.lh * 1.25); g.rotate((1 - p) * .12); g.fillStyle = q.hot ? hot : col; g.fillText(q.t, 0, 0); g.restore(); } g.restore(); });
 }
-const plain = (g, m, cx, cy, col, hot = col) => { font(g, m.size, m.w); g.textAlign = "center"; g.textBaseline = "middle"; g.direction = m.dir; const y0 = cy - (m.lines.length - 1) * m.lh / 2; m.lines.forEach(({ l }, i) => { for (const q of l) { g.fillStyle = q.hot ? hot : col; g.fillText(q.t, cx + q.x, y0 + i * m.lh); } }); };
-const num = (v, like) => { const d = (String(like).split(".")[1] || "").length; return v.toFixed(d).replace(/\B(?=(\d{3})+(?!\d))/g, d ? "" : " "); };
+export const plain = (g, m, cx, cy, col, hot = col) => { font(g, m.size, m.w); g.textAlign = "center"; g.textBaseline = "middle"; g.direction = m.dir; const y0 = cy - (m.lines.length - 1) * m.lh / 2; m.lines.forEach(({ l }, i) => { for (const q of l) { g.fillStyle = q.hot ? hot : col; g.fillText(q.t, cx + q.x, y0 + i * m.lh); } }); };
+export const num = (v, like) => { const d = (String(like).split(".")[1] || "").length; return v.toFixed(d).replace(/\B(?=(\d{3})+(?!\d))/g, d ? "" : " "); };
 // «قهوة 30» -> its name and its number
 export const pair = s => { const m = String(s).replace(/[٠-٩]/g, c => "٠١٢٣٤٥٦٧٨٩".indexOf(c)).match(/^(.*?)[\s:=]*(-?\d+(?:[.,]\d+)?)\s*(%?)\s*$/); return m ? { n: m[1].trim(), v: +m[2].replace(",", "."), pc: !!m[3] } : { n: String(s).trim(), v: 0 }; };
 // a line drawn by hand, as far as k
-function hand(g, pts, k, w, col) { const n = Math.max(2, Math.ceil((pts.length - 1) * k) + 1); g.strokeStyle = col; g.lineWidth = w; g.lineCap = g.lineJoin = "round"; g.beginPath(); pts.slice(0, n).forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); }
+export function hand(g, pts, k, w, col) { const n = Math.max(2, Math.ceil((pts.length - 1) * k) + 1); g.strokeStyle = col; g.lineWidth = w; g.lineCap = g.lineJoin = "round"; g.beginPath(); pts.slice(0, n).forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); }
 const curve = (a, b, c, n = 30) => [...Array(n + 1)].map((_, i) => { const t = i / n, q = 1 - t; return [q * q * a[0] + 2 * q * t * b[0] + t * t * c[0], q * q * a[1] + 2 * q * t * b[1] + t * t * c[1]]; });
 function person(g, x, y, r, col) { g.fillStyle = col; g.beginPath(); g.arc(x, y - r * .22, r * .3, 0, TAU); g.fill(); g.beginPath(); g.ellipse(x, y + r * .52, r * .52, r * .36, 0, Math.PI, TAU); g.fill(); }
 function cursor(g, x, y, s) { g.save(); g.translate(x, y); g.scale(s, s); shade(g, 3, .4); g.fillStyle = "#fff"; g.strokeStyle = DARK; g.lineWidth = .09; g.lineJoin = "round"; g.beginPath(); for (const [a, b] of [[0, 0], [0, 1.4], [.34, 1.1], [.58, 1.62], [.82, 1.51], [.59, 1], [1.02, .97]]) g.lineTo(a, b); g.closePath(); g.fill(); flat(g); g.stroke(); g.restore(); }
@@ -143,7 +143,7 @@ export function layer(g, W, H, S, l, u, d) {
   g.restore();
 }
 // 9.7 the ones of a cinema film (js/epicart.js)
-Object.assign(MG, EPIC); Object.assign(DRAW, ART);
+Object.assign(MG, PRO, EPIC); Object.assign(DRAW, PAINT, ART);
 // o = { mg, at, d, x, y, s, text... } on the timeline; t = now. sq: 6.5 a drawing made in a square page (js/gym.js): it keeps its form in every format
 export function motion(g, W, H, o, t) {
   const u = t - o.at, k = clamp((o.d - u) / .4), S = Math.min(W, H), c = hex(o.color) || ACCENT; if (u < 0 || u >= o.d) return; g.save(); g.filter = "none";
@@ -165,4 +165,16 @@ export function pageFor(text) {
   const find = (s, sets) => { const l = words(s); for (let i = 0; i < l.length; i++) for (const m of sets) for (const k in m) if (is(l[i], m[k]) && !(m === SHADE && l.slice(Math.max(0, i - 2), i).some(w => /كتاب|كتيب|كلام|عنوان|لون|رييسي|زر/.test(w)))) return k; return null; };
   const about = String(text || "").split(/[\n.!؟;]+|،(?=\s*(?:و?ال)?(?:كتاب|لون|موسيق|عنوان))/), page = about.filter(s => /خلفي|الجو |صفح/.test(clean(s)) && !/تتبدل|تبدل|تولي|ترجع|نرجعو|مشهد|scene/.test(clean(s))), style = about.filter(s => /ستيل|الوان|اجواء/.test(clean(s)));
   for (const s of [...page, ...style]) { const k = find(s, [SHADE, PAGE]); if (k) return k; } return find(text, [PAGE]) || "night";
+}
+
+// 10.2 where one of the drawn ones really falls: painted small in the middle of a sheet of its own, its ink measured once. -> [left, right, top, bottom] in parts of the picture, or null
+const seen = new Map(); let sheet = null;
+export function inked(o, [w, h], any) {
+  if (!any && !PRO[o.mg] || !MG[o.mg] || MG[o.mg].full || typeof document === "undefined") return null; const W = Math.round(w > h ? 200 : 200 * w / h), H = Math.round(W * h / w), k = JSON.stringify([o.mg, o.text, o.sub, o.items, o.from, o.to, o.unit, o.stars, face, W, H]), s = o.s ?? 1; let r = seen.get(k);
+  if (r === undefined) {
+    sheet ??= document.createElement("canvas"); sheet.width = W * 2; sheet.height = H * 2; const g = sheet.getContext("2d", { willReadFrequently: true }), d = Math.max(3, MG[o.mg].d || 4); g.translate(W / 2, H / 2); try { motion(g, W, H, { ...o, at: 0, d, x: .5, y: .5, s: 1 }, d * .62); } catch { return null; }
+    const p = g.getImageData(0, 0, W * 2, H * 2).data; let a = W * 2, b = -1, c = H * 2, e = -1; for (let y = 0, i = 3; y < H * 2; y++) for (let x = 0; x < W * 2; x++, i += 4) if (p[i] > 90) { if (x < a) a = x; if (x > b) b = x; if (y < c) c = y; e = y; }
+    seen.set(k, r = b < 0 ? null : [a / W - 1, (b + 1) / W - 1, c / H - 1, (e + 1) / H - 1]); if (seen.size > 80) seen.delete(seen.keys().next().value);
+  }
+  const x = o.x ?? MG[o.mg].x, y = o.y ?? MG[o.mg].y; return r && [x + r[0] * s, x + r[1] * s, y + r[2] * s, y + r[3] * s];
 }

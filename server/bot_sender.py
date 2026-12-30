@@ -73,7 +73,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "10.1"                     # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "10.2"                     # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -86,7 +86,7 @@ LINKS_ROOM = 3 * 1024 ** 3          # and all of them together, as long as they 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(guard.Gate)                # 6.12: sizes and headers; inside the next one, so that its refusals can be read by the app
-app.add_middleware(CORSMiddleware, allow_origins=[ALLOWED_ORIGIN], allow_methods=["POST", "GET", "DELETE"], allow_headers=["*"], expose_headers=["X-Found"])
+app.add_middleware(CORSMiddleware, allow_origins=[ALLOWED_ORIGIN], allow_methods=["POST", "GET", "DELETE"], allow_headers=["*"], expose_headers=["X-Found", "X-Lift"])
 recent = defaultdict(deque)
 
 
@@ -184,6 +184,12 @@ def start_alive():
         print("[alive]", "ready" if _alive["ready"] else "not whole", flush=True)
     except Exception as e:  # noqa: BLE001
         print("[alive] not ready:", type(e).__name__, str(e)[:160], flush=True)
+    try:                                                                              # 10.2 then the two that cut a subject out (cutout.py)
+        import cutout
+        cutout.fetch()
+        print("[cutout] ready", flush=True)
+    except Exception as e:  # noqa: BLE001
+        print("[cutout] not ready:", type(e).__name__, str(e)[:160], flush=True)
 
 
 def mate_on() -> bool:
@@ -3476,6 +3482,136 @@ async def studio_behind(request: Request, init_data: str = Form(...), photo: Upl
     except Exception as e:  # noqa: BLE001
         print("behind:", type(e).__name__, str(e)[:200], flush=True)
         raise HTTPException(502, "the photo could not be read")
+
+
+@app.post("/studio/lift")
+async def studio_lift(request: Request, init_data: str = Form(...), photo: UploadFile = File(...)):
+    """✂️ 10.2 a photo -> the thing in it without what is around it (cutout.py): a WebP that can be seen through; where it stood is in X-Lift. Nothing kept."""
+    from starlette.concurrency import run_in_threadpool
+    uid = check_request(request, init_data)
+    import alive  # noqa: F401 - it reads the photo
+    import cutout
+    import media
+    if not alive_on() or not cutout.ready():
+        raise HTTPException(503, "the scissors are still coming")
+    data = await photo.read(MAX_IN + 1)
+    if len(data) > MAX_IN:
+        raise HTTPException(413, "too big")
+    try:
+        media.kind(data, media.PHOTO)
+    except media.Bad as e:
+        raise HTTPException(e.code, str(e)[:80])
+    await ai_turn(request, uid, ("alive", uid), 300, 40)
+    try:
+        b, about = await run_in_threadpool(cutout.lift, data)
+        return Response(b, media_type="image/webp", headers={"X-Lift": json.dumps(about), "Cache-Control": "no-store"})
+    except cutout.Nothing:
+        raise HTTPException(422, "no subject")
+    except media.Bad as e:
+        raise HTTPException(e.code, str(e)[:80])
+    except cutout.Busy:
+        raise HTTPException(503, "busy")
+    except Exception as e:  # noqa: BLE001
+        print("lift:", type(e).__name__, str(e)[:200], flush=True)
+        raise HTTPException(502, "the photo could not be read")
+
+
+@app.post("/make")
+async def make_start(request: Request, init_data: str = Form(...), kind: str = Form(...), text: str = Form(""), ratio: str = Form("9:16"), secs: float = Form(0), voice: int = Form(0),
+                     photo: Optional[UploadFile] = File(None), mask: Optional[UploadFile] = File(None)):
+    """🧑‍🎨 10.2 the workshop of the editor's talk (atelier.py): a picture, its repair, a change in it, something out of it, a piece of music, a picture that moves -> the job's id"""
+    import atelier
+    import media
+    from starlette.concurrency import run_in_threadpool
+    uid = check_request(request, init_data)
+    if kind not in atelier.KINDS:
+        raise HTTPException(422, "what kind?")
+    if kind in ("picture", "edit", "music") and not 2 <= len(text.strip()) <= 1200:
+        raise HTTPException(422, "say what to make")
+    if kind in ("picture", "edit", "video", "repair") and not GEMINI_KEY:
+        raise HTTPException(503, "this needs Gemini to read the words")
+    files = {}
+    for name, f, most in (("photo", photo, MAX_IN), ("mask", mask, 3_000_000)):
+        if f is None:
+            continue
+        b = await f.read(most + 1)
+        if len(b) > most:
+            raise HTTPException(413, "too big")
+        try:
+            media.kind(b, media.PHOTO)
+        except media.Bad as e:
+            raise HTTPException(e.code, str(e)[:80])
+        files[name] = b
+    if kind in ("edit", "erase", "repair", "video") and "photo" not in files:
+        raise HTTPException(422, "which picture?")
+    if kind == "erase" and (not alive_on() or not _alive["ready"]):
+        raise HTTPException(503, "the eye is still coming")
+    await ai_turn(request, uid, ("make", uid), 300, 15)
+    en = ""
+    try:
+        if kind == "picture":
+            import crew
+            import draw
+            en = await run_in_threadpool(draw.describe, lambda parts, n: crew.ask(parts, n, good=lambda d: d.get("ok") is False or bool(d.get("en"))), text, ratio)
+        return {"id": atelier.start(uid, kind, text, ratio=ratio if ratio in atelier_sizes() else "9:16", secs=max(0.0, min(secs, 240.0)), own=is_owner(uid), en=en, voice=bool(voice), **files)}
+    except ValueError as e:
+        return {"no": str(e).partition(": ")[2] or "هذي ما نجّموش نعملوها."}
+    except RuntimeError as e:
+        raise HTTPException(503 if str(e) == "busy" else 502, "the workshop: " + str(e)[:60])
+
+
+def atelier_sizes():
+    import mcp_client
+    return mcp_client.SIZES
+
+
+@app.get("/make/{jid}")
+def make_look(jid: str, request: Request, x_init_data: str = Header("")):
+    import atelier
+    try:
+        return atelier.look(check_request(request, x_init_data), jid)
+    except KeyError:
+        raise HTTPException(404, "no such job")
+
+
+@app.get("/make/{jid}/file")
+def make_file(jid: str, request: Request, x_init_data: str = Header("")):
+    import atelier
+    try:
+        b, t = atelier.file(check_request(request, x_init_data), jid)
+    except KeyError:
+        raise HTTPException(404, "no such file")
+    return Response(b, media_type=t, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@app.post("/make/{jid}/stop")
+def make_stop(jid: str, request: Request, init_data: str = Form(...)):
+    import atelier
+    atelier.stop(check_request(request, init_data), jid)
+    return {"ok": True}
+
+
+@app.get("/mcp/makers")
+def mcp_list(request: Request, x_init_data: str = Header("")):
+    """🔌 10.2 the makers that speak MCP, for the owner's page: what each makes, does it rest, and why"""
+    import mcp_client
+    if not is_owner(check_request(request, x_init_data)):
+        raise HTTPException(403, "the owner's")
+    return {"l": mcp_client.state(), "key": bool(mcp_client.TOKEN())}
+
+
+@app.post("/mcp/makers")
+def mcp_do(request: Request, init_data: str = Form(...), act: str = Form("add"), where: str = Form(...)):
+    """the owner adds a free maker (a Space of Hugging Face, or an https MCP server), or takes one away"""
+    import mcp_client
+    if not is_owner(check_request(request, init_data)):
+        raise HTTPException(403, "the owner's")
+    if act == "drop":
+        return {"ok": mcp_client.drop(where)}
+    try:
+        return {"ok": True, "one": mcp_client.add(where[:300])}
+    except (ValueError, mcp_client.Off) as e:
+        return {"ok": False, "why": str(e)[:160]}
 
 
 @app.post("/studio/invent")

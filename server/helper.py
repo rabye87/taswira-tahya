@@ -94,6 +94,15 @@ answer; ask only if the talk doesn't tell. "memory" in the JSON = what this pers
 MIND_EDIT = """ "focus" = what was touched last, newest first, with ids: «ها / هو / هاذي / هاكي / الأولى» mean it, and an order with no thing named is about it (use set / volume / drop on those ids, don't add a second one).
 "done" = the last orders and what was made of them: when the person says it isn't right, change that very thing. Work like one editor: things on the picture at the same moment get different places
 (top, mid, low; captions stay low), the texts of one video share one style and colour, a new sound doesn't cover the speech, and nothing already there is lost."""
+# 10.2 the bar of the editor's talk: what the video is for, and what can be done next, to be picked with a tap
+AIM = """
+You are their partner on this video, not a machine that waits for orders. "goal" in the JSON = what the video is for, as far as it is known: every idea of yours serves it, and "say" may tell in a few words how.
+When the line is not an order but talk (what they want to reach, a doubt, «شنوّة رايك», «ما نعرفش»), don't edit and don't look: "ops":[], "look":"no", and answer like a good creative director: one clear opinion about THIS video in 1 or 2 short sentences, then real choices in "opts". Two or three choices that are truly different (another idea, another feeling, another opening), never the same one in other words.
+Each "ask" in "opts" is an order that names the thing, the place and the words, never a wish or a question: good, for a video about shoes: «ابدا بزوم سريع على الصباط وحط كلمات تضرب: خطوتك تحكي عليك», «بدّل الخلفية بغروب وخلّي الصباط ينطّ», «قصّ أول ثانية وزيد موسيقى حماسية»; yours are your own, for THIS video; bad: «خلّيه أقوى», «اعمل فيديو احترافي».
+When there are no clips yet you still talk about the idea and the aim, and "opts" are ways to begin («اعمللي فيديو ...» makes a whole video from one sentence). After an edit, "opts" are the next steps that this video needs most.
+Never make up a price, a mark, a number of customers, a date or a name: ask for it in "say"."""
+OPTS = """"opts": [0 to 4 choices to tap: {"n":"2 to 5 words, Tunisian Arabic letters","ask":"the whole order as they would say it to you, Tunisian, at most 30 words, complete by itself, something the ops can really do"}], "goal": {only what THIS line newly says about the aim, else {}: "k":"sell|brand|story|teach|fun|event","of":"what it is about, 1 to 6 words of theirs","where":"short|tube|post|chat","mood":"hype|calm|lux|fun"}, """
+GOAL = {"k": ("sell", "brand", "story", "teach", "fun", "event"), "where": ("short", "tube", "post", "chat"), "mood": ("hype", "calm", "lux", "fun")}
 PARTS = """"parts": [each separate thing the order asks for, in its order, none left out: {"ask":"2 to 6 words, Tunisian Arabic letters","ok":true if the ops below really do it, "why":"when not ok: why, 3 to 8 words, Tunisian"}], """
 KEEP = """"remember": "only when the person states a lasting wish about their videos or their name (always, never, from now on): that wish in their words, at most 14 words; else an empty string", """
 
@@ -254,12 +263,35 @@ def taught(state: dict, owner: bool) -> str:
     return "\nThis person's own corrections, follow them: " + " | ".join(out[:30]) if out else ""
 
 
+def opts_of(d: dict) -> list:
+    """the choices that the AI offers: a short name and a whole order, no line that leads anywhere"""
+    out, seen = [], set()
+    for x in d.get("opts") if isinstance(d.get("opts"), list) else []:
+        n, a = (re.sub(r"\s+", " ", str(x.get(k) or "")).strip() for k in ("n", "ask")) if isinstance(x, dict) else ("", "")
+        if not (2 <= len(n) <= 60 and 2 <= len(a) <= 260) or re.search(r"https?:|www\.|[<>{}]", n + a) or not re.search(r"[\u0621-\u064a]", n) or a in seen:
+            continue
+        seen.add(a)
+        out.append({"n": n[:44], "ask": a})
+    return out[:4]
+
+
+def goal_of(d: dict) -> dict:
+    g = d.get("goal") if isinstance(d.get("goal"), dict) else {}
+    r = {k: g[k] for k, l in GOAL.items() if g.get(k) in l}
+    of = re.sub(r"\s+", " ", re.sub(r"[<>{}]", "", str(g.get("of") or ""))).strip()
+    return {**r, **({"of": of[:60]} if 1 < len(of) else {})}
+
+
 def good(d) -> bool:
     return bool(str(d.get("say") or "").strip() or d.get("do") or d.get("ops") or d.get("prompt") or d.get("team"))
 
 
 def question(place: str, text: str, state: dict, hist: list, voice: bytes, owner: bool, book=None, who: str = "") -> tuple:
     """what the agent is asked -> (the question, how long a quick answer is waited for, the app's version). who: 6.13 the training ground asks several orders at once"""
+    if isinstance(state.get("goal"), dict):
+        state["goal"] = {str(k)[:14]: str(x)[:160] for k, x in list(state["goal"].items())[:6]}
+    else:
+        state.pop("goal", None)
     learned = taught(state, owner)
     v = state.get("v") if isinstance(state.get("v"), int) else 0
     if place != "home" and v >= 64:
@@ -272,8 +304,8 @@ def question(place: str, text: str, state: dict, hist: list, voice: bytes, owner
     who = who or (f"The person speaks to you in the sound (Tunisian Arabic). {'They also wrote: «' + text + '». ' if text else ''}" if voice
            else "The person writes: «" + text.replace("»", "") + "»")
     cap = "" if (state.get("v") or 0) >= 46 else "captions of what is said, "          # 4.6: captions are an edit of their own
-    kw = {"cap": cap, "state": json.dumps(state, ensure_ascii=False), "hist": talk, "who": who, "say": (KEEP if v >= 55 else "") + SAY,
-          "heard": '"heard": the exact words you heard, Arabic letters, ' if voice else "", "learned": learned, "mind": MIND + (MIND_EDIT if place != "home" else "") if v >= 55 else "", "parts": PARTS if v >= 55 else "",
+    kw = {"cap": cap, "state": json.dumps(state, ensure_ascii=False), "hist": talk, "who": who, "say": (KEEP if v >= 55 else "") + (OPTS if v >= 102 and place != "home" else "") + SAY,
+          "heard": '"heard": the exact words you heard, Arabic letters, ' if voice else "", "learned": learned, "mind": MIND + (MIND_EDIT if place != "home" else "") + (AIM if v >= 102 and place != "home" else "") if v >= 55 else "", "parts": PARTS if v >= 55 else "",
           "sight": SIGHT if state.get("seen") else BLIND, "wise": WISE if v >= 64 else "", "write": ((TEAM if place != "home" else "") + WRITE) if v >= 64 else "",
           "order": '"order": what the person wants, word by word, in plain English, '}
     q = HOME.format(modes=json.dumps(MODES, ensure_ascii=False), **kw) if place == "home" else EDIT.format(ops=studio.ops_for(state), **kw)
@@ -296,6 +328,8 @@ def answer(gem, place: str, text: str, state: dict, hist: list, voice: bytes, ow
                                 lambda x: bool({o["op"] for o in studio.clean(x.get("ops"), state)} & {"remove", "drop", "cut"}), soon)
     else:
         d, by, sec = gem(parts + [{"text": q}], 1800)
+    if isinstance(d, dict) and v >= 102 and place != "home" and not d.get("ops") and ASKS.search(text or str(d.get("heard") or "")) and opts_of(d):
+        d = {**d, "look": "no"}                                              # they asked for an opinion: nothing is changed behind their back
     return outcome(d, by, sec, fits, place, state, voice, owner, v)
 
 
@@ -310,6 +344,8 @@ def outcome(d, by, sec, fits, place: str, state: dict, voice: bytes, owner: bool
         r["remember"] = re.sub(r"\s+", " ", str(d["remember"])).strip()[:160]
     if place == "home":
         return {**r, "do": clean_home(d.get("do"), owner)}
+    if v >= 102:
+        r.update({k: x for k, x in (("opts", opts_of(d)), ("goal", goal_of(d))) if x})
     pick = []
     for x in d.get("pick") if isinstance(d.get("pick"), list) and state["clips"] else []:
         ops = studio.clean(x.get("ops"), state) if isinstance(x, dict) else []

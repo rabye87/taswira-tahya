@@ -1,5 +1,5 @@
 {
- "commit": "141ea79780b8f79637cf50ab22e5577c296756df",
+ "commit": "14c71e2bdfbf3d4ad9585efbe3c2f40e9fd9b5ea",
  "files": {
   "motion/engine.py": "1a5a391cd3a7ac791c52ceff24b896324e3856467e3037f9de8a8c35809898d8",
   "motion/learn.py": "a3048398e1746c4da4ec2784b2b77c3471f4304884431e64e2fdf89f98feac43",
@@ -9,8 +9,9 @@
   "server/OPENVOICE_LICENSE.txt": "bb3541f421e6273d3a3e3dd5bdba2bd3b79a3c2eadca65cde9c62c2467903ac0",
   "server/agents_team.py": "df74a97b452ed503912d10e738a900cb45f5e2083f74af45c50233b601432838",
   "server/alive.py": "4e21a0b8306fb7ecf06c682544c9a190dd95c88bd449996671d7857a1010fd6c",
+  "server/atelier.py": "3be6e18a8e11a5d6405bb759929d54c9fee4e574a01aa7a4deb03b079bd2c817",
   "server/bench.py": "60d60cc0f4cb903a0dd4fb002567ca0d0964a02da5f72b4fe33711257b6d57ae",
-  "server/bot_sender.py": "f8bc4f1dd23026fa8465a8631be299fbbdb3fa89c14978cd0f58109755a11aa2",
+  "server/bot_sender.py": "c0c3ebfa034f35c6e55c65d657dd16004c15a429dfd18a9a1159ad4897c3efc7",
   "server/brain_report.py": "29655065d6dafa8cbadf08b85b5088775c32f9de136d8a80a6f1951354bf93b6",
   "server/brush.js": "da4e0ce02b3fd1c11f7a43eef9a64325fa5c1db60d83d91c2fb746e2bf9ef94e",
   "server/brush.py": "97ac26f6adfe2b762c91c31e87280d89acc52018f8ec0dc939c4c2be268f755d",
@@ -32,6 +33,7 @@
   "server/coder_bot.py": "f9614c42bb1346d9f8cfda92c3f63bd497b33ca7a56a0723d0867fc0e6c6eb46",
   "server/contractors.py": "3a96e3730a1ff3ce3c5e2df7ccc7e4525b848863dd9291906f7c925e2d10cd16",
   "server/crew.py": "353fb6c218c7a415560f6f009e8f5da1e63884fc10f45906129d36e6fcdb87dc",
+  "server/cutout.py": "081ff21c1e35331f6f75e7adb5a8851ff490d75d26080c4398764a112fee8b12",
   "server/cutter.py": "0eb1c790f4e64dd401f1f478907bd34de0697a44dade005032db7495e99d7c45",
   "server/designer.py": "7f100d3288b82efedcb03be3b9bdeca942aca1e0faba70f9fd4b73e611bc0180",
   "server/director_agent.py": "2ff91d3e2e29b4ca5b43ce6b3c35ff798527a04d4ddf623621eb07b90228c80c",
@@ -51,9 +53,10 @@
   "server/gem.py": "8425a1096ff9337edbc218c7dc8a55d681c7526cf5a7f1d6b60ba61700b29223",
   "server/gpu_draw.py": "aba0b7e01b653569d832eab6377418f3c13a85d0a6b2614841d57546f0bafa22",
   "server/guard.py": "6bed85375ccb053e26d0482b2440c7f61e89510952633e3820ceebd8b29a8b58",
-  "server/gym.py": "44a1065250fad985aed515be57cac808f59dd94d5737ca9b7dda029905deed17",
+  "server/gym.py": "07d44ad2239616901126e7bfa76a320cb8714a612dc7ab4365a11c29830fcada",
   "server/gym_draw.py": "f520ede2091a7a59949146d6bbd17343447871925a60d785739a4adbd6d980c7",
   "server/gym_drills.py": "f2a91476132a406ec2607fb262affb7bd3eea820167d52674d8fc30d3a60d2a0",
+  "server/gym_motion.py": "5d9b8d9c88c5fddc8542104501ca42b1c69c1965cbf1f42aebb0414d47113ea2",
   "server/gym_words.py": "a3775f631c3500438a7cbb16c72e0e1e749b6c90b4c9a403209249a5fb3606d6",
   "server/helper.py": "dd2f431a824de8872e6ad3efe1053913fe90a403dbf6c7fa9e62efe776a564de",
   "server/keeper.py": "84ca59b02d659d7582d01ac68916c7716a858328402d1850ad693c991d670736",
@@ -67,6 +70,8 @@
   "server/makhrej_idea.py": "a8091cdd475bc3fa3fec1518d37a0b9008fc4ccde75c5a38d0d1238ab518574c",
   "server/makhrej_set.py": "84d441c086c06866115c1da5a23f54905d1a540045827015b653b2ac590b0381",
   "server/mate.py": "21c3f24855731353526914dc620cab4ccf8c57515389d78f5ac400f0108ea1d5",
+  "server/mcp.json": "8e0c5b9ae6042dfcbb347a3cddb5b4752919c6544dab0c376b53e0d9e5d1868b",
+  "server/mcp_client.py": "a1f912fab7ac33abb38440131257fb1145c79bbfcdf88e51e324b9dcd48d41ff",
   "server/media.py": "ee8c0523aa1a50dcd93bd55371884b2591a030f04c179952c07bb8eb01e280b7",
   "server/mesh_lipsync.py": "5e6271e060779b3b3eecf22ef9b1bfc3f134c64cd40c3c58b016f2cebe718aa1",
   "server/mouth_school.py": "f45ba37eb453e54c138f2edbf812c16addba090382c2195444330f2c00308970",
@@ -101,7 +106,7 @@
   "server/sessions.py": "da6ba6fe8429afecde0eafbf72c4320d8055a4897b41a13f004bcb9039f1f814",
   "server/shelf.py": "e9db8c27cdb16d0e7ca794ac16c9d45605151d9e7218a8a9f2ab725fcae7701b",
   "server/ship.py": "a3d2e48061ac24f421f5ed45e373dd28d8d8af6d2173280bc95d37d27c1de9f1",
-  "server/studio.py": "e00f9d8e23483ec3f8265f41e4958a77f0403af0d599671001cde2a323549ef4",
+  "server/studio.py": "f5e8567bceb15b0ddead6f02c3c11fd478e75414997bb5c8656dbe9ae696eb4e",
   "server/surf.py": "d5fcb2c6add6a0a10cb7bb6e54f12407c24c7b848974662dba04374fd7ed1650",
   "server/updates.py": "877844fe2bf271e7196730b28967126c0e3ae0f0d51f3b3d99a49c345e93e018",
   "server/vault.py": "8371372ee75b14c0e85bfecdf9497af667f873648fe1d88964868a41d90dc7f6",
@@ -110,6 +115,6 @@
   "server/watch.html": "1de559a451809f4684b8fc68b85ac03fcabc8a82857ef65a2cad3868aa7409bb",
   "server/watch_learn.py": "6639e4e20268c159eb9a8438cbeebf45c64c941357fff040aa8fbfd7716f5029",
   "server/way.py": "c356e57d8ba3f57eb62fee4eb09a10fb3d066d44604fb081741760676a7f6a45",
-  "server/weights.py": "f7db9cad4ce26025d95a6991de6a0568069c6dda3f1926d5e5244a5cd1e78cc4"
+  "server/weights.py": "7b0d3e7dc6ea14e2e58cae4d5be2a918bb73020fccd1ee6f5b428b8baedb7e97"
  }
 }

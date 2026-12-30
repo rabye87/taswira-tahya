@@ -1,0 +1,19 @@
+{
+ "hub": "https://huggingface.co/mcp",
+ "picture": [
+  {"space": "Tongyi-MAI/Z-Image-Turbo", "name": "Z-Image", "licence": "Apache-2.0", "set": {"num_inference_steps": 9, "steps": 9}},
+  {"space": "mrfakename/Z-Image-Turbo", "name": "Z-Image", "licence": "Apache-2.0", "set": {"num_inference_steps": 9, "steps": 9}},
+  {"space": "black-forest-labs/FLUX.2-klein-4B", "name": "FLUX.2 klein", "licence": "Apache-2.0", "set": {"mode_choice": "Distilled (4 steps)", "num_inference_steps": 4, "guidance_scale": 1, "prompt_upsampling": false}}
+ ],
+ "edit": [
+  {"space": "black-forest-labs/FLUX.2-klein-4B", "name": "FLUX.2 klein", "licence": "Apache-2.0", "set": {"mode_choice": "Distilled (4 steps)", "num_inference_steps": 4, "guidance_scale": 1, "prompt_upsampling": false}},
+  {"space": "prithivMLmods/Qwen-Image-Edit-2511-LoRAs-Fast", "name": "Qwen Image Edit", "licence": "Apache-2.0", "set": {}}
+ ],
+ "music": [
+  {"space": "ACE-Step/Ace-Step-v1.5", "name": "ACE-Step 1.5", "licence": "MIT", "set": {"inference_steps": 8, "infer_step": 27}},
+  {"space": "victor/ace-step-jam", "name": "ACE-Step", "licence": "MIT", "set": {}}
+ ],
+ "video": [
+  {"space": "zerogpu-aoti/wan2-2-fp8da-aoti-faster", "name": "Wan 2.2", "licence": "Apache-2.0", "set": {"steps": 4}}
+ ]
+}

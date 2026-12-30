@@ -3,7 +3,7 @@
 import { design, layer } from "./motion.js";
 const KEEP = "gym_v1", read = () => { try { return JSON.parse(localStorage.getItem(KEEP) || "null"); } catch { return null; } };
 let list = read()?.drawn || [], stamp = read()?.stamp ?? -1, asked = null;
-const tidy = l => (Array.isArray(l) ? l : []).filter(q => q?.name && Array.isArray(q.layers)).slice(0, 90).map(q => ({ name: String(q.name).slice(0, 30), words: (q.words || []).filter(w => typeof w === "string").slice(0, 8), d: Math.min(20, Math.max(1, +q.d || 5)), layers: q.layers, ...(q.own && { own: true }) }));
+const tidy = l => (Array.isArray(l) ? l : []).filter(q => q?.name && Array.isArray(q.layers)).slice(0, 130).map(q => ({ name: String(q.name).slice(0, 30), words: (q.words || []).filter(w => typeof w === "string").slice(0, 8), d: Math.min(20, Math.max(1, +q.d || 5)), layers: q.layers, ...(q.own && { own: true }), ...(q.m && { m: 1 }) }));
 export const drawings = () => list;
 export function put(l, s = -1) { list = tidy(l); stamp = s; try { localStorage.setItem(KEEP, JSON.stringify({ stamp, drawn: list })); } catch {} }
 // those that come with the app at once; those of the server when it answers

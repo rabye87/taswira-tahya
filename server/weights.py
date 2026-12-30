@@ -34,6 +34,11 @@ FILES = {
         "onnx/model.onnx": "f41a80cd659d1ae2e4981f2423955d983d28657d747e965ddc980b7768042de1"}),
     "behind": ("Carve/LaMa-ONNX", "c3c0c9e468934d62e79c329e35d82dd09ff8c444", {
         "lama_fp32.onnx": "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6"}),
+    # 10.2 the thing in a photo without what is around it (cutout.py): the careful one and the quick one. These two are kept in a release on GitHub, not on Hugging Face
+    "cutout": ("https://github.com/danielgatis/rembg/releases/download/v0.0.0/", "", {
+        "BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx": "5600024376f572a557870a5eb0afb1e5961636bef4e1e22132025467d0f03333"}),
+    "cutquick": ("https://github.com/danielgatis/rembg/releases/download/v0.0.0/", "", {
+        "isnet-general-use.onnx": "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a"}),
     # 9.4 the ten voices (voices.py)
     "voices": ("Supertone/supertonic-3", "3cadd1ee6394adea1bd021217a0e650ede09a323", {
         "onnx/duration_predictor.onnx": "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db",
@@ -98,6 +103,22 @@ def _same(p: Path, want: str) -> bool:
     return True
 
 
+def _release(url: str, p: Path) -> None:
+    """a file of a release on GitHub, written beside its place first: a half one never takes the name"""
+    import httpx
+    half = p.with_suffix(".half")
+    try:
+        with httpx.stream("GET", url, timeout=60, follow_redirects=True) as r, open(half, "wb") as f:
+            r.raise_for_status()
+            for b in r.iter_bytes(1 << 20):
+                f.write(b)
+                if f.tell() > 2_000_000_000:
+                    raise RuntimeError("too big")
+        half.replace(p)
+    finally:
+        half.unlink(missing_ok=True)
+
+
 def bring(name: str, folder) -> Path:
     """All the files of one model, in folder, checked. RuntimeError when one is not the expected one."""
     repo, rev, files = FILES[name]
@@ -111,8 +132,11 @@ def bring(name: str, folder) -> Path:
             if _same(p, want):
                 continue
             p.unlink(missing_ok=True)
-            from huggingface_hub import hf_hub_download
-            hf_hub_download(repo, f, revision=rev, local_dir=str(folder), force_download=True)
+            if repo.startswith("https://github.com/"):
+                _release(repo + f, p)
+            else:
+                from huggingface_hub import hf_hub_download
+                hf_hub_download(repo, f, revision=rev, local_dir=str(folder), force_download=True)
             if not _same(p, want):
                 p.unlink(missing_ok=True)
                 raise RuntimeError(f"{name}: {os.path.basename(f)} does not match its SHA-256")

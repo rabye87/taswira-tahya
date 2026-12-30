@@ -112,7 +112,13 @@ short side,"c":"#rrggbb","c2":second colour of a gradient,"r":0-1 roundness,"a":
 covered, empty space around; build objects from shapes. «taste» in the project = a design this person kept.
 | {"op":"scene","kind":"night|sun|sea|rose|paper|leaf","d":s,"to":index} a full page with a moving background (for a video made only of animation, or a card between clips; motion goes over it; its time must be known: it is added at «to», else at the end) | remove may have "what":"motion";
 set works on motions too (id, t, d, text, x, y, color, size)"""
-MOTION = ("title", "lower", "list", "count", "ring", "chart", "arrow", "circle", "follow", "progress", "wipe", "intro", "outro", "quote", "slate", "free")
+PRO = ("kinetic", "marker", "halves", "reveal", "steps", "dates", "versus", "donut", "curve", "stars", "price", "chat", "notif", "search", "timer", "ribbon", "pin", "bang")      # 10.2 js/motionpro.js
+OPS_102 = """
+| more kinds of {"op":"motion"}, each made like a studio would, choose the one that fits instead of a plain title: kinetic = a sentence whose words hit one after the other, as wide as the page (the *starred* word in a coloured box), marker = a highlighter passes over the *starred* words, halves = a big word whose
+two halves meet (sub between them), reveal = a name comes out of light and a ring (brand, sub), steps = numbered steps (text = title, items), dates = a line of time (items like "2019 the beginning"), versus = two things compared (items exactly 2, like "before 30", "after 90"), donut = shares of a whole (items like
+"coffee 55"), curve = a line that rises (items like "Jan 10", in order), stars = a rating (to = 0-5, text), price = a price tag (text = the offer, from = old price or nothing, to = new price, unit), chat = messages one after the other (items), notif = phone notifications (items), search = words typed in a search bar
+(text), timer = countdown (from = 3, text = what comes at the end), ribbon = two ribbons with running words over the page (text), pin = a place on a map (text, sub), bang = a comic burst for one word (text). Never the same kind twice in a video unless it is asked."""
+MOTION = PRO + ("title", "lower", "list", "count", "ring", "chart", "arrow", "circle", "follow", "progress", "wipe", "intro", "outro", "quote", "slate", "free")
 WALLS = ("night", "sun", "sea", "rose", "paper", "leaf")
 
 
@@ -199,7 +205,7 @@ OPS_90 = """
 
 
 def ops_for(project) -> str:
-    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "") + (OPS_47 if project.get("v", 0) >= 47 else "") + (OPS_48 if project.get("v", 0) >= 48 else "") + (OPS_49 if project.get("v", 0) >= 49 else "") + (OPS_50 if project.get("v", 0) >= 50 else "") + (OPS_51 if project.get("v", 0) >= 51 else "") + (OPS_52 if project.get("v", 0) >= 52 else "") + (OPS_54 if project.get("v", 0) >= 54 else "") + (gym.by_heart() if project.get("v", 0) >= 65 else "") + (OPS_80 if project.get("v", 0) >= 80 else "") + (OPS_90 if project.get("v", 0) >= 90 else "")        # an older page doesn't know them
+    return OPS + (OPS_44 if project.get("v", 0) >= 44 else "") + (OPS_46 if project.get("v", 0) >= 46 else "") + (OPS_47 if project.get("v", 0) >= 47 else "") + (OPS_48 if project.get("v", 0) >= 48 else "") + (OPS_49 if project.get("v", 0) >= 49 else "") + (OPS_50 if project.get("v", 0) >= 50 else "") + (OPS_51 if project.get("v", 0) >= 51 else "") + (OPS_52 if project.get("v", 0) >= 52 else "") + (OPS_54 if project.get("v", 0) >= 54 else "") + (gym.by_heart() if project.get("v", 0) >= 65 else "") + (OPS_80 if project.get("v", 0) >= 80 else "") + (OPS_90 if project.get("v", 0) >= 90 else "") + (OPS_102 if project.get("v", 0) >= 102 else "")        # an older page doesn't know them
 
 
 def _n(v, lo, hi):
@@ -307,7 +313,12 @@ def clean(ops, project) -> list:
                     r["layers"], r["name"] = motion_ok(o.get("layers")), re.sub(r"\s+", " ", str(o.get("name") or "")).strip()[:30] or "تصميم"
                     if not r["layers"]:
                         continue
-                elif (m in ("title", "lower", "quote", "intro") and not r.get("text")) or (m in ("list", "chart") and not r.get("items")) or (m in ("count", "ring") and "to" not in r):
+                    try:                                              # 10.2 what a strict eye would send back is repaired before anybody sees it
+                        import gym_motion
+                        r["layers"] = motion_ok(gym_motion.mend(r["layers"], r["d"], gym_motion.PAGE.get(str(project.get("ratio") or "9:16"), (1, .5625)))[0])
+                    except Exception as e:  # noqa: BLE001 - then it goes out as it came
+                        print("mend:", type(e).__name__, str(e)[:120], flush=True)
+                elif (m in ("title", "lower", "quote", "intro", "kinetic", "marker", "halves", "reveal", "search", "ribbon", "pin", "bang") and not r.get("text")) or (m in ("list", "chart", "steps", "dates", "donut", "chat", "notif") and not r.get("items")) or (m in ("versus", "curve") and len(r.get("items") or []) < 2) or (m in PRO and project.get("v", 0) < 102) or (m in ("count", "ring", "stars", "price") and "to" not in r):
                     continue
             elif k == "draw":
                 q = re.sub(r"\s+", " ", str(o.get("text") or "")).strip()[:300]

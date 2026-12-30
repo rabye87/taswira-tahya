@@ -18,7 +18,10 @@ def test_every_model_is_named_by_commit_and_fingerprint():
     import weights
     for name, m in weights.FILES.items():
         repo, rev, files = m[0], m[1], m[2]
-        assert re.fullmatch(r"[\w.-]+/[\w.-]+", repo) and re.fullmatch(r"[0-9a-f]{40}", rev), name
+        if repo.startswith("https:"):                                      # 10.2 a release on GitHub has no commit to name: its fingerprint alone holds it, and only from there
+            assert re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+/releases/download/[\w.-]+/", repo) and rev == "", name
+        else:
+            assert re.fullmatch(r"[\w.-]+/[\w.-]+", repo) and re.fullmatch(r"[0-9a-f]{40}", rev), name
         assert files and all(re.fullmatch(r"[0-9a-f]{64}", h) for h in files.values()), name
 
 

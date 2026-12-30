@@ -1,6 +1,6 @@
 """🏋️ 6.5 The training ground: the agent practises alone when nobody needs the server, is measured, and keeps only what makes it better.
 
-Three classes, by turns:
+Four classes, by turns:
   · understanding (gym_drills.py): orders in Tunisian over a small made-up project, with a rule in code that says if the answer is right.
     An order that is done wrong twice gets a lesson: one short rule and the right answer. The lesson stays only if the order is then right,
     the exam's wording of it (which no lesson ever sees) is right too, and orders that were right before still are.
@@ -10,6 +10,8 @@ Three classes, by turns:
   · drawing (gym_draw.py): a thing that moves, made of plain shapes. Code measures it, and somebody who isn't told what it is looks at it and says
     what it shows. Sound, recognised and better than the one before: it stays, the app has it in «موشن» and the agent uses it. The best ones are shown
     to the agent when it draws the next thing. The owner can ask for a thing.
+  · motion graphics (gym_motion.py, 10.2): an animated graphic for a need (an offer, a score, a thank-you); code measures it like an art director, it repairs its own
+    work, and what it gets wrong most often is said to it before the next one.
 Who practises: Gemma first (a free share of its own that nobody else needs); Gemini only with what is left at the end of its day, or when the owner
 taps «درّبو توّا», and then not much. Before and after are always asked of the same one. An order from the app stops the lesson at once.
 Everything is in one file of the agent's database (global/gym.json), so it is still there after the server starts again."""
@@ -199,7 +201,7 @@ def known(name: str):
     """the layers of a drawing it knows, by its name"""
     q = flat(name)
     try:
-        return next(({"name": x["name"], "layers": x["layers"]} for x in drawn() if flat(x["name"]) == q or q in {flat(w) for w in x.get("words") or []}), None) if q else None
+        return next(({"name": x["name"], "layers": x["layers"]} for x in load().get("motions", []) + drawn() if flat(x["name"]) == q or q in {flat(w) for w in x.get("words") or []}), None) if q else None
     except Exception:  # noqa: BLE001
         return None
 
@@ -383,7 +385,8 @@ def by_skill() -> list:
     for k, n in SKILLS.items():
         l = [m[x[0]]["e"] for x in DRILLS if x[1] == k and x[0] in m]
         res.append({"k": k, "n": n, "ok": sum(l), "of": len(l), "all": sum(1 for x in DRILLS if x[1] == k)})
-    return res
+    import gym_motion
+    return res + [q for q in [gym_motion.skill()] if q]                      # 10.2 how many of its first tries at a motion graphic could be shown as they were
 
 
 def _mark(i, p, e, name):
@@ -684,6 +687,9 @@ def step(stop=lambda: False, hand=False, sort=None) -> dict:
             return {"say": ""}
         if sort == "draw" or (sort is None and (any(w["state"] == "waiting" for w in d["want"]) or d["turn"] % 4 == 0)):
             return {"say": drawing(name)}
+        if sort == "motion" or (sort is None and d["turn"] % 4 == 2):       # 10.2 motion graphics: it designs, is measured, repairs, learns from what it gets wrong
+            import gym_motion
+            return {"say": gym_motion.lesson(name)}
         if d["turn"] % 2 or sort == "words":
             import gym_words
             s, n = gym_words.lesson(name, second()), sum(d["asked"].values())
@@ -708,11 +714,12 @@ def level() -> int:
 def drop(i: str) -> bool:
     """The owner takes out something that was learned; it isn't learned again by itself."""
     d = load()
-    found = any(x["name"] == i for x in drawn()) or any(r["id"] == i for r in d["rules"])
+    found = any(x["name"] == i for x in drawn() + d.get("motions", [])) or any(r["id"] == i for r in d["rules"])
     if not found:
         return False
     with _L:
-        if any(x["name"] == i for x in drawn()):
+        if any(x["name"] == i for x in drawn() + d.get("motions", [])):
+            d["motions"] = [x for x in d.get("motions", []) if x["name"] != i]
             d["drawn"] = [x for x in d["drawn"] if x["name"] != i]
             d["drop"] = d["drop"] + [i]
             d["stamp"] = int(time.time() * 1000)
@@ -728,7 +735,7 @@ def view(owner: bool, since: int = -1) -> dict:
     """What the app shows. since: the stamp of the drawings that the phone has (they are sent only when there are others)"""
     d = load()
     stamp = d["stamp"] + 1
-    r = {"stamp": stamp, **({} if since == stamp else {"drawn": [{"name": x["name"], "words": x.get("words") or [], "d": x.get("d", D.LONG), "layers": x["layers"], **({"own": True} if x.get("at") else {})} for x in drawn()]})}
+    r = {"stamp": stamp, **({} if since == stamp else {"drawn": [{"name": x["name"], "words": x.get("words") or [], "d": x.get("d", D.LONG), "layers": x["layers"], **({"own": True} if x.get("at") else {}), **({"m": 1} if x.get("m") else {})} for x in d.get("motions", []) + drawn()]})}
     if not owner:
         return r
     ok, n, of_ = exam()

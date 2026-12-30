@@ -79,7 +79,7 @@ export async function check(timeoutMs = 60000, strict = false) {      // strict:
 
 const LATE = "السرفار يلزمو آخر نسخة", old = r => { if ((r.status === 404 || r.status === 405) && (localStorage.getItem("server_ed") == null || late())) setTimeout(() => dispatchEvent(new Event("server-old"))); };
 // 5.8 the edition that this app needs; an older server still does all the rest
-const NEED = "10.1", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
+const NEED = "10.2", num = v => String(v || 0).split(".").reduce((s, x, i) => s + (+x || 0) / 1000 ** i, 0);
 export const late = (than = NEED) => localStorage.getItem("server_ed") != null && num(localStorage.getItem("server_ed")) < num(than);
 export const chat = () => { const u = "https://t.me/humanorbit360_bot?text=" + encodeURIComponent("/update"), w = window.Telegram?.WebApp; if (tgData() && w?.openTelegramLink) w.openTelegramLink(u); else window.open(u, "_blank") || (location.href = u); };
 // the owner's tap: "asked" (it restarts), "busy", "off" (no answer), "chat" (a server that can't be asked yet: its message is ready in the bot)
@@ -228,6 +228,21 @@ export async function painterDo(act, id = "", text = "", place = "", look = "") 
 export async function painterFile(id, what) { const r = await fetch(`${base()}/painter/${encodeURIComponent(id)}/${what}`, { headers: { "X-Init-Data": initData() }, cache: "no-store", signal: AbortSignal.timeout(120000) }); if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status }); return r.blob(); }
 // ✨ 10.1 what stands behind the subject of a photo (server/fazat.py): photo and mask go, the photo without its subject comes; nothing is kept
 export async function behind(photo, mask) { const fd = new FormData(); fd.append("photo", photo, "p.jpg"); fd.append("mask", mask, "m.png"); fd.append("init_data", initData()); const r = await fetch(base() + "/studio/behind", { method: "POST", body: fd, signal: AbortSignal.timeout(60000) }); if (!r.ok) throw new Error("behind"); return r.blob(); }
+// 🧑‍🎨 10.2 the workshop (server/atelier.py): a picture, its repair, a change in it, something out of it, music, a picture that moves. on({ p, stage, ahead }) while it works -> { blob, did, left, by, sung, lyrics }
+export async function make(kind, { text = "", photo = null, mask = null, ratio = "9:16", secs = 0, voice = false } = {}, on = () => {}, signal) {
+  const say = { 404: LATE, 413: "التصويرة كبيرة برشا", 415: "التصويرة هذي ما تتقراش", 422: "ما فهمتش شنوّة نعمل", 429: "عملنا برشا اليوم، نكمّلو غدوة", 502: "ما فهمتش توّا، عاود بعد شويّة", 503: "الورشة مشغولة ولا مازالت تتحضّر، عاود بعد دقيقة" }, bad = (st, m) => Object.assign(new Error(m || say[st] || WHY[st] || "HTTP " + st), { status: st });
+  const r = await ask("/make", { kind, text, ratio, secs: String(Math.round(secs * 10) / 10), voice: voice ? 1 : 0, ...(photo && { photo }), ...(mask && { mask }) }, 90000, signal); old(r); if (!r.ok) throw bad(r.status); const j = await r.json(); if (j.no) throw Object.assign(new Error(j.no), { no: true }); let lost = 0, s = null;
+  try { for (;;) {
+    await sleep(1600, signal); s = null; try { const q = await fetch(`${base()}/make/${j.id}`, { headers: H(), cache: "no-store", signal: AbortSignal.timeout(15000) }); if (q.status === 404) throw bad(500, "السرفار عاود بدا في وسط الخدمة. عاود اطلبها."); if (q.ok) s = await q.json(); } catch (e) { if (e.status || ++lost > 12) throw e.status ? e : new Error("تقطعت الكونكسيون مع السرفار"); }
+    if (!s) continue; lost = 0; on(s); if (s.state === "error") throw Object.assign(new Error(s.why || "ما كمّلتش"), { no: s.no }); if (s.state === "done") break;
+  } } catch (e) { if (signal?.aborted) ask(`/make/${j.id}/stop`, {}, 12000).catch(() => {}); throw e; }
+  const g = await fetch(`${base()}/make/${j.id}/file`, { headers: H(), signal: AbortSignal.timeout(120000) }); if (!g.ok) throw bad(g.status); return { blob: await g.blob(), did: s.did || [], left: s.left || [], by: s.by, sung: s.sung, lyrics: s.lyrics };
+}
+// ✂️ 10.2 the thing in a photo without what is around it (server/cutout.py) -> { blob (WebP, see-through), box, share, w, h, stands }; null: there is no subject in it
+export async function lift(photo, signal) { const r = await ask("/studio/lift", { photo }, 150000, signal); if (r.status === 422) return null; old(r); if (!r.ok) throw await wrong(r, { 404: LATE, 429: "قصّينا برشا تصاور اليوم، نكمّلو غدوة", 502: "ما نجّمتش نقرا التصويرة", 503: "المقصّ مازال يتحضّر في السرفار، عاود بعد دقيقتين" }); let about = {}; try { about = JSON.parse(r.headers.get("X-Lift") || "{}"); } catch {} return { ...about, blob: await r.blob() }; }
+// 🔌 10.2 the free makers that speak MCP (server/mcp_client.py), for their owner: who they are, one more, one less
+export async function makers() { if (!(await ensureId())) throw new Error("السرفار ما جاوبش"); const r = await fetch(`${base()}/mcp/makers`, { headers: { "X-Init-Data": initData() }, cache: "no-store", signal: AbortSignal.timeout(20000) }); if (!r.ok) throw Object.assign(new Error(r.status === 404 ? LATE : "HTTP " + r.status), { status: r.status }); return r.json(); }
+export async function makersDo(act, where) { const r = await ask("/mcp/makers", { act, where }, 90000); if (!r.ok) throw await wrong(r, { 403: "هذي للمالك برك" }); return r.json(); }
 // 🎬 10.0 the director (js/director.js): what it is making and has made, a tap, and the bytes of the scenes, the films and their layers
 export async function director() { if (!(await ensureId())) throw new Error("السرفار ما جاوبش"); const r = await fetch(`${base()}/director`, { headers: { "X-Init-Data": initData() }, cache: "no-store", signal: AbortSignal.timeout(30000) }); if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status }); return r.json(); }
 export async function directorDo(act, id = "", text = "") { const r = await ask("/director", { act, id, text }, 60000); if (!r.ok) throw await wrong(r, { 403: "هذي للمالك برك", 404: "الفيديو هذا ما عادش موجود", 429: "عملنا برشا اليوم، نكمّلو غدوة", 503: "المخرج موقّف في السرفار" }); return r.json(); }

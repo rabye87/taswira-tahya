@@ -1,8 +1,11 @@
 // 📐 5.5 things on the picture don't sit on top of each other: what was just added finds a free place, and «نظّم المونتاج» puts the whole edit in order.
 const N = { top: .15, mid: .5, low: .8 }, WH = { "9:16": [9, 16], "16:9": [16, 9], "1:1": [1, 1], "4:5": [4, 5] };
 const name = x => x.text ? `«${String(x.text).replace(/\*/g, "").slice(0, 24)}»` : x.e || (x.mg ? "الأنيميشن" : "التصويرة");
+// 10.2 the studio sees where a thing really is; without it (or when it can't say) it is estimated
+export const eye = { see: null };
 // roughly where a thing is: [left, right, top, bottom], in parts of the picture
 export function area(x, ratio) {
+  const real = eye.see?.(x, ratio); if (real) return real;
   const [W, H] = WH[ratio] || WH["9:16"], m = Math.min(W, H); if (x.mg) { if (/^(intro|outro|wipe|progress|film|life|dust|rays|memories|pages|ages|years|dreams|closing)$/.test(x.mg)) return null; if (/^(chapter|keyword)$/.test(x.mg)) { const y = x.at2 ?? .75; return [.05, .95, y - .09, y + .06]; } if (x.sq) { const s = .82 * (x.s || 1), w = s * m / W, h = s * m / H; return [x.x - w / 2, x.x + w / 2, x.y - h / 2, x.y + h / 2]; } const s = x.s || 1, h = .17 * s * m / H * 1.4, y = x.y ?? .5; return [.08, .92, y - h / 2, y + h / 2]; }
   if ("text" in x) { const s = x.size || 1, per = Math.max(6, 17 / s * (W / m)), n = Math.min(4, Math.ceil(x.text.length / per)), h = .1 * s * n * m / H, w = Math.min(.94, x.text.length / per + .1), y = x.py ?? N[x.pos] ?? .8, c = x.px ?? .5; return [c - w / 2, c + w / 2, y - h / 2, y + h / 2]; }
   const s = (x.s || .2) * (x.e ? 1 : .95), w = s * m / W, h = s * m / H; return [x.x - w / 2, x.x + w / 2, x.y - h / 2, x.y + h / 2];
@@ -16,8 +19,8 @@ export function free(P, ids, total) {
   const all = things(P), moved = []; for (const id of ids) {
     const x = all.find(q => q.id === id); if (!x || x.cap || x.mv?.fix || x.kf?.length) continue; const others = all.filter(y => y !== x && (!ids.includes(y.id) || ids.indexOf(y.id) < ids.indexOf(id))), now = hits(x, P, others); if (now < .003) continue;
     const by = others.filter(y => share(x, y) >= .2 && hits(x, P, [y]) > 0)[0], word = "text" in x && !x.mg, was = { pos: x.pos, px: x.px, py: x.py, x: x.x, y: x.y }; let best = [now, null];
-    for (const y of [.15, .8, .5, .3, .66, .42]) for (const c of word || x.mg ? [null] : [x.x, .22, .78]) { const t = { ...x, ...(word ? { py: y } : { y, ...(c != null && { x: c }) }) }, r = area(t, P.ratio); if (r[2] < .02 || r[3] > .97) continue; const v = hits(t, P, others, r); if (v < best[0] - .002) best = [v, { y, c }]; if (v === 0) break; }
-    if (best[1]) { const { y, c } = best[1], p = Object.keys(N).find(k => N[k] === y); if (word) { if (p) { x.pos = p; delete x.py; delete x.px; } else { x.py = y; x.px ??= .5; } } else { x.y = y; if (c != null) x.x = c; } }
+    for (const s of eye.see && x.mg && eye.see(x, P.ratio) ? [1, .8, .64] : [1]) for (const y of [.15, .8, .5, .3, .66, .42, ...(x.mg ? [.22, .36, .74] : [])]) for (const c of word || x.mg ? [null] : [x.x, .22, .78]) { if (best[1] && best[0] === 0) break; const t = { ...x, ...(word ? { py: y } : { y, ...(s < 1 && { s: Math.round((x.s || 1) * s * 100) / 100 }), ...(c != null && { x: c }) }) }, r = area(t, P.ratio); if (r[2] < .02 || r[3] > .97) continue; const v = hits(t, P, others, r); if (v < best[0] - .002) best = [v, { y, c, s: t.s }]; if (v === 0) break; }
+    if (best[1]) { const { y, c } = best[1], p = Object.keys(N).find(k => N[k] === y); if (word) { if (p) { x.pos = p; delete x.py; delete x.px; } else { x.py = y; x.px ??= .5; } } else { x.y = y; if (best[1].s != null) x.s = best[1].s; if (c != null) x.x = c; } }
     if (best[0] > .003 && word && by && !by.cap) { const t = by.at + by.d + .05; if (t + Math.min(x.d, 1.5) <= total) { Object.assign(x, was); if (was.py == null) delete x.py, delete x.px; delete x.x; delete x.y; x.at = t; x.d = Math.min(x.d, total - t); best = [0, { t }]; } }      // no room beside it: right after it
     if (best[1]) moved.push([name(x), by ? by.cap ? "الكلام المكتوب" : name(by) : "الأخرى", !!best[1].t]);
   } return moved;
