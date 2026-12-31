@@ -107,3 +107,45 @@ def test_a_painting_that_was_only_painted_again_does_not_move():
     p, al = anim.same_place(a, b)
     assert float((al[320:400, 120:210] > .9).mean()) > .95 and float((al > .3).mean()) < .2
     assert np.abs(p[:200].astype(int) - a[:200]).max() <= 1             # where nothing moved it is the first painting itself
+
+
+def test_a_third_arm_is_painted_again_and_what_nobody_saw_stays_still(monkeypatch):
+    """10.6 the eye says «not good»: one more try with another seed; when no eye answers, the shot keeps its one painting"""
+    import io
+    from types import SimpleNamespace as NS
+
+    import cv2
+    import makhrej as M
+    import makhrej_shots as SH
+    from PIL import Image
+    monkeypatch.setattr(SH, "_paint", lambda M_, words, ratio, refs, seed, plain: seeds.append((seed, words)) or png(b))
+    rng = np.random.default_rng(5)
+    a = cv2.GaussianBlur(rng.integers(0, 255, (640, 360, 3), np.uint8), (0, 0), 3)
+    a = cv2.normalize(a, None, 20, 235, cv2.NORM_MINMAX)
+    b = a.copy()
+    b[300:420, 100:230] = (200, 30, 30)
+
+    def png(x):
+        o = io.BytesIO()
+        Image.fromarray(x).save(o, "PNG")
+        return o.getvalue()
+
+    class Eye:
+        def __init__(self, says):
+            self.says, self.asked = list(says), []
+
+        def __call__(self, parts, n, read):
+            t = " ".join(x.get("text", "") for x in parts)
+            if "THE" not in t and '"shots"' in t:
+                return {"shots": [{"n": 1, "then": "the girl's arm that pointed up is down now and hangs at her side", "worth": 3}]}
+            self.asked.append(t)
+            return self.says.pop(0) if self.says else None
+
+    def film():
+        return {"medium": "anime", "ratio": "9:16", "seed": 1, "cast": [], "scenes": [{"file": Image.fromarray(a), "secs": 3.0, "see": "girl points", "cast": [], "who": "narrator", "say": "", "face": None}]}
+    monkeypatch.setattr(M, "GPU", NS(left=lambda: 40, shot=None))
+    for says, moves, painted in (([{"pairs": [{"n": 1, "good": True}]}], True, 1), ([{"pairs": [{"n": 1, "good": False}]}, {"pairs": [{"n": 1, "good": True}]}], True, 2), ([], False, 2)):
+        seeds, p, eye = [], film(), Eye(says)
+        SH.later(p, eye, lambda *_: None, M, {})
+        assert bool(p["scenes"][0].get("then")) is moves and len(seeds) == painted == len({s for s, _ in seeds})
+        assert "two arms" in seeds[0][1] and "Count".lower() in eye.asked[0].lower()

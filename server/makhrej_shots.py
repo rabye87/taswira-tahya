@@ -878,17 +878,18 @@ def move(p, w, ask, on, M, most=WHOLE_WAIT):
 # ------------------------------------------------------------------ 10.6 the drawing that comes after
 LATER = """These are {n} drawings of an animated film, each with its number above it. To each one a second drawing is made that comes right after it: that is how it moves.
 {l}
-then = 8 to 22 words in English: the ONE movement that has happened a moment later, the one that belongs to what is told, large enough to be seen at once: who, which arm, hand, leg, wing or head, from where to where. Only somebody or something that you see in this drawing. Nobody comes in, nobody leaves, the camera and the place stay. What somebody holds or carries stays in that hand; when that hand moves, say where the thing goes with it.
+then = 12 to 34 words in English: the ONE movement that has happened a moment later, the one that belongs to what is told, large enough to be seen at once: who, which arm, hand, leg, wing or head, where it was, where it is NOW, and that it isn't in its old place any more: «the girl's arm that pointed up is down now: it hangs at her side, nobody points any more». Only somebody or something that you see in this drawing. Nobody comes in, nobody leaves, the camera and the place stay. What somebody holds or carries stays in that hand; when that hand moves, say where the thing goes with it.
 Where it says SPEAKS, only hands, arms or a tail move: the head and the face stay as they are.
 Where it says MOUTH, "then" is only his mouth: «the wolf has shut his mouth completely» when it is open in this drawing, «the wolf opens his mouth wide, as one who speaks» when it is shut. Beside it "mouth" = open or shut, how it is NOW in this drawing. When one doesn't see his mouth: worth 0.
 again = true when the movement goes to and fro by itself: walking, waving, wings, rowing, hammering, a tail.
 quick = true when it is sudden: a jump, a blow, a fright.
 worth = 0 to 3: how much the film gains by it. 0 when nothing in this drawing can move.
 ONE JSON: {{"shots":[{{"n":number,"then":"","again":false,"quick":false,"mouth":"","worth":2}}]}}"""
-NEXT = "The same drawing one moment later: {then}. Everything else stays exactly as it is in reference image 1: the same camera and distance, the same place, light and colours, the same faces and clothes, everything that somebody holds or carries is still there, the same hand of the painter. One single continuous picture that fills the whole frame. No text, no frame."
+NEXT = "The same drawing one moment later. What has changed: {then}. Whoever moved has left the old pose completely; every person has two arms and two hands, no more. Everything else stays exactly as it is in reference image 1: the same camera and distance, the same place, light and colours, the same faces and clothes, everything that somebody holds or carries is still there, the same hand of the painter. One single continuous picture that fills the whole frame. No text, no frame."
 PAIRS = """{n} pairs of drawings from an animated film, each with its number. On the left a drawing, on the right the one that comes a moment later. It should have happened: {l}
 good = false when somebody has turned into somebody else, is there twice, has an arm, hand or leg too many or too few, when something is melted or cut off, when a thing that he held or carried on the left is gone on the right, or when one sees no movement at all.
-ONE JSON: {{"pairs":[{{"n":number,"good":true}}]}}"""
+First count on the right, person by person: arms, hands, legs. An arm in its old place and the same arm in its new place are three arms: not good.
+ONE JSON: {{"pairs":[{{"n":number,"counted":"e.g. girl 2 arms 2 hands 2 legs, wolf 4 legs","good":true}}]}}"""
 STEPS = {"anime": 14, "comic": 12}                                       # so many second paintings at most for one film; the others get 9
 
 
@@ -920,27 +921,33 @@ def later(p, ask, on, M, voices):
     todo = sorted(asked, key=lambda j: (-asked[j][0], -sc[j]["secs"]))[:room]
     if not todo:
         return
-    done = [0]
+    done, turn = [0], 0
 
     def paint(j):
-        b = _paint(M, NEXT.format(then=names_out(p, sc[j], asked[j][1])), p["ratio"], [_bytes(sc[j]["file"], 92)], p["seed"] + 17 * (j + 1) + 5003, asked[j][1])
+        b = _paint(M, NEXT.format(then=names_out(p, sc[j], asked[j][1])), p["ratio"], [_bytes(sc[j]["file"], 92)], p["seed"] + 17 * (j + 1) + 5003 + 331 * turn, asked[j][1])
         done[0] += 1
-        on(f"نرسمو التصويرة اللي بعدها: {done[0]} من {len(todo)}", b)
+        on(f"نرسمو التصويرة اللي بعدها: {min(done[0], len(todo))} من {len(todo)}", b)
         if not b:
             return None
         s = sc[j]
         im, two = whole(trimmed(_image(b)))
         return None if two else anim.follows(s["file"], im, s.get("face") if talks(s, j in voices) else None)
-    with ThreadPoolExecutor(AT_ONCE) as ex:
-        got = {j: r for j, r in zip(todo, ex.map(paint, todo)) if r}
-    for n in range(0, len(got), 3):                                      # somebody looks at each pair before it moves
-        js = list(got)[n:n + 3]
-        pics = [q for j in js for q in (sc[j]["file"], got[j]["to"])]
-        a = ask([M._img(sheet(pics, [f"{j + 1}{q}" for j in js for q in (" ->", "")], 620)), {"text": PAIRS.format(n=len(js), l="; ".join(f"{j + 1}. {asked[j][1]}" for j in js))}], 300, None)
-        bad = {int(x["n"]) - 1 for x in a.get("pairs") if isinstance(x, dict) and str(x.get("n")).isdigit() and x.get("good") is False} if isinstance(a, dict) and isinstance(a.get("pairs"), list) else set()
-        for j in js:
-            if j not in bad:
-                sc[j]["then"] = {**got[j], "again": asked[j][2], "quick": asked[j][3], "mouth": asked[j][4], "what": asked[j][1]}
+    lost = todo
+    for turn in (0, 1):                                                  # a painter who gave somebody a third arm, or moved nothing, gets one more try
+        lost = lost[:max(0, min(4, M.GPU.left() - 2))] if turn else lost
+        if not lost:
+            break
+        with ThreadPoolExecutor(AT_ONCE) as ex:
+            got = {j: r for j, r in zip(lost, ex.map(paint, lost)) if r}
+        for n in range(0, len(got), 3):                                  # somebody looks at each pair before it moves; what nobody has seen stays still
+            js = list(got)[n:n + 3]
+            pics = [q for j in js for q in (sc[j]["file"], got[j]["to"])]
+            a = ask([M._img(sheet(pics, [f"{j + 1}{q}" for j in js for q in (" ->", "")], 620)), {"text": PAIRS.format(n=len(js), l="; ".join(f"{j + 1}. {asked[j][1]}" for j in js))}], 600, None)
+            good = {int(x["n"]) - 1 for x in a["pairs"] if isinstance(x, dict) and str(x.get("n")).isdigit() and x.get("good") is True} if isinstance(a, dict) and isinstance(a.get("pairs"), list) else set()
+            for j in js:
+                if j in good:
+                    sc[j]["then"] = {**got[j], "again": asked[j][2], "quick": asked[j][3], "mouth": asked[j][4], "what": asked[j][1]}
+        lost = [j for j in lost if not sc[j].get("then")]
 
 
 def talks(s, heard=True) -> bool:
