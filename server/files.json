@@ -1,5 +1,5 @@
 {
- "commit": "072edb34810dd5b9d2291718f7d3102e874dd903",
+ "commit": "d178a8bcb5efb9a2b30990018c64e449a1b9dc6f",
  "files": {
   "motion/engine.py": "1a5a391cd3a7ac791c52ceff24b896324e3856467e3037f9de8a8c35809898d8",
   "motion/learn.py": "a3048398e1746c4da4ec2784b2b77c3471f4304884431e64e2fdf89f98feac43",
@@ -77,8 +77,8 @@
   "server/makhrej_shots.py": "2d92bee6944cf795b104d9e2aff16de3de5d242fbc5015a1e4fd021c56780989",
   "server/makhrej_tales.py": "ab79c85c8bfbd93b31b924b936c6ae823ba7ab08bccae0eb61b98eca344f254f",
   "server/mate.py": "21c3f24855731353526914dc620cab4ccf8c57515389d78f5ac400f0108ea1d5",
-  "server/mcp.json": "935ed42115bc604a85e02368353195439a760a8aa130a5f5f5ebdb47b3b59753",
-  "server/mcp_client.py": "a1f912fab7ac33abb38440131257fb1145c79bbfcdf88e51e324b9dcd48d41ff",
+  "server/mcp.json": "7f84d681ed837e0509fa9f8b73e4095f804c325c90af4808623047c8c45fd597",
+  "server/mcp_client.py": "02d54ae51f536b2e22d94b03d713d24eed1e77611dc008fc4ea131f3df805e7e",
   "server/media.py": "ee8c0523aa1a50dcd93bd55371884b2591a030f04c179952c07bb8eb01e280b7",
   "server/mesh_lipsync.py": "5e6271e060779b3b3eecf22ef9b1bfc3f134c64cd40c3c58b016f2cebe718aa1",
   "server/mouth_school.py": "f45ba37eb453e54c138f2edbf812c16addba090382c2195444330f2c00308970",
