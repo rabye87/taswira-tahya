@@ -11,8 +11,8 @@ WORKDIR /home/user/app
 COPY --chown=user app.py /home/user/app/app.py
 # the release of this file; the Space's variable SERVER_COMMIT changes it (then SERVER_MANIFEST_SHA256 goes with it, or is left empty)
 ENV HOME=/home/user AMPIXA_TH_CACHE=/home/user/app/cache OMP_NUM_THREADS=2 PYTHONUNBUFFERED=1 \
-    SERVER_COMMIT=c8dcf1192651f33ebe2622e18c6fd42c82232d58 \
-    SERVER_MANIFEST_SHA256=d1257398bd4159fff6a58efe7a3b70bc36c88786e2b81c9671337a1126d7b86b
+    SERVER_COMMIT=fa581bacdc91538d55e017c7e2393b17baecd845 \
+    SERVER_MANIFEST_SHA256=93ac9d65c27a3dbed8a66bc3cf7dc32702c95143fd66ce5be3943d654252d668
 USER user
 EXPOSE 7860
 CMD ["python", "app.py"]
