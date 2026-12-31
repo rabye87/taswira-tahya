@@ -17,7 +17,7 @@ from pathlib import Path
 
 RAW = "https://raw.githubusercontent.com/rabye87/taswira-tahya/"
 HERE = Path(__file__).resolve().parent
-PINNED = ("fa581bacdc91538d55e017c7e2393b17baecd845", "93ac9d65c27a3dbed8a66bc3cf7dc32702c95143fd66ce5be3943d654252d668")
+PINNED = ("37bd3029af7be79ff7f02252d53c3bf96c2d9199", "2f1c1ccab3338beaa1425c4f6499ea2461bb2883a7ebe42d59e45159f9f69b24")
 COMMIT, SHA = re.compile(r"[0-9a-f]{40}"), re.compile(r"[0-9a-f]{64}")
 NAME = re.compile(r"(server|motion)/[A-Za-z0-9_][A-Za-z0-9._-]{0,80}")
 OWN = {"app.py", "Dockerfile", "requirements.txt", "packages.txt"}      # the Space's own: never replaced from here
