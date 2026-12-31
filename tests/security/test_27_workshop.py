@@ -277,6 +277,21 @@ def test_the_subject_is_cut_out_with_its_own_colours(monkeypatch):
         cutout.lift(cv2.imencode(".png", im)[1].tobytes())
 
 
+def test_a_file_written_out_in_letters_is_taken_as_a_file(maker):
+    """10.6 a maker of music answers with «data:audio/wav;base64,...»: its bytes come out, and what isn't one is nothing"""
+    M, h = maker
+    wav = b"RIFF" + (9000).to_bytes(4, "little") + b"WAVEfmt " + bytes(9000)
+    said = "data:audio/wav;base64," + base64.b64encode(wav).decode()
+    assert M._files([said], h) == [wav] and M._files({"a": {"audio": said}}, h) == [wav]
+    assert M._files(["data:audio/wav;base64,@@@", "data:text/html;base64,PGI+", "hello"], h) == []
+    P = {"properties": {"prompt": {"type": "string"}, "lyrics": {"type": "string"}, "audio_duration": {"type": "number", "default": 60}}, "required": ["prompt", "lyrics"]}
+    t = {"name": "/generate", "about": "Direct generate from tags and lyrics. Returns base64 WAV data URL. -> textbox", "schema": P, "order": list(P["properties"]), "back": ["textbox"]}
+    assert M.choose([t], "music") == [t] and not M.choose([t], "picture")
+    Fake.tools = [{"name": "x_generate", "description": "Generate music. Returns base64 WAV data URL", "inputSchema": P}]
+    Fake.answer = {"content": [{"type": "text", "text": said}]}
+    assert M.make("music", "calm oud", secs=20, own=False) == (wav, "One")
+
+
 # ------------------------------------------------------------------ the music
 def test_there_is_always_music(monkeypatch):
     """nobody outside: a piece is composed here, as long as the video, with an end, and never twice the same"""

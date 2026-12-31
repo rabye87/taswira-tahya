@@ -215,7 +215,7 @@ class MCP:
             raise _said(" ".join(words)[:600] or "the tool failed")
         # a file that is said in words: «Image URL: https://...», {'path': ..., 'url': 'https://...'}
         for w in words:
-            out += re.findall(r"https?://[^\s'\"<>\\)\]]+", w)
+            out += _wrapped(w) or re.findall(r"https?://[^\s'\"<>\\)\]]+", w)
         if not out:
             raise _said(" ".join(words)[:600] or "nothing came")
         return out
@@ -299,12 +299,23 @@ class Gradio:
         raise Off("it stopped in the middle")
 
 
+def _wrapped(w: str) -> list:
+    """10.6 a file written out in letters inside an answer («data:audio/wav;base64,UklGR...») -> its bytes; what it is, is looked at later as with every file"""
+    out = []
+    for m in re.finditer(r"data:(?:audio|image|video)/[\w.+-]{1,40};base64,([A-Za-z0-9+/=]+)", w[:MOST * 3 // 2]):
+        try:
+            out.append(base64.b64decode(m[1], validate=True))
+        except ValueError:
+            pass
+    return out
+
+
 def _files(x, home: str, deep=0) -> list:
     """the addresses of the files, wherever the Space put them"""
     if deep > 7 or x is None:
         return []
     if isinstance(x, str):
-        return [x] if re.match(r"https?://", x) else []
+        return [x] if re.match(r"https?://", x) else _wrapped(x)
     if isinstance(x, list):
         return [u for y in x for u in _files(y, home, deep + 1)]
     if isinstance(x, dict):
@@ -493,7 +504,7 @@ def choose(tools: list, kind: str) -> list:
         s += 2 * any(re.search(WORDS, p, re.I) for p in ps)
         if t.get("back"):                                            # Gradio says what comes out
             want = {"picture": ("image", "gallery", "imageslider"), "edit": ("image", "gallery", "imageslider"), "music": ("audio", "file"), "video": ("video",)}[kind]
-            s += 4 if any(b in want for b in t["back"]) else -6
+            s += 4 if any(b in want for b in t["back"]) else 0 if kind == "music" and "base64" in about else -6
         if kind in ("edit", "video"):
             s += 3 if any(_pictures(q, p) for p, q in ps.items()) else -9
         elif any(_pictures(q, p) and p in ((t.get("schema") or {}).get("required") or []) for p, q in ps.items()):

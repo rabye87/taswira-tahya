@@ -10,7 +10,7 @@
   {"space": "prithivMLmods/Qwen-Image-Edit-2511-LoRAs-Fast", "name": "Qwen Image Edit", "licence": "Apache-2.0", "set": {}}
  ],
  "music": [
-  {"space": "ACE-Step/Ace-Step-v1.5", "name": "ACE-Step 1.5", "licence": "MIT", "set": {"inference_steps": 8, "infer_step": 27}},
+  {"space": "ACE-Music/Ace-Step-v1.5", "name": "ACE-Step 1.5", "licence": "MIT", "set": {"inference_steps": 8, "infer_step": 27}},
   {"space": "victor/ace-step-jam", "name": "ACE-Step", "licence": "MIT", "set": {}}
  ],
  "video": [
