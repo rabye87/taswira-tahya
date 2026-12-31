@@ -312,6 +312,8 @@ def acts(F, on=lambda t: None, most=300) -> int:
         a, b = np.asarray(s["file"].convert("RGB")), np.asarray(z["to"].convert("RGB"))
         n = 2 if z.get("mouth") else 3 if z.get("quick") else 5 if z.get("again") else 7
         v = next((x[0] - T[i][0] + .15 for x in F["voice"] if x[2] == i), None) if s.get("talks") else None
+        if v is None and not z.get("again") and not z.get("quick"):         # what is told is seen while it is told; what comes after it moves as the line ends
+            v = max([d * .30] + [x[0] - T[i][0] + len(x[1]) / CS.RATE - .25 for x in F["voice"] if x[2] == i])
         seq = plan(d, v, n, z.get("again"), z.get("quick"), 12)
         if z.get("mouth"):
             v = next((x for x in F["voice"] if x[2] == i), None)
