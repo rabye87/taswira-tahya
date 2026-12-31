@@ -19,6 +19,10 @@ summaries only; look at how the last videos went) and, 2.24, whenever he writes 
   🧱 a build proposal (new code, a new feature) is written out for him; «✅ موافق N» files it as approved. 8.2: the engineer
      (coder.py) then tries to write it, in its cage, with a test; what it proves still waits for his word before it is
      published, and what is too big for a free model is left to Claude.
+10.5 (his words, 31 Dec): they are told before each meeting and each talk what is built, what was tried and brought
+     nothing and what can't be built here (closed.py), and a build proposal is dropped before he sees it when it brings
+     one of those again in other words, repeats one of the list, or doesn't say what gets better for the person using
+     the platform and how that is seen or measured.
 What the web says is only material for their talk: it is never run, and it can't change anything by itself.
   /team         a meeting now     /team <words>   talk to them     /work   the workshop     CONTRACTORS=off   no meetings"""
 import json
@@ -29,6 +33,7 @@ import time
 import xml.etree.ElementTree as ET
 
 import agents_team as T
+import closed as CL
 import director_agent as DA
 import open_agent as OA
 
@@ -78,6 +83,10 @@ def _log(db, icon, text):
 
 
 # ------------------------------------------------------------------ the web (read only)
+WIDE = ['abs:"subtitle generation" OR abs:"automatic captioning"', 'abs:"text-to-speech" AND abs:"Arabic"',
+        'abs:"video editing" AND abs:"automatic"', 'abs:"motion graphics" OR abs:"kinetic typography"',
+        'abs:"video generation" AND abs:"real-time"', 'abs:"speech enhancement" OR abs:"background noise"',
+        'abs:"video summarization" OR abs:"highlight detection"']
 def research():
     """What is new: a few recent papers and open-source projects about lip sync. Titles and short summaries only."""
     import httpx
@@ -85,9 +94,11 @@ def research():
     c = httpx.Client(timeout=30, headers={"User-Agent": "lipsync-agent/1.0"})
     try:
         if True:
+            day = int(time.time() // 86400)              # 10.5: the whole platform, not the lips alone: one more subject each day
+            more = WIDE[day % len(WIDE)]
             r = c.get("https://export.arxiv.org/api/query", params={
-                "search_query": 'abs:"lip sync" OR abs:"talking head" OR abs:"visual dubbing"',
-                "sortBy": "submittedDate", "sortOrder": "descending", "max_results": 6})
+                "search_query": f'abs:"lip sync" OR abs:"talking head" OR abs:"visual dubbing" OR ({more})',
+                "sortBy": "submittedDate", "sortOrder": "descending", "max_results": 8})
             ns = {"a": "http://www.w3.org/2005/Atom"}
             for e in ET.fromstring(r.text).findall("a:entry", ns):
                 found.append({"src": "arXiv", "title": " ".join(e.findtext("a:title", "", ns).split())[:160],
@@ -128,10 +139,11 @@ Tunisian creator. Below: how his last videos went, and what is new on the web (D
 written in it). Propose AT MOST 2 things that would make his videos better. Kinds:
  {"kind":"setting","key":"gain|sharp|sync","direction":1|-1,"why":"..."}   gain = mouth size, sharp = sharpness,
    sync = timing (frames). One step up (1) or down (-1).
- {"kind":"build","title":"...","why":"...","how":"what to build, 2-3 sentences, free tools only"}
+ {"kind":"build","title":"...","why":"...","how":"what to build, 2-3 sentences, free tools only",
+  "gain":"what the person using the platform will see better","measure":"how it is seen or measured"}
    a small change of the code that is there. A paper is no program: an idea that needs a new AI model counts only when
    its code AND weights are public and it runs on a CPU; there is no GPU here.
-Write "why", "title" and "how" in Tunisian Arabic, Arabic script, short. No paid services. When nothing is worth it,
+Write "why", "title", "how", "gain" and "measure" in Tunisian Arabic, Arabic script, short. No paid services. When nothing is worth it,
 propose nothing.
 Answer ONLY JSON: {"proposals":[...],"say":"one sentence to the other agent"}"""
 CHECK = """You are the second contractor. The first one proposed (JSON below) after reading the same data. Keep what
@@ -149,7 +161,9 @@ def _clean(ps, video=None):
             out.append({"kind": "setting", "key": p["key"], "direction": int(p["direction"]), "why": str(p.get("why", ""))[:200]})
         elif p.get("kind") == "build" and p.get("title"):
             out.append({"kind": "build", "title": str(p["title"])[:120], "why": str(p.get("why", ""))[:240],
-                        "how": re.sub(r"https?://\S+", "", str(p.get("how", "")))[:400]})
+                        "how": re.sub(r"https?://\S+", "", str(p.get("how", "")))[:400],
+                        "gain": re.sub(r"https?://\S+", "", str(p.get("gain", "")))[:200],         # 10.5 what gets better for whoever uses it
+                        "measure": re.sub(r"https?://\S+", "", str(p.get("measure", "")))[:200]})  # and how that is seen
         elif p.get("kind") == "video" and video and video.get("jid"):
             acts = T.clean(p.get("actions"), float(video.get("dur") or 10))
             if acts:
@@ -225,6 +239,7 @@ def measure_check(db, props, f):
     """Keeps what the numbers allow; says why it drops the rest. Returns (kept, lines)."""
     import self_tune
     kept, said = [], []
+    old = load(db).get("proposals", {})
     for p in props:
         if p["kind"] == "setting":
             k, d = p["key"], p["direction"]
@@ -237,6 +252,10 @@ def measure_check(db, props, f):
             said.append(f"✅ {name}: داخل الحدود. يتجرّب وقت الراحة على نفس الفيديو مرّتين، ويقعد كان يطلع السكور أحسن.")
         elif p["kind"] == "build":
             txt = " ".join(str(p.get(x, "")) for x in ("title", "why", "how"))
+            ok, why = CL.check(p, old)          # 10.5: an idea that is closed, said again, or that says too little
+            if not ok:
+                said.append(why)
+                continue
             if PAID.search(txt):
                 said.append(f"❌ «{p['title'][:50]}»: فيه حاجة بالفلوس، واتّفقنا الكل بلاش.")
                 continue
@@ -319,11 +338,12 @@ What the team can do:
    sync = timing. One step, for every face.
  {"kind":"video","actions":[...],"why":"..."}  ONLY when a video is given below: make it again with a fix.
 """ + "{actions}" + """
- {"kind":"build","title":"...","why":"...","how":"2-3 sentences, free tools only"}  new code or a new feature; never a
+ {"kind":"build","title":"...","why":"...","how":"2-3 sentences, free tools only","gain":"what the person using the
+   platform will see better","measure":"how it is seen or measured"}  new code or a new feature; never a
    new AI model unless its code AND weights are public and it runs on a CPU (there is no GPU here)
    (written later by Claude, after his OK).
 At most 2 proposals; none when he only asks a question (then answer it in "plan"). No paid services, ever.
-Write "plan", "why", "title", "how" and "ask_team" in Tunisian Arabic, Arabic script, short.
+Write "plan", "why", "title", "how", "gain", "measure" and "ask_team" in Tunisian Arabic, Arabic script, short.
 Answer ONLY JSON: {"plan":"what you understood and what the team will do, 1-2 sentences","proposals":[...],
 "ask_team":"one short question to the others"}"""
 REVIEW = """You are {who} in a team of 4 agents running a free lip-sync bot for a Tunisian creator. The director planned
@@ -403,15 +423,15 @@ def discuss(db, text, video=None, step=None, idle=None):
         import light
         plan, who_plan = None, "director"
         if not light.local_brains_first():
-            plan, who_plan = _timed("gemini", lambda: T._gemini([{"text": DIRECT.replace("{actions}", AG.ACTIONS if video else "") + "\nDATA:\n" + data}], 900)), "gemini"
+            plan, who_plan = _timed("gemini", lambda: T._gemini([{"text": (DIRECT.replace("{actions}", AG.ACTIONS if video else "") + "\n" + CL.for_models(load(db).get("proposals", {}), 600)) + "\nDATA:\n" + data}], 900)), "gemini"
             if not plan:
                 who_plan = "director"
                 DA.ensure()
-        plan = plan or _timed("director", lambda: DA.ask("You answer only JSON.", DIRECT.replace("{actions}", AG.ACTIONS if video else "")
+        plan = plan or _timed("director", lambda: DA.ask("You answer only JSON.", (DIRECT.replace("{actions}", AG.ACTIONS if video else "") + "\n" + CL.for_models(load(db).get("proposals", {}), 600))
                       + ("\nVideo given: " + json.dumps(f.get("video", {})) if video else "\nNo video given.")
                       + "\nDATA:\n" + data, max_tokens=220))
         if plan is None and AG.GEMINI_KEY and who_plan != "gemini":
-            plan, who_plan = _timed("gemini", lambda: T._gemini([{"text": DIRECT.replace("{actions}", AG.ACTIONS if video else "") + "\nDATA:\n" + data}], 900)), "gemini"
+            plan, who_plan = _timed("gemini", lambda: T._gemini([{"text": (DIRECT.replace("{actions}", AG.ACTIONS if video else "") + "\n" + CL.for_models(load(db).get("proposals", {}), 600)) + "\nDATA:\n" + data}], 900)), "gemini"
         if not plan:
             say("measurer", measure_line(f))
             say("team", "الأدمغة مازالو يتحطّو في السرفار (ولا مشغولين). القيّاس جاوبك بالأرقام، وعاود اكتبلنا بعد شويّة.")
@@ -551,10 +571,11 @@ def _meeting(db, step=None):
     talk.append(("team", f"🟢 جلسة وحدهم: قرينا الجديد على النات ({len(web)} بين أوراق بحث ومشاريع مفتوحة المصدر)، "
                          "وتوّا نشوفو كيفاش مشات الفيديوات اللخرانين."))
     step("🤖 2/4 الـ agent المفتوح يقرا كيفاش مشات فيديواتك ويحضّر اقتراحاتو…")
-    first = _timed("open", lambda: OA.ask("You answer only JSON.", PLAN + "\nDATA:\n" + data, max_tokens=500)) if OA.ready() else None
+    plan_q = PLAN + "\n" + CL.for_models(load(db).get("proposals", {})) + "\nDATA:\n" + data     # 10.5: what is closed comes first
+    first = _timed("open", lambda: OA.ask("You answer only JSON.", plan_q, max_tokens=500)) if OA.ready() else None
     who_first = "open"
     if first is None and AG.GEMINI_KEY:
-        first, who_first = _timed("gemini", lambda: T._gemini([{"text": PLAN + "\nDATA:\n" + data}], 900)), "gemini"
+        first, who_first = _timed("gemini", lambda: T._gemini([{"text": plan_q}], 900)), "gemini"
     if not first:
         talk.append(("team", "حتى agent ما جاوب توّا، نعاودو في الجلسة الجاية."))
         return list(talk), []
@@ -563,7 +584,7 @@ def _meeting(db, step=None):
     step(("🤖 " if who_first == "open" else "✨ ") + "قال: " + (str(first.get("say", ""))[:200] or "هاذم اقتراحاتي.")
          + "\n✨ 3/4 الثاني يراجع ويقول رأيو…")
     other = None
-    q = CHECK + "\nProposal: " + json.dumps({"proposals": props}, ensure_ascii=False) + "\nDATA:\n" + data
+    q = CHECK + "\n" + CL.for_models() + "\nProposal: " + json.dumps({"proposals": props}, ensure_ascii=False) + "\nDATA:\n" + data
     if who_first == "open" and AG.GEMINI_KEY:
         other, who2 = _timed("gemini", lambda: T._gemini([{"text": q}], 900)), "gemini"
     elif who_first == "gemini" and OA.ready():
@@ -616,7 +637,8 @@ def message(talk, props, head="🏗️ المقاولين تلاقاو:"):
         elif p["kind"] == "video":
             lines.append(f"\n🎬 اقتراح {p['n']}: {label(p)}.\n{p['why']}")
         else:
-            lines.append(f"\n🧱 اقتراح {p['n']}: {p['title']}\n{p['why']}\n{p['how']}")
+            lines.append(f"\n🧱 اقتراح {p['n']}: {p['title']}\n{p['why']}\n{p['how']}"
+                         + (f"\n👀 شنوّا يتحسّن: {p['gain']}" if p.get("gain") else "") + (f"\n📏 كيفاش نقيسوه: {p['measure']}" if p.get("measure") else ""))
     if any(p.get("state") == "auto" and p["kind"] == "setting" for p in props):
         lines.append("\n⚡ نجرّبوها وحدنا وقت الراحة، ونخلّيوها كان تطلع أحسن. ما تحبّهاش؟ ابعث «❌ لا» مع النمرة.")
     if any(p["kind"] == "build" and p.get("state") == "waiting" for p in props):
