@@ -90,6 +90,9 @@ FILES = {
         "tokenizer.json": "dc239041d98de27ffc3975473a1a23e3db4c937b23c138c38bbc66588bd247e5",
         "onnx/audio_model_quantized.onnx": "3fcff2c8824e7bcb83a983f2a49edab3b60cbcf4872ac70efee517355173bd1f",
         "onnx/text_model_quantized.onnx": "1a3df8b197e249816e08415fd040434c44762b2eea7eb7bf8a48a0f0bf3c14e5"}),
+    # 10.6 the animator (anim.py): the drawings between two paintings (RIFE 4.25 lite, MIT)
+    "between": ("t9749/rife-4.25-lite-onnx", "8d1488a82e19fd2f2ca5b3ee1d1bfacd6787b9df", {
+        "rife_v425lite.onnx": "702802d0862ab78f2d72133c6bc3768e7e89b81756f7cd51d1055a2fe3d06577"}),
 }
 _lock, _seen = threading.Lock(), {}
 

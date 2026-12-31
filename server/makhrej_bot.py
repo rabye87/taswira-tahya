@@ -16,7 +16,7 @@ import makhrej as M
 DOOR, FILM, OTHER, CHANGE_KEY, UP, DOWN = "🎬 المخرج", "🎬 ركّب الفيديو", "💡 فكرة أخرى", "✏️ بدّل حاجة", "🎬👍 عجبني", "🎬👎 ما عجبنيش"
 KEYS = {"keyboard": [[{"text": FILM}], [{"text": OTHER}, {"text": CHANGE_KEY}], [{"text": UP}, {"text": DOWN}]], "resize_keyboard": True}
 AFTER = {"keyboard": [[{"text": UP}, {"text": DOWN}], [{"text": OTHER}, {"text": CHANGE_KEY}]], "resize_keyboard": True}
-TRY = {"keyboard": [[{"text": "مخرج: حكاية بالون أحمر ضاع من طفل وشاف العالم"}], [{"text": "مخرج: علاش السماء زرقة؟ 30 ثانية بصوت راجل"}]], "resize_keyboard": True, "one_time_keyboard": True}
+TRY = {"keyboard": [[{"text": "مخرج: حكاية بالون أحمر ضاع من طفل وشاف العالم"}], [{"text": "مخرج: حكاية 10 دقايق على طفلة وفنار قديم"}], [{"text": "مخرج: علاش السماء زرقة؟ 30 ثانية بصوت راجل"}]], "resize_keyboard": True, "one_time_keyboard": True}
 ORDER = re.compile(r"^\s*(?:/film(?:@\w+)?|🎬(?=\s*(?:[:：]|$))|(?:يا\s+)?(?:ال)?مخرج|director|r[ée]alisateur)(?=$|[\s:：،,])\s*[:：،,]?\s*(.*)$", re.S | re.I)
 _VID = r"(?:فيديو\w*|فديو|فيلم|ريل|برومو|إعلان|اعلان|نيوز|نشر[ةه]|vid[ée]o|film|reel|clip|commercial|animation|news)"
 SAID = re.compile(rf"^\s*(?:نحب(?:ك)?\s+)?(?:ا?خلق(?:لي|يلي|ي)?|ا?صنع(?:لي|ي)?|ا?عمل(?:لي|ي|يلي)?|أنشئ|create|make|generate|produce|cr[ée]e[rz]?|fais|r[ée]alise)\b[^.\n]{{0,40}}?{_VID}", re.I)
@@ -81,7 +81,7 @@ def start(order, done, of=None, wish="") -> str:
                 import traceback
                 print("[director]", type(e).__name__, str(e)[:200], traceback.format_exc()[-600:], flush=True)
                 j.update(state="failed", say="ما لقيتش مصدر موثوق للخبر هذا، وما نحبّش نخترع. ابعثلي الخبر بتفاصيلو ونعملو." if str(e) == "no facts" else
-                         "التصاور المجانية متاع اليوم وفاو. الفيلم متاعك قاعد كيما هو، عاود اطلب التبديلة غدوة." if str(e) == "no pictures left" else
+                         ("التصاور المجانية متاع اليوم وفاو. " + ("الفيلم متاعك قاعد كيما هو، عاود اطلب التبديلة غدوة." if of else "الفيلم الطويل يلزمو برشا رسم: عاود اطلبو غدوة الصباح.")) if str(e) == "no pictures left" else
                          "الذكاء المجاني ما جاوبش توّا. عاود بعد شويّة." if "answer" in str(e) or "no plan" in str(e) else "ما نجّمتش نكمّل الفيديو. عاود ابعثلي الطلب.")
         done(j)
     threading.Thread(target=go, daemon=True).start()
@@ -99,14 +99,14 @@ def film(i, done) -> str:
     def go():
         with _one:
             try:
-                old = [f for f in folder().glob("film-m*") if f.is_dir() and time.time() - f.stat().st_mtime > 6 * 3600]
+                old = [f for f in folder().glob("film-m*") if f.is_dir() and f != folder(i) and time.time() - f.stat().st_mtime > (48 if (f / "kit").exists() else 6) * 3600]      # 10.6 a long one goes on tomorrow with what was painted today
                 for f in old:
                     shutil.rmtree(f, ignore_errors=True)
-                M.finish(r, folder(i), W["ffmpeg"], lambda t, _=None: j.update(say=t), workers=W["workers"])
+                M.finish(r, folder(i), W["ffmpeg"], lambda t, _=None: j.update(say=t), workers=W["workers"], **({"say": W["say"], "ask": W["ask"]} if r.get("book") else {}))
                 j.update(state="done", file=r["file"], say="الفيديو حاضر")
             except Exception as e:  # noqa: BLE001
                 print("[director] film:", type(e).__name__, str(e)[:300], flush=True)
-                j.update(state="failed", say="ما نجّمتش نركّب الفيديو. عاود اضغط.")
+                j.update(state="failed", say="التصاور المجانية متاع اليوم وفاو. غدوة عاود اضغط «ركّب الفيديو»: يكمّل من وين وقف." if str(e) == "no pictures left" else "ما نجّمتش نركّب الفيديو. عاود اضغط.")
         done(j)
     threading.Thread(target=go, daemon=True).start()
     return k
@@ -157,8 +157,14 @@ def _film(cid):
         if j["state"] != "done":
             return W["tell"](cid, "⚠️ " + j["say"])
         r = made.get(j["film"])
-        cap = f"🎬 «{r['title'] if r else j['order'][:60]}»" + (_credits(r) if r else "")
+        cap = f"🎬 «{r['title'] if r else j['order'][:60]}»" + _count(r) + (_credits(r) if r else "")
         f = Path(j["file"])
+        if r and r.get("parts"):                                         # 10.6 a long film comes in pieces that Telegram takes; in the app it is whole
+            n = len(r["parts"])
+            for k, q in enumerate(r["parts"]):
+                more = f"\nالجزء {k + 1} من {n}" + ("\nالفيلم الكامل في قطعة وحدة: التطبيق ← المخرج." if not k else "")
+                W["out"].append({"method": "sendVideo", "params": {"chat_id": cid, "video": W["link"](Path(q)), "caption": (cap + more)[:1000], **({"reply_markup": AFTER} if k == n - 1 else {})}})
+            return
         try:
             import cine
             s = cine.small(f, W["ffmpeg"])
@@ -170,13 +176,19 @@ def _film(cid):
     return done
 
 
+def _count(r) -> str:
+    """10.6 how many pictures the film has, and how many of them were drawn for its movement"""
+    a = (r or {}).get("alive") or {}
+    return f"\n🎞️ {a['pictures']} تصويرة ورا بعضها" + (f"، {a['drawings']} رسمة حركة" if a.get("drawings") else "") if a.get("pictures") else ""
+
+
 def _credits(r) -> str:
     l = [f"{s['credit'].get('who') or s['credit'].get('by') or ''} ({s['credit'].get('lic', '')})" for s in r["plan"]["scenes"] if isinstance(s.get("credit"), dict)]
     return ("\n📷 " + "، ".join(x for x in dict.fromkeys(l) if len(x) > 4)) if l else ""
 
 
 HOW = ("🎬 المخرج: تعطيه جملة ولا صفحة كاملة، بأي لغة، ويعمل الفيديو من الأول للآخر.\n\n"
-       "• «مخرج: حكاية بالون أحمر ضاع من طفل»\n• «مخرج: نيوز 30 ثانية» وتحتها الخبر متاعك\n• برومبت طويل فيه المشاهد والأوقات والألوان والجمل: كل تفصيلة يكتبها في قايمة ويراجعها وحدة وحدة\n\n"
+       "• «مخرج: حكاية بالون أحمر ضاع من طفل»\n• «مخرج: حكاية 20 دقيقة على ...» (فيلم طويل بفصول، حتى نص ساعة)\n• «مخرج: نيوز 30 ثانية» وتحتها الخبر متاعك\n• برومبت طويل فيه المشاهد والأوقات والألوان والجمل: كل تفصيلة يكتبها في قايمة ويراجعها وحدة وحدة\n\n"
        "يبدا بالقراية، بعد السيناريو، الصوت، الرسم، الموشن جرافيك، الموسيقى والمؤثرات، ومبعد يتفرّج في خدمتو ويصلّح. يبعثلك المشاهد قبل، والفيديو كي تقلّو.\n\n«بدّل: ...» يبدّل في آخر فيديو. وكل غلطة تتعاود يكتب منها قاعدة باش ما يعاودهاش.")
 
 
@@ -326,6 +338,8 @@ def do(uid, act, text="", i="") -> dict:
             raise ValueError(act)
         k = order(uid, made[i]["order"], answer, done=_app(uid, _ready), of=i, wish=text.strip())
         return {"ok": bool(k), "job": k, "say": "" if k else said[0]}
+    if act == "layers" and made[i].get("book"):
+        return {"ok": False, "say": "الفيلم الطويل ما يدخلش للمونتاج طبقة طبقة. تحب تبدّل فيه حاجة؟ اضغط «بدّل» وقول شنوّة."}
     if act == "layers":
         if jobs.get("l" + i, {}).get("got"):
             return {"ok": True, "say": ""}

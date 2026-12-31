@@ -224,6 +224,39 @@ def faults(x) -> str:
     return ""
 
 
+def lapped(a, b, n):
+    """b begins while a goes out, over n samples"""
+    n = min(n, len(a), len(b))
+    k = np.linspace(0, np.pi / 2, n, dtype=np.float32)[:, None]
+    return np.concatenate([a[:len(a) - n], a[len(a) - n:] * np.cos(k) + b[:n] * np.sin(k), b[n:]])
+
+
+def mended(x):
+    """10.6 a slow, held back piece likes to stop for a few seconds; under a film that sounds as if it were broken. The hole is taken out, what plays before and after it goes into one another,
+    and what is missing then at the end is played once more from its beginning, before the piece. None when more than half of it is silent"""
+    h = RATE // 10
+    e = np.sqrt(np.maximum(1e-12, (x.mean(1)[:len(x) // h * h].reshape(-1, h) ** 2).mean(1)))
+    on, l, i = e > e.max() * .02, [], 0
+    while i < len(on):
+        j = i
+        while j < len(on) and on[j] == on[i]:
+            j += 1
+        if on[i] or j - i <= 10:                                         # a breath of a second stays
+            if l and l[-1][1] == i:
+                l[-1][1] = j
+            else:
+                l.append([i, j])
+        i = j
+    l = [x[a * h:b * h] for a, b in l if b - a >= 40]
+    if sum(map(len, l)) < len(x) * .5:
+        return None
+    y = l[0]
+    for q in l[1:]:
+        y = lapped(y, q, int(1.2 * RATE))
+    n, lap = len(x) - len(y), int(2 * RATE)
+    return y if n <= 0 else lapped(y[:n + lap], y, lap)[:len(x)]
+
+
 def read(path):
     with wave.open(path) as w:
         n, r = w.getnchannels(), w.getframerate()
@@ -288,6 +321,9 @@ def main(job):
                 x = x / max(1.0, float(np.abs(x).max()))
                 if name == "music":
                     bad = faults(x)
+                    if bad == "a hole of silence":
+                        y = mended(x)
+                        x, bad = (x, bad) if y is None else (y, faults(y))
                     s, more = ear.near(x, j["say"], POOR) if ear else (.3, .1)
                     good = not bad and s >= .2 and more > 0
                 else:

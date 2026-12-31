@@ -43,6 +43,9 @@ Licences of these: This Stability AI Model is licensed under the Stability AI Co
 for the reader of words); it is free for people and companies that earn less than one million US dollars a year, and asks for the words "Powered by Stability AI", which stand in the app's settings and in the README. CLAP: Apache-2.0.
 FreePD pieces: public domain. FSD50K: only the clips under CC0.
 
+10.6 adds the drawings between two paintings (`t9749/rife-4.25-lite-onnx`, MIT, one file, by commit and SHA-256). The faces of a drawn film are made by the LivePortrait files that were there already (MIT), in a process of their own
+(`server/anim_face.py`) that gets a list of allowed variables only, never a key. No new package.
+
 ## What was not possible to check here
 - The build of the Docker image (no Docker here) and of the GPU Space (no ZeroGPU here).
 

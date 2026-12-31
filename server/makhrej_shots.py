@@ -180,7 +180,7 @@ For each shot:
 shows = yes|partly|no: does one see what this shot must show, so that a stranger understands it?
 same = yes|no: is each character the one of the portraits (kind, face, hair, clothes), and there only once?
 flaw = what is painted wrong: a second copy of somebody, an arm or leg too many or missing, a melted face, wrong eyes, letters, a frame around the picture, a thing that floats. Empty when nothing is.
-face = where the most important face is, [left, top, right, bottom] in percent of this shot, or []
+face = where the face of the one who speaks is, or else the most important face, from the forehead to the chin: [left, top, right, bottom] in percent of this shot, or []
 mark = 1 to 10, as a picture for the cinema
 fix = when something isn't right: what has to be seen instead, one exact sentence in English for the painter. Else empty.
 {wishes}ONE JSON: {{"shots":[{{"n":number,"shows":"yes","same":"yes","flaw":"","face":[30,10,70,40],"mark":8,"fix":""{wish}}}]}}"""
@@ -786,7 +786,7 @@ def look(p, w, ask, which, M, on) -> dict:
         for j in js:
             x = [f"{i}. {see[i]['what']}" for i in sc[j]["does"] if i in see][:4]
             wish = wish or bool(x)
-            l.append(f"shot {j + 1} must show: {sc[j]['see'].replace('_', ' ')}. In it: {', '.join(sc[j]['cast']) or 'nobody of the portraits'}. Meanwhile one hears: «{sc[j]['say']}»" + (f". Wishes: {'; '.join(x)}" if x else ""))
+            l.append(f"shot {j + 1} must show: {sc[j]['see'].replace('_', ' ')}. In it: {', '.join(sc[j]['cast']) or 'nobody of the portraits'}. Meanwhile one hears{' ' + sc[j]['who'].replace('_', ' ') if sc[j]['who'] in sc[j]['cast'] else ''}: «{sc[j]['say']}»" + (f". Wishes: {'; '.join(x)}" if x else ""))
         parts = ([M._img(sheet([_image(p["faces"][i]) for i in who], who, 420))] if who else []) + [M._img(sheet([sc[j]["file"] for j in js], [f"SHOT {j + 1}" for j in js], 640))]
         on("يتفرّج في كل لقطة ويقارنها بالشخصيات", None)
         a = ask([*parts, {"text": EYE.format(cast="The first picture: the portraits of its characters, with their names. " if who else "", n=len(js), l="\n".join(l), wishes="wish = for each wish that is named at the shot: is it seen? {\"its number\":\"yes|partly|no\"}\n" if wish else "", wish=',"wish":{"3":"yes"}' if wish else "")}], 260 * len(js) + 200, None)
@@ -873,6 +873,86 @@ def move(p, w, ask, on, M, most=WHOLE_WAIT):
             s["clip"] = str(f)
         else:
             f.unlink(missing_ok=True)
+
+
+# ------------------------------------------------------------------ 10.6 the drawing that comes after
+LATER = """These are {n} drawings of an animated film, each with its number above it. To each one a second drawing is made that comes right after it: that is how it moves.
+{l}
+then = 8 to 22 words in English: the ONE movement that has happened a moment later, the one that belongs to what is told, large enough to be seen at once: who, which arm, hand, leg, wing or head, from where to where. Only somebody or something that you see in this drawing. Nobody comes in, nobody leaves, the camera and the place stay. What somebody holds or carries stays in that hand; when that hand moves, say where the thing goes with it.
+Where it says SPEAKS, only hands, arms or a tail move: the head and the face stay as they are.
+Where it says MOUTH, "then" is only his mouth: «the wolf has shut his mouth completely» when it is open in this drawing, «the wolf opens his mouth wide, as one who speaks» when it is shut. Beside it "mouth" = open or shut, how it is NOW in this drawing. When one doesn't see his mouth: worth 0.
+again = true when the movement goes to and fro by itself: walking, waving, wings, rowing, hammering, a tail.
+quick = true when it is sudden: a jump, a blow, a fright.
+worth = 0 to 3: how much the film gains by it. 0 when nothing in this drawing can move.
+ONE JSON: {{"shots":[{{"n":number,"then":"","again":false,"quick":false,"mouth":"","worth":2}}]}}"""
+NEXT = "The same drawing one moment later: {then}. Everything else stays exactly as it is in reference image 1: the same camera and distance, the same place, light and colours, the same faces and clothes, everything that somebody holds or carries is still there, the same hand of the painter. One single continuous picture that fills the whole frame. No text, no frame."
+PAIRS = """{n} pairs of drawings from an animated film, each with its number. On the left a drawing, on the right the one that comes a moment later. It should have happened: {l}
+good = false when somebody has turned into somebody else, is there twice, has an arm, hand or leg too many or too few, when something is melted or cut off, when a thing that he held or carried on the left is gone on the right, or when one sees no movement at all.
+ONE JSON: {{"pairs":[{{"n":number,"good":true}}]}}"""
+STEPS = {"anime": 14, "comic": 12}                                       # so many second paintings at most for one film; the others get 9
+
+
+def later(p, ask, on, M, voices):
+    """the shots that gain most by it get a second painting: s["then"] = {"to": the picture, "box", "again", "quick", "face": it stays}. Only as many as the painter still gives today"""
+    import anim
+    if not anim.on_():
+        return
+    sc = p["scenes"]
+    l = [i for i, s in enumerate(sc) if not s.get("clip") and not s.get("near") and not s.get("then") and s.get("file") is not None and s["secs"] >= 1.6]
+    room = min(STEPS.get(p["medium"], 9) - sum(bool(s.get("then")) for s in sc), M.GPU.left() - 2)
+    if room < 1 or not l:
+        return
+    on("يخمّم في الحركة: شنوّة يصير لحظة بعد كل تصويرة")
+    asked, beast = {}, {j for j in l if j in voices and sc[j]["say"] and sc[j]["who"] in sc[j]["cast"] and not talks(sc[j])}      # he speaks and the engine knows no such face: his mouth is painted
+    for n in range(0, len(l), 8):
+        js = l[n:n + 8]
+        a = ask([M._img(sheet([sc[j]["file"] for j in js], [str(j + 1) for j in js], 520, 4)), {"text": LATER.format(n=len(js), l="\n".join(f"{j + 1}. {sc[j]['see'].replace('_', ' ')}" + (f" SPEAKS: {sc[j]['who'].replace('_', ' ')}." if talks(sc[j], j in voices) else f" MOUTH: {sc[j]['who'].replace('_', ' ')}." if j in beast else "") for j in js))}], 1500, None)
+        for x in a.get("shots") if isinstance(a, dict) and isinstance(a.get("shots"), list) else []:
+            try:
+                j, worth = int(x.get("n")) - 1, float(x.get("worth") or 0)
+            except (TypeError, ValueError, AttributeError):
+                continue
+            if j in js and len(_s(x.get("then")).split()) > 3 and worth > 0:
+                m = _s(x.get("mouth"), 8).lower() if j in beast else ""
+                if j in beast and m not in ("open", "shut"):
+                    continue
+                asked[j] = (worth + (1.5 if m else 0), _s(x["then"], 240).rstrip("."), x.get("again") is True and not m, x.get("quick") is True, m)
+    todo = sorted(asked, key=lambda j: (-asked[j][0], -sc[j]["secs"]))[:room]
+    if not todo:
+        return
+    done = [0]
+
+    def paint(j):
+        b = _paint(M, NEXT.format(then=names_out(p, sc[j], asked[j][1])), p["ratio"], [_bytes(sc[j]["file"], 92)], p["seed"] + 17 * (j + 1) + 5003, asked[j][1])
+        done[0] += 1
+        on(f"نرسمو التصويرة اللي بعدها: {done[0]} من {len(todo)}", b)
+        if not b:
+            return None
+        s = sc[j]
+        im, two = whole(trimmed(_image(b)))
+        return None if two else anim.follows(s["file"], im, s.get("face") if talks(s, j in voices) else None)
+    with ThreadPoolExecutor(AT_ONCE) as ex:
+        got = {j: r for j, r in zip(todo, ex.map(paint, todo)) if r}
+    for n in range(0, len(got), 3):                                      # somebody looks at each pair before it moves
+        js = list(got)[n:n + 3]
+        pics = [q for j in js for q in (sc[j]["file"], got[j]["to"])]
+        a = ask([M._img(sheet(pics, [f"{j + 1}{q}" for j in js for q in (" ->", "")], 620)), {"text": PAIRS.format(n=len(js), l="; ".join(f"{j + 1}. {asked[j][1]}" for j in js))}], 300, None)
+        bad = {int(x["n"]) - 1 for x in a.get("pairs") if isinstance(x, dict) and str(x.get("n")).isdigit() and x.get("good") is False} if isinstance(a, dict) and isinstance(a.get("pairs"), list) else set()
+        for j in js:
+            if j not in bad:
+                sc[j]["then"] = {**got[j], "again": asked[j][2], "quick": asked[j][3], "mouth": asked[j][4], "what": asked[j][1]}
+
+
+def talks(s, heard=True) -> bool:
+    """is the one who speaks here seen, and his face?"""
+    return bool(heard and s.get("say") and s["who"] in s["cast"] and s.get("face") and s.get("human"))
+
+
+def names_out(p, s, t) -> str:
+    """the painter knows no ids"""
+    for i in s["cast"]:
+        t = re.sub(rf"\b(?:the )?{re.escape(i)}\b|\b(?:the )?{re.escape(i.replace('_', ' '))}\b", "the " + i.replace("_", " "), t, flags=re.I)
+    return t
 
 
 def fitted(clip, secs) -> str | None:
@@ -1037,6 +1117,17 @@ def staged(b, w, ratio, M) -> dict:
     return p
 
 
+def pages(p) -> int:
+    """10.6 a drawn film turns some of its pages as a manga does: its panels slide in, black lines between them. At most three times, only where a new scene begins, never twice in a row"""
+    if p["medium"] not in ("anime", "comic"):
+        return 0
+    l = [i for i, s in enumerate(p["scenes"]) if i and s["cut"] == "fade"]
+    l = l[::2][:3]
+    for i in l:
+        p["scenes"][i]["cut"] = "manga"
+    return len(l)
+
+
 def signs(p, w):
     """a film has few words on the screen: its name on the first shot, the last words on the last one"""
     sc, h = p["scenes"], w["hard"]
@@ -1093,13 +1184,16 @@ def film(p, w, f, voices, d, M) -> dict:
     F["grade"], F["painted"], F["out"], F["base"] = "film", True, .9, .77 if p["ratio"] in ("9:16", "4:5") else .84
     F["capstyle"] = "tiktok" if w["kind"] in ("ad", "sport") else "film"
     F["faces"] = []
-    for (a, b, _), s, x in zip(T, p["scenes"], F["scenes"]):
+    F["anime"] = p["medium"] in ("anime", "comic")
+    for i, ((a, b, _), s, x) in enumerate(zip(T, p["scenes"], F["scenes"])):
         q = fitted(s["clip"], x["d"] + .1) if s.get("clip") else None
         if q:
             x.update(src="own", file=q, depth=None)
             x.pop("fz", None)
         x["by"] = max(.42, min(1.0, s["secs"] / 4.5))                    # a short shot goes a short way: no camera races
         x["glow"] = bool(s.get("glow"))
+        if not s.get("clip") and x["src"] == "photo" and not x.get("fz") and not x.get("lay"):        # 10.6 the animator's part: who talks, what comes after, and that nobody stands there frozen
+            x.update(face=s.get("face") or [], human=bool(s.get("human")), life=1.0, talks=talks(s, i in voices), then=s.get("then"))
         q = s.get("face")
         if q and s["frame"] == "wide" and not s.get("near") and (q[2] - q[0]) * (q[3] - q[1]) > 1400:      # small figures in a large place, and their faces fill a seventh of it? The eye guessed
             q = None
@@ -1146,6 +1240,7 @@ def prepare(w, f, g, order, ask, say, on, d, M, tries=2, base=None, wish="", log
         p["five"] = g["cols"]
     p["letters"] = "" if p["medium"] in ("storybook", "animation", "anime", "clay", "felt", "diorama", "watercolor") else g.get("letters") if g.get("letters") in ("thin", "giant", "side", "hollow") else ""
     signs(p, w)
+    pages(p)
     sc = p["scenes"]
     kept = {}
     for i, s in enumerate(sc):                                           # what he didn't speak of isn't painted again
@@ -1167,8 +1262,9 @@ def prepare(w, f, g, order, ask, say, on, d, M, tries=2, base=None, wish="", log
             s["file"] = new[i]
         elif i in kept:
             s["file"], s["face"], s["seen"] = kept[i]["file"], kept[i].get("face"), kept[i].get("seen")
-            if kept[i].get("clip"):
-                s["clip"] = kept[i]["clip"]
+            for k in ("clip", "then"):
+                if kept[i].get(k):
+                    s[k] = kept[i][k]
     step("pictures")
     # the eye, and once more what is weak
     mine = [i for i in new]
@@ -1200,6 +1296,11 @@ def prepare(w, f, g, order, ask, say, on, d, M, tries=2, base=None, wish="", log
             q = sc[j].get("face")
             s["face"] = [max(0, min(100, (v / 100 - o) / k * 100)) for v, o in zip(q, (x, y, x, y))] if q else []
             s["seen"], s["near"] = sc[j].get("seen"), True
+    try:
+        import anim
+        anim.measure(sc)                                                 # 10.6 where the faces really are
+    except Exception as e:  # noqa: BLE001
+        print("[director] faces:", type(e).__name__, str(e)[:120], flush=True)
     step("looked")
     on("نقيسو العمق باش الكاميرا تدخل في التصويرة")
     for s in sc:
@@ -1209,6 +1310,10 @@ def prepare(w, f, g, order, ask, say, on, d, M, tries=2, base=None, wish="", log
     p["mute"] = not voices and any(s["say"] for s in sc)
     step("voice")
     move(p, w, ask, on, M)
+    try:
+        later(p, ask, on, M, voices)
+    except Exception as e:  # noqa: BLE001 - the film is whole without it
+        print("[director] no second drawings:", type(e).__name__, str(e)[:120], flush=True)
     step("moved")
     F = film(p, w, f, voices, d, M)
     SL.early(F)

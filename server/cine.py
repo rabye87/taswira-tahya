@@ -36,16 +36,8 @@ class Photo:
         W, H = max(w, round(im.width * k)), max(h, round(im.height * k))
         fx, fy = focus or (.5, .45)
         x, y = int(CG.clamp(fx * W - w / 2, 0, W - w)), int(CG.clamp(fy * H - h / 2, 0, H - h))
-        a = np.asarray(im.resize((W, H), Image.LANCZOS))[y:y + h, x:x + w].astype(np.float32) / 255
-        c, s, warm, up = GRADE.get(theme, GRADE["clean"])
-        g = a @ np.array([.3, .59, .11], np.float32)
-        a = g[..., None] + (a - g[..., None]) * s
-        a = (a - .5) * c + .5 + up
-        a[..., 0] += warm * .5
-        a[..., 2] -= warm * .5
-        a = np.clip(a, 0, 1)
-        a = np.where(a < .06, a * .7 + .018, a)
-        self.a = (a * 255).astype(np.uint8)
+        self.look, self.fit = GRADE.get(theme, GRADE["clean"]), (W / im.width, H / im.height, x, y)      # 10.6 where a point of the painting stands on the page
+        self.a = self.graded(np.asarray(im.resize((W, H), Image.LANCZOS))[y:y + h, x:x + w])
         if depth is not None:
             d = np.asarray(depth, np.float32)
             d = (d - d.min()) / max(1e-6, float(d.max() - d.min()))
@@ -62,7 +54,24 @@ class Photo:
         self.d = cv2.GaussianBlur(cv2.dilate(d, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (r | 1, r | 1))), (0, 0), max(1, w / 420))
         self.X, self.Y = np.meshgrid((np.arange(self.gw, dtype=np.float32) + .5) * w / self.gw - .5, (np.arange(self.gh, dtype=np.float32) + .5) * h / self.gh - .5)
 
-    def at(self, cam, k, by=1.0):
+    def graded(self, a):
+        """a picture (h x w x 3, bytes) in the light of the film"""
+        np, (c, s, warm, up) = self.np, self.look
+        a = a.astype(np.float32) / 255
+        g = a @ np.array([.3, .59, .11], np.float32)
+        a = g[..., None] + (a - g[..., None]) * s
+        a = (a - .5) * c + .5 + up
+        a[..., 0] += warm * .5
+        a[..., 2] -= warm * .5
+        a = np.clip(a, 0, 1)
+        a = np.where(a < .06, a * .7 + .018, a)
+        return (a * 255).astype(np.uint8)
+
+    def stir(self, x, y, t):
+        """where a point of the page is taken from at the moment t: the animator (anim.py) lets things move here"""
+        return x, y
+
+    def at(self, cam, k, by=1.0, t=0.0):
         """the picture at k (0 to 1) of its shot"""
         c = CAMS.get(cam, CAMS["push"])
         e = CG.mix(k, CG.soft(k), .5)
@@ -86,7 +95,7 @@ class Photo:
         for i in range(5):
             was, q = q, there(self.d, way(q))
             q = q if i < 2 else (q + was) * .5                          # at an edge it would go to and fro between two answers
-        mx, my = way(cv2.GaussianBlur(q, (0, 0), 1.2))
+        mx, my = self.stir(*way(cv2.GaussianBlur(q, (0, 0), 1.2)), t)
         big = (self.w, self.h)
         return cv2.remap(self.a, cv2.resize(mx, big, interpolation=cv2.INTER_LINEAR), cv2.resize(my, big, interpolation=cv2.INTER_LINEAR), cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT_101)
 
@@ -95,7 +104,7 @@ def times(F) -> list:
     """[(from, to, how long it comes in)] of each scene; two scenes share the way between them"""
     t, out = 0.0, []
     for i, s in enumerate(F["scenes"]):
-        k = min(CG.LEN.get(s.get("tr", "fade"), .5), s["d"] * .4, F["scenes"][i - 1]["d"] * .4) if i else 0.0
+        k = min(CG.LEN.get(s.get("tr", "fade"), .5), .5 if s.get("tr") != "manga" else 9, s["d"] * .4, F["scenes"][i - 1]["d"] * .4) if i else 0.0
         a = t - k
         out.append((a, a + s["d"] + (k if i else 0), k))
         t = a + s["d"] + (k if i else 0)
@@ -154,9 +163,13 @@ def picture(F, s, w, h, G, d, n, at=None):
             p.at(sf.getCanvas(), t, d)
             yield buf[..., :3].copy()
     elif s["src"] == "photo":
-        p = Photo(s["file"], w, h, s.get("depth"), F.get("grade") or F["theme"], s.get("focus"))
+        if s.get("cel") or s.get("act") or s.get("life"):                # 10.6 a painting that lives (anim.py)
+            import anim
+            p = anim.Cel(s, w, h, F.get("grade") or F["theme"], d, twos=bool(F.get("anime")))
+        else:
+            p = Photo(s["file"], w, h, s.get("depth"), F.get("grade") or F["theme"], s.get("focus"))
         for t in ks:
-            yield p.at(s.get("cam") or "push", t / d, s.get("by", 1.0))
+            yield p.at(s.get("cam") or "push", t / d, s.get("by", 1.0), t)
     elif s["src"] == "own":
         yield from video(s, w, h, ks, F["theme"])
     else:

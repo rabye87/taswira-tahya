@@ -31,7 +31,7 @@ PALS = {"news": [("#07152e", "#e3122c", "#29b6f6", "#ffffff", "#f3f6fb", "#0b1a3
 THEMES = tuple(PALS)
 RATIO = {"9:16": (1080, 1920), "16:9": (1920, 1080), "1:1": (1080, 1080), "4:5": (1080, 1350)}
 SIGNS = "title headline lower ticker bug stat chart list quote compare steps place source text end label date".split()
-CUTS = "cut fade whip zoom wipe slide flash iris blur stinger leak".split()
+CUTS = "cut fade whip zoom wipe slide flash iris blur stinger leak manga".split()
 WORD = {"ar": {"news": "أخبار", "source": "المصدر", "follow": "تابعنا"}, "fr": {"news": "INFO", "source": "Source", "follow": "Abonnez-vous"}, "en": {"news": "NEWS", "source": "Source", "follow": "Follow us"}}
 
 
@@ -950,12 +950,67 @@ class Gfx:
                 self.slant(cv, edge - W * .12 - i * W * .10 + W * .1, 0, W * .11, H, [self.main, self.deep, self.pop][i], 1, .22)
         elif how == "cut":
             draw(a if k < .5 else b)
+        elif how == "manga":
+            self.manga(cv, a, b, k)
         else:
             draw(a)
             draw(b, soft(k))
 
+    def manga(self, cv, a, b, k):
+        """10.6 both pictures are panels of one drawn page: the eye steps back until the page is seen, in ink and dots, goes over to the next panel and into it, and the colour comes back"""
+        sk, W, H = self.sk, self.w, self.h
+        e, m = inout(k), clamp(math.sin(clamp(k) * math.pi) * 1.7)
+        gap, tilt = .045 * W, .05 * H
+        # the page: this panel, the next one below it to the left (the way a manga is read), and pieces of both around them
+        rows = [((0, 0), a, 1.0, (.5, .5)), ((-W * .62 - gap, H + gap + tilt), b, 1.0, (.5, .5)), ((-W - gap, tilt * .4), a, 1.9, (.42, .34)), ((W * .38 + gap, H + gap + tilt), a, 1.6, (.6, .62)), ((W + gap, -tilt * .4), b, 1.8, (.5, .38)), ((-W * 1.62 - gap * 2, H + gap + tilt), b, 2.0, (.6, .5))]
+        (x0, y0), (x1, y1) = rows[0][0], rows[1][0]
+        z = 1 / (1 + .78 * math.sin(clamp(k) * math.pi) ** 1.2)
+        cv.save()
+        cv.clear(sk.Color(248, 246, 240))
+        cv.translate(W / 2, H / 2)
+        cv.scale(z, z)
+        cv.rotate(-2.2 * math.sin(clamp(k) * math.pi))
+        cv.translate(-W / 2 - mix(x0, x1, e), -H / 2 - mix(y0, y1, e))
+        g = [.3 * m * 1.25, .59 * m * 1.25, .11 * m * 1.25]
+        f = sk.ColorFilters.Matrix([(1 - m) + g[0], g[1], g[2], 0, -.10 * m, g[0], (1 - m) + g[1], g[2], 0, -.10 * m, g[0], g[1], (1 - m) + g[2], 0, -.10 * m, 0, 0, 0, 1, 0])
+        for n, ((x, y), im, near, (fx, fy)) in enumerate(rows):
+            if n > 1 and m < .05:
+                continue
+            q = tilt * m * (.5 if n < 2 else .35) * (1 if n % 2 else -1)
+            p = sk.Path()
+            p.moveTo(x, y)
+            p.lineTo(x + W, y + q)
+            p.lineTo(x + W, y + H)
+            p.lineTo(x, y + H + q)
+            p.close()
+            cv.save()
+            cv.clipPath(p, True)
+            sw, sh = im.width() / near, im.height() / near
+            src = sk.Rect.MakeXYWH(clamp(im.width() * fx - sw / 2, 0, im.width() - sw), clamp(im.height() * fy - sh / 2, 0, im.height() - sh), sw, sh)
+            cv.drawImageRect(im, src, sk.Rect.MakeXYWH(x, min(y, y + q) - 1, W, H + abs(q) + 2), sk.SamplingOptions(sk.FilterMode.kLinear), sk.Paint(ColorFilter=f))
+            if m > .02:
+                cv.drawPaint(sk.Paint(Shader=self.dots(), BlendMode=sk.BlendMode.kMultiply, Alphaf=.42 * m))
+            cv.restore()
+            if m > .02:
+                cv.drawPath(p, sk.Paint(AntiAlias=True, Color=sk.Color(18, 16, 20), Style=sk.Paint.kStroke_Style, StrokeWidth=max(1.0, 7 * self.u * m)))
+        cv.restore()
 
-LEN = {"cut": 0.0, "fade": .5, "whip": .36, "zoom": .5, "wipe": .6, "slide": .5, "flash": .34, "iris": .6, "blur": .6, "stinger": .8, "leak": .7}
+    def dots(self):
+        """the grey of a printed manga: small dots in slanting rows"""
+        if getattr(self, "_dots", None) is None:
+            import numpy as np
+            sk, n = self.sk, max(6, round(9 * self.u))
+            y, x = np.mgrid[0:n * 2, 0:n * 2].astype(np.float32)
+            d = np.minimum(np.hypot((x - n * .5) % (2 * n) - 0, (y - n * .5) % (2 * n)), np.hypot((x - n * 1.5) % (2 * n), (y - n * 1.5) % (2 * n)))
+            for cx, cy in ((n * .5, n * .5), (n * 1.5, n * 1.5)):
+                d = np.minimum(d, np.hypot(x - cx, y - cy))
+            v = (255 * np.clip((d - n * .30) / 1.2 + .15, 0, 1)).astype(np.uint8)
+            t = np.dstack([v, v, v, np.full_like(v, 255)])
+            self._dots = sk.Image.fromarray(np.ascontiguousarray(t), colorType=sk.kRGBA_8888_ColorType).makeShader(sk.TileMode.kRepeat, sk.TileMode.kRepeat, sk.SamplingOptions(sk.FilterMode.kLinear))
+        return self._dots
+
+
+LEN = {"cut": 0.0, "fade": .5, "whip": .36, "zoom": .5, "wipe": .6, "slide": .5, "flash": .34, "iris": .6, "blur": .6, "stinger": .8, "leak": .7, "manga": 1.15}
 
 
 @functools.lru_cache(1)

@@ -71,6 +71,12 @@ def spans(t) -> list:
     return out if len(out) > 1 and all(b[0] >= a[1] - .6 for a, b in zip(out, out[1:])) else []
 
 
+LONGEST = 1800                                                           # half an hour
+_LONG_N = r"(?<![\d.:])(\d{1,3}(?:\.\d)?)"
+_HOURS = ((r"نص(?:ف)?\s*(?:ال)?ساع[ةه]|half (?:an |a )?hour|half-hour|(?:une )?demi[- ]?heure", 30), (r"رب(?:ع|عة)\s*(?:ال)?ساع[ةه]|quarter of an hour|quart d['’]heure", 15), (r"(?:ثلث|ثلاثة رباع)\s*ساع[ةه]", 20), (r"\bhour[- ]long|\b(?:an|one) hour (?:film|movie|video|story)|(?:lasts?|for) (?:an|one) hour\b|d['’]une heure\b|(?:مد[ّ]?[ةت]\w*|طول\w*|تدوم|ساعة كاملة)\s*ساع[ةه]", 30))
+_WHEN = r"(?!\s*(?:قبل|بعد|before|after|later|ago|avant|apr[eè]s|plus tard))"      # «half an hour before dawn» belongs to the story
+
+
 def hard(order) -> dict:
     """What needs no AI to be understood: length, shape, colours, exact words, scenes with their times, what is not wanted"""
     t = digits(order)
@@ -84,7 +90,13 @@ def hard(order) -> dict:
     secs = float(m[1]) if m and 4 <= float(m[1]) <= 300 else 0
     if not secs:
         m = re.search(r"(\d+(?:\.\d)?|one|a|une?)?\s*(?:minutes?\b|min\b|دقيق[ةه]|دقايق)", left, re.I)
-        secs = 60 * (float(m[1]) if m[1] and re.match(r"\d", m[1]) else 1) if m else 30 if re.search(r"نص دقيقة|half a minute|demi-minute", low) else 0
+        secs = 30 if re.search(r"نص(?:ف)? دقيق[ةه]|half a minute|demi-minute", low) else 60 * (float(m[1]) if m[1] and re.match(r"\d", m[1]) else 1) if m else 0
+    n = re.search(rf"{_LONG_N}\s*(?:minutes?\b|mins?\b|دقيق[ةه]|دقايق|دقائق)", left, re.I)      # 10.6 «20 دقيقة», «نص ساعة», «half an hour»: a long film (saga.py)
+    if n and float(n[1]) > 5:
+        secs = 60 * float(n[1])
+    else:
+        secs = secs or next((60 * v for q, v in _HOURS if re.search(rf"(?:{q}){_WHEN}", low)), 0)
+    secs = min(LONGEST, secs)
     if sp:
         secs = sp[-1][1]
     ratio = "16:9" if re.search(r"16\s*[:/x×]\s*9|landscape|horizontal|widescreen|بالعرض|عرضي|أفقي|paysage|youtube(?! ?shorts?)|يوتيوب(?! ?شور)", low) else "1:1" if re.search(r"\b1\s*[:/x×]\s*1\b|\bsquare\b|مربع|carr[ée]", low) else "4:5" if re.search(r"4\s*[:/x×]\s*5", low) else "9:16" if re.search(
@@ -1679,6 +1691,12 @@ def prepare(order, ask, say=None, look_up=None, finder=None, on=lambda t, j=None
     f = base["facts"] if base else facts(w, look_up)
     if w["kind"] == "news" and not f["own"] and not f["text"]:
         raise RuntimeError("no facts")
+    import saga
+    if base.get("book") if base else saga.wanted(w) and GPU:             # 10.6 two to thirty minutes: a studio of its own (saga.py)
+        g = (base.get("design") if base else None) or MI.design(w, d, ask, tongue(w), length(w), on, True, True)
+        r = saga.prepare(w, g, order, ask, on, d, sys.modules[__name__], base, wish, step)
+        b = r.pop("book")
+        return {**kept(d, w, f, g, order, ask, log, t0, **r), "book": b}
     own = SH.wanted(w, sys.modules[__name__]) if not base else bool(base["plan"].get("painted"))      # 10.3 a film from one hand: the same people in every shot (makhrej_shots.py)
     SL.soon()                                                            # 10.4 the composer is brought meanwhile
     g = base.get("design") or {} if base else MI.design(w, d, ask, tongue(w), length(w), on, bool(GPU) and getattr(GPU, "ready", lambda n: True)(10), own)
@@ -1832,6 +1850,9 @@ def layers(r, folder, ff="ffmpeg", on=lambda t, j=None: None, scale=1.0) -> dict
     made_ = {s["at"]: s["made"] for s in F["scenes"] if s.get("made") and Path(str(s["made"])).exists()}
     if len(made_) < sum(C.slow(s) for s in F["scenes"]):
         C.shoot(F, folder, ff, scale, on=lambda k: on(f"يصوّر في المشاهد المرسومة {round(k * 100)}%"))
+    if F.get("painted") and "alive" not in r:                            # 10.6
+        import anim
+        r["alive"] = anim.ready(F, on)
     D = F["dur"]
     on("يفصل الطبقات")
     CS.write(CS.mix(D, [(a, x) for a, x, _ in F["voice"]]), folder / "voice.wav") if F["voice"] else None
@@ -1861,12 +1882,18 @@ def changed(w, wish, ask, on) -> dict:
     return {**w, "order": w["order"] + "\n\nThe owner saw the first version and says: " + wish, "hard": keep, "details": [{**d, "id": i} for i, d in enumerate(det, 1)]}
 
 
-def finish(r, folder, ff="ffmpeg", on=lambda t, j=None: None, scale=1.0, workers=2) -> dict:
+def finish(r, folder, ff="ffmpeg", on=lambda t, j=None: None, scale=1.0, workers=2, say=None, ask=None) -> dict:
     """The film itself: {file, d, w, h}"""
+    if r.get("book"):                                                    # 10.6 a long one
+        import saga
+        return saga.finish(r, folder, say, sys.modules[__name__], ff, on, workers, ask)
     folder, F = Path(folder), r["F"]
     folder.mkdir(parents=True, exist_ok=True)
     snd, m, pl = sound(F, on)
     CS.write(snd, folder / "sound.wav")
+    if F.get("painted"):                                                 # 10.6 the paintings come alive, drawing after drawing
+        import anim
+        r["alive"] = anim.ready(F, on)
     C.shoot(F, folder, ff, scale, workers=workers, on=lambda k: on(f"يصوّر في المشاهد المرسومة {round(k * 100)}%"))
     out = folder / "film.mp4"
     C.render(F, out, folder / "sound.wav", ff, scale, on=lambda k: on(f"يركّب في الفيديو {round(k * 100)}%"))
@@ -1876,6 +1903,8 @@ def finish(r, folder, ff="ffmpeg", on=lambda t, j=None: None, scale=1.0, workers
             if x["k"] == "length":
                 x.update(ok=min(x["ok"], .5), why=f"{pr['d']:.1f} s")
     r["probe"], r["file"] = pr, str(out)
+    if r.get("alive"):
+        r["alive"]["pictures"] = round(pr["d"] * F.get("fps", C.FPS))
     return pr
 
 
@@ -1890,7 +1919,7 @@ def notes(r) -> list:
         l.append("نحّيت أرقام ما عندهاش مصدر: " + "، ".join(dict.fromkeys(p["cutout"])))
     if r["facts"]["from"]:
         l.append("المصادر: " + "، ".join(t for t, _ in r["facts"]["from"]))
-    if r["w"]["hard"]["asked_secs"] > MOST_SECS:
+    if r["w"]["hard"]["asked_secs"] > MOST_SECS and not r.get("book"):
         l.append(f"أطول فيديو توّا {MOST_SECS} ثانية.")
     return l
 
@@ -1899,6 +1928,11 @@ def told(r, most=6) -> str:
     """the owner reads what was done and, first of all, what wasn't"""
     a, b = score(r["last"])
     g = r.get("design") or {}
+    if r.get("book"):
+        import saga
+        l = [saga.told(r)] + ([f"طبّقت {_n(a)} من {b} تفصيلة طلبتها."] if b > 2 else [])
+        miss = [x for x in r["last"] if x["ok"] < 1]
+        return "\n".join(l + (["\nناقص ولا نصّ:"] + [f"• {(x['q'] or x['what'])[:90]}" for x in miss[:most]] if miss else []) + [""] + notes(r)).strip()
     l = [f"🎬 «{r['title']}» · {r['F']['dur']:.0f} ثانية"] + ([f"💡 {g['why']}"] if g.get("why") else []) + ([f"طبّقت {_n(a)} من {b} تفصيلة طلبتها."] if b > 2 else []) + ([MK.told(r["marks"])] if r.get("marks") else [])
     miss = [x for x in r["last"] if x["ok"] < 1]
     if miss:
