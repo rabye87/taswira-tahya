@@ -318,14 +318,24 @@ def deeper(x, k):
     return resample_poly(y, 100, round(100 * k)).astype(np.float32)
 
 
-def instead(got, sc, who, w, looks, on, slots=None) -> dict:
+def instead(got, sc, who, w, looks, on, slots=None, ask=None) -> dict:
     """got: the lines as the ten voices of the server speak them, with the length that the film needs -> the same film with actors, all lines of a voice or none. who(i) -> (who, voice, height).
     One pace for the whole film; slots {i: the longest it may be} when the order gives every scene its seconds"""
-    if not got or not ready():
+    import human
+    if got and w.get("lang", "ar") == "ar":
+        human.soon() if ready() else human.wait(on)
+    if not got or not ready() and not human.ready(w.get("lang", "ar")):
         return got
     on("الممثلين يحكيو")
     of = {i: who(i) for i in got}
-    new = perform([{"i": i, "who": of[i][0], "voice": of[i][1], "say": sc[i]["say"], "how": sc[i].get("how", "")} for i in sorted(got)], w["lang"], bool(w.get("tn")), w["kind"], looks)
+    say = [{"i": i, "who": of[i][0], "voice": of[i][1], "say": sc[i]["say"], "how": sc[i].get("how", "")} for i in sorted(got)]
+    new = perform(say, w.get("lang", "ar"), bool(w.get("tn")), w["kind"], looks) if ready() else {}
+    left = [q for q in say if q["i"] not in new]
+    if left and human.ready(w.get("lang", "ar")):                                  # 10.7 who isn't acted by Google's voices is spoken by the server's own, and not read
+        from scipy.signal import resample_poly
+        more = human.perform(left, w.get("lang", "ar"), bool(w.get("tn")), ask, on)
+        new |= {i: resample_poly(x, 147, 80).astype(np.float32) for i, x in more.items()}
+        of |= {i: (*of[i][:2], 1.0 if of[i][1] in ("F2", "F4", "M5") else of[i][2]) for i in more}      # a child's voice is a child's already, a beast's a beast's
     if not new:
         return got
     q = {i: np.flatnonzero(np.abs(x) > .012) for i, x in new.items()}

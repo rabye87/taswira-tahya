@@ -91,10 +91,21 @@ FILES = {
         "onnx/audio_model_quantized.onnx": "3fcff2c8824e7bcb83a983f2a49edab3b60cbcf4872ac70efee517355173bd1f",
         "onnx/text_model_quantized.onnx": "1a3df8b197e249816e08415fd040434c44762b2eea7eb7bf8a48a0f0bf3c14e5"}),
     # 10.6 the animator (anim.py): the drawings between two paintings (RIFE 4.25 lite, MIT)
+    # 10.7 the voice of the street (human.py): MIT. The movement (living.py): LTX-Video 2B, open weights under Lightricks' own licence (free for everybody who earns less than ten million a year), and Google's reader T5 (Apache 2)
+    "human": ("oddadmix/lahgtna-chatterbox-v1", "6b37e50d1952f07306dc9ff3f3d4ff4ddaf32541", {
+        "t3_mtl23ls_v2.safetensors": "3bdf136861265c69540059b030d08f75a346ce33fbdaacf02449e671cc9bfa53",
+        "s3gen.safetensors": "2b78103c654207393955e4900aac14a12de8ef25f4b09424f1ef91941f161d4e",
+        "grapheme_mtl_merged_expanded_v1.json": "df81a7ca7c31796cbe97f7a7142d5a53b12e88e12417ebe98f66602cafaf0461"}),
+    "living": ("Lightricks/LTX-Video", "8984fa25007f376c1a299016d0957a37a2f797bb", {
+        "ltxv-2b-0.9.8-distilled.safetensors": "76aa8c4786af752fa6f951947129d5290c3c6c0b2fadcadea6b5e114ae2cad8f"}),
+    "living-words": ("city96/t5-v1_1-xxl-encoder-bf16", "1b9c856aadb864af93c1dcdc226c2774fa67bc86", {
+        "model.safetensors": "565cb2487351282e8e4dbeb88e63f4ad28217ce0439f5a8e6525a924807d2d9b"}),
+    "living-speller": ("google-t5/t5-base", "a9723ea7f1b39c1eae772870f3b547bf6ef7e6c1", {
+        "tokenizer.json": "d2acde0d8d71dd30a711834b07781b9c89feaac33fd332f60507699282740066"}),
     "between": ("t9749/rife-4.25-lite-onnx", "8d1488a82e19fd2f2ca5b3ee1d1bfacd6787b9df", {
         "rife_v425lite.onnx": "702802d0862ab78f2d72133c6bc3768e7e89b81756f7cd51d1055a2fe3d06577"}),
 }
-_lock, _seen = threading.Lock(), {}
+_lock, _seen, _each = threading.Lock(), {}, {}
 
 
 def sha(path) -> str:
@@ -140,7 +151,9 @@ def bring(name: str, folder) -> Path:
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     import fcntl
-    with _lock, open(folder / ".lock", "w") as one:       # 9.9.1 two processes of this server may want the same model at the same time
+    with _lock:
+        mine = _each.setdefault(str(folder), threading.Lock())       # 10.7 a model of ten gigabytes on its way doesn't keep the small ones waiting
+    with mine, open(folder / ".lock", "w") as one:       # 9.9.1 two processes of this server may want the same model at the same time
         fcntl.flock(one, fcntl.LOCK_EX)
         for f, want in files.items():
             p = folder / f

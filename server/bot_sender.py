@@ -73,7 +73,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "10.6"                     # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "10.7"                     # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -2448,6 +2448,8 @@ async def db_put(request: Request, init_data: str = Form(...), id: str = Form(..
     uid = chat_person(request, init_data)
     if not bridge_ok():
         raise HTTPException(503, "the bot's bridge is away")
+    if kind not in ("p", "m"):                           # 10.7 "w" is what the server itself keeps (filmbase.py)
+        raise HTTPException(400, "bad piece")
     data = await file.read(chatdb.PIECE + 4097)
     try:
         r = await run_in_threadpool(lambda: chatdb.put(uid, id, kind, name, i, n, sha, data, json.loads(about[:9000]), is_owner(uid)))
@@ -4138,6 +4140,9 @@ def start_director():
             import finder
             return finder.find("photo", q, [], (lambda parts, n: agents_team._gemini(parts, n, fast=True, wait=10)) if GEMINI_KEY else None)
         makhrej_bot.wire(tell=tell, out=outbox, link=report_link, dir=report_files_dir, ffmpeg=ffmpeg(), ask=painter._owner_ask, say=director_voice, facts=director_facts, find=found, workers=max(1, min(3, os.cpu_count() or 1)))
+        import filmbase                                                      # 10.7 films are kept in the owner's own Telegram chat, and go on after a restart
+        filmbase.person = lambda: (report_chats() or [None])[0] if bridge_ok() else None
+        filmbase.again(makhrej_bot.back)
     except Exception as e:  # noqa: BLE001
         print("[director] not started:", type(e).__name__, str(e)[:160], flush=True)
 

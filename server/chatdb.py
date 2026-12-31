@@ -154,7 +154,7 @@ def safe(uid: int, x: dict) -> bool:
 
 def put(uid: int, iid: str, kind: str, name: str, i: int, n: int, sha: str, data: bytes, about: dict, owner=False) -> dict:
     """One piece of one thing. -> {"have": the pieces that are here} or {"ok": True} when the whole thing is on its way or already in the chat"""
-    if not ID.fullmatch(iid) or kind not in ("p", "m") or not 0 <= i < n <= ITEM_MOST // PIECE + 1 or not re.fullmatch(r"[0-9a-f]{64}", sha) or not 0 < len(data) <= PIECE + 4096:
+    if not ID.fullmatch(iid) or kind not in ("p", "m", "w") or not 0 <= i < n <= ITEM_MOST // PIECE + 1 or not re.fullmatch(r"[0-9a-f]{64}", sha) or not 0 < len(data) <= PIECE + 4096:
         raise ValueError("bad piece")
     with _lock:
         d = index(uid)
@@ -407,7 +407,7 @@ def piece(uid: int, iid: str, i: int):
 def view(uid: int) -> dict:
     d = index(uid)
     with _lock:
-        return {k: {"k": x["k"], "n": x["n"], "s": x["s"], "h": x["h"], "t": x["t"], "c": len(x["at"]), "x": x["x"], "ok": safe(uid, x)} for k, x in d["items"].items() if x["k"] != "b"}
+        return {k: {"k": x["k"], "n": x["n"], "s": x["s"], "h": x["h"], "t": x["t"], "c": len(x["at"]), "x": x["x"], "ok": safe(uid, x)} for k, x in d["items"].items() if x["k"] not in ("b", "w")}      # what the server keeps for itself isn't shown
 
 
 def forget(uid: int, ids: list) -> int:
@@ -473,7 +473,8 @@ def brain_back(uid: int, wait=240):
 def tick(ready: bool) -> None:
     now = time.time()
     with _lock:
-        due = [u for u, w in _wait.items() if w["l"] and (now - w["t"] > QUIET_S or w["go"] and now - w["t"] > 1 or sum(x[4] for x in w["l"]) > 4 * PACK)]
+        calm = lambda w: 240 if all(x[1] == "w" for x in w["l"]) else QUIET_S      # 10.7 the pieces of a film go together, a few messages and not twenty  # noqa: E731
+        due = [u for u, w in _wait.items() if w["l"] and (now - w["t"] > calm(w) or w["go"] and now - w["t"] > 1 or sum(x[4] for x in w["l"]) > 4 * PACK)]
         pins = [u for u, t in _pin_at.items() if now > t]
         late = [(u, k) for u, d in _ix.items() for k, p in d["packs"].items()
                 if not p.get("m") and not p.get("raw") and now - p.get("q", 0) > 600 and not p.get("bad") and (_f(k)).exists()]

@@ -876,7 +876,7 @@ def talk(p, w, say, ask, on) -> dict:
             quick = {i: need(i) / sc[i]["secs"] for i in got if w["hard"]["spans"] and need(i) > sc[i]["secs"] + .05} or ({i: whole / room for i in got} if whole > room * 1.01 and not w["hard"]["spans"] else {})
             for i, k in quick.items():
                 one(i, min(1.28, 1.02 * k))
-    got = actor.instead(got, sc, lambda i: ("narrator" if turn(i) == who else "second", {"M": "M2", "F": "F3"}.get(turn(i), turn(i)), 1.0), w, {}, on, {i: sc[i]["secs"] - lead - .1 for i in got} if w["hard"]["spans"] else None)      # 10.4 the same words, acted
+    got = actor.instead(got, sc, lambda i: ("narrator" if turn(i) == who else "second", {"M": "M2", "F": "F3"}.get(turn(i), turn(i)), 1.0), w, {}, on, {i: sc[i]["secs"] - lead - .1 for i in got} if w["hard"]["spans"] else None, ask)      # 10.4 the same words, acted
     if not w["hard"]["spans"]:                                            # each scene as long as its words, the rest is shared as it was planned
         base = [max(need(i), 1.8) for i in range(len(sc))]
         want = [max(s["secs"], b) for s, b in zip(sc, base)]
@@ -1893,7 +1893,7 @@ def finish(r, folder, ff="ffmpeg", on=lambda t, j=None: None, scale=1.0, workers
     CS.write(snd, folder / "sound.wav")
     if F.get("painted"):                                                 # 10.6 the paintings come alive, drawing after drawing
         import anim
-        r["alive"] = anim.ready(F, on)
+        r["alive"] = anim.ready(F, on, ask)
     C.shoot(F, folder, ff, scale, workers=workers, on=lambda k: on(f"يصوّر في المشاهد المرسومة {round(k * 100)}%"))
     out = folder / "film.mp4"
     C.render(F, out, folder / "sound.wav", ff, scale, on=lambda k: on(f"يركّب في الفيديو {round(k * 100)}%"))

@@ -301,6 +301,107 @@ def chatter(x, begins, d, n, open_first) -> list:
     return [(t, k) for i, (t, k, _) in enumerate(out) if not i or k != out[i - 1][1]]
 
 
+def timed(n, d, t=.1, twos=False, back=False) -> list:
+    """when each of n pictures is seen in a shot of d seconds that begins to move at t: as fast as it was drawn, or a little slower, so that it lasts. back: a quiet movement goes back the way it came, and once more, until the shot is over"""
+    step, way = min(1 / 14, max(1 / 24, (d - t) / n)), list(range(1, n + 1))
+    if back and n > 12:
+        slow = lambda l, *at: [k for k in l for _ in range(2 if any(abs(k - q) < 5 for q in at) else 1)]  # noqa: E731 - nobody turns round at full speed
+        way = slow(way, n)
+        while len(way) * step < d - t:
+            way += slow(range(1, n), 1, n)[::-1] + slow(range(2, n + 1), 1, n)
+    seq = [(round(t + k / 12, 4), way[min(len(way) - 1, int(k / 12 / step))]) for k in range(math.ceil(len(way) * step * 12))] if twos else [(round(t + k * step, 4), q) for k, q in enumerate(way)]
+    return [(0.0, 0)] + [q for q in seq if q[0] < d]
+
+
+def good(n, part, stays, whole=False) -> int:
+    """how many of a movement's n pictures are used when only this part of it is good. 0: the shot stays a living drawing"""
+    k = round(n * part)
+    return n if part >= 1 else 0 if whole or k < 14 or (k < n * .5 and not stays) else k
+
+
+def chosen(todo, told, stays, on=lambda t: None, most=None, ask=None) -> dict:
+    """draws the movements, lets somebody look at them, draws the ones that went wrong once more on a shorter lead, and cuts each off where it stops being good. told: {number: what should happen}, stays: the numbers of the quiet ones"""
+    import living
+    t0, most, by = time.time(), most or living.MOST, {q["i"]: q for q in todo}
+
+    def look(got):
+        if not ask or not got:
+            return {}
+        import makhrej as M
+        import makhrej_shots as SH
+        on("يتفرّج في كل حركة قبل ما تدخل في الفيلم")
+        try:
+            return SH.watched([(i, by[i]["first"].crop(tuple(x["box"])), x["film"], told[i]) for i, x in got.items()], ask, M)
+        except Exception as e:  # noqa: BLE001
+            log("nobody watched:", type(e).__name__, str(e)[:100])
+            return {}
+    got = living.make(todo, on, most)
+    part = look(got)
+    bad = [{**q, "seed": 11, "after": living.AFTER * 2 // 3, "free": False} for q in todo if q["last"] is None and part.get(q["i"], 1) < .5]
+    left = most - (time.time() - t0)
+    if bad and left > 600:
+        on(f"يعاود {len(bad)} حركات ما عجبوهش")
+        more = living.make(bad[:int(left // 300)], on, left)
+        for i, v in look(more).items():
+            if v > part[i]:
+                got[i], part[i] = more[i], v
+    for i in list(got):                                                  # where nobody looked, the end of a movement that has no painting to arrive at isn't trusted
+        end = by[i]["last"] is not None
+        got[i]["n"] = good(got[i]["n"], part.get(i, 1 if end else .6), i in stays, end)
+        if not got[i]["n"]:
+            del got[i]
+    return got
+
+
+def moves(F, on=lambda t: None, most=None, ask=None) -> int:
+    """10.7 the shots whose every picture is drawn (living.py): s["act"] = {"film", "box", "seq", "heads", "face"}. -> how many. Who has a second painting comes first, then who speaks, then who is there at all"""
+    import living
+    if not living.on_():
+        return 0
+    if not living.wait(on):
+        return 0
+    T, sc, l = C.times(F), F["scenes"], []
+    for i, s in enumerate(sc):
+        d = T[i][1] - T[i][0]
+        if s["src"] != "photo" or s.get("act") or s.get("fz") or s.get("lay") or d < 1.3:
+            continue
+        z, v = s.get("then") or {}, next((x for x in F["voice"] if x[2] == i), None)
+        speaks = bool(v and s.get("who") and s["who"] in (s.get("cast") or []))
+        if not z and not speaks and not s.get("cast"):
+            continue                                                     # a place without anybody: the camera is enough
+        W, H = s["file"].size
+        face = [s["face"][k] / 100 * (W if k % 2 == 0 else H) for k in range(4)] if s.get("face") and s.get("human") else None
+        box = list(z["box"]) if z.get("box") else None
+        if face and box:                                                 # an arm alone says nothing to the maker: the one it belongs to is in the picture
+            k = face[3] - face[1]
+            box = [min(box[0], face[0] - k * .7), min(box[1], face[1] - k * .5), max(box[2], face[2] + k * .7), max(box[3], face[3] + k * 2.4)]
+        elif face and s.get("cast") and len(s["cast"]) == 1:
+            k = face[3] - face[1]
+            box = [face[0] - k * 1.6, face[1] - k * .7, face[2] + k * 1.6, face[3] + k * 4]
+        go = s.get("go") or {}
+        if go.get("box") and not z.get("box"):                           # who wrote what moves has seen where
+            b = [go["box"][k] / 100 * (W if k % 2 == 0 else H) for k in range(4)]
+            box = [min(b[0], box[0]), min(b[1], box[1]), max(b[2], box[2]), max(b[3], box[3])] if box else b
+        beast = speaks and not face
+        q = {**s, "talks_as": s["who"].replace("_", " ") if beast else ""}
+        l.append((0 if z else 1 if speaks else 2, -d, {"i": i, "first": s["file"], "last": z["to"] if z and not z.get("again") and not z.get("mouth") else None, "d": d, "face": face, "room": .04 if go.get("box") else .14, "small": round(go.get("face", 0) / 100 * H) or (round(face[3] - face[1]) if face else 0), "box": [max(0, box[0]), max(0, box[1]), min(W, box[2]), min(H, box[3])]
+                                                       if box else None, "words": living.words_for(q, F.get("medium") or "", bool(speaks and face)), "seed": 5}))
+    if not l:
+        return 0
+    ends = {q["i"] for *_, q in l if q["last"] is not None}
+    got = chosen([q for *_, q in sorted(l, key=lambda q: q[:2])], {i: (sc[i].get("go") or {}).get("what") or (sc[i].get("then") or {}).get("what") or sc[i].get("see") or "" for i in range(len(sc))},
+                 {i for i in range(len(sc)) if living.stays(sc[i])}, on, most, ask)
+    for i, x in got.items():
+        s, d, n = sc[i], T[i][1] - T[i][0], x["n"]
+        z = s.get("then") or {}
+        v = next((q[0] - T[i][0] - .1 for q in F["voice"] if q[2] == i), .2)
+        t = min(max(.1, v if s.get("who") in (s.get("cast") or []) else d * .12), max(.1, d - n / 22))
+        seq = timed(n, d, t, F.get("anime"), living.stays(s) and i not in ends)
+        held = sum(m is not None for m in x["heads"][:n]) > .9 * n
+        s["act"] = {"film": x["film"], "box": x["box"], "seq": seq, "heads": x["heads"] if held else [], "face": held, "what": z.get("what", "")}
+    return sum(x["n"] for x in got.values())
+
+
 def acts(F, on=lambda t: None, most=300) -> int:
     """the drawings between the two paintings of each action: s["act"] = {"file", "seq"}. -> how many were made"""
     import cv2
@@ -350,14 +451,14 @@ def acts(F, on=lambda t: None, most=300) -> int:
     return made
 
 
-def ready(F, on=lambda t: None) -> dict:
+def ready(F, on=lambda t: None, ask=None) -> dict:
     """everything that a film needs before it is shot. -> {"pictures": so many are shown, "faces", "drawings": made for it}"""
     if not on_():
         return {}
     r = {"faces": 0, "drawings": 0}
-    for k, go in (("drawings", acts), ("faces", faces)):
+    for k, go in (("drawings", moves), ("drawings", acts), ("faces", faces)):
         try:
-            r[k] = go(F, on)
+            r[k] += go(F, on, ask=ask) if go is moves else go(F, on)
         except Exception as e:  # noqa: BLE001 - without it the film is the one of yesterday
             log(k + ":", type(e).__name__, str(e)[:160])
     tidy()
@@ -381,7 +482,7 @@ class Cel(C.Photo):
         self.sheets = []
         self.head = None
         self.loud = np.zeros(2, np.float32)
-        self.drawings, self.seq = [self.first], [(0.0, 0)]
+        self.drawings, self.seq, self.part, self.heads = [self.first], [(0.0, 0)], None, []
         for k, go in (("act", self._act), ("cel", self._sheet)):
             if s.get(k):
                 try:
@@ -419,11 +520,19 @@ class Cel(C.Photo):
             z = {k: z[k] for k in z.files}
         bx0, by0, bx1, by1 = [int(v) for v in z["box"]]
         X0, Y0, X1, Y1 = round(bx0 * kx) - x, round(by0 * ky) - y, round(bx1 * kx) - x, round(by1 * ky) - y
+        size, q = (X1 - X0, Y1 - Y0), [m for m in self.heads if m is not None]
+        if q:                                                            # 10.7 the head goes somewhere: its sheet has room to go with it
+            c = np.array([[X0, X1, X0, X1], [Y0, Y0, Y1, Y1], [1, 1, 1, 1]], np.float64)
+            m = int(np.ceil(max(np.abs(M @ c - c[:2]).max() for M in q))) + 2
+        else:
+            m = 0
+        wide = lambda v: cv2.copyMakeBorder(v, m, m, m, m, cv2.BORDER_REPLICATE if v.ndim == 3 else cv2.BORDER_CONSTANT) if m else v  # noqa: E731
+        X0, Y0, X1, Y1 = X0 - m, Y0 - m, X1 + m, Y1 + m
         cx0, cy0, cx1, cy1 = max(0, X0), max(0, Y0), min(self.w, X1), min(self.h, Y1)
         if cx1 - cx0 < 8 or cy1 - cy0 < 8:
             return
         cut = (slice(cy0 - Y0, cy1 - Y0), slice(cx0 - X0, cx1 - X0))
-        fit = lambda v: cv2.resize(v, (X1 - X0, Y1 - Y0), interpolation=cv2.INTER_CUBIC)[cut]  # noqa: E731
+        fit = lambda v: wide(cv2.resize(v, size, interpolation=cv2.INTER_CUBIC))[cut]  # noqa: E731
         on = lambda ps, ms: [(self.graded(fit(p)).astype(np.float32), smooth(fit(m).astype(np.float32) / 85)[..., None]) for p, m in zip(ps, ms)]  # noqa: E731
         lids = on(z["lids"], z["lm"])
         self.sheets.append({"all": bool((self.s.get("act") or {}).get("face")), "at": (slice(cy0, cy1), slice(cx0, cx1)), "full": {}, "mouths": on(z["mouths"], z["mm"]), "lids": lids, "idx": z["idx"], "lid": [min(int(v), len(lids)) for v in z["eye"]]})
@@ -435,6 +544,9 @@ class Cel(C.Photo):
         if act.get("file"):
             with np.load(act["file"], allow_pickle=False) as z:
                 box, cels = z["box"], z["cels"]
+        elif act.get("film"):                                            # 10.7 real movement (living.py)
+            import living
+            box, cels = act["box"], living.pictures(act["film"])
         else:
             box, cels = act["box"], act["cels"]
         kx, ky, x, y = self.fit
@@ -445,12 +557,26 @@ class Cel(C.Photo):
         cx0, cy0, cx1, cy1 = max(0, X0), max(0, Y0), min(self.w, X1), min(self.h, Y1)
         if cx1 - cx0 < 8 or cy1 - cy0 < 8:
             return
-        for c in cels:
+        self.part = (slice(cy0, cy1), slice(cx0, cx1))
+        for c in cels:                                                   # only the part that changes: a shot has up to 65 of them now
             p = cv2.resize(c, (X1 - X0, Y1 - Y0), interpolation=cv2.INTER_AREA if X1 - X0 < c.shape[1] else cv2.INTER_CUBIC)[cy0 - Y0:cy1 - Y0, cx0 - X0:cx1 - X0]
-            a = self.first.copy()
-            a[cy0:cy1, cx0:cx1] = self.graded(p)
-            self.drawings.append(a)
+            self.drawings.append(self.graded(p))
         self.seq = [(t, min(k, len(self.drawings) - 1)) for t, k in act["seq"]]
+        for m in act.get("heads") or []:                                 # 10.7 where the head stands in each of them, from the painting's own measure to the page's
+            if m is None:
+                self.heads.append(None)
+                continue
+            m = np.array(m, np.float64)
+            A, o, off = m[:, :2], np.array([x0, y0]), np.array([x, y])
+            self.heads.append(np.column_stack([A, A @ off - off + kx * (m[:, 2] + o - A @ o)]))
+
+    @staticmethod
+    def _gone(M, at, p, al):
+        """a mouth where the head is now"""
+        import cv2
+        c, size = np.array([at[1].start, at[0].start], np.float64), (p.shape[1], p.shape[0])
+        M = np.column_stack([M[:, :2], M[:, :2] @ c + M[:, 2] - c]).astype(np.float32)
+        return cv2.warpAffine(p, M, size, flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE), cv2.warpAffine(al[..., 0], M, size, flags=cv2.INTER_LINEAR)[..., None]
 
     def _drawing(self, t):
         n = next(k for a, k in reversed(self.seq) if a <= t + 1e-6)
@@ -458,11 +584,16 @@ class Cel(C.Photo):
         q = next((q for q in self.sheets if n == 0 or q["all"]), None)
         look = (n, int(q["idx"][min(k, len(q["idx"]) - 1)]), q["lid"][min(k, len(q["lid"]) - 1)]) if q else (n, 0, 0)
         if look != self.now:
-            a = self.drawings[n]
+            a = self.first
+            if n:
+                a = a.copy()
+                a[self.part] = self.drawings[n]
             if q and look[1:] != (0, 0):
                 if look not in q["full"]:
-                    v = a[q["at"]].astype(np.float32)
+                    v, M = a[q["at"]].astype(np.float32), self.heads[n - 1] if 0 < n <= len(self.heads) else None
                     for p, al in ([q["mouths"][look[1] - 1]] if look[1] else []) + ([q["lids"][look[2] - 1]] if look[2] else []):
+                        if M is not None:
+                            p, al = self._gone(M, q["at"], p, al)
                         v = v * (1 - al) + p * al
                     q["full"][look] = v.clip(0, 255).astype(np.uint8)
                 a = a.copy()

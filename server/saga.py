@@ -607,7 +607,7 @@ class Shot:
             q = K["keys"][s["n"]]
             if "depth" not in q:
                 q["depth"] = SH.distance(q["file"])
-            self.key = anim.Cel({"file": q["file"], "depth": q["depth"], "life": 1.0}, W, H, "film", self.d, twos=twos)
+            self.key = anim.Cel({"file": q["file"], "depth": q["depth"], "life": 1.0, "act": q.get("act")}, W, H, "film", self.d, twos=twos)
             return
         size = s["size"] if s["size"] != "key" else "full"
         figs = self._who(K, s, size, side)
@@ -976,6 +976,7 @@ def prepare(w, g, order, ask, on, d, M, base=None, wish="", step=lambda k: None)
     left = M.GPU.left() if M.GPU and getattr(M.GPU, "shot", None) else 0
     if left < LEAST:
         raise RuntimeError("no pictures left")
+    SH.engines(w)
     old = base if base and base.get("book") else None
     b = SB.changed(old["book"], w, wish, ask, on) if old and wish else SB.book(w, secs, max(3, min(22, round(left * .22))), ask, M.tunis, on)
     first = last = SB.carried(b, w, ask, M.GLOBAL | {"text", "camera", "cut", "time"})
@@ -1023,20 +1024,60 @@ def told(r) -> str:
 
 def hours(secs) -> str:
     """how long it takes on the free server, said generously: as this server did it the last time, else twice of what two cores needed when it was tried (README 10.6)"""
-    m = 25 + secs / 60 * NEEDS[-1]
+    m = 25 + secs / 60 * NEEDS[-1] + spare(secs) / 60
     return f"{round(m / 5) * 5} دقيقة" if m < 55 else "ساعة" if m < 75 else "ساعة ونصّ" if m < 105 else "ساعتين" if m < 135 else "ساعتين ونصّ" if m < 165 else "3 سوايع"
 
 
+def spare(secs) -> float:
+    """10.7 so many seconds may go to movement that is really drawn: the eight or ten strongest pictures of a story, fewer when it is so long that it would take more than three hours"""
+    import living
+    return max(600, min(2400, (175 - 25 - secs / 60 * NEEDS[-1]) * 60)) if living.on_() else 0
+
+
 NEEDS = [4.4]                                                            # minutes of work for one minute of film; every film that is made in one go says it anew
+
+
+def alive(r, K, on, ask=None, M=None, folder=None) -> int:
+    """10.7 the great pictures of the story don't only breathe: every picture of their movement is drawn (living.py). The longest ones first"""
+    import living
+    if not K["keys"] or not living.on_() or not living.wait(on):
+        return 0
+    sh, todo, go, f = r["book"]["shots"], [], {}, Path(folder) / "go.json" if folder else None
+    l = [i for i in K["keys"] if i < len(sh)]
+    if f and f.exists():                                                 # said once: a second tap finds the same words, and so what is drawn already
+        go = {int(k): v for k, v in json.loads(f.read_text(encoding="utf-8")).items()}
+    elif ask and l:
+        on("يكتب لكل مشهد كبير شنوّة يتحرّك فيه بالضبط")
+        try:
+            go = SH.told_moves([(i, K["keys"][i]["file"], sh[i]["see"].replace("_", " ")) for i in l], ask, M)
+        except Exception as e:  # noqa: BLE001 - then the maker sees only what is in the picture
+            print("[saga] nobody said what moves:", type(e).__name__, str(e)[:120], flush=True)
+        if f and go:
+            f.write_text(json.dumps(go, ensure_ascii=False), encoding="utf-8")
+    for i in sorted(l, key=lambda i: -sh[i]["d"]):
+        s, q = {"see": sh[i]["see"], "go": go.get(i)}, go.get(i) or {}
+        im = K["keys"][i]["file"]
+        todo.append({"i": i, "first": im, "last": None, "d": sh[i]["d"], "face": None, "box": [q["box"][k] / 100 * im.size[k % 2] for k in range(4)] if q.get("box") else None, "room": .04, "small": round(q.get("face", 0) / 100 * im.height), "words": living.words_for(s, r["plan"].get("medium") or ""), "seed": 5})
+    stays = {i for i in l if living.stays({"see": sh[i]["see"], "go": go.get(i)})}
+    got = anim.chosen(todo, {i: (go.get(i) or {}).get("what") or sh[i]["see"].replace("_", " ") for i in l}, stays, on, spare(r["book"]["secs"]), ask if M else None)
+    for i, x in got.items():
+        K["keys"][i]["act"] = {"film": x["film"], "box": x["box"], "seq": anim.timed(x["n"], sh[i]["d"], .1, r["plan"].get("medium") in ("anime", "comic"), i in stays), "heads": [], "face": False}
+    return sum(x["n"] for x in got.values())
 
 
 def finish(r, folder, say, M, ff="ffmpeg", on=lambda t, j=None: None, workers=1, ask=None) -> dict:
     """The film itself, chapter after chapter. Whatever is there already (the server stopped, a second tap) isn't made again"""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
+    import filmbase                                                      # 10.7 its paintings, voices and chapters stand in the owner's Telegram chat too: they come back when this server has slept
+    base = "s-" + re.sub(r"\W", "", str(r.get("id") or ""))
+    if not (folder / "kit").exists() and filmbase.there(base + "-"):
+        on("يرجّع في الخدمة المخزونة في Telegram")
+        filmbase.folder_back(base, folder)
     b, t0, took, fresh = r["book"], time.time(), {}, not (folder / "c00.mp4").exists()
     mark = lambda k: took.__setitem__(k, round(time.time() - t0))  # noqa: E731
     have = paint(r, folder, M, on)
+    filmbase.folder(base, folder)
     mark("painted")
     with ThreadPoolExecutor(1) as ex:                                    # who speaks waits for the net, who cuts waits for the processor: side by side
         v = ex.submit(speak, r, folder, say, on)
@@ -1045,8 +1086,15 @@ def finish(r, folder, say, M, ff="ffmpeg", on=lambda t, j=None: None, workers=1,
         V = v.result()
     mark("voices")
     L = heard(r, K, folder, V, on)
+    filmbase.folder(base, folder)
     mark("lips")
     times(b, V, b["secs"])                                               # as it was ordered, not as the last film became: a second tap finds its chapters again
+    try:
+        drawn = alive(r, K, on, ask, M, folder)
+    except Exception as e:  # noqa: BLE001 - the pictures breathe, as they did
+        log("movement:", type(e).__name__, str(e)[:160])
+        drawn = 0
+    mark("moved")
     n, chs = len(b["chapters"]), []
     with ThreadPoolExecutor(1) as ex:                                    # the music of a chapter is made while its pictures are
         snd = []
@@ -1054,6 +1102,7 @@ def finish(r, folder, say, M, ff="ffmpeg", on=lambda t, j=None: None, workers=1,
             at = lambda q, k=k: on(f"يصوّر الفصل {k + 1} من {n}: «{b['chapters'][k]['name']}» {round(q * 100)}%")  # noqa: E731
             ch = chapter(r, K, k, V, L, folder, ff, at)
             chs.append(ch)
+            filmbase.folder(base, folder)
             snd.append(ex.submit(sounds, r, k, ch, folder, lambda t, j=None: None))
         mark("filmed")
         for k, x in enumerate(snd):
@@ -1065,8 +1114,8 @@ def finish(r, folder, say, M, ff="ffmpeg", on=lambda t, j=None: None, workers=1,
     mark("joined")
     r["took"] = took
     if fresh:
-        NEEDS.append(min(6.0, max(2.0, (took["joined"] - took["lips"]) / 60 / max(1, pr["d"] / 60) * 1.15)))
-    r["alive"] = {"pictures": round(sum(c["d"] for c in chs) * FPS), "paintings": len(have) + len(r["plan"]["faces"]), "mouths": sum(len(g.sheet["mouths"]) for g in [*K["figs"].values(), *K["busts"].values()] if g.sheet)}
+        NEEDS.append(min(6.0, max(2.0, (took["joined"] - took["moved"]) / 60 / max(1, pr["d"] / 60) * 1.15)))
+    r["alive"] = {"pictures": round(sum(c["d"] for c in chs) * FPS), "drawings": drawn, "paintings": len(have) + len(r["plan"]["faces"]), "mouths": sum(len(g.sheet["mouths"]) for g in [*K["figs"].values(), *K["busts"].values()] if g.sheet)}
     r["F"]["dur"] = pr["d"]
     log(json.dumps({"secs": pr["d"], "took": took, **r["alive"], "music": r.get("music_from")}, ensure_ascii=False))
     return pr

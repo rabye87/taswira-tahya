@@ -75,6 +75,7 @@ def start(order, done, of=None, wish="") -> str:
                 made[r["id"]] = r
                 M.save(push=True)
                 j.update(state="ready", film=r["id"], jpg=r["board"], say="المشاهد حاضرين")
+                threading.Thread(target=_store, args=(r,), daemon=True).start()
             except M.No:
                 j.update(state="failed", say="هذي ما نعملوهاش.")
             except Exception as e:  # noqa: BLE001
@@ -88,6 +89,66 @@ def start(order, done, of=None, wish="") -> str:
     return i
 
 
+# 10.7 what is made stands in the owner's own Telegram chat (filmbase.py): the server may sleep, the work doesn't get lost
+def _store(r) -> None:
+    import filmbase
+    try:
+        filmbase.keep("r-" + r["id"], filmbase.freeze(r), now=True, title=str(r.get("title") or "")[:80], at=int(time.time()), going=0)
+    except Exception as e:  # noqa: BLE001 - it stays on this server only
+        print("[director] not kept:", type(e).__name__, str(e)[:160], flush=True)
+
+
+def _fetch(i, wait=150) -> bool:
+    """a project that this server has lost -> it is there again"""
+    if i in made:
+        return True
+    import filmbase
+    b = filmbase.bring("r-" + i, wait) if re.fullmatch(r"m\d{1,9}", i or "") else None
+    if not b:
+        return False
+    try:
+        r = filmbase.thaw(b)
+    except Exception as e:  # noqa: BLE001
+        print("[director] not read:", type(e).__name__, str(e)[:160], flush=True)
+        return False
+    for k in list(made)[:-KEEP + 1]:
+        made.pop(k, None)
+    made[r["id"]] = r
+    return i in made
+
+
+def _kept_there(i) -> bool:
+    import filmbase
+    return any(k == "r-" + i for k, _, _ in filmbase.there("r-"))
+
+
+def back(uid=None) -> None:
+    """After a new start of the server: the newest project is there again, and a film that was being made goes on where it stopped"""
+    import filmbase
+    l = filmbase.there("r-")
+    if not l or made:
+        return
+    k, x, _ = l[0]
+    going = next((k for k, x, _ in l if x.get("going") and time.time() - x["going"] < 86400 and x.get("tries", 0) < 3), None)
+    if not _fetch((going or k)[2:]):
+        return
+    i, uid = (going or k)[2:], uid or filmbase.person()
+    _last.setdefault(uid, i)
+    if going and not busy():
+        filmbase.mark(going, tries=int(next(x for q, x, _ in l if q == going).get("tries", 0)) + 1)
+        W["tell"](uid, "🎬 السرفار كان راقد ورجع. نكمّل الفيلم متاعك من وين وقف، ونبعثهولك كي يحضر.")
+        film(i, _film(uid))
+
+
+def _fetching(i, say) -> bool:
+    """it is in the chat and not here: it is on its way. True when that was said"""
+    if i in made or not _kept_there(i):
+        return False
+    threading.Thread(target=_fetch, args=(i,), daemon=True).start()
+    say("📦 المشروع هذا مخزون في الـTelegram متاعك. قاعد نرجّع فيه، عاود اضغط بعد نص دقيقة.")
+    return True
+
+
 def film(i, done) -> str:
     """The owner saw the scenes and wants the film"""
     r = made[i]
@@ -97,15 +158,19 @@ def film(i, done) -> str:
     j = jobs[k] = {"id": k, "order": r["order"], "state": "film", "t": time.time(), "say": "يخدم الموسيقى والمؤثرات", "film": i, "jpg": r["board"], "steps": []}
 
     def go():
+        import filmbase
         with _one:
             try:
+                filmbase.mark("r-" + i, going=int(time.time()))
                 old = [f for f in folder().glob("film-m*") if f.is_dir() and f != folder(i) and time.time() - f.stat().st_mtime > (48 if (f / "kit").exists() else 6) * 3600]      # 10.6 a long one goes on tomorrow with what was painted today
                 for f in old:
                     shutil.rmtree(f, ignore_errors=True)
-                M.finish(r, folder(i), W["ffmpeg"], lambda t, _=None: j.update(say=t), workers=W["workers"], **({"say": W["say"], "ask": W["ask"]} if r.get("book") else {}))
+                M.finish(r, folder(i), W["ffmpeg"], lambda t, _=None: j.update(say=t), workers=W["workers"], ask=W.get("ask"), **({"say": W["say"]} if r.get("book") else {}))
                 j.update(state="done", file=r["file"], say="الفيديو حاضر")
+                filmbase.mark("r-" + i, going=0)
             except Exception as e:  # noqa: BLE001
                 print("[director] film:", type(e).__name__, str(e)[:300], flush=True)
+                filmbase.mark("r-" + i, going=0)
                 j.update(state="failed", say="التصاور المجانية متاع اليوم وفاو. غدوة عاود اضغط «ركّب الفيديو»: يكمّل من وين وقف." if str(e) == "no pictures left" else "ما نجّمتش نركّب الفيديو. عاود اضغط.")
         done(j)
     threading.Thread(target=go, daemon=True).start()
@@ -176,6 +241,19 @@ def _film(cid):
     return done
 
 
+def _time(r) -> str:
+    """10.7 every movement is drawn, picture after picture: that isn't done in a minute, and he should know"""
+    try:
+        import living
+        n = sum(1 for s in r["plan"]["scenes"] if s.get("cast")) if r["plan"].get("painted") and not r.get("book") else 0
+        if not n or not living.on_():
+            return ""
+        m = min(living.MOST / 60, 8 + 4.5 * n)
+        return "\nنرسمو الحركة متاع كل مشهد بالحقّ، تصويرة بعد تصويرة: ياخو تقريب " + ("نصف ساعة." if m < 40 else "ساعة." if m < 65 else "ساعة وربع.") + " تنجّم تسكّر التطبيق، يكمّل وحدو."
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _count(r) -> str:
     """10.6 how many pictures the film has, and how many of them were drawn for its movement"""
     a = (r or {}).get("alive") or {}
@@ -233,6 +311,8 @@ def on_text(cid: int, text: str, say) -> bool:
             say(M.rate(i, text == UP) if i else "مازال ما عملنا حتى فيديو.")
             if text == DOWN and i:
                 _change[cid] = ("why", time.time())
+        elif _fetching(i, say):
+            pass
         elif i not in made:
             say("الفيديو هذاكا ما عادش محفوظ في السرفار. عاود ابعثلي الطلب.")
         elif text == CHANGE_KEY:
@@ -241,7 +321,7 @@ def on_text(cid: int, text: str, say) -> bool:
         else:
             try:
                 film(i, _film(cid))
-                say("🎬 نركّب في الفيديو. نبعثهولك كي يكمل.")
+                say("🎬 نركّب في الفيديو. نبعثهولك كي يكمل." + _time(made[i]))
             except RuntimeError:
                 say("⏳ عندي فيديو قاعد نخدم فيه. كي يكمل عاود اضغط.")
         return True
@@ -250,6 +330,8 @@ def on_text(cid: int, text: str, say) -> bool:
     if what and time.time() - t < 900 and not text.startswith("/") and not ORDER.match(text) and not SAID.match(text) and i:
         if what == "why":
             say(M.rate(i, False, text))
+        elif _fetching(i, say):
+            _change[cid] = (what, time.time())
         elif i in made:
             order(cid, made[i]["order"], say, of=i, wish=g[1] if g else text)
         else:
@@ -330,6 +412,8 @@ def do(uid, act, text="", i="") -> dict:
     if act in ("up", "down"):
         return {"ok": True, "say": M.rate(i, act == "up", text)}
     if i not in made:
+        if _fetching(i, answer):
+            return {"ok": False, "say": said[0]}
         if any(x["id"] == i for x in M.load()["films"]):
             return {"ok": False, "say": "الفيديو هذا ما عادش محفوظ في السرفار. عاود اطلبو."}
         raise KeyError(i)

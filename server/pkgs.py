@@ -37,6 +37,17 @@ PINS = {
     # 10.4 the composer (soundlab.py): Google's small engine for models on a plain processor. What else it asks for is here with onnx, onnxruntime and huggingface-hub
     "composer": (["ai-edge-litert==2.5.1" + _H + "9b6b1d0bc7d6f6df36a9236a4f3f8bb2bca17a2613c0351f91caea36755753ef" + _H + "e342ed1246b72c7bf449c8618b2ac01ba8fd4469f0b68afe70f4fd81436b14b1",
                   "tokenizers==0.23.3" + _H + "376851d22bcf9d650a5c3090bb83e6cf9e895fbf0595369fa4cd43c1f69b5f87"], ()),
+    # 10.7 the voice of the street (human.py) and the movement (living.py). Both ask for "torch" too; what only listens to samples (torchaudio, s3tokenizer, omegaconf) isn't needed: human_child.py
+    "human": (["chatterbox-tts==0.1.7" + _H + "83782500e3ad4e7c919132e9d7eb8755f29f57c5bde5ec48c655ca23a4eb113c",
+               "conformer==0.3.2" + _H + "b957faa683e9e75061257f77407318428f2ad0fb5262bfc2e9b55fc2fffdfa03",
+               "diffusers==0.44.0" + _H + "7e3237c05c099b384ea444dcebe9a0b338c4c1a56c4b14c55221a36190543b1d",
+               "einops==0.8.2" + _H + "54058201ac7087911181bfec4af6091bb59380360f069276601256a76af08193",
+               "kernels==0.19.3" + _H + "93e947f89d41afb366e51578def8bc992ee8acb053e47ca4dd7199656037b40e",
+               "regex==2026.12.32" + _H + "f4db3658418f57d400773c31d46668ceff2386bab083837f73ea79ec542f4f11",
+               "resemble-perth==1.0.1" + _H + "65e9c37531b1a128a4a56226b75dece4521683cf3611b0b2a5ffe234f00c9342",
+               "safetensors==0.8.0" + _H + "fd6f3f93c9a0a7cc2788ee63fb763353d4bd2e89b0751bc78fcf7dda00bea774",
+               "tokenizers==0.23.3" + _H + "376851d22bcf9d650a5c3090bb83e6cf9e895fbf0595369fa4cd43c1f69b5f87",
+               "transformers==5.27.1" + _H + "fa82934c056b7cbec8f5db14b2a9ed6ea80ca9e61594f35e434ce208ed5f3ca8"], ()),
     # 8.2 the engineer (bench.py): runs the attack tests on a copy of the server, inside the cage only
     "tests": (["pytest==9.2.0" + _H + "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
                "pluggy==1.7.0" + _H + "7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec",

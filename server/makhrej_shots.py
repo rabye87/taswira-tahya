@@ -826,13 +826,13 @@ def strongest(sc) -> list:
     return [i for i in l if worth(i) > 1][:MOVES]
 
 
-def moments(mp4, n=3) -> list:
+def moments(mp4, n=3, first=.35) -> list:
     import cv2
     from PIL import Image
     c = cv2.VideoCapture(str(mp4))
     m, out = int(c.get(7)), []
     for k in range(n):
-        c.set(1, int((m - 2) * (.35 + .65 * k / max(1, n - 1))))
+        c.set(1, int((m - 2) * (first + (1 - first) * k / max(1, n - 1))))
         ok, f = c.read()
         if ok:
             out.append(Image.fromarray(f[:, :, ::-1].copy()))
@@ -948,6 +948,84 @@ def later(p, ask, on, M, voices):
                 if j in good:
                     sc[j]["then"] = {**got[j], "again": asked[j][2], "quick": asked[j][3], "mouth": asked[j][4], "what": asked[j][1]}
         lost = [j for j in lost if not sc[j].get("then")]
+
+
+GOES = """These are {n} drawings of an animated film, each with its number above it. Each one becomes a shot of about three seconds that begins with exactly this drawing, and somebody draws every picture of its movement after your words.
+{l}
+go = 15 to 45 words in English, present tense, as one directs an animator: who moves which part of the body, from where to where, and what follows from it (cloak, hair, branches, water). One movement that a body can really do in three seconds from this pose, the one that belongs to what is told. Only who and what you see in this drawing; nobody and nothing new comes in, nothing turns into something else. Who walks: which way (towards us, to the left, away from us) and that the legs step. What somebody holds stays in his hand, or say where he puts it. Whoever is small in the drawing loses his face when he moves quickly: he moves slowly. A leap, a fall or a fight: only how it begins. No camera, no change of light, no feeling without what one sees of it.
+Where it says SPEAKS: the head stays where it is, a hand or the shoulders go with the words. Where it says TALKS: this creature's jaw opens and closes with its words.
+stays = true when everybody stays in his place: talks, looks, breathes, waits, sleeps, holds something. false when somebody walks, runs, jumps, bends down, falls, turns round, or something flies, breaks or falls.
+box = [left, top, right, bottom] in per cent of the drawing: everybody and everything that moves, whole, from hair to shoes, with the room the movement needs. Not more than that: this part alone is drawn anew, the smaller it is the finer it becomes.
+face = the height of the smallest human face in that box whose eyes one sees, from chin to hairline, in per cent of the drawing's height; 0 when there is none.
+ONE JSON: {{"shots":[{{"n":number,"go":"","stays":true,"box":[0,0,100,100],"face":0}}]}}"""
+
+
+def where(x) -> dict:
+    """the part of the drawing that moves, and how small a face in it is, both in per cent; what makes no sense isn't in it"""
+    num, out = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool), {}  # noqa: E731
+    b = x.get("box")
+    if isinstance(b, list) and len(b) == 4 and all(map(num, b)):
+        b = [min(100.0, max(0.0, float(v))) for v in b]
+        if b[2] - b[0] >= 8 and b[3] - b[1] >= 8:
+            out["box"] = b
+    if num(x.get("face")) and 0 < x["face"] <= 100:
+        out["face"] = float(x["face"])
+    return out
+
+
+def told_moves(l, ask, M) -> dict:
+    """l: [(number, picture, what one sees and who speaks)] -> {number: {"what", "stays"}}; who gets no answer isn't in it"""
+    got = {}
+    for n in range(0, len(l), 8):
+        part = l[n:n + 8]
+        a = ask([M._img(sheet([q[1] for q in part], [str(q[0]) for q in part], 520, 4)), {"text": GOES.format(n=len(part), l="\n".join(f"{q[0]}. {q[2]}" for q in part))}], 1600, None)
+        for x in a.get("shots") if isinstance(a, dict) and isinstance(a.get("shots"), list) else []:
+            if isinstance(x, dict) and str(x.get("n")).isdigit() and int(x["n"]) in {q[0] for q in part} and 6 < len(_s(x.get("go"), 330).split()) < 70:
+                got[int(x["n"])] = {"what": _s(x["go"], 330).rstrip("."), "stays": x.get("stays") is True, **where(x)}
+    return got
+
+
+WATCH = """{n} rows from an animated film. In each row first the drawing, then five moments of the movement that was made out of it, a to e, from left to right in time. What should happen: {l}
+The one who drew the movement is good at the beginning, and sometimes loses it on the way. Look at each moment from a to e and stop at the first one with a mistake that a viewer would see at once: a face, a head or a body melts, is smeared or becomes somebody else's; a face has lost its eyes or its mouth; somebody is there twice; he has arms, legs or hands too many or too few; what he held has become something else or hangs in the air; he slides over the ground without a step. A hand that is blurred because it is quick is all right, and so is a movement other than the one that was asked for, if it looks right.
+"until" = the letter of the last moment before that mistake, "e" when all five are right, "none" when "a" is wrong already.
+ONE JSON: {{"shots":[{{"n":number,"until":"a" | "b" | "c" | "d" | "e" | "none","why":"at most 8 words"}}]}}"""
+
+
+def watched(l, ask, M) -> dict:
+    """somebody looks at every movement before it is in the film. l: [(number, the part of the drawing that moves, its film, what should happen)] -> {number: how much of it is good, 0..1}; what nobody looked at isn't in it"""
+    got = {}
+    for n in range(0, len(l), 3):
+        part, pics, names = l[n:n + 3], [], []
+        for i, im, f, _ in part:
+            q = moments(f, 5, .2)
+            q = [im.resize(q[0].size) if q else im, *q]
+            pics, names = pics + (q + [q[0]] * 6)[:6], names + [str(i), *(f"{i} {k}" for k in "abcde")]
+        a = ask([M._img(sheet(pics, names, 480, 6)), {"text": WATCH.format(n=len(part), l="; ".join(f"{i}. {t}" for i, _, _, t in part))}], 500, None)
+        for x in a.get("shots") if isinstance(a, dict) and isinstance(a.get("shots"), list) else []:
+            if isinstance(x, dict) and str(x.get("n")).isdigit() and int(x["n"]) in {q[0] for q in part} and x.get("until") in ("a", "b", "c", "d", "e", "none"):
+                got[int(x["n"])] = v = 0.0 if x["until"] == "none" else ("abcde".index(x["until"]) + 1) / 5
+                if v < 1:
+                    print("[director] this movement is good for", v, "of it:", x["n"], _s(x.get("why"), 80), flush=True)
+    return got
+
+
+def going(p, ask, on, M, voices):
+    """10.7 what moves in each shot, told to the one who draws the movement (living.py): s["go"] = {"what", "stays"}. A maker who isn't told lets people slide away backwards"""
+    import living
+    if not living.on_():
+        return
+    sc = p["scenes"]
+    l = [i for i, s in enumerate(sc) if s.get("cast") and not s.get("clip") and not s.get("near") and not s.get("go") and s.get("file") is not None and s["secs"] >= 1.3]
+    if not l:
+        return
+    on("يكتب لكل مشهد شنوّة يتحرّك فيه بالضبط")
+
+    def line(j):
+        s, w = sc[j], sc[j]["who"].replace("_", " ")
+        end = names_out(p, s, _s(s["then"]["what"], 240)) if (s.get("then") or {}).get("what") else ""
+        return s["see"].replace("_", " ") + (f" At the end: {end}." if end else "") + (f" SPEAKS: {w}." if talks(s, j in voices) else f" TALKS: {w}." if j in voices and s["who"] in s["cast"] else "")
+    for n, g in told_moves([(j + 1, sc[j]["file"], line(j)) for j in l], ask, M).items():
+        sc[n - 1]["go"] = g
 
 
 def talks(s, heard=True) -> bool:
@@ -1073,7 +1151,7 @@ def talk(p, w, g, say, ask, on, M) -> dict:
             for i in list(got) if k < .93 else []:
                 one(i, max(.9, k))
     import actor
-    got = actor.instead(got, sc, lambda i: (sc[i]["who"] if sc[i]["who"] in who else "narrator", *(who.get(sc[i]["who"]) or who["narrator"])), w, {c["id"]: c["look"] + " " + c["id"].replace("_", " ") for c in p["cast"]}, on)
+    got = actor.instead(got, sc, lambda i: (sc[i]["who"] if sc[i]["who"] in who else "narrator", *(who.get(sc[i]["who"]) or who["narrator"])), w, {c["id"]: c["look"] + " " + c["id"].replace("_", " ") for c in p["cast"]}, on, ask=ask)
     want = [need(i) for i in range(n)]
     if fixed:
         room = total - sum(want)
@@ -1191,7 +1269,7 @@ def film(p, w, f, voices, d, M) -> dict:
     F["grade"], F["painted"], F["out"], F["base"] = "film", True, .9, .77 if p["ratio"] in ("9:16", "4:5") else .84
     F["capstyle"] = "tiktok" if w["kind"] in ("ad", "sport") else "film"
     F["faces"] = []
-    F["anime"] = p["medium"] in ("anime", "comic")
+    F["anime"], F["medium"] = p["medium"] in ("anime", "comic"), p["medium"]
     for i, ((a, b, _), s, x) in enumerate(zip(T, p["scenes"], F["scenes"])):
         q = fitted(s["clip"], x["d"] + .1) if s.get("clip") else None
         if q:
@@ -1200,7 +1278,7 @@ def film(p, w, f, voices, d, M) -> dict:
         x["by"] = max(.42, min(1.0, s["secs"] / 4.5))                    # a short shot goes a short way: no camera races
         x["glow"] = bool(s.get("glow"))
         if not s.get("clip") and x["src"] == "photo" and not x.get("fz") and not x.get("lay"):        # 10.6 the animator's part: who talks, what comes after, and that nobody stands there frozen
-            x.update(face=s.get("face") or [], human=bool(s.get("human")), life=1.0, talks=talks(s, i in voices), then=s.get("then"))
+            x.update(face=s.get("face") or [], human=bool(s.get("human")), life=1.0, talks=talks(s, i in voices), then=s.get("then"), go=s.get("go"), see=s["see"], who=s["who"], cast=list(s["cast"]))
         q = s.get("face")
         if q and s["frame"] == "wide" and not s.get("near") and (q[2] - q[0]) * (q[3] - q[1]) > 1400:      # small figures in a large place, and their faces fill a seventh of it? The eye guessed
             q = None
@@ -1228,10 +1306,20 @@ def board(p) -> bytes:
     return sheet([s["file"] for s in p["scenes"]], [str(i + 1) for i in range(len(p["scenes"]))], 420, 6 if p["ratio"] in ("9:16", "4:5") else 3)
 
 
+def engines(w) -> None:
+    """10.7 the voice of the street and the maker of movement are brought while the story is still being written"""
+    import human
+    import living
+    if w.get("lang") == "ar":
+        human.soon()
+    living.soon()
+
+
 def prepare(w, f, g, order, ask, say, on, d, M, tries=2, base=None, wish="", log=None, step=lambda k: None) -> dict:
     """the whole way of a painted film. NoPaint: the free painter can't be had"""
     old = base["plan"] if base and base["plan"].get("painted") else None
     SL.soon()
+    engines(w)
     b = write(w, f, g, ask, d, M, on, tries, old["raw"] if old else None, wish)
     if not b:
         raise RuntimeError("no plan")
@@ -1269,7 +1357,7 @@ def prepare(w, f, g, order, ask, say, on, d, M, tries=2, base=None, wish="", log
             s["file"] = new[i]
         elif i in kept:
             s["file"], s["face"], s["seen"] = kept[i]["file"], kept[i].get("face"), kept[i].get("seen")
-            for k in ("clip", "then"):
+            for k in ("clip", "then", "go"):
                 if kept[i].get(k):
                     s[k] = kept[i][k]
     step("pictures")
@@ -1321,6 +1409,10 @@ def prepare(w, f, g, order, ask, say, on, d, M, tries=2, base=None, wish="", log
         later(p, ask, on, M, voices)
     except Exception as e:  # noqa: BLE001 - the film is whole without it
         print("[director] no second drawings:", type(e).__name__, str(e)[:120], flush=True)
+    try:
+        going(p, ask, on, M, voices)
+    except Exception as e:  # noqa: BLE001
+        print("[director] nobody said what moves:", type(e).__name__, str(e)[:120], flush=True)
     step("moved")
     F = film(p, w, f, voices, d, M)
     SL.early(F)
