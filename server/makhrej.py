@@ -28,6 +28,7 @@ import makhrej_idea as MI
 import makhrej_set as MS
 import makhrej_marks as MK
 import makhrej_shots as SH
+import soundlab as SL
 
 MOST_SECS, MOST_SCENES, OPENING = 90, 12, 2.4
 SHEET = 3                                                                # how many scenes one look has
@@ -153,11 +154,11 @@ How each scene is made ("src"):
  page = no picture: a moving designed page behind a number, a chart, a list or a quote
 {hand}
 Write ONE JSON:
-{{"look":"one word for the painter: cinema|layers|gouache|papercut|riso|ink|neon|poster|watercolor|chalk|clay","music":"{music}",
+{{"look":"one word for the painter: cinema|layers|gouache|papercut|riso|ink|neon|poster|watercolor|chalk|clay","music":"{music}","tune":"how the music sounds: instruments, tempo, feeling, what changes, 12 to 30 words in English, no name of anybody",
 "scenes":[{{"secs":3.5,"src":"draw|photo|page","see":"in English, 1 or 2 plain sentences: what is seen, where, what moves, the light","find":"for a photo: one of the words above","mood":"sunset|dawn|day|golden|night|storm|sea|space|studio|room","cam":"push|pull|left|right|rise|drop|follow|orbit|hold","trick":"empty, or one word of the tricks above when there are any","cut":"cut|fade|whip|zoom|wipe|slide|flash|iris|blur",
-"say":"what the voice says here, in the language of the video, or empty","signs":[{{"k":"title|text|lower|stat|chart|list|quote|compare|place|end","v":"the words on the screen","sub":"","n":0,"unit":"","items":["name: number"],"at":"top|mid|low"}}],"sounds":["sea"],"does":[1,2]}}]}}
+"say":"what the voice says here, in the language of the video, or empty","signs":[{{"k":"title|text|lower|stat|chart|list|quote|compare|place|end","v":"the words on the screen","sub":"","n":0,"unit":"","items":["name: number"],"at":"top|mid|low"}}],"sounds":["sea waves on rocks"],"does":[1,2]}}]}}
 Signs: title = the big words of the opening, stat = one number that counts (n, unit, v = what it is), chart = 3 to 6 items «name: number», list = 2 to 5 short items, quote (sub = who said it), lower = a name and who it is (sub), place = where we are, end = the last words and what to do (sub). At most ONE sign in a scene, at most 6 words in it (a list or quote may have more); *stars* around the one word that counts.
-Sounds that exist: {places}; short ones: {effects}.
+sounds = at most 2 things that one hears in this scene, each in 2 to 6 exact English words: «sea waves on rocks», «a car door slams», «coffee poured into a cup».
 How it gets good:
 1. The first 2 seconds make one curious: the strongest picture and few words. The end gives something back: an answer, a feeling, or what to do.
 2. {n} The length of each scene follows what is said in it.
@@ -674,7 +675,7 @@ def tidy(a, w, secs, n, photos) -> dict | None:
         res = res[:len(h["spans"])]
         for s, (a_, b_) in zip(res, h["spans"]):
             s["secs"] = b_ - a_
-    return {"n": n, "look": _word_of(a.get("look"), pf, "cinema"), "music": music_of(w, a.get("music")), "scenes": res, "new": [{"name": re.sub(r"[^a-z_]", "", _s(x.get("name"), 24).lower().replace(" ", "_")), "what": _s(x.get("what"), 260)} for x in (a.get("new") if isinstance(a.get("new"), list) else []) if isinstance(x, dict) and _s(x.get("what"))][:2]}
+    return {"n": n, "look": _word_of(a.get("look"), pf, "cinema"), "music": music_of(w, a.get("music")), "tune": _s(a.get("tune"), 260), "scenes": res, "new": [{"name": re.sub(r"[^a-z_]", "", _s(x.get("name"), 24).lower().replace(" ", "_")), "what": _s(x.get("what"), 260)} for x in (a.get("new") if isinstance(a.get("new"), list) else []) if isinstance(x, dict) and _s(x.get("what"))][:2]}
 
 
 GLOBAL = {"music", "voice", "length", "shape", "style", "colour", "avoid"}
@@ -827,11 +828,14 @@ def talk(p, w, say, ask, on) -> dict:
     total, fixed = p["secs"], bool(w["hard"]["secs"])
     lead, tail = .25, .35
     mine = p.get("design") or {}
+    import actor
+    say = actor.tongued(say, w["lang"])                                  # 10.4 read in the film's own language, one of 31
+    turn = lambda i: mine["voice2"] if mine.get("voice2") and [j for j in range(len(sc)) if sc[j]["say"]].index(i) % 2 else who  # noqa: E731
     got, who = {}, mine.get("voice") if mine and w["kind"] != "news" else w["hard"]["voice"] if w["hard"]["voice"] in ("F", "M") else "M" if w["kind"] in ("news", "docu", "sport") else "F"
 
     def one(i, speed):
         try:
-            x = CS.read(say(sc[i]["say"], mine["voice2"] if mine.get("voice2") and [j for j in range(len(sc)) if sc[j]["say"]].index(i) % 2 else who, speed))
+            x = CS.read(say(sc[i]["say"], turn(i), speed))
         except ValueError:
             return
         k = np.flatnonzero(np.abs(x) > .012)
@@ -860,6 +864,7 @@ def talk(p, w, say, ask, on) -> dict:
             quick = {i: need(i) / sc[i]["secs"] for i in got if w["hard"]["spans"] and need(i) > sc[i]["secs"] + .05} or ({i: whole / room for i in got} if whole > room * 1.01 and not w["hard"]["spans"] else {})
             for i, k in quick.items():
                 one(i, min(1.28, 1.02 * k))
+    got = actor.instead(got, sc, lambda i: ("narrator" if turn(i) == who else "second", {"M": "M2", "F": "F3"}.get(turn(i), turn(i)), 1.0), w, {}, on, {i: sc[i]["secs"] - lead - .1 for i in got} if w["hard"]["spans"] else None)      # 10.4 the same words, acted
     if not w["hard"]["spans"]:                                            # each scene as long as its words, the rest is shared as it was planned
         base = [max(need(i), 1.8) for i in range(len(sc))]
         want = [max(s["secs"], b) for s, b in zip(sc, base)]
@@ -1299,12 +1304,6 @@ def compose(p, w, f, voices, d) -> dict:
             items.append(s["head"])
         if i + off and F["scenes"][i + off]["tr"] in ("whip", "zoom", "wipe", "slide", "stinger", "flash"):
             F["sfx"].append((max(0, a - .08), "whoosh", .34 if not calm else .15))
-        for q in s["sounds"]:
-            n = CS.named(q) or (q if q in CS.PLACES + CS.EFFECTS else "")
-            if n in CS.PLACES:
-                F["places"].append((max(0, a), n, min(b + .4, dur) - a, i))
-            elif n:
-                F["sfx"].append((t0 + .3, n, .4))
     if off:
         F["sfx"].append((.3, "sting", .8))
     if news:
@@ -1315,7 +1314,9 @@ def compose(p, w, f, voices, d) -> dict:
             F["signs"].append({"k": "source", "v": f["from"][0][0], "t": T[off][0] + 1.2, "d": 5})
     big = [(a, b, _norm(x["word"]["v"])) for (a, b, _), x in zip(T, F["scenes"]) if x.get("word")]
     F["caps"] = [c for c in F["caps"] if not any(a <= c["w"][0][0] < b and _norm(" ".join(q[2] for q in c["w"])) in v for a, b, v in big)]      # what stands there big isn't written again
-    F["music"], F["dur"] = p["music"], dur
+    F["music"], F["dur"], F["tune"], F["kind"] = p["music"], dur, p.get("tune", ""), w["kind"]
+    where = {x["id"]: x["look"] for x in p.get("places") or []}         # 10.4 what one hears in each picture (soundlab.py)
+    F["heard"] = SL.heard([{**{k: s.get(k) for k in ("sounds", "scene", "find")}, "see": "" if news else s.get("see"), "where": where.get(s.get("place"), "") + " " + str(s.get("light") or ""), **({} if s.get("scene") is not None else {"scene": i})} for i, s in enumerate(sc)], [(s["from"], s["to"]) for s in sc])
     F["cuts"] = [a for a, _, _ in T[1:]]
     return F
 
@@ -1342,10 +1343,10 @@ def _when(items, ws, t0, d) -> list:
 
 
 def sound(F, on=lambda t, j=None: None):
-    on("يخدمو الموسيقى والمؤثرات")
-    m = CS.music(F["music"], F["dur"], F["cuts"], seed=int(F["dur"] * 10) % 97 + 1 + F.get("take", 0), take=F.get("take", 0)) if F["music"] != "none" else None
-    pl = [(a, CS.place(n, d, i + 2), .5) for a, n, d, i in F["places"]]
-    return CS.mix(F["dur"], [(a, x) for a, x, _ in F["voice"]], m, F["sfx"], pl), m, pl
+    """10.4 the music is made for this film and what one sees is heard (soundlab.py); then the desk puts all of it together"""
+    on("يألّف الموسيقى على قدّ الفيلم")
+    s = SL.score(F, on)
+    return CS.mix(F["dur"], [(a, x) for a, x, _ in F["voice"]], s["music"], s["sfx"], s["places"]), s["music"], s["places"]
 
 
 BUILT = [(r"ticker|شريط|bandeau", {"ticker"}), (r"\bintro\b|opening (?:title|page|sequence|graphic)|an? opening$|news introduction|مقدمة|مقدّمة|g[ée]n[ée]rique", {"open"}), (r"chart|graph|infographic|رسم بياني|graphique", {"chart", "compare"}), (r"headline|عنوان الخبر", {"headline"}), (r"lower.third", {"lower", "headline"}),
@@ -1397,8 +1398,10 @@ def check(w, p, F, ask, on=lambda t, j=None: None, pr=None, seen=None) -> list:
                 put(d, 1 if F["voice"] else 0, "measured", "" if F["voice"] else "no voice could be made")
         elif k == "sound":
             n = CS.named(t)
-            have = {x for _, x, _, _ in F["places"]} | {x for _, x, _ in F["sfx"] if isinstance(x, str)}
-            put(d, 1 if n in have or (n == "gulls" and "birds" in have) else 0, "measured", n or "no such sound here")
+            have = {x for _, x, _ in F["sfx"] if isinstance(x, str)} | {x for q in F["heard"] for x in (q["n"], CS.named(q["say"]))} - {""}
+            said_ = {SL.stem(x) for q in F["heard"] for x in re.findall(r"[a-z]{3,}", q["say"].lower())}
+            hit = [q for q in F["heard"] if len({SL.stem(x) for x in re.findall(r"[a-z]{3,}", d["what"].lower())} & {SL.stem(x) for x in re.findall(r"[a-z]{3,}", q["say"].lower())} - SL._STOP)]
+            put(d, 1 if n and n in have or (n == "gulls" and "birds" in have) or hit and said_ else 0, "measured", n or (hit[0]["say"] if hit else "no such sound here"))
         elif k == "colour":
             want = [c for n_, (c, r) in COLOURS.items() if re.search(r, t)] + re.findall(r"#[0-9a-f]{6}", t)
             near = lambda c: min(sum(abs(a - b) for a, b in zip(CG.rgb(c), CG.rgb(x))) for x in film_cols)  # noqa: E731
@@ -1677,6 +1680,7 @@ def prepare(order, ask, say=None, look_up=None, finder=None, on=lambda t, j=None
     if w["kind"] == "news" and not f["own"] and not f["text"]:
         raise RuntimeError("no facts")
     own = SH.wanted(w, sys.modules[__name__]) if not base else bool(base["plan"].get("painted"))      # 10.3 a film from one hand: the same people in every shot (makhrej_shots.py)
+    SL.soon()                                                            # 10.4 the composer is brought meanwhile
     g = base.get("design") or {} if base else MI.design(w, d, ask, tongue(w), length(w), on, bool(GPU) and getattr(GPU, "ready", lambda n: True)(10), own)
     step("design")
     if own:
@@ -1700,7 +1704,7 @@ def prepare(order, ask, say=None, look_up=None, finder=None, on=lambda t, j=None
             for q in x["signs"]:
                 if isinstance(q.get("v"), str) and q["v"] not in own:
                     q["v"] = tunis(q["v"])
-    raw = json.loads(json.dumps({k: p[k] for k in ("look", "music", "scenes", "new")}))
+    raw = json.loads(json.dumps({k: p[k] for k in ("look", "music", "tune", "scenes", "new") if k in p}))
     step("plan")
     p["ratio"] = w["hard"]["ratio"] or "9:16"
     p["date"] = date if w["kind"] == "news" else ""
@@ -1713,6 +1717,7 @@ def prepare(order, ask, say=None, look_up=None, finder=None, on=lambda t, j=None
     MF.wishes(p, w, alike)
     _colour_words(p, w)
     voices = talk(p, w, say, ask, on)
+    SL.early({"music": p.get("music", ""), "tune": p.get("tune", ""), "kind": w["kind"], "take": p.get("take", 0), "dur": sum(s["secs"] for s in p["scenes"])})
     p["mute"] = not voices and any(s["say"] for s in p["scenes"])
     step("voice")
     import cine_print as CP
@@ -1830,8 +1835,9 @@ def layers(r, folder, ff="ffmpeg", on=lambda t, j=None: None, scale=1.0) -> dict
     D = F["dur"]
     on("يفصل الطبقات")
     CS.write(CS.mix(D, [(a, x) for a, x, _ in F["voice"]]), folder / "voice.wav") if F["voice"] else None
-    CS.write(CS.mix(D, music_=CS.music(F["music"], D, F["cuts"], seed=int(D * 10) % 97 + 1 + F.get("take", 0), take=F.get("take", 0))), folder / "music.wav") if F["music"] != "none" else None
-    CS.write(CS.mix(D, effects=F["sfx"], places=[(a, CS.place(n, d, i + 2), .5) for a, n, d, i in F["places"]]), folder / "fx.wav") if F["sfx"] or F["places"] else None
+    snd = SL.score(F, on)
+    CS.write(CS.mix(D, music_=snd["music"]), folder / "music.wav") if snd["music"] is not None else None
+    CS.write(CS.mix(D, effects=snd["sfx"], places=snd["places"]), folder / "fx.wav") if snd["sfx"] or snd["places"] else None
     C.render(F, folder / "pictures.mp4", None, ff, scale, on=lambda k: on(f"يفصل الطبقات {round(k * 60)}%"), layer="pictures")
     C.render({**F, "caps": []}, folder / "signs.mp4", None, ff, scale, on=lambda k: on(f"يفصل الطبقات {60 + round(k * 40)}%"), layer="signs")
     T, cut = C.times(F), []

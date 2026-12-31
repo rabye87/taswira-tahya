@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import cine as C
 import cine_sound as CS
+import soundlab as SL
 
 MOST_SHOTS, MOST_CAST, PACE = 22, 4, 3.5                                  # one picture for about so many seconds
 AT_ONCE = 4                                                              # the bridge takes four questions at a time
@@ -74,12 +75,15 @@ KIND = {"story": "A story: somebody definite wants one thing, something stands i
         "sport": "Sport: the body, the sweat, the clock. Short sentences like breaths. It fails once before it works.",
         "other": "It has somebody or something definite in its middle, a trouble, a turn and an end that stays."}
 MODEL = """{"title":"The Last Lamp","cast":[{"id":"keeper","look":"a thin seventy year old man with a white beard, a dark blue wool cap, a yellow oilskin coat, a crooked nose","voice":"M5"},{"id":"gull","look":"a plump white seagull with a red scarf, one grey wing and very serious eyes","voice":"F4"}],
-"places":[{"id":"tower","look":"the round lamp room of an old lighthouse, brass and glass, a big lamp in the middle, black sea outside"}],"music":"mystery",
-"shots":[{"place":"tower","light":"night, only the small flame of a match","frame":"close","cast":["keeper"],"see":"keeper holds a burning match before his face, his eyes are wide with fear, behind him the big lamp is dark","who":"narrator","say":"In forty years the lamp had never gone out.","sounds":["wind"],"does":[1]},
-{"place":"tower","light":"night, only the small flame of a match","frame":"detail","cast":[],"see":"the glass of the big brass lamp, broken in the middle, a thin line of smoke climbs out of it","who":"keeper","say":"And tonight there is a ship out there.","sounds":["sea"],"does":[2]},
-{"place":"tower","light":"night, moonlight through the window","frame":"over","cast":["gull","keeper"],"see":"from behind the keeper's shoulder: gull stands on the window sill in the moonlight and lifts one wing, sure of itself","who":"gull","say":"You still have me, old man. Lift me up!","sounds":[],"does":[3]}],
+"places":[{"id":"tower","look":"the round lamp room of an old lighthouse, brass and glass, a big lamp in the middle, black sea outside"}],"music":"mystery","tune":"slow low strings and a lonely accordion like far fog horns, 66 BPM, uneasy; when the gull speaks a warm clarinet answers, at the end the whole orchestra shines",
+"shots":[{"place":"tower","light":"night, only the small flame of a match","frame":"close","cast":["keeper"],"see":"keeper holds a burning match before his face, his eyes are wide with fear, behind him the big lamp is dark","who":"narrator","say":"In forty years the lamp had never gone out.","how":"low, as one tells a secret","sounds":["a match being lit","wind around a tower"],"does":[1]},
+{"place":"tower","light":"night, only the small flame of a match","frame":"detail","cast":[],"see":"the glass of the big brass lamp, broken in the middle, a thin line of smoke climbs out of it","who":"keeper","say":"And tonight there is a ship out there.","how":"whispers, breath trembling","sounds":["sea waves on rocks"],"does":[2]},
+{"place":"tower","light":"night, moonlight through the window","frame":"over","cast":["gull","keeper"],"see":"from behind the keeper's shoulder: gull stands on the window sill in the moonlight and lifts one wing, sure of itself","who":"gull","say":"You still have me, old man. Lift me up!","how":"proud and cheeky, louder at the end","sounds":["one seagull call"],"does":[3]}],
 "end":"Somebody has to shine."}"""
 
+HOW = "how = how the actor says it, 2 to 8 English words: the feeling, the breath, the pace («whispers, afraid to be heard», «laughs, out of breath»). It changes with the story, no two neighbours are the same. "
+HEARD = "sounds = at most 2 things that one hears in this picture, each in 2 to 6 exact English words: «a wolf growls low», «dry leaves under feet», «an old door creaks». Short sounds and the air of the place both count; only what one sees there can be heard. "
+TUNE = "tune = how the music of this film sounds, 12 to 30 words in English: 2 to 4 instruments that fit the place and the time, the tempo, the feeling at the beginning, what changes at the turn, how it ends. No singer, nobody's name. "
 SPINE = """You tell a story to somebody who has never heard it. Not the pictures yet, only what happens, in {n} beats. The order:
 <<<
 {order}
@@ -111,8 +115,8 @@ ONE JSON in this form. The example is the beginning of ANOTHER film: take its fo
 title = the words that stand big on the first shot, 1 to 5 words, in the language of the film. end = the last words on the screen, at most 6 words, they land the point; never «the end».
 cast = everybody and every thing that must look the same in more than one shot, at most {cast}. id = one English word. look = 15 to 30 words in English: what it is, age, face, hair or fur, clothes with their colours, one odd detail; everybody is fully dressed. It is how he looks when one sees him the FIRST time: a disguise, a wound, what he puts on or takes later stands only in "see". voice = one of {voices}; a thing that never talks has "".
 places = at most 4. light = the time of day and where the light comes from.
-frame = wide|full|medium|close|over|low|high|detail. who = narrator or an id. say = what is heard here, in the language of the film.
-sounds = at most 2 of: {sounds}. music = {music}. does = the numbers of the wishes that this shot carries out; every number comes up at least once.
+frame = wide|full|medium|close|over|low|high|detail. who = narrator or an id. say = what is heard here, in the language of the film. {how}
+{sounds}music = {music}. {tune}does = the numbers of the wishes that this shot carries out; every number comes up at least once.
 "shots" has {least} to {most} shots, and all "say" together have {words} words. Write every shot down, the whole film."""
 
 PIECE = """You write a few shots of a short film, in exact English pictures.
@@ -127,7 +131,7 @@ How it gets good. Obey every line:
 {kind}
 Every "see" shows another moment than the shot before it. No "say" is empty, no sentence comes twice. Everything that is heard is {lang}.
 The form, from ANOTHER film: {model}
-who = narrator or an id. sounds = at most 2 of: {sounds}.
+who = narrator or an id. {how}{sounds}
 ONE JSON: {{"shots":[{n} shots in this form]}}. Then stop."""
 TELLER = """These are all the sentences of a film, in order. Beside each stands what one sees while it is heard.
 {l}
@@ -148,7 +152,7 @@ Write this ONE shot again, in the same form, with all its fields. Only what is w
 ONE JSON: the shot."""
 CASTING = """A short film is made from this:
 {beats}
-ONE JSON, nothing else: {{"title":"1 to 5 words, {lang}","cast":[{{"id":"one English word","look":"15 to 30 words in English: what it is, age, face, hair or fur, clothes with their colours, one odd detail","voice":"one of {voices}"}}],"places":[{{"id":"one English word","look":"the place in 10 to 20 words"}}],"music":"{music}","end":"the last words on the screen, at most 6 words, {lang}"}}
+ONE JSON, nothing else: {{"title":"1 to 5 words, {lang}","cast":[{{"id":"one English word","look":"15 to 30 words in English: what it is, age, face, hair or fur, clothes with their colours, one odd detail","voice":"one of {voices}"}}],"places":[{{"id":"one English word","look":"the place in 10 to 20 words"}}],"music":"{music}","tune":"how the music of this film sounds: instruments, tempo, feeling, what changes at the turn, 12 to 30 words in English, no name of anybody","end":"the last words on the screen, at most 6 words, {lang}"}}
 cast = everybody who comes in more than one beat, at most {cast}; how they look when one sees them the first time. places = at most 4."""
 # 10.3 somebody plays along and nobody said how he looks: so he looks the same in every shot anyway
 ANYBODY = {"grandmother": "a small old woman with white hair in a bun, a kind wrinkled face, a long white nightgown and a grey wool shawl", "grandfather": "a thin old man with a white beard, a brown wool waistcoat and round glasses", "mother": "a woman of forty with brown hair in a bun, a green dress and a white apron",
@@ -275,7 +279,7 @@ def tidy(a, w, g=None) -> dict | None:
         who = _id(x.get("who"))
         fr = next((f for f in FRAMES if f in _s(x.get("frame"), 30).lower()), "medium")
         shots.append({"place": _id(x.get("place")) if _id(x.get("place")) in where else shots[-1]["place"] if shots else places[0]["id"] if places else "", "light": _s(x.get("light"), 120) or (shots[-1]["light"] if shots else ""), "frame": fr, "cast": inside[:3],
-                      "see": see or _s(x.get("say"), 200), "who": who if who in ids else "narrator", "say": "" if mute else re.sub(r"[*#«»\"“”]", "", _s(x.get("say"), 320)).strip(), "sounds": [_s(q, 40) for q in (x.get("sounds") if isinstance(x.get("sounds"), list) else [])][:2],
+                      "see": see or _s(x.get("say"), 200), "who": who if who in ids else "narrator", "say": "" if mute else re.sub(r"[*#«»\"“”]", "", _s(x.get("say"), 320)).strip(), "how": re.sub(r"[^\w ,.'’-]", " ", _s(x.get("how"), 70)).strip(), "sounds": [_s(q, 40) for q in (x.get("sounds") if isinstance(x.get("sounds"), list) else [])][:2],
                       "does": [int(q) for q in (x.get("does") if isinstance(x.get("does"), list) else []) if str(q).isdigit()], **({"own": True} if x.get("own") is True else {})})
     if len(shots) < 3:
         return None
@@ -284,7 +288,7 @@ def tidy(a, w, g=None) -> dict | None:
         for s in shots:
             b = M._bag(f"{s['see']} {s['say']} {s['light']} " + " ".join(c["look"] for c in cast if c["id"] in s["cast"]) + " " + " ".join(s["cast"]))
             s["does"] = [d["id"] for d in w["details"] if d["id"] in s["does"] and len(M._bag(d["what"]) & b) >= .45 * max(1, len(M._bag(d["what"])))]
-    return {"title": re.sub(r"[*«»\"“”]", "", _s(a.get("title"), 60)), "end": re.sub(r"[*«»\"“”]", "", _s(a.get("end"), 80)), "music": _s(a.get("music"), 20).lower(), "cast": cast, "places": places, "shots": shots[:MOST_SHOTS], "guess": guess}
+    return {"title": re.sub(r"[*«»\"“”]", "", _s(a.get("title"), 60)), "end": re.sub(r"[*«»\"“”]", "", _s(a.get("end"), 80)), "music": _s(a.get("music"), 20).lower(), "tune": _s(a.get("tune"), 260), "cast": cast, "places": places, "shots": shots[:MOST_SHOTS], "guess": guess}
 
 
 OURS = re.compile(r"subtitle|caption|sound effect|transition|high quality|professional|\b(?:4k|hd|1080p?)\b", re.I)      # the montage does this by itself
@@ -327,7 +331,7 @@ def lacks(b, w, z, M) -> list:
 
 def mended(was, a) -> dict:
     """the shots that were written again go into the book that was there; nothing is put after its last shot"""
-    out = {**was, **{k: a[k] for k in ("title", "end", "music") if _s(a.get(k))}, **{k: a[k] for k in ("cast", "places") if isinstance(a.get(k), list) and a[k]}}
+    out = {**was, **{k: a[k] for k in ("title", "end", "music", "tune") if _s(a.get(k))}, **{k: a[k] for k in ("cast", "places") if isinstance(a.get(k), list) and a[k]}}
     new = [x for x in a.get("shots") or [] if isinstance(x, dict)] if isinstance(a.get("shots"), list) else []
     n = len(was["shots"])
     if len(new) >= max(4, .7 * n) and not any("place_in_film" in x for x in new):       # the whole film again
@@ -424,7 +428,7 @@ def apart(told, a, w, z, ask, M) -> dict | None:
             lines.append(f"{j + 1}. [{s['frame']}] " + (s["what"].rstrip(".") if s["first"] or not j else "The same moment goes on: another face, the hands, or the thing that matters") + f". {say}")
         seen = "This is the beginning of the film: the first shot makes one ask something." if not out else "One has seen so far: " + " ".join(_s(x["what"], 160).rstrip(".") + "." for x in told[:sl[l[0]]["beat"] + 1][-3:]) + f" The last picture was: {_s(out[-1].get('see'), 200)}"
         r = ask([{"text": PIECE.format(before=seen, n=len(l), slots="\n".join(lines), cast="; ".join(f"{c['id']}: {c['look']}" for c in b["cast"]), places="; ".join(f"{x['id']}: {x['look']}" for x in b["places"]), craft=CRAFT, kind=KIND.get(w["kind"], KIND["other"]), lang=lang,
-                                       model="{" + MODEL[MODEL.index('"shots"'):MODEL.rindex('"end"')].strip().rstrip(",") + "}", sounds=", ".join(CS.PLACES + CS.EFFECTS))}], 260 * len(l) + 300, None)
+                                       model="{" + MODEL[MODEL.index('"shots"'):MODEL.rindex('"end"')].strip().rstrip(",") + "}", sounds=HEARD, how=HOW)}], 280 * len(l) + 300, None)
         got = [x for x in (r.get("shots") if isinstance(r, dict) and isinstance(r.get("shots"), list) else []) if isinstance(x, dict)][:len(l)]
         for i, x in zip(l, got):                                          # what stands fast is put there by code: the words of the tale, who says them, how it is framed
             s = sl[i]
@@ -495,7 +499,7 @@ def finished(b, w, z, g, ask, M, beats, on) -> dict:
         seen.add(i)
         if len(seen) == 1:
             on("نصلّحو اللقطات اللي لقى فيهم غلطة")
-        s = {k: sh[i][k] for k in ("place", "light", "frame", "cast", "see", "who", "say", "sounds")}
+        s = {k: sh[i][k] for k in ("place", "light", "frame", "cast", "see", "who", "say", "how", "sounds")}
         r = ask([{"text": ONE.format(before=sh[i - 1]["see"] if i else "nothing, it is the first one", after=sh[i + 1]["see"] if i + 1 < len(sh) else "nothing, it is the last one", shot=json.dumps(s, ensure_ascii=False), what=_s(x["what"], 160).rstrip(".") + ". " + _s(x.get("do"), 200),
                                     cast="; ".join(f"{c['id']}: {c['look']}" for c in b["cast"]), places="; ".join(f"{c['id']}: {c['look']}" for c in b["places"]))}], 420, None)
         r = (r.get("shots") or [r])[0] if isinstance(r, dict) and isinstance(r.get("shots", []), list) else None
@@ -509,7 +513,7 @@ def finished(b, w, z, g, ask, M, beats, on) -> dict:
             if alike(new["see"]) > max(.6, alike(s["see"]) + .1):        # now it shows what the shot beside it shows
                 continue
             fixed = s["who"] != "narrator" or any(q in s["say"] for q in w["hard"]["quotes"])                      # what somebody of the story says stays his own
-            sh[i] = {**sh[i], **{k: new[k] for k in ("place", "light", "see", "cast")}, **({} if fixed or not new["say"] else {"who": new["who"], "say": new["say"]})}
+            sh[i] = {**sh[i], **{k: new[k] for k in ("place", "light", "see", "cast")}, **({} if fixed or not new["say"] else {"who": new["who"], "say": new["say"], "how": new["how"]})}
     return b
 
 
@@ -534,7 +538,7 @@ def write(w, f, g, ask, d, M, on=lambda t, j=None: None, tries=2, was=None, wish
     if g.get("idea"):
         idea = f"The film has its idea already. Carry it out, don't fall back into something ordinary:\nHow it is told: {MI.WAYS[g['way']][0]}.\nThe idea: {g['idea']}\n" + (f"The first sentence that is heard, exactly: «{g['hook']}»\n" if g["hook"] and talks else "") + (f"\"end\", exactly: «{g['last']}»\n" if g["last"] else "") + (f"The hero: {g['hero']}\n" if g.get("hero") else "")
     text = lambda beats: BOOK.format(order=w["order"][:5000], details="\n".join(f"{x['id']}. {x['what']}" + (f" («{x['q']}»)" if x["k"] in ("text", "say") and x["q"] and x["q"] not in x["what"] else "") for x in w["details"]), facts=facts, idea=idea, beats=beats, rules="\n".join(r for r in rules if r), craft=CRAFT, kind=KIND.get(w["kind"], KIND["other"]),
-                       learned=M.learned(d, w), model=MODEL, cast=MOST_CAST, voices=", ".join(f"{k} {v}" for k, v in MI.VOICES.items()), sounds=", ".join(CS.PLACES + CS.EFFECTS), music="|".join(CS.KINDS), least=z["least"], most=z["most"], words=f"{z['words'][0]} to {z['words'][1]}" if talks else "no")
+                       learned=M.learned(d, w), model=MODEL, cast=MOST_CAST, voices=", ".join(f"{k} {v}" for k, v in MI.VOICES.items()), how=HOW, sounds=HEARD, tune=TUNE, music="|".join(CS.KINDS), least=z["least"], most=z["most"], words=f"{z['words'][0]} to {z['words'][1]}" if talks else "no")
     best, beats, told = None, "", []
     if not was:                                                          # first what happens, then how it is shown: a small brain that does both at once forgets the middle of the story
         on("نرتّبو الحكاية: شنوّة يصير وعلاش")
@@ -549,7 +553,7 @@ def write(w, f, g, ask, d, M, on=lambda t, j=None: None, tries=2, was=None, wish
     if was:                                                              # it was shown already: the same film, with his words in it
         best = ([f"The owner saw the film and says: «{wish}». Do exactly that. What he doesn't speak of stays word for word as it is"], was, tidy(was, w))
     for k in range(tries + 1):
-        a = ask([{"text": text(beats) + (AGAIN.format(book=json.dumps({**best[1], "shots": [{"n": i + 1, **{q: s[q] for q in ("place", "light", "frame", "cast", "see", "who", "say", "sounds", "does") if q in s}} for i, s in enumerate(best[2]["shots"])]}, ensure_ascii=False)[:9000], miss="\n".join("- " + m for m in best[0])) if best else "")}], 6000 if not best else 4200, None)
+        a = ask([{"text": text(beats) + (AGAIN.format(book=json.dumps({**best[1], "shots": [{"n": i + 1, **{q: s[q] for q in ("place", "light", "frame", "cast", "see", "who", "say", "how", "sounds", "does") if q in s}} for i, s in enumerate(best[2]["shots"])]}, ensure_ascii=False)[:9000], miss="\n".join("- " + m for m in best[0])) if best else "")}], 6000 if not best else 4200, None)
         a = a if isinstance(a, dict) else {}
         if best:
             a = mended({**best[1], "shots": best[2]["shots"]}, a)
@@ -580,7 +584,7 @@ def write(w, f, g, ask, d, M, on=lambda t, j=None: None, tries=2, was=None, wish
         return None
     b = best[2]
     b.pop("guess", None)
-    b["raw"] = {k: b[k] for k in ("title", "end", "music", "cast", "places")} | {"shots": [dict(s) for s in b["shots"]]}
+    b["raw"] = {k: b.get(k, "") for k in ("title", "end", "music", "tune", "cast", "places")} | {"shots": [dict(s) for s in b["shots"]]}
     b["secs"], b["z"] = secs, z
     return cut(b, z)
 
@@ -939,6 +943,9 @@ def talk(p, w, g, say, ask, on, M) -> dict:
     sc, who = p["scenes"], voices_of(p, w, g)
     p["voices"] = who
     n, total, fixed = len(sc), p["secs"], bool(w["hard"]["secs"])
+    if say:
+        import actor
+        say = actor.tongued(say, w["lang"])
     got = {}
     first = lambda i: not i or sc[i]["scene"] != sc[i - 1]["scene"]  # noqa: E731
     last = lambda i: i == n - 1 or sc[i]["scene"] != sc[i + 1]["scene"]  # noqa: E731
@@ -978,6 +985,8 @@ def talk(p, w, g, say, ask, on, M) -> dict:
             k = whole() / total
             for i in list(got) if k < .93 else []:
                 one(i, max(.9, k))
+    import actor
+    got = actor.instead(got, sc, lambda i: (sc[i]["who"] if sc[i]["who"] in who else "narrator", *(who.get(sc[i]["who"]) or who["narrator"])), w, {c["id"]: c["look"] + " " + c["id"].replace("_", " ") for c in p["cast"]}, on)
     want = [need(i) for i in range(n)]
     if fixed:
         room = total - sum(want)
@@ -1024,7 +1033,7 @@ def staged(b, w, ratio, M) -> dict:
     for i, s in enumerate(sc):
         if i and s["cut"] == "fade" and fast:
             s["cut"] = ("whip", "zoom", "slide")[s["scene"] % 3]
-    p = {"scenes": sc, "title": b["title"], "end": b["end"], "cast": b["cast"], "places": b["places"], "secs": b["secs"], "look": "cinema", "ratio": ratio, "music": M.music_of(w, b["music"]), "painted": True, "raw": b["raw"], "n": len(sc), "new": []}
+    p = {"scenes": sc, "title": b["title"], "end": b["end"], "cast": b["cast"], "places": b["places"], "secs": b["secs"], "look": "cinema", "ratio": ratio, "music": M.music_of(w, b["music"]), "tune": b.get("tune", ""), "painted": True, "raw": b["raw"], "n": len(sc), "new": []}
     return p
 
 
@@ -1121,6 +1130,7 @@ def board(p) -> bytes:
 def prepare(w, f, g, order, ask, say, on, d, M, tries=2, base=None, wish="", log=None, step=lambda k: None) -> dict:
     """the whole way of a painted film. NoPaint: the free painter can't be had"""
     old = base["plan"] if base and base["plan"].get("painted") else None
+    SL.soon()
     b = write(w, f, g, ask, d, M, on, tries, old["raw"] if old else None, wish)
     if not b:
         raise RuntimeError("no plan")
@@ -1195,11 +1205,13 @@ def prepare(w, f, g, order, ask, say, on, d, M, tries=2, base=None, wish="", log
     for s in sc:
         s["depth"] = distance(s["file"])
     voices = talk(p, w, g, say, ask, on, M)
+    SL.early({"music": p["music"], "tune": p.get("tune", ""), "kind": w["kind"], "take": p.get("take", 0), "dur": sum(s["secs"] for s in p["scenes"])})      # 10.4 the length is known: the composer begins
     p["mute"] = not voices and any(s["say"] for s in sc)
     step("voice")
     move(p, w, ask, on, M)
     step("moved")
     F = film(p, w, f, voices, d, M)
+    SL.early(F)
     marks = {}
     for i, s in enumerate(sc):
         for k, v in ((s.get("seen") or {}).get("wish") or {}).items():

@@ -78,6 +78,18 @@ FILES = {
         "onnx/text_model_quantized.onnx": "73baab855d406190da9faa498cfedf65f15cf309f4cc7385b7b032e6d08e5c3a"}),
     "safe": ("onnx-community/nsfw_image_detection-ONNX", "1ceb3c7fe1e9f3f2507e6df577437f23a9149fd5", {
         "onnx/model_int8.onnx": "bdc941491cd09ae75c5f40b038a5cd64482fa4e2b5297747323c5cda31303920"}),
+    # 10.4 the composer (soundlab.py): music and sounds from words on this processor, and the ear that says how near a sound is to some words
+    "composer": ("stabilityai/stable-audio-3-optimized", "30cb2644da54bfa63275d1bc7f1fa67fc718680f", {
+        "tflite/sa3-sm-music/dit_w8a8.tflite": "1d8ef99bf10f51cc52b68f7b527d3773828e700758b253edd8a8e088a906e241",
+        "tflite/sa3-sm-sfx/dit_w8a8.tflite": "d3f99409f446eff9a625768ba2ee09a2347ea90c4897c1662fbcd8837fae3045",
+        "tflite/same-s/dec_w8a8.tflite": "2fc31cdc42a54342233fb8c6da636565b1191d97002665e21812e981490434a6",
+        "tflite/t5gemma/encoder_fp16.tflite": "8530d0b3e6b9b9dcf1239145c2a853fb749708eaddbb472ff8f0802b50059372",
+        "tensorRT/sm_120/t5gemma/tokenizer.json": "7794135caa3ea73918949c902a781cc61dab674a4b59c17d85931c77c1114cbd",
+        "LICENSE.md": "d6f6b1a4dce5c852bd6d7d9482d002baf0ccdb71e662250b73be9eec8764ee8d", "LICENSE_GEMMA.md": "e77acc0d3163bb7534675045c584b4d04b387b529239fc4b3647da0a01ba4745"}),
+    "ear": ("Xenova/clap-htsat-unfused", "c28f2883575e590e04d3146ff0713c2448d691ba", {
+        "tokenizer.json": "dc239041d98de27ffc3975473a1a23e3db4c937b23c138c38bbc66588bd247e5",
+        "onnx/audio_model_quantized.onnx": "3fcff2c8824e7bcb83a983f2a49edab3b60cbcf4872ac70efee517355173bd1f",
+        "onnx/text_model_quantized.onnx": "1a3df8b197e249816e08415fd040434c44762b2eea7eb7bf8a48a0f0bf3c14e5"}),
 }
 _lock, _seen = threading.Lock(), {}
 

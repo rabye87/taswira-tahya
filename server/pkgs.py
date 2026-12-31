@@ -34,6 +34,9 @@ PINS = {
     # 7.0 the painter (brush.py): a small JavaScript engine for the drawing programs, and the painter's hand. Only behind the wall of brush.py
     "painter": (["quickjs-ng==0.18.0.2" + _H + "46f6d9e0340a00e091b07b34000ad88fcc647e39f65302b74bbfb3603e96f378",
                  "skia-python==144.1" + _H + "b8d0b6995f95308edbf0ef57e1f31ee9bb5ac5d428c1e0ab8e5e9deda2783698" + _H + "a008767c16671f3704ea5e1a8cee99854047044632c0d71a37105d6b632b816a"], ()),
+    # 10.4 the composer (soundlab.py): Google's small engine for models on a plain processor. What else it asks for is here with onnx, onnxruntime and huggingface-hub
+    "composer": (["ai-edge-litert==2.5.1" + _H + "9b6b1d0bc7d6f6df36a9236a4f3f8bb2bca17a2613c0351f91caea36755753ef" + _H + "e342ed1246b72c7bf449c8618b2ac01ba8fd4469f0b68afe70f4fd81436b14b1",
+                  "tokenizers==0.23.3" + _H + "376851d22bcf9d650a5c3090bb83e6cf9e895fbf0595369fa4cd43c1f69b5f87"], ()),
     # 8.2 the engineer (bench.py): runs the attack tests on a copy of the server, inside the cage only
     "tests": (["pytest==9.2.0" + _H + "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
                "pluggy==1.7.0" + _H + "7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec",

@@ -73,7 +73,7 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://rabye87.github.io").s
 # learning, the kept videos. The owner is OWNER_ID (a Space secret, Telegram ids, comma separated) or ALLOWED_USERS.
 OWNER_IDS = {int(x) for x in os.environ.get("OWNER_ID", "").replace(" ", "").split(",") if x.isdigit()} | ALLOWED_USERS
 PUBLIC = os.environ.get("PUBLIC", "on").strip().lower() != "off"
-EDITION = "10.3"                     # the app asks for it: an older server is brought up to date by its owner's tap
+EDITION = "10.4"                     # the app asks for it: an older server is brought up to date by its owner's tap
 
 
 def is_owner(uid) -> bool:
@@ -4011,13 +4011,13 @@ def director_on() -> bool:
     return painter_on() and os.environ.get("DIRECTOR", "on").strip().lower() != "off"
 
 
-def director_voice(text, who, speed):
+def director_voice(text, who, speed, lang=""):
     """a line of the script -> a wav: the ten voices first, else the one that reads"""
     import reader
     import voices
     text = re.sub(r"[*_#]+", "", text)
     try:
-        return voices.say(text[:voices.MOST], {"M": "M2", "F": "F2"}.get(who, who if who in voices.NAMES else "F2"), max(.7, min(1.6, speed)))
+        return voices.say(text[:voices.MOST], {"M": "M2", "F": "F2"}.get(who, who if who in voices.NAMES else "F2"), max(.7, min(1.6, speed)), lang)
     except ValueError:
         raise
     except Exception as e:  # noqa: BLE001

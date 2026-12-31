@@ -1,0 +1,170 @@
+{
+"rev": "cf011c7016595833b550a88ff127f089188b25f8",
+"of": {
+"cinema": [
+[
+"World/The Story.mp3",
+"77db275bcde5f6ac3dbed9586edfcfba2a73b58e16611188842552ba33e4d861",
+146.9
+],
+[
+"Horror/Hidden Truth.mp3",
+"39af66accc2de04c8d21c6bc5a31dd1168bb75f7b723c901699f025d1923aa51",
+98.8
+],
+[
+"Epic/Video Game Blockbuster.mp3",
+"c2f2e5010c6b62547c3b7eb9de14b58cb68b40fe036b8e6712a45a6a574c7262",
+142.6
+]
+],
+"news": [
+[
+"Scoring/Guerilla Tactics.mp3",
+"12b42daa4f1f8ca71947bd0d71e3382e3cea8ac29bd6ca291f5b313ada37e8a8",
+109.2
+],
+[
+"Epic/Behind Enemy Lines.mp3",
+"2dbfbfd7f66f5f3748bde860235eaf18e386eeb2323f7edb23f30bd978f266e5",
+114.9
+],
+[
+"Epic/The Range.mp3",
+"31123711c4399cbde9145f3aa1878718cd704d7aea6ea752dae4f825161b69e9",
+84.8
+]
+],
+"calm": [
+[
+"Romance/Romantic Inspiration.mp3",
+"5d96bd468d1edde0370c2a1d18e9fc5f6b8f208668a772537b7f145ddff8c445",
+149.7
+],
+[
+"Romance/Brothers Unite.mp3",
+"0afd0218da77c5752b47c0c236b31aa2655790f2a6ae03bcad62b54fd7869c87",
+183.5
+],
+[
+"Romance/Shining Stars.mp3",
+"751697ea7b30ae698b9dfcf2540d777e2acd01cf4480a98fa3366f246da24d38",
+140.2
+]
+],
+"hype": [
+[
+"World/Experimental Test Subject.mp3",
+"180bb665c8d90f225d58e77d9a7c107bb942a8225b72765facee77a7d08b1506",
+164.2
+],
+[
+"Electronic/Beat One.mp3",
+"930dd4c6c88a2abb153f52e56a7c74bd041008f5afa4835602469dba3676aed8",
+180.0
+],
+[
+"Epic/Evil Incoming.mp3",
+"c3e4a55339eb79ebb29f51f29e5a4641cfe46dd6db49b257c280ace51462060e",
+174.6
+]
+],
+"warm": [
+[
+"World/Desert Conflict.mp3",
+"c8f0e9755b70d22518380ff0aebf7990bf112fb0f237b65dd041716f06fffb5a",
+159.7
+],
+[
+"Scoring/Stunted Adventure.mp3",
+"d49752e0c86a2e7aa4a770fec41209f28f562180101647fe9fcd936036435593",
+70.1
+]
+],
+"cute": [
+[
+"Scoring/Magic in the Garden.mp3",
+"7d66df34aa3ad0d5e6bc10632e74178b2dd26b5c3cca40317f4d3b8224662b89",
+139.7
+],
+[
+"Comedy/Fancy Family.mp3",
+"91e7fa30e7cf18955bf3ea07353fe5e978f5483267a99b92f52a58e726246d2f",
+67.5
+],
+[
+"Upbeat/Bar Brawl.mp3",
+"5da633e89e8dfd9d2b3ed58794050925dd56fd372354307e3de3ad5d0e5ed86c",
+122.6
+]
+],
+"epic": [
+[
+"Epic/Kings Trailer.mp3",
+"872747c75bd9dcb12134e7d6b4870238eb72c5557753a77232ee22fa1d2fd21a",
+163.1
+],
+[
+"Epic/Honor Bound.mp3",
+"d9d592d5bc2b1bb7e69aededa2364b7f5cf108daa58099bd320755bcc1861ebc",
+170.6
+],
+[
+"Epic/The Enemy.mp3",
+"1b75481dc31f786109fe51e13d7a0533bd65e2519d427f2f0efa30bbea674f80",
+103.1
+]
+],
+"sad": [
+[
+"Epic/Night Vigil.mp3",
+"315009fda5154a093570b9f49c1d98202ab5ba4906078713380d130710ada442",
+288.3
+],
+[
+"Miscellaneous/The Crown.mp3",
+"2be6b6b6c6587b408258f7b9648e49b65e0299b381a7dbf15521a75073e798fd",
+232.6
+],
+[
+"Romance/Brothers Unite.mp3",
+"0afd0218da77c5752b47c0c236b31aa2655790f2a6ae03bcad62b54fd7869c87",
+183.5
+]
+],
+"tech": [
+[
+"Electronic/Arpent.mp3",
+"ef06d8b524c196a31954dfb1f3261e7d37459e43f4afd9df31ee2965c6094a56",
+162.1
+],
+[
+"Scoring/Driving Concern.mp3",
+"35407f04ab4e982883a62b5bf559cace11404d979e3ebe59e404aef4e988832f",
+200.4
+],
+[
+"Miscellaneous/Blippy Trance.mp3",
+"68ab5625f1b723d7fcfeaa47b44379fddc7bb5ffcc9d71017fabd07b5c2ca93a",
+120.0
+]
+],
+"mystery": [
+[
+"Horror/Dawn of the Apocalypse.mp3",
+"a4c0bda78388a2a9a0a6c53618f91590cbf82986a77a3ca686cc00b3f3357f76",
+143.9
+],
+[
+"Scoring/Novus Initium.mp3",
+"a79c0de755328ffea1550a10312c42b69d19fb3564d719b2020667b3ceb22435",
+162.8
+],
+[
+"Scoring/Action Strike.mp3",
+"0a2305ad157fc35feceb4c61ff6686f9a8fca504d6f30d883f837449a53d758e",
+134.6
+]
+]
+}
+}

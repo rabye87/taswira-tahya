@@ -35,6 +35,14 @@ These are the versions that Gradio 6.34.0 itself accepts (`pip install --dry-run
 `server/weights.py` names every Hugging Face model by full commit and every file by SHA-256: OpenVoice V2, faster-whisper-small, Qwen 2.5 1.5B, Gemma 2 2B,
 LCM Dreamshaper (OpenVINO), the picture-safety model. The lip-sync models (`lipsync.py`, `neural_lipsync.py`, `motion/`) already had, or now have, the same.
 
+10.4 adds the composer (`stabilityai/stable-audio-3-optimized`: the two small sound models, their decoders and the T5Gemma reader of words) and the ear (`Xenova/clap-htsat-unfused`).
+They run in a process of their own (`server/soundlab_child.py`) that gets a list of allowed variables only, never a key. Packages: `ai-edge-litert` 2.5.1 and `tokenizers` 0.23.3, pinned by SHA-256 in `server/pkgs.py`.
+Recorded sounds and pieces come from three fixed addresses only and are only ever decoded as audio.
+
+Licences of these: This Stability AI Model is licensed under the Stability AI Community License, Copyright © Stability AI Ltd. All Rights Reserved. The agreement comes down with the files (`LICENSE.md`, with `LICENSE_GEMMA.md`
+for the reader of words); it is free for people and companies that earn less than one million US dollars a year, and asks for the words "Powered by Stability AI", which stand in the app's settings and in the README. CLAP: Apache-2.0.
+FreePD pieces: public domain. FSD50K: only the clips under CC0.
+
 ## What was not possible to check here
 - The build of the Docker image (no Docker here) and of the GPU Space (no ZeroGPU here).
 

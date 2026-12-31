@@ -50,27 +50,33 @@ def spoken(text: str) -> str:
     return re.sub(r"\d+", lambda m: number(int(m[0][:9])), text)
 
 
-def pieces(text: str) -> list:
-    """(language, line) for each part: the voice reads best a sentence at a time"""
-    text = re.sub(r"[^\w\s.,!?؟،؛:'’\-%٪\u064b-\u0652]", " ", text).replace("_", " ")
+KNOWS = frozenset("en ko ja ar bg cs da de el es et fi fr hi hr hu id it lt lv nl pl pt ro ru sk sl sv tr uk vi".split())       # the 31 languages of these voices
+TAG = re.compile(r"<(laugh|breath|sigh)>", re.I)                          # 10.4 what an actor does between two words; the voices know these three
+
+
+def pieces(text: str, hint: str = "") -> list:
+    """(language, line) for each part: the voice reads best a sentence at a time. 10.4 in the line's own language, one of 31. hint: the language of the film it stands in"""
+    import tongues
+    text = TAG.sub(lambda m: f" \ue000{m[1].lower()}\ue001 ", text)
+    text = re.sub(r"[^\w\s.,!?؟،؛:'’\-%٪\u064b-\u0652\u0900-\u097f¿¡。、！？「」…$€£°&+/\ue000\ue001]", " ", text).replace("_", " ")
     text = re.sub(r"\s+", " ", text).strip()[:MOST]
     if not re.search(r"\w", text):
         return []
-    if re.search(r"[\u0600-\u06ff]", text):
-        k, text = "ar", spoken(text)
-    else:
-        import reader
-        k = next((q for q, _ in reader.runs(text)), "fr")
-        k = "en" if k == "ar" else k
+    k = tongues.of(re.sub("\ue000[a-z]+\ue001", " ", text), hint)
+    if k == "ar":
+        text = spoken(text)
+    elif k not in KNOWS:                                                 # Chinese, Hebrew, Thai...: these voices would only make noise of it
+        raise RuntimeError(f"no voice for {k or 'this'}")
+    text = text.replace("\ue000", "<").replace("\ue001", ">")
     out = []
-    for s in re.split(r"(?<=[.!?؟])\s+", text):
+    for s in re.split(r"(?<=[.!?؟।])\s+|(?<=[。！？])", text):
         while len(s) > 160:
-            c = max(s.rfind(x, 40, 160) for x in "،,؛; ")
+            c = max(s.rfind(x, 40, 160) for x in "،,؛;、 ")
             c = c if c > 0 else 160
             out.append((k, s[:c + 1].strip()))
             s = s[c + 1:].strip()
-        if re.search(r"\w", s):
-            out.append((k, s if s[-1] in ".!?؟" else s + "."))
+        if re.search(r"\w", TAG.sub("", s)):
+            out.append((k, s if s[-1] in ".!?؟।。！？" else s + "."))
     return out
 
 
@@ -139,9 +145,9 @@ def _one(lang: str, text: str, style: list, speed: float) -> np.ndarray:
     return run["vocoder"].run(None, {"latent": x})[0].ravel()[:int(secs * _at["rate"])]
 
 
-def say(text: str, voice: str, speed: float = 1.0) -> bytes:
+def say(text: str, voice: str, speed: float = 1.0, lang: str = "") -> bytes:
     """-> a 44 kHz mono wav; ValueError when there is nothing to read, RuntimeError when the voices are not here"""
-    parts = pieces(text)
+    parts = pieces(text, lang)
     if not parts:
         raise ValueError("nothing to read")
     if not soon(18):                    # the first time they are brought (some 400 MB): this line is read by the first voice meanwhile

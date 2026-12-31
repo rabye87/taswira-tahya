@@ -1,5 +1,6 @@
 """🎼 10.0 The director's sound: music that is composed for the very film (its length, its cuts, where it is talked), effects, places (sea, wind, rain, night...), and the mix.
-Everything is computed here, note by note: nobody's rights to ask for, nothing to download. Where the app's own shelf of real free sounds (shelf.py) has the thing, the real one is taken.
+Everything is computed here, note by note: nobody's rights to ask for, nothing to download. 10.4 It is the last way now: the film's music is made and its sounds are real ones (soundlab.py); this is
+what is left when neither can be had, and the desk where all of it is mixed.
 
     music(kind, secs, cuts) -> stereo   ·   effect(name) -> stereo   ·   place(name, secs) -> stereo   ·   mix(secs, voice, music, effects, places) -> stereo   ·   loud(x) -> LUFS"""
 import re
@@ -502,8 +503,28 @@ def speech(x) -> np.ndarray:
     return x * (.7 / max(1e-6, float(np.percentile(np.abs(x), 99.8))))
 
 
+def under(v, N) -> tuple:
+    """where somebody talks: (1 while he talks, 0 in a pause that is long enough for the music to come up), and how loud the talk is"""
+    e = filt((np.abs(v).max(1) > .02).astype(np.float32), "low", 6, 1)
+    on = e > .12
+    h = RATE // 100
+    k = on[:len(on) // h * h].reshape(-1, h).any(1)
+    edge = np.flatnonzero(np.diff(np.r_[0, k.astype(np.int8), 0]))
+    for a, b in zip(edge[1::2], edge[2::2]):                             # a breath is no pause
+        if b - a < 70:
+            k[a:b] = True
+    m = np.repeat(k, h).astype(np.float32)
+    m = np.pad(m, (0, max(0, N - len(m))))[:N]
+    ahead = int(.18 * RATE)                                              # the music goes down before the word comes, and comes up slowly after it
+    m = np.maximum(m, np.r_[m[ahead:], np.zeros(ahead, np.float32)])
+    from scipy.ndimage import uniform_filter1d
+    m = uniform_filter1d(uniform_filter1d(m, int(.22 * RATE)), int(.30 * RATE))
+    return m, loud(v)
+
+
 def mix(secs, voice=(), music_=None, effects=(), places=(), level=1.0) -> np.ndarray:
-    """voice: [(from, mono)] · effects: [(when, name or sound, how loud)] · places: [(from, sound, how loud)] -> stereo at -14 LUFS, no peak over -2 dB, not even between two samples. The music steps back while somebody talks"""
+    """voice: [(from, mono)] · effects: [(when, name or sound, how loud)] · places: [(from, sound, how loud)] -> stereo at -14 LUFS, no peak over -2 dB, not even between two samples.
+    10.4 The music is heard all the time: ten steps (dB) under the talk while somebody talks, with a little room cut out of it where a voice is understood (1 to 4 kHz), and five under it in the pauses"""
     N = int(secs * RATE)
     V, E, P = Track(secs), Track(secs), Track(secs)
     for t, x in voice:
@@ -513,13 +534,18 @@ def mix(secs, voice=(), music_=None, effects=(), places=(), level=1.0) -> np.nda
     for t, x, v in places:
         P.put(x, t, v)
     v = V.a[:N]
-    duck = np.ones(N, np.float32)
-    if len(voice):
-        e = filt((np.abs(v).max(1) > .02).astype(np.float32), "low", 2.2, 1)
-        duck = 1 - .72 * np.clip(e * 1.5, 0, 1)
-    out = v + E.a[:N] * (.45 + .4 * duck[:, None]) + P.a[:N] * (.35 + .65 * duck[:, None])
+    talks = bool(len(voice)) and float(np.abs(v).max()) > .02
+    m, base = under(v, N) if talks else (np.zeros(N, np.float32), -16.0)
+    m = m[:, None]
+    out = v + E.a[:N] * (.86 - .34 * m) + P.a[:N] * (.80 - .38 * m)
     if music_ is not None:
-        out = out + music_[:N] * (.62 if not len(voice) else .46) * level * duck[:, None]
+        x = music_[:N]
+        x = np.pad(x, ((0, N - len(x)), (0, 0))) if len(x) < N else x
+        g = 10 ** ((base - loud(x)) / 20) if talks else 1.0
+        if talks:
+            x = x - filt(x, "band", (1000, 4000), 1) * .42 * m
+            x = x * (10 ** ((-5 - 5 * m) / 20))
+        out = out + x * float(np.clip(g, .05, 6)) * level
     g = 10 ** ((-14 - loud(out)) / 20)
     out = out * min(6, g)
     top = .74                                                            # 10.3 -2.6 dB between the samples too: an mp4 adds a little, and what is over 0 crackles in a phone
