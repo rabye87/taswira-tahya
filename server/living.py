@@ -36,7 +36,8 @@ _one = threading.Lock()                                                  # two m
 
 
 def on_() -> bool:
-    return os.environ.get("LIVING", "on") != "off"
+    """10.8 only when it is asked for (LIVING=on): what it makes melts the faces of small figures, and the owner wants clean drawings one after the other (toon.py)"""
+    return os.environ.get("LIVING", "off") == "on"
 
 
 def models() -> Path:
