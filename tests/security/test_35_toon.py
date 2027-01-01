@@ -334,7 +334,13 @@ def test_a_blink_is_the_same_drawing_with_closed_eyes(T):
     four = [moved(a, k) for k in range(3)]
     four.append(moved(a, 2))
     four[3][230:420, 60:200] = (40, 90, 200)                                                # the painter let him stand differently in it
-    assert T.reel(paper(four), 540, 960, "abcd", "once")["is"] == "abc" and T.reel(paper(four), 540, 960, "abcd", "round")["is"] == "abcd"
+    r = T.reel(paper(four), 540, 960, "abcd", "once")
+    assert r["is"] == "abcd" and .07 < r["off"] < .5 and T.reel(paper(four), 540, 960, "abcd", "round")["off"] == 0
+    s = T.order({**r, "kind": "once"}, 5.0)                                                  # no twitch of a tenth of a second: he stands so for a while, and comes back
+    d = [(b - a) for (a, k), (b, _) in zip(s, s[1:]) if k == 3]
+    assert len(d) >= 2 and min(d) > .35 and s[-1][1] == 2 and [k for _, k in s[:4]] == [0, 1, 2, 3]
+    four[3][60:920, 20:520] = (40, 90, 200)                                                # another picture altogether
+    assert "d" not in (T.reel(paper(four), 540, 960, "abcd", "once") or {"is": ""})["is"]
 
 
 @pytest.mark.parametrize("first,second,painted,have", [("cd", "", 2, "abcd"), ("cd", "abcd", 2, "ab"), ("d", "", 1, "abc"), ("cd", "bcd", 2, "ab")])
@@ -409,3 +415,13 @@ def test_when_a_jump_comes_out_badly_the_faces_still_live(T, monkeypatch):
     s = T.order(r, 6.0, None, 4)
     assert {k for _, k in s} == {0, 1, 2, 3} and all(b > a for (a, _), (b, _) in zip(s, s[1:])) and all(b - a < .14 for (a, k), (b, _) in zip(s, s[1:]) if k == 2)
     assert T.order({"is": "c", "kind": "little"}, 2.0) and T.order({"is": "ab", "kind": "little"}, .5) == [(0.0, 0)]
+
+
+def test_drawings_without_a_line_are_cut_where_one_ends(T):
+    a = [moved(scene(), k) for k in range(4)]
+    for x in a:
+        x[:60], x[-60:] = (90, 200, 250), (12, 10, 9)                                       # light above, dark below
+    im = np.vstack([np.hstack(a[:2]), np.hstack([x[20:] for x in a[2:]])])                  # the painter drew the lower two a little smaller: the middle of the page is not where they begin
+    from PIL import Image
+    l = T.cells(Image.fromarray(im))
+    assert len({x.shape for x in l}) == 1 and all(x[:12].mean() > 150 for x in l)           # nobody has a strip of his neighbour over his head

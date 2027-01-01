@@ -83,11 +83,13 @@ def cells(im) -> list:
     if paper.mean() > .5:                                                # drawn on white paper: there is no line to find
         paper[:] = False
 
-    def middle(p, n):
+    def middle(p, n, x):
         m, r = n // 2, int(n * .05)
         l = [k for k in range(m - r, m + r) if p[k] > .74]
-        if not l:
-            return m, m
+        if not l:                                                        # no line between them: one drawing ends and the other begins where all changes at once, which needn't be the middle
+            j = [(np.abs(x[k] - x[k - 1]).max(1) > 18).mean() for k in range(m - int(n * .03), m + int(n * .03) + 1)]
+            k = int(np.argmax(j))
+            return (m - int(n * .03) + k,) * 2 if j[k] > .5 and j[k] > 2.5 * float(np.median(j)) else (m, m)
         a = b = min(l, key=lambda k: abs(k - m))
         while a > 0 and p[a - 1] > .74:
             a -= 1
@@ -103,7 +105,7 @@ def cells(im) -> list:
             b -= 1
         return a if a < most else 0, b if n - b < most else n
     r, c, e = paper.mean(1), paper.mean(0), max(2, round(W / 300))
-    (y0, y1), (x0, x1), (ya, yb), (xa, xb) = ends(r, H), ends(c, W), middle(r, H), middle(c, W)
+    (y0, y1), (x0, x1), (ya, yb), (xa, xb) = ends(r, H), ends(c, W), middle(r, H, q), middle(c, W, q.swapaxes(0, 1))
     w, h = min(xa - x0, x1 - xb) - 2 * e, min(ya - y0, y1 - yb) - 2 * e
     at = [(slice(y + e, y + e + h), slice(x + e, x + e + w)) for y in (y0, yb) for x in (x0, xb)]
     # the page lay a little crooked: a wedge of paper is left at some sides
@@ -292,8 +294,9 @@ def reel(im, w, h, have="abcd", kind="round", heads="", head=None, like=None) ->
         if len(got) == len(l):
             break
     got, here, much = best
-    if kind == "once" and {"c", "d"} <= {k for k, _ in got} and apart(dict(got)["c"], dict(got)["d"]) > .07:
-        got = [q for q in got if q[0] != "d"]                            # it should be the drawing before it with closed eyes, and is another one: for a tenth of a second he would stand differently
+    off = apart(dict(got)["c"], dict(got)["d"]) if kind == "once" and {"c", "d"} <= {k for k, _ in got} else 0
+    if off > .5:
+        got = [q for q in got if q[0] != "d"]                            # it should be the drawing before it with closed eyes, and is another picture
     if len(got) < 2:
         return None
     # at its edge a drawing that was moved has nothing to show: all of them are cut a little smaller
@@ -308,7 +311,7 @@ def reel(im, w, h, have="abcd", kind="round", heads="", head=None, like=None) ->
         p = Image.fromarray(p[y:y + ch, x:x + cw])
         (p if k == 1 else p.resize((w, h), Image.LANCZOS)).save(b, "JPEG", quality=95, subsampling=0)
         out.append(b.getvalue())
-    return {"pics": out, "is": "".join(sorted(k for k, _ in got)), "cut": [round(v, 4) for v in (x / w, y / h, (x + cw) / w, (y + ch) / h)], "much": round(much, 3)}
+    return {"pics": out, "is": "".join(sorted(k for k, _ in got)), "cut": [round(v, 4) for v in (x / w, y / h, (x + cw) / w, (y + ch) / h)], "much": round(much, 3), "off": round(off, 3)}
 
 
 def apart(a, b) -> float:
@@ -379,7 +382,12 @@ def order(r, d, voice=None, seed=1) -> list:
         for k in seq[1:]:
             out.append((t, have.index(k)))
             t += hold
-        if "d" in have and "c" in have:
+        if "d" in have and "c" in have and (r.get("off") or 0) > .07:     # he stands a little differently in it: for a tenth of a second that would be a twitch, for half a second it is a movement
+            g, t = np.random.default_rng(seed % 9999 + 3), t + .6
+            while t < d - .3:
+                out += [(t, have.index("d")), (t + .4, have.index("c"))]
+                t += g.uniform(1.3, 1.9)
+        elif "d" in have and "c" in have:
             out += [q for b in blinks(d, seed) if b > t + .5 for q in ((b, have.index("d")), (b + .13, have.index("c")))]
         return _joined([q for q in out if q[0] < d])
     if kind == "little":
