@@ -260,6 +260,7 @@ The owner saw the movement of 10.7 and said: the pictures are distorted; I want 
 - Who speaks keeps one body, a good one of the four, and only his head changes: a third hand in one of the drawings doesn't get into the film. All four get the light and colours of the shot's painting, by the same step, so an evening stays an evening and nothing flickers.
 - The brain sees each painting and says what is in each of the four drawings. Then somebody looks at every one of them: a figure that is there twice, a lost eye, a third arm, and this drawing stays out; when too few are left, or hardly anything moves with them, the sheet is painted once more and the better one is taken. What nobody could look at isn't used. Each of the four goes past the same guard as every picture.
 - When a face would be too small for a sheet the camera stands nearer.
+- A large movement of which hardly one drawing came out isn't tried the same way again: the next sheet is the painting itself, and only the faces live (another look, a blink).
 - One sheet costs as much as one picture of the free daily share, so a film of a minute needs about 45 of the 88: portraits, paintings, sheets, and what is painted again.
 - In long films the great pictures get their drawings too, as many as the day's share allows; they stand in the film's own folder and are found again after a pause.
 - The film maker of 10.7 rests (`LIVING=on` brings it back), and with it the sixteen gigabytes it needed; so do the second paintings and the made clips of 10.3 and 10.6 (`TOON=off`). A film is ready much sooner.
