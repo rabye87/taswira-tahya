@@ -370,3 +370,28 @@ def test_only_as_much_is_cut_as_there_is_nothing_to_show(T):
     four = [moved(a, 0), moved(a, 1, 4, 2), moved(a, 2, -5, 3), moved(a, 3, 0, 90)]           # the last one lies far away
     r = T.reel(paper(four), 540, 960)
     assert r["is"] == "abc" and r["cut"][2] - r["cut"][0] > .93
+
+
+def test_what_is_shown_is_as_the_painter_drew_it(T):
+    """a nose was bent to lie better on the one before it: now a drawing is laid as a whole, or along an edge where both look alike, and is never bent or mixed inside"""
+    a = scene(540, 960)
+    one, two = a.copy(), a.copy()
+    one[200:700, 120:420] = (200, 150, 120)
+    two[200:700, 120:420] = (200, 150, 120)
+    for y in range(230, 670, 40):
+        one[y:y + 12, 150:390] = (40, 30, 30)
+        for x in range(150, 390):                                                          # the same lines, now running down to the right
+            two[y + (x - 150) // 10:y + (x - 150) // 10 + 12, x] = (40, 30, 30)
+    p, here, much = T.laid(one, two)
+    assert np.abs(p[215:690, 130:410].astype(int) - two[215:690, 130:410]).max() < 12 and here.all() and much > .02
+    assert np.abs(p[800:, :].astype(int) - one[800:, :]).max() < 6
+
+
+def test_the_scissors_go_where_nothing_is_cut_through(T):
+    raw = np.zeros((960, 540), np.float32)
+    raw[300:330, 100:440] = 80                                                             # a collar that lies differently, just under the head
+    m = T.scissors(raw, [35, 12, 65, 30])
+    assert m[200, 270] == 1 and m.mean() < .2 and not m[700].any()
+    ring = m - __import__("cv2").erode(m, np.ones((3, 3), np.uint8))
+    assert (raw[ring > 0] > 40).mean() < .15                                               # around it, or over it, not along it
+    assert T.scissors(raw, [0, 0, 100, 40]).any() and T.scissors(raw, [95, 95, 100, 100]).any()

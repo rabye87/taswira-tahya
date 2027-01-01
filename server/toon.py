@@ -147,6 +147,37 @@ def toned(l, im) -> list:
     return [(cv2.cvtColor(((lab(x) - m0) * k + m0 + off).astype(np.float32), cv2.COLOR_LAB2RGB) * 255 + .5).clip(0, 255).astype(np.uint8) for x in l]
 
 
+def scissors(raw, box):
+    """a cut around a head (box: [left, top, right, bottom] in per cent) that goes where both drawings look alike (raw: how different they are), never nearer than the box: the cheapest way round, as 0 and 1"""
+    import cv2
+    h, w = raw.shape
+    x0, y0, x1, y1 = box[0] / 100 * w, box[1] / 100 * h, box[2] / 100 * w, box[3] / 100 * h
+    cx, cy, rx, ry = (x0 + x1) / 2, (y0 + y1) / 2, max(4, (x1 - x0) / 2), max(4, (y1 - y0) / 2)
+    N, K = 480, 56
+    t = np.arange(N) / N * 2 * np.pi
+    c, s = np.cos(t), np.sin(t)
+    near = 1 / np.maximum((np.abs(c) ** 4 + np.abs(s) ** 4) ** .25, 1e-6)  # a box with round corners
+    u = 1 + np.linspace(0, .6, K)
+    X, Y = (cx + c[:, None] * near[:, None] * rx * u).astype(np.float32), (cy + s[:, None] * near[:, None] * ry * u).astype(np.float32)
+    cost = np.minimum(cv2.remap(raw.astype(np.float32), X, Y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0), 90) ** 1.5 + 2.0 + 14 * (u - 1)
+    cost = np.concatenate([cost] * 3)                                    # round and round: in the middle turn the beginning is forgotten
+    way, back = cost.copy(), np.zeros(cost.shape, np.int16)
+    for i in range(1, len(cost)):
+        p = np.full(K + 4, 1e12, np.float64)
+        p[2:-2] = way[i - 1]
+        o = np.stack([p[j:j + K] + 6 * abs(j - 2) for j in range(5)])
+        k = o.argmin(0)
+        way[i], back[i] = cost[i] + o[k, np.arange(K)], k - 2
+    k, at = int(way[-1].argmin()), np.zeros(len(cost), int)
+    for i in range(len(cost) - 1, -1, -1):
+        at[i] = k
+        k = int(np.clip(k + back[i][k], 0, K - 1))
+    at = at[N:2 * N]
+    out = np.zeros((h, w), np.uint8)
+    cv2.fillPoly(out, [np.stack([X[np.arange(N), at], Y[np.arange(N), at]], 1).round().astype(np.int32)], 1)
+    return out
+
+
 def laid(a, b, only=None):
     """The drawing b laid exactly over a (both h x w x 3): moved to where it belongs, in a's colours, and where nothing really changed it is a itself. -> (picture, where there is something, how much changed),
     or None: this is another picture. only: [left, top, right, bottom] in per cent, nothing but this may change (the head of the one who speaks)"""
@@ -169,13 +200,15 @@ def laid(a, b, only=None):
     m[:, 2] /= k
     here = cv2.warpAffine(np.ones((h, w), np.float32), m, (w, h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
     b = cv2.warpAffine(b, m, (w, h), flags=cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
-    b = anim.settled(a, b, k)
-    A, B = a.astype(np.float32), b.astype(np.float32)
+    clean = b.astype(np.float32)                                         # what is shown of it is as the painter drew it: it was bent here once, to lie better, and a nose went with it
+    A, B = a.astype(np.float32), anim.settled(a, b, k).astype(np.float32)      # bent only to find out what really changed
     d = cv2.GaussianBlur(np.abs(A - B).max(2), (0, 0), max(2, w / 300))
     still = d <= np.percentile(d, 45)
     for c in range(3):
-        B[..., c] += float((A[..., c] - B[..., c])[still].mean())
-    B = np.clip(B, 0, 255)
+        more = float((A[..., c] - B[..., c])[still].mean())
+        B[..., c] += more
+        clean[..., c] += more
+    B, clean = np.clip(B, 0, 255), np.clip(clean, 0, 255)
     d = cv2.GaussianBlur(np.abs(A - B).max(2), (0, 0), max(2, w / 260))
     hot = (d > max(13, float(np.median(d[still])) * 2)).astype(np.uint8)
     r = max(3, round(w / 130)) | 1
@@ -190,15 +223,25 @@ def laid(a, b, only=None):
     hot[np.isin(lab, gone)] = 0
     big = max(9, round(w / 16)) | 1
     hot = cv2.morphologyEx(hot, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (big, big)))
-    hot = cv2.dilate(hot, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (r * 2 + 1, r * 2 + 1)))
-    al = cv2.GaussianBlur(hot.astype(np.float32), (0, 0), max(1.5, w / 300))[..., None]
-    if only:
-        room = np.zeros((h, w), np.float32)
-        x0, y0, x1, y1 = (round(v / 100 * n) for v, n in zip(only, (w, h, w, h)))
-        room[max(0, y0):max(0, y1), max(0, x0):max(0, x1)] = 1
-        al = al * (cv2.GaussianBlur(room, (0, 0), max(3, w / 90)) * (cv2.erode(here, np.ones((5, 5), np.uint8)) > .99))[..., None]
-        here = np.ones((h, w), np.float32)                               # everywhere else it is the first drawing itself
-    return (A * (1 - al) + B * al + .5).clip(0, 255).astype(np.uint8), here > .99, float((al > .1).mean())
+    much = float(hot.mean())
+    here = (here > .99).astype(np.uint8)
+    # A line that ends in the middle of a cheek is worse than a leaf that trembles. So what changed is taken whole, and its edge runs where both drawings look alike; when that is nowhere, all of it is b
+    raw = cv2.GaussianBlur(np.abs(A - clean).max(2), (0, 0), max(1, w / 540))
+    wide = ((raw > 9) | (hot > 0)).astype(np.uint8)
+    if only:                                                             # his head, cut out like with scissors; everywhere else it is the first drawing itself
+        on = scissors(raw, only) * cv2.erode(here, np.ones((5, 5), np.uint8))
+        al = cv2.GaussianBlur(on.astype(np.float32), (0, 0), max(1.5, w / 260))[..., None]
+        return (A * (1 - al) + clean * al + .5).clip(0, 255).astype(np.uint8), np.ones((h, w), bool), much if (hot * on).any() else 0.0
+    n, lab = cv2.connectedComponents(wide)
+    take = np.zeros(n, bool)
+    take[np.unique(lab[hot > 0])] = True
+    take[0] = False
+    on = take[lab].astype(np.uint8)
+    shape, _ = cv2.findContours(on, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    cv2.drawContours(on, shape, -1, 1, -1)                               # no holes
+    on = cv2.dilate(on, np.ones((5, 5), np.uint8))
+    al = cv2.GaussianBlur(on.astype(np.float32), (0, 0), max(1.2, w / 500))[..., None]
+    return (A * (1 - al) + clean * al + .5).clip(0, 255).astype(np.uint8), here > 0, much if on.any() else 0.0
 
 
 def whole(here) -> tuple:
@@ -338,7 +381,8 @@ def order(r, d, voice=None, seed=1) -> list:
             out += [q for b in blinks(d, seed) if b > t + .5 for q in ((b, have.index("d")), (b + .13, have.index("c")))]
         return _joined([q for q in out if q[0] < d])
     way = list(range(len(have))) if len(have) == 4 else list(range(len(have))) + list(range(len(have) - 2, 0, -1))
-    hold = (.15 if fast else .30) * (1.5 if len(have) == 2 else 1)
+    # a step is quick; a flower that is picked wants to be seen: the more a drawing changes, the longer it stands
+    hold = .15 * (1.5 if len(have) == 2 else 1) if fast else .42 + .24 * float(CG.clamp((float(r.get("much") or 0) - .12) / .3, 0, 1))
     return _joined([(k * hold, way[k % len(way)]) for k in range(max(1, math.ceil(d / hold)))])
 
 
