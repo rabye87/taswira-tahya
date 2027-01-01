@@ -20,7 +20,7 @@ import cine_sound as CS
 log = lambda *a: print("[toon]", *a, flush=True)  # noqa: E731
 AT = ("Upper left", "Upper right", "Lower left", "Lower right")
 _off = [0.0]                                                             # until then the engine for fine lines isn't asked for again
-SHEET = "One sheet with four drawings of an animator, two above and two below, all of the same size, edge to edge, no gap, no border. All four show exactly the picture of reference image 1: seen from the same place and the same distance, everybody the same size in the picture, the same place, light and colours, the same faces and clothes, the same hand of the painter. Only the movement goes on from drawing to drawing. {m} Everybody of reference image 1 is in all four drawings, each of them only once, in the same place, with the same things in the same hands. Every drawing is finished and clean, every face has its two eyes, every person two arms and two hands. No text, no numbers."
+SHEET = "One sheet with four drawings of an animator, two above and two below, all of the same size, edge to edge, no gap, no border. All four show exactly the picture of reference image 1: seen from the same place and the same distance, everybody the same size in the picture, the same place, light and colours, the same faces and clothes, the same hand of the painter. Only the movement goes on from drawing to drawing. {m} Everybody of reference image 1 is in all four drawings, each of them only once, in the same place, with the same things in the same hands. Nothing new appears, nothing is left out. Every drawing is finished and clean, every face has its two eyes, every person two arms and two hands. No text, no numbers."
 SMALL = 7.0                                                              # per cent of the picture's height: a face that is smaller loses its eyes on a sheet, so the camera stands nearer
 
 
@@ -48,8 +48,8 @@ def quiet(names) -> dict:
     """a little life that a painter always manages: the picture as it is, and only the faces change. For shots where nobody said what moves, and for those whose large movement came out badly"""
     w = " and ".join(names[:3]) or "the figures"
     same = f"{w} exactly as in reference image 1"
-    return {"kind": "little", "fast": False, "a": same, "b": f"{same}, only the mouths are a little more open and the heads are tilted slightly to the left", "c": f"{same}, only all eyes are closed, a blink",
-            "d": f"{same}, only the heads are tilted slightly to the right, hair and clothes are blown a little to the right"}
+    return {"kind": "little", "fast": False, "a": f"{same}, all eyes are open", "b": f"{same}, all eyes are open, only the mouths are a little more open and the heads are tilted slightly to the left", "c": f"{same}, only all eyes are closed, a blink",
+            "d": f"{same}, all eyes are open, only the mouths are shut and the heads are tilted slightly to the right"}
 
 
 def part(w, h, box=None, face=0.0) -> tuple:
