@@ -295,7 +295,7 @@ def reel(im, w, h, have="abcd", kind="round", heads="", head=None, like=None) ->
             break
     got, here, much = best
     off = apart(dict(got)["c"], dict(got)["d"]) if kind == "once" and {"c", "d"} <= {k for k, _ in got} else 0
-    if off > .5:
+    if off > .7:
         got = [q for q in got if q[0] != "d"]                            # it should be the drawing before it with closed eyes, and is another picture
     if len(got) < 2:
         return None
@@ -315,8 +315,11 @@ def reel(im, w, h, have="abcd", kind="round", heads="", head=None, like=None) ->
 
 
 def apart(a, b) -> float:
-    """how much of a drawing is another one in b, 0..1"""
-    return float((np.abs(a[::4, ::4].astype(np.int16) - b[::4, ::4]).max(2) > 30).mean())
+    """how much of a drawing is another one in b, 0..1: seen from some steps away, for a line that lies a hair beside itself is the same line"""
+    import cv2
+    z = (120, max(1, round(a.shape[0] * 120 / a.shape[1])))
+    a, b = (cv2.resize(x, z, interpolation=cv2.INTER_AREA).astype(np.int16) for x in (a, b))
+    return float((np.abs(a - b).max(2) > 30).mean())
 
 
 def rich(kind, have) -> bool:

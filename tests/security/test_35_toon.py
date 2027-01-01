@@ -339,7 +339,7 @@ def test_a_blink_is_the_same_drawing_with_closed_eyes(T):
     s = T.order({**r, "kind": "once"}, 5.0)                                                  # no twitch of a tenth of a second: he stands so for a while, and comes back
     d = [(b - a) for (a, k), (b, _) in zip(s, s[1:]) if k == 3]
     assert len(d) >= 2 and min(d) > .35 and s[-1][1] == 2 and [k for _, k in s[:4]] == [0, 1, 2, 3]
-    four[3][60:920, 20:520] = (40, 90, 200)                                                # another picture altogether
+    four[3][20:460, 8:262] = (40, 90, 200)                                                # another picture altogether
     assert "d" not in (T.reel(paper(four), 540, 960, "abcd", "once") or {"is": ""})["is"]
 
 
