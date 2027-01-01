@@ -1147,6 +1147,9 @@ def reels(l, p, ask, on, M, room) -> dict:
             if r and toon.enough(kind, r["is"]) and (j not in best or len(r["is"]) > len(best[j]["is"])):
                 c, kw, kh = r.pop("cut"), (q[2] - q[0]) / w, (q[3] - q[1]) / h
                 best[j] = {**r, "kind": z[j]["kind"], "fast": z[j].get("fast", False), "part": [q[0] / w + c[0] * kw, q[1] / h + c[1] * kh, q[0] / w + c[2] * kw, q[1] / h + c[3] * kh]}
+        for j in lost:                                                   # a large movement of which hardly one drawing came out: the next sheet is the painting itself, and only the faces change
+            if z[j]["kind"] in ("round", "once") and j + 1 in ok and len(ok[j + 1]["have"]) < 2 and l[j]["cast"]:
+                z[j] = {**z[j], **toon.quiet(["the " + c.replace("_", " ") for c in l[j]["cast"]])}
         # nobody could look at it: nobody will look at the next one either. First those that have nothing, then those that hardly move
         lost = sorted((j for j in lost if not (j in best and toon.rich(z[j]["kind"], best[j]["is"])) and (j not in got or j + 1 in ok)), key=lambda j: (j in best, todo.index(j)))
     return best

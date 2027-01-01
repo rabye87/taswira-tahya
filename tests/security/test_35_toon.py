@@ -61,7 +61,7 @@ def test_what_the_painter_is_asked_for(T):
     o = T.words({"kind": "once", "a": "the arm hangs", "b": "the arm is halfway up", "c": "the arm points.", "d": ""})
     assert o.index("the arm hangs") < o.index("halfway") < o.index("the arm points") < o.index("eyes are closed") and ".." not in o
     q = T.quiet(["the girl", "the wolf"])
-    assert q["kind"] == "round" and all(len(q[k].split()) > 3 and "the girl and the wolf" in q[k] for k in "abcd")
+    assert q["kind"] == "little" and all(len(q[k].split()) > 3 and "the girl and the wolf" in q[k] for k in "abcd")
 
 
 def test_the_camera_stands_nearer_when_a_face_would_be_lost(T):
@@ -202,7 +202,7 @@ ONCE = {"n": 1, "kind": "once", "a": "the red_girl's arm hangs down", "b": "the 
     ([[{"n": 1, "bad": ""}]], 1, "abcd"),
     ([[{"n": 1, "bad": "d"}]], 1, "abc"),
     ([[{"n": 1, "bad": "c d"}], [{"n": 1, "bad": ""}]], 2, "abcd"),                         # too few are left: once more, with another seed
-    ([[{"n": 1, "bad": "abc"}], [{"n": 1, "bad": "c"}]], 2, ""),
+    ([[{"n": 1, "bad": "acd"}], [{"n": 1, "bad": "abc"}]], 2, ""),
     ([], 1, ""),                                                                            # nobody could look: it stays a painting, and no second sheet is wasted
 ])
 def test_somebody_looks_at_every_drawing_first(T, monkeypatch, rows, painted, have):
@@ -238,7 +238,7 @@ def test_who_speaks_gets_a_mouth_and_who_gets_no_answer_breathes(T, monkeypatch)
     b = Brain([talk, {**talk, "n": 2}], [[{"n": 1, "bad": ""}, {"n": 2, "bad": ""}]])
     SH.drawn(p, b, lambda *_: None, M, {0: [], 1: []})
     w = {q[0] for q in g.asked}
-    assert len(w) == 2 and sum("mouth is wide open" in x for x in w) == 1 and sum("full of breath" in x for x in w) == 1
+    assert len(w) == 2 and sum("mouth is wide open" in x for x in w) == 1 and sum("only all eyes are closed" in x for x in w) == 1
     assert [bool(s.get("reel")) for s in p["scenes"]] == [True, True, False, False] and p["scenes"][0]["reel"]["kind"] == "talk"
     g.asked.clear()
     monkeypatch.setattr(M, "GPU", painter(have=2))                                          # the last of today's paint isn't for this
@@ -395,3 +395,17 @@ def test_the_scissors_go_where_nothing_is_cut_through(T):
     ring = m - __import__("cv2").erode(m, np.ones((3, 3), np.uint8))
     assert (raw[ring > 0] > 40).mean() < .15                                               # around it, or over it, not along it
     assert T.scissors(raw, [0, 0, 100, 40]).any() and T.scissors(raw, [95, 95, 100, 100]).any()
+
+
+def test_when_a_jump_comes_out_badly_the_faces_still_live(T, monkeypatch):
+    import makhrej as M
+    import makhrej_shots as SH
+    g, p = painter(), film()
+    monkeypatch.setattr(M, "GPU", g)
+    SH.drawn(p, Brain([ONCE], [[{"n": 1, "bad": "abd"}], [{"n": 1, "bad": ""}]]), lambda *_: None, M, {})
+    assert len(g.asked) == 2 and "halfway up" in g.asked[0][0] and "halfway up" not in g.asked[1][0] and "the red girl exactly as in reference image 1, only all eyes are closed" in g.asked[1][0]
+    r = p["scenes"][0]["reel"]
+    assert r["kind"] == "little" and r["is"] == "abcd"
+    s = T.order(r, 6.0, None, 4)
+    assert {k for _, k in s} == {0, 1, 2, 3} and all(b > a for (a, _), (b, _) in zip(s, s[1:])) and all(b - a < .14 for (a, k), (b, _) in zip(s, s[1:]) if k == 2)
+    assert T.order({"is": "c", "kind": "little"}, 2.0) and T.order({"is": "ab", "kind": "little"}, .5) == [(0.0, 0)]

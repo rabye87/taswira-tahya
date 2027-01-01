@@ -4,6 +4,7 @@ acts changes and the place stands still. Then they are shown one after another:
     talk     mouth shut, a little open, wide open, and a blink: which one stands when is heard in the line itself
     round    a movement that goes on and on: walking, waving, rocking, breathing
     once     something that happens: before, in the middle, done; afterwards a blink now and then, for nobody stands there frozen
+    little   the painting, and only the faces change: now and then another look, and a blink
 Somebody (the eye of makhrej_shots.py) looks at every sheet first; a drawing with a mistake in it is left out. The camera only goes nearer, back or along, as over a painted page."""
 import io
 import math
@@ -44,10 +45,11 @@ def words(z) -> str:
 
 
 def quiet(names) -> dict:
-    """nobody said what moves (no free brain answers today): what is right for everybody who stands in a picture"""
+    """a little life that a painter always manages: the picture as it is, and only the faces change. For shots where nobody said what moves, and for those whose large movement came out badly"""
     w = " and ".join(names[:3]) or "the figures"
-    return {"kind": "round", "fast": False, "a": f"{w} as in reference image 1", "b": f"{w} a little taller, the chest full of breath, heads tilted slightly to the left, hair and clothes blown a little to the left",
-            "c": f"{w} as in reference image 1, but all eyes are closed in a blink", "d": f"{w} breathing out, shoulders lower, heads tilted slightly to the right, hair and clothes blown a little to the right"}
+    same = f"{w} exactly as in reference image 1"
+    return {"kind": "little", "fast": False, "a": same, "b": f"{same}, only the mouths are a little more open and the heads are tilted slightly to the left", "c": f"{same}, only all eyes are closed, a blink",
+            "d": f"{same}, only the heads are tilted slightly to the right, hair and clothes are blown a little to the right"}
 
 
 def part(w, h, box=None, face=0.0) -> tuple:
@@ -316,12 +318,12 @@ def apart(a, b) -> float:
 
 def rich(kind, have) -> bool:
     """does it move as it was meant to? If not, the sheet is worth a second try, and what there is waits"""
-    return enough(kind, have) if kind == "talk" else len(have) > 2 if kind == "round" else "a" in have and "c" in have
+    return enough(kind, have) if kind == "talk" else "c" in have and ("a" in have or len(have) > 2) if kind == "once" else len(have) > 2
 
 
 def enough(kind, have) -> bool:
     """can this movement be shown with the drawings that came out well?"""
-    return ("b" in have or "c" in have) and "a" in have if kind == "talk" else len(have) > 1 if kind == "round" else "c" in have and ("a" in have or "b" in have)
+    return ("b" in have or "c" in have) and "a" in have if kind == "talk" else "c" in have and ("a" in have or "b" in have) if kind == "once" else len(have) > 1
 
 
 # ------------------------------------------------------------------ which drawing stands when
@@ -380,6 +382,15 @@ def order(r, d, voice=None, seed=1) -> list:
         if "d" in have and "c" in have:
             out += [q for b in blinks(d, seed) if b > t + .5 for q in ((b, have.index("d")), (b + .13, have.index("c")))]
         return _joined([q for q in out if q[0] < d])
+    if kind == "little":
+        g, t, k, out, looks = np.random.default_rng(seed % 9999 + 7), 0.0, 0, [], [i for i, q in enumerate(have) if q != "c"] or [0]
+        while t < d:
+            out.append((t, looks[k % len(looks)]))
+            t, k = t + g.uniform(.7, 1.3), k + 1
+            if "c" in have and k % 2 and t < d - .2:                     # eyes shut between two looks, as people do it
+                out.append((t, have.index("c")))
+                t += .13
+        return _joined(out)
     way = list(range(len(have))) if len(have) == 4 else list(range(len(have))) + list(range(len(have) - 2, 0, -1))
     # a step is quick; a flower that is picked wants to be seen: the more a drawing changes, the longer it stands
     hold = .15 * (1.5 if len(have) == 2 else 1) if fast else .42 + .24 * float(CG.clamp((float(r.get("much") or 0) - .12) / .3, 0, 1))
