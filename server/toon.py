@@ -33,7 +33,7 @@ def words(z) -> str:
     say = lambda t: str(t or "").strip().rstrip(".")  # noqa: E731
     if z["kind"] == "talk":
         w = say(z.get("who")) or "the one in the middle"
-        l = [f"{w}'s mouth is shut, the eyes are open", f"{w}'s mouth is a little open", f"{w}'s mouth is wide open, as one who says ah", f"{w}'s mouth is shut and both eyes are closed, a blink"]
+        l = [f"{w}'s mouth is shut, the eyes are open", f"{w}'s mouth is a little open, the eyes are open as before", f"{w}'s mouth is wide open, as one who says ah, the eyes are open as before", f"{w}'s mouth is shut and both eyes are closed, a blink"]
         head = f"{w[0].upper() + w[1:]} speaks, nobody else moves. "
     else:
         l = [say(z.get(k)) for k in "abcd"]
@@ -196,8 +196,23 @@ def laid(a, b, only=None):
         room = np.zeros((h, w), np.float32)
         x0, y0, x1, y1 = (round(v / 100 * n) for v, n in zip(only, (w, h, w, h)))
         room[max(0, y0):max(0, y1), max(0, x0):max(0, x1)] = 1
-        al = al * cv2.GaussianBlur(room, (0, 0), max(3, w / 90))[..., None]
+        al = al * (cv2.GaussianBlur(room, (0, 0), max(3, w / 90)) * (cv2.erode(here, np.ones((5, 5), np.uint8)) > .99))[..., None]
+        here = np.ones((h, w), np.float32)                               # everywhere else it is the first drawing itself
     return (A * (1 - al) + B * al + .5).clip(0, 255).astype(np.uint8), here > .99, float((al > .1).mean())
+
+
+def whole(here) -> tuple:
+    """the largest part (0..1: left, top, right, bottom) in which every line of a drawing that was moved still has something to show: taken from the edge that lacks most, line by line"""
+    m = here[:: max(1, here.shape[0] // 240), :: max(1, here.shape[1] // 240)].astype(np.float32)
+    y0, y1, x0, x1 = 0, m.shape[0], 0, m.shape[1]
+    while y1 - y0 > 8 and x1 - x0 > 8:
+        q = m[y0:y1, x0:x1]
+        e = [q[:, 0].mean(), q[0].mean(), q[:, -1].mean(), q[-1].mean()]
+        k = int(np.argmin(e))
+        if e[k] > .985:
+            break
+        x0, y0, x1, y1 = x0 + (k == 0), y0 + (k == 1), x1 - (k == 2), y1 - (k == 3)
+    return x0 / m.shape[1], y0 / m.shape[0], x1 / m.shape[1], y1 / m.shape[0]
 
 
 def reel(im, w, h, have="abcd", kind="round", heads="", head=None, like=None) -> dict | None:
@@ -219,6 +234,10 @@ def reel(im, w, h, have="abcd", kind="round", heads="", head=None, like=None) ->
         got, here, much = [(k0, l[k0])], np.ones((h, w), bool), 0.0
         for k, x in l.items():
             r = laid(l[k0], x, only) if k != k0 else None
+            q = whole(here & r[1]) if r else (0, 0, 0, 0)
+            if r and min(q[2] - q[0], q[3] - q[1]) < .84:                # all the others would be cut because of this one
+                log("a drawing that lies too far away:", k, [round(v, 2) for v in q])
+                continue
             if r and .0008 < r[2] < .93:
                 got.append((k, r[0]))
                 here &= r[1]
@@ -233,9 +252,9 @@ def reel(im, w, h, have="abcd", kind="round", heads="", head=None, like=None) ->
     if len(got) < 2:
         return None
     # at its edge a drawing that was moved has nothing to show: all of them are cut a little smaller
-    row, col = here.mean(1) > .985, here.mean(0) > .985
-    y0, y1, x0, x1 = int(np.argmax(row)), h - int(np.argmax(row[::-1])), int(np.argmax(col)), w - int(np.argmax(col[::-1]))
-    k = max(.5, min((x1 - x0) / w, (y1 - y0) / h))
+    q = whole(here)
+    x0, y0, x1, y1 = q[0] * w, q[1] * h, q[2] * w, q[3] * h
+    k = min(q[2] - q[0], q[3] - q[1])
     cw, ch = round(w * k), round(h * k)
     x, y = int(CG.clamp((x0 + x1 - cw) / 2, 0, w - cw)), int(CG.clamp((y0 + y1 - ch) / 2, 0, h - ch))
     out = []

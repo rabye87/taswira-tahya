@@ -358,3 +358,15 @@ def test_the_eye_says_where_the_head_is():
     assert one({"head": [30, 10, 60, 35], "heads": "ABC"}) == {"have": "cd", "head": [30, 10, 60, 35], "heads": "abc"}
     for x in ({}, {"head": [], "heads": "abcd"}, {"head": [60, 10, 30, 35], "heads": "abcd"}, {"head": [0, 0, 100, 100], "heads": "abcd"}, {"head": "here", "heads": None}, {"head": [1, 2, True, "x"]}):
         assert one(x) == {"have": "cd", "head": None, "heads": ""}
+
+
+def test_only_as_much_is_cut_as_there_is_nothing_to_show(T):
+    m = np.ones((960, 540), bool)
+    assert T.whole(m) == (0, 0, 1, 1)
+    m[:, :17], m[:10] = False, False                                                        # a narrow strip at the left: until now it made the half of a picture go
+    x0, y0, x1, y1 = T.whole(m)
+    assert .03 <= x0 < .045 and .01 <= y0 < .02 and x1 == y1 == 1
+    a = scene()
+    four = [moved(a, 0), moved(a, 1, 4, 2), moved(a, 2, -5, 3), moved(a, 3, 0, 90)]           # the last one lies far away
+    r = T.reel(paper(four), 540, 960)
+    assert r["is"] == "abc" and r["cut"][2] - r["cut"][0] > .93
