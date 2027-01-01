@@ -1,5 +1,5 @@
 {
- "commit": "06463eaababb688929c3a4bf0c8fd67bae3d84aa",
+ "commit": "380d23396ef5219386e6c798ff5ab56f7e5a5c9d",
  "files": {
   "motion/engine.py": "1a5a391cd3a7ac791c52ceff24b896324e3856467e3037f9de8a8c35809898d8",
   "motion/learn.py": "a3048398e1746c4da4ec2784b2b77c3471f4304884431e64e2fdf89f98feac43",
@@ -81,7 +81,7 @@
   "server/makhrej_idea.py": "86b46296e2faa107e7884cd8d870b97197671b69c6d7880483e733ae5cf0ac9e",
   "server/makhrej_marks.py": "98c566c44845052f21579f874e3a2d511f8442dc748259910b8ab8d9ca9fdf9b",
   "server/makhrej_set.py": "84d441c086c06866115c1da5a23f54905d1a540045827015b653b2ac590b0381",
-  "server/makhrej_shots.py": "3ec26404a980e54b086bd56639997f8bda9afd7c1fdd7df417e18bfeb4015111",
+  "server/makhrej_shots.py": "bd8da14688e73b6f15dfb112e90d36d4f9a5ca3e9793c1a308bf4168ab028049",
   "server/makhrej_tales.py": "ab79c85c8bfbd93b31b924b936c6ae823ba7ab08bccae0eb61b98eca344f254f",
   "server/mate.py": "21c3f24855731353526914dc620cab4ccf8c57515389d78f5ac400f0108ea1d5",
   "server/mcp.json": "7f84d681ed837e0509fa9f8b73e4095f804c325c90af4808623047c8c45fd597",
