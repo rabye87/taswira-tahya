@@ -1029,6 +1029,136 @@ def going(p, ask, on, M, voices):
         sc[n - 1]["go"] = g
 
 
+FOURS = """These are {n} drawings of an animated film, each with its number above it. For each of them an animator makes four small drawings, a, b, c, d, which are shown one after another like a flip book: that is how it moves.
+{l}
+kind = "round" when the movement goes on and on and its fourth drawing leads back to the first: walking, running, waving, flying, rocking, singing, laughing, stroking, breathing in sleep, an animal that listens and sniffs. "once" when something happens: somebody points, jumps, gets up, bends down, turns round, opens a door, hands something over.
+a, b, c, d = what one sees in each of the four, 8 to 24 words in English each: who, and where his arms, hands, legs, wings, head, ears, eyes and mouth are in THAT drawing: «the girl's arm is halfway up, the elbow bent, the hand in front of her shoulder». It is the one movement that belongs to what is told, large enough to be seen at once in a small picture, and every drawing is clearly another one than the one before. Only who and what you see in this drawing: nobody comes in, nobody leaves, who turns his back to us stays so, what somebody holds stays in the same hand.
+For "once": a = before it happens, b = in the middle of it, c = it has happened. The drawing that you see may be any of the three; of that one say «as in the drawing». Leave d empty.
+Where it says SPEAKS and one sees the speaker's mouth in this drawing: kind = "talk" and a to d stay empty, his mouth is drawn shut, half open and open by itself. When one doesn't see his mouth: another kind.
+fast = true for walking, running, jumping, a blow, a fright, laughing.
+box = [left, top, right, bottom] in per cent of the drawing: everybody who moves, whole, from hair to shoes, with the room that the movement needs.
+face = the height of the largest face among those who move, from chin to hairline, in per cent of the drawing's height; 0 when there is none.
+worth = 0 to 3: how much the film gains by it. 0 when nobody and nothing in this drawing can move.
+ONE JSON: {{"shots":[{{"n":number,"kind":"round" | "once" | "talk","a":"","b":"","c":"","d":"","fast":false,"box":[0,0,100,100],"face":0,"worth":2}}]}}"""
+ROWS = """{n} rows from the table of an animator, each with its number. In each row first the drawing of the film, then the four drawings a, b, c, d that were made from it. What should be seen: {l}
+Look at each of the four alone, and count in it, person by person and animal by animal: heads, arms, hands, legs.
+bad = the letters of those that a viewer must not see: somebody is there twice, or has become somebody else; a face is melted or smeared, has lost an eye or its mouth; arms, hands or legs too many or too few; a body is cut off or belongs to two; a thing that he holds in the other drawings is gone; there is a text, a number or a frame in it; it is another place, or seen from another distance. "" when all four are right. That a movement isn't exactly the one that was asked for is no mistake.
+ONE JSON: {{"rows":[{{"n":number,"counted":"e.g. a 1 girl 2 arms, b 1 girl 2 arms, c 1 girl 2 arms, d 2 girls","bad":"d"}}]}}"""
+SHEETS = 26                                                              # so many shots of one film get drawings at most
+
+
+def told(l, ask, M) -> dict:
+    """10.8 l: [(number, picture, what one sees and who speaks)] -> {number: the four drawings of its movement, as toon.words wants them}; who gets no answer isn't in it"""
+    got = {}
+    for n in range(0, len(l), 8):
+        part = l[n:n + 8]
+        a = ask([M._img(sheet([q[1] for q in part], [str(q[0]) for q in part], 520, 4)), {"text": FOURS.format(n=len(part), l="\n".join(f"{q[0]}. {q[2]}" for q in part))}], 3200, None)
+        for x in a.get("shots") if isinstance(a, dict) and isinstance(a.get("shots"), list) else []:
+            if not isinstance(x, dict) or not str(x.get("n")).isdigit() or int(x["n"]) not in {q[0] for q in part}:
+                continue
+            k, z = x.get("kind"), {q: _s(x.get(q), 200).rstrip(".") for q in "abcd"}
+            worth = min(3.0, max(0.0, float(x["worth"]))) if isinstance(x.get("worth"), (int, float)) else 1.0
+            speaks = "SPEAKS" in next(q[2] for q in part if q[0] == int(x["n"]))
+            if k == "talk" and speaks or k in ("round", "once") and worth > 0 and all(len(z[q].split()) > 2 for q in ("abcd" if k == "round" else "abc")):
+                got[int(x["n"])] = {"kind": k, **(z if k != "talk" else {}), "fast": x.get("fast") is True, "worth": worth + (2 if k == "talk" else 0), **where(x)}
+            elif worth == 0:
+                got[int(x["n"])] = {"kind": "", "worth": 0}
+    return got
+
+
+def _sheet(M, *a):
+    """the painter of sheets; an older one paints them like every picture"""
+    try:
+        return (getattr(M.GPU, "sheet", None) or M.GPU.shot)(*a)
+    except Exception as e:  # noqa: BLE001 - this one shot only
+        print("[director] a sheet:", type(e).__name__, str(e)[:80], flush=True)
+        return None
+
+
+def right(l, ask, M) -> dict:
+    """10.8 somebody looks at every drawing before it is in the film. l: [(number, the drawing of the film, its four drawings, what should be seen)] -> {number: the letters of the good ones}; what nobody looked at isn't in it"""
+    got = {}
+    for n in range(0, len(l), 3):
+        part, pics, names = l[n:n + 3], [], []
+        for i, im, four, _ in part:
+            pics, names = pics + [im.resize(four[0].size), *four], names + [str(i), *(f"{i} {k}" for k in "abcd")]
+        q = [M._img(sheet(pics, names, 620, 5)), {"text": ROWS.format(n=len(part), l="; ".join(f"{i}. {t}" for i, _, _, t in part))}]
+        for _ in range(2):                                               # a brain that said nothing is asked once more: a sheet costs more than a question
+            a = ask(q, 700, None)
+            rows = [x for x in a["rows"] if isinstance(x, dict) and str(x.get("n")).isdigit() and isinstance(x.get("bad"), str)] if isinstance(a, dict) and isinstance(a.get("rows"), list) else []
+            if rows:
+                break
+        for x in rows:
+            if int(x["n"]) in {q[0] for q in part}:
+                got[int(x["n"])] = "".join(k for k in "abcd" if k not in x["bad"].lower())
+                if x["bad"]:
+                    print("[director] drawings left out:", x["n"], x["bad"][:8], _s(x.get("counted"), 90), flush=True)
+    return got
+
+
+def reels(l, p, ask, on, M, room) -> dict:
+    """10.8 clean drawings for shots (toon.py). l: {number: {"file": its painting, "see", "cast", "who", "speaks": does he say something here, "mouth": is his mouth known to be seen, "secs"}}
+    -> {number: {"pics", "is", "kind", "fast", "part": which part of the painting its drawings show, 0..1}}. What can't be had isn't in it"""
+    import toon
+    from PIL import Image
+    if room < 1 or not l:
+        return {}
+    on("يخمّم في الحركة: شنوّة يتبدّل في كل تصويرة")
+    plain = lambda j: l[j]["see"].replace("_", " ")  # noqa: E731
+    who = lambda j: str(l[j]["who"]).replace("_", " ")  # noqa: E731
+    z = told([(j + 1, l[j]["file"], plain(j) + (f" SPEAKS: {who(j)}." if l[j]["speaks"] else "")) for j in l], ask, M)
+    z = {j: z.get(j + 1) or ({"kind": "talk", "worth": 2} if l[j]["speaks"] and l[j]["mouth"] else {**toon.quiet(["the " + c.replace("_", " ") for c in l[j]["cast"]]), "worth": .5} if l[j]["cast"] else {"kind": "", "worth": 0}) for j in l}
+    todo = sorted((j for j in l if z[j]["kind"]), key=lambda j: (-z[j]["worth"], -l[j]["secs"]))[:room]
+    for j in todo:
+        z[j].update({k: names_out(p, l[j], z[j][k]) for k in "abcd" if z[j].get(k)}, who="the " + who(j))
+    done, turn, best = [0], 0, {}
+
+    def paint(j):
+        im = l[j]["file"]
+        q = toon.part(*im.size, z[j].get("box"), z[j].get("face") or 0)
+        cut = im.crop(q)
+        b = _sheet(M, toon.words(z[j]), p["ratio"], [_bytes(cut, 92)], p["seed"] + 17 * (j + 1) + 5003 + 331 * turn, plain(j))
+        done[0] += 1
+        on(f"نرسمو الحركة: {min(done[0], len(todo))} من {len(todo)}، أربع تصاور لكل مشهد", b)
+        if not b:
+            return None
+        four = _image(b)
+        return q, cut, four, [Image.fromarray(x) for x in toon.cells(four)]
+    lost = todo
+    for turn in (0, 1):                                                  # a sheet with too few good drawings is painted once more
+        lost = lost[:max(0, min(6, M.GPU.left() - 2))] if turn else lost
+        if not lost:
+            break
+        with ThreadPoolExecutor(AT_ONCE) as ex:
+            got = {j: r for j, r in zip(lost, ex.map(paint, lost)) if r}
+        what = lambda j: f"{who(j)} speaks: mouth shut, half open, open, a blink" if z[j]["kind"] == "talk" else plain(j)  # noqa: E731
+        ok = right([(j + 1, got[j][1], got[j][3], what(j)) for j in got], ask, M)
+        for n, j in enumerate(got):
+            on(f"يركّب التصاور فوق بعضها: {n + 1} من {len(got)}")
+            q, _, four, _ = got[j]
+            w, h = l[j]["file"].size
+            r = toon.reel(four, w, h, ok.get(j + 1, "")) if toon.enough(z[j]["kind"], ok.get(j + 1, "")) else None
+            if r and toon.enough(z[j]["kind"], r["is"]):
+                c, kw, kh = r.pop("cut"), (q[2] - q[0]) / w, (q[3] - q[1]) / h
+                best[j] = {**r, "kind": z[j]["kind"], "fast": z[j].get("fast", False), "part": [q[0] / w + c[0] * kw, q[1] / h + c[1] * kh, q[0] / w + c[2] * kw, q[1] / h + c[3] * kh]}
+        lost = [j for j in lost if j not in best and (j not in got or j + 1 in ok)]      # nobody could look at it: nobody will look at the next one either
+    return best
+
+
+def drawn(p, ask, on, M, voices) -> int:
+    """10.8 each shot gets its four clean drawings: s["reel"], and its first drawing is the shot's picture from now on. -> how many shots move. Who gets none stays a painting under the camera"""
+    import toon
+    sc = p["scenes"]
+    l = {i: {"file": s["file"], "see": s["see"], "cast": s["cast"], "who": s["who"], "secs": s["secs"], "speaks": bool(i in voices and s.get("say") and s["who"] in s["cast"]), "mouth": talks(s, i in voices)}
+         for i, s in enumerate(sc) if not s.get("clip") and not s.get("near") and not s.get("reel") and s.get("file") is not None and s["secs"] >= .9}
+    got = reels(l, p, ask, on, M, min(SHEETS, M.GPU.left() - 2))
+    for j, r in got.items():
+        s = sc[j]
+        s["face"] = toon.inside(r["part"], s["face"]) if s.get("face") else []
+        s["reel"], s["was"], s["file"] = r, s["file"], _image(r["pics"][0])
+    return len(got)
+
+
 def talks(s, heard=True) -> bool:
     """is the one who speaks here seen, and his face?"""
     return bool(heard and s.get("say") and s["who"] in s["cast"] and s.get("face") and s.get("human"))
@@ -1265,6 +1395,7 @@ def lines(ws, chars=32) -> list:
 
 def film(p, w, f, voices, d, M) -> dict:
     """plan + voices + pictures -> the film of cine.py"""
+    import toon
     F = M.compose(p, w, f, voices, d)
     T = C.times(F)
     F["grade"], F["painted"], F["out"], F["base"] = "film", True, .9, .77 if p["ratio"] in ("9:16", "4:5") else .84
@@ -1280,6 +1411,8 @@ def film(p, w, f, voices, d, M) -> dict:
         x["glow"] = bool(s.get("glow"))
         if not s.get("clip") and x["src"] == "photo" and not x.get("fz") and not x.get("lay"):        # 10.6 the animator's part: who talks, what comes after, and that nobody stands there frozen
             x.update(face=s.get("face") or [], human=bool(s.get("human")), life=1.0, talks=talks(s, i in voices), then=s.get("then"), go=s.get("go"), see=s["see"], who=s["who"], cast=list(s["cast"]))
+            if toon.on_():                                               # 10.8 its drawings, one after the other; who has none is a painting under a calm camera
+                x.update(flat=True, life=0, reel=dict(s["reel"]) if s.get("reel") else None)
         q = s.get("face")
         if q and s["frame"] == "wide" and not s.get("near") and (q[2] - q[0]) * (q[3] - q[1]) > 1400:      # small figures in a large place, and their faces fill a seventh of it? The eye guessed
             q = None
@@ -1358,7 +1491,7 @@ def prepare(w, f, g, order, ask, say, on, d, M, tries=2, base=None, wish="", log
             s["file"] = new[i]
         elif i in kept:
             s["file"], s["face"], s["seen"] = kept[i]["file"], kept[i].get("face"), kept[i].get("seen")
-            for k in ("clip", "then", "go"):
+            for k in ("clip", "then", "go", "reel", "was"):
                 if kept[i].get(k):
                     s[k] = kept[i][k]
     step("pictures")
@@ -1398,22 +1531,21 @@ def prepare(w, f, g, order, ask, say, on, d, M, tries=2, base=None, wish="", log
     except Exception as e:  # noqa: BLE001
         print("[director] faces:", type(e).__name__, str(e)[:120], flush=True)
     step("looked")
-    on("نقيسو العمق باش الكاميرا تدخل في التصويرة")
-    for s in sc:
-        s["depth"] = distance(s["file"])
+    import toon
+    flip = toon.on_()                                                    # 10.8 clean drawings one after the other, nothing bent: no depth, no second painting that melts into the first, no made film
+    if not flip:
+        on("نقيسو العمق باش الكاميرا تدخل في التصويرة")
+        for s in sc:
+            s["depth"] = distance(s["file"])
     voices = talk(p, w, g, say, ask, on, M)
     SL.early({"music": p["music"], "tune": p.get("tune", ""), "kind": w["kind"], "take": p.get("take", 0), "dur": sum(s["secs"] for s in p["scenes"])})      # 10.4 the length is known: the composer begins
     p["mute"] = not voices and any(s["say"] for s in sc)
     step("voice")
-    move(p, w, ask, on, M)
-    try:
-        later(p, ask, on, M, voices)
-    except Exception as e:  # noqa: BLE001 - the film is whole without it
-        print("[director] no second drawings:", type(e).__name__, str(e)[:120], flush=True)
-    try:
-        going(p, ask, on, M, voices)
-    except Exception as e:  # noqa: BLE001
-        print("[director] nobody said what moves:", type(e).__name__, str(e)[:120], flush=True)
+    for go in (drawn,) if flip else (lambda *_: move(p, w, ask, on, M), later, going):
+        try:
+            go(p, ask, on, M, voices)
+        except Exception as e:  # noqa: BLE001 - the film is whole without it
+            print("[director] movement:", type(e).__name__, str(e)[:160], flush=True)
     step("moved")
     F = film(p, w, f, voices, d, M)
     SL.early(F)

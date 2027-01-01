@@ -605,6 +605,11 @@ class Shot:
         self.key = None
         if s["size"] == "key" and s.get("n") in K["keys"]:
             q = K["keys"][s["n"]]
+            import toon
+            if q.get("reel") or toon.on_():                              # 10.8 its clean drawings, one after the other; or the painting alone under the camera, never bent
+                z = q.get("reel")
+                self.key = toon.Flip({"file": q["file"], "reel": {**z, "seq": toon.order(z, self.d, (x, self.v0) if x is not None else None, seed)} if z else None}, W, H, "film", self.d)
+                return
             if "depth" not in q:
                 q["depth"] = SH.distance(q["file"])
             self.key = anim.Cel({"file": q["file"], "depth": q["depth"], "life": 1.0, "act": q.get("act")}, W, H, "film", self.d, twos=twos)
@@ -1031,15 +1036,45 @@ def hours(secs) -> str:
 def spare(secs) -> float:
     """10.7 so many seconds may go to movement that is really drawn: the eight or ten strongest pictures of a story, fewer when it is so long that it would take more than three hours"""
     import living
+    import toon
+    if toon.on_():                                                       # 10.8 four drawings for each of the great pictures: cut, made fine, laid over each other
+        return 420
     return max(600, min(2400, (175 - 25 - secs / 60 * NEEDS[-1]) * 60)) if living.on_() else 0
 
 
 NEEDS = [4.4]                                                            # minutes of work for one minute of film; every film that is made in one go says it anew
 
 
+def flipped(r, K, on, ask, M, folder) -> int:
+    """10.8 the great pictures of the story move drawing after drawing (toon.py), as many of them as today's paint allows. What was made once is found again after a second tap. -> how many drawings"""
+    sh, d = r["book"]["shots"], Path(folder) / "reels" if folder else None
+    l = [i for i in K["keys"] if i < len(sh) and not K["keys"][i].get("reel")]
+    for i in l:
+        if d and (d / f"{i}.npz").exists():
+            with np.load(d / f"{i}.npz", allow_pickle=False) as z:
+                K["keys"][i]["reel"] = {**json.loads(z["how"].tobytes()), "pics": [z[f"p{k}"].tobytes() for k in range(len(z.files) - 1)]}
+    todo = {}
+    for i in l:
+        s, who = sh[i], [h["id"] for h in sh[i]["on"]]
+        if not K["keys"][i].get("reel"):
+            todo[i] = {"file": K["keys"][i]["file"], "see": s["see"], "cast": who, "who": s["who"], "secs": s["d"], "speaks": bool(s.get("say") and s["who"] in who), "mouth": False}
+    if todo and ask and M and M.GPU and getattr(M.GPU, "shot", None):
+        for i, x in SH.reels(todo, r["plan"], ask, on, M, min(SH.SHEETS, M.GPU.left() - 1)).items():
+            K["keys"][i]["reel"] = x
+            if d:
+                d.mkdir(parents=True, exist_ok=True)
+                f = d / f"{i}.part.npz"
+                np.savez(f, how=np.frombuffer(json.dumps({k: v for k, v in x.items() if k != "pics"}).encode(), np.uint8), **{f"p{k}": np.frombuffer(b, np.uint8) for k, b in enumerate(x["pics"])})
+                f.replace(d / f"{i}.npz")
+    return sum(len(q["reel"]["pics"]) for q in K["keys"].values() if q.get("reel"))
+
+
 def alive(r, K, on, ask=None, M=None, folder=None) -> int:
     """10.7 the great pictures of the story don't only breathe: every picture of their movement is drawn (living.py). The longest ones first"""
     import living
+    import toon
+    if toon.on_():
+        return flipped(r, K, on, ask, M, folder)
     if not K["keys"] or not living.on_() or not living.wait(on):
         return 0
     sh, todo, go, f = r["book"]["shots"], [], {}, Path(folder) / "go.json" if folder else None

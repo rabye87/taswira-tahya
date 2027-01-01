@@ -29,7 +29,7 @@ class Painter:
     """paints one colour per picture and writes down what it was asked"""
 
     def __init__(self, have=60):
-        self.have, self.asked, self.lock = have, [], threading.Lock()
+        self.have, self.asked, self.sheets, self.lock = have, [], [], threading.Lock()
 
     def __call__(self, *a, **k):
         return None
@@ -53,6 +53,12 @@ class Painter:
         b = io.BytesIO()
         Image.fromarray(a).resize((w, h), 3).save(b, "JPEG")
         return b.getvalue()
+
+    def sheet(self, words, ratio, refs, seed, plain):
+        """10.8 the four drawings of a movement on one sheet (toon.py)"""
+        with self.lock:
+            self.sheets.append({"words": words, "refs": refs, "plain": plain, "seed": seed})
+        return None
 
 
 @pytest.fixture
@@ -189,6 +195,7 @@ def test_the_strongest_shots_really_move_and_a_melted_one_is_left_out(S, tmp_pat
     M, SH, gpu, ask, say, eye = S
     import subprocess
     from media import ff
+    monkeypatch.setenv("TOON", "off")                                    # 10.8 since then a film is made of clean drawings (toon.py): the made clips rest, and are still here
     eye["book"] = json.loads(json.dumps(BOOK))
     eye["book"]["shots"][1]["see"] = "fox runs and jumps over a fallen tree, her lantern flies out of her paw"
     eye["book"]["shots"][4]["see"] = "fox climbs up the owl's tree and falls into the leaves"
@@ -224,7 +231,7 @@ def test_the_server_never_asks_for_a_refused_picture(B, monkeypatch):
     import draw
     import inspect
     src = inspect.getsource(B.start_director)
-    assert "draw.refused(plain) or draw.refused(words)" in src and 'quick.shot, quick.left = shot, left' in src
+    assert "draw.refused(plain) or draw.refused(words)" in src and 'quick.shot, quick.sheet, quick.left = shot, four, left' in src
     assert draw.refused("a naked woman") and not draw.refused("a red fox")
     assert callable(cloud.left)
     assert "if not mcp_client.TOKEN() or draw.refused(words)" in src and "draw.indecent(" in src and "makhrej.MOVE = move" in src
@@ -258,6 +265,14 @@ def test_the_bridge_first_then_the_free_houses_and_every_picture_is_looked_at(B,
     monkeypatch.setattr(mcp_client, "make", lambda kind, words, ratio="", **k: done.append((kind, words, k.get("image"))) or (jpg, "house"))
     assert g.shot("a red fox, exactly as in reference image 1", "9:16", [jpg, jpg], 1, "a red fox") == jpg and done[-1] == ("bridge", 2)
     assert g.left() == int(2000 // (cloud.PICTURE + 2 * cloud.SHOWN)) + B.HOUSES_GIVE
+    # 10.8 a sheet of four drawings: the whole and each of the four are looked at; one that may not be shown, and none of them is
+    eyes, paper = [], []
+    monkeypatch.setattr(cloud, "paint", lambda words, ratio, seed, shown, own: paper.append(len(shown or [])) or jpg)
+    monkeypatch.setattr(draw, "indecent", lambda im: eyes.append(im.size) or 0.1)
+    assert g.sheet("four drawings of a red fox", "9:16", [jpg], 1, "a red fox") == jpg and paper == [1] and sorted(set(eyes)) == [(160, 284), (320, 568)] and len(eyes) == 5
+    monkeypatch.setattr(draw, "indecent", lambda im: eyes.append(im.size) or (.9 if len(eyes) % 5 == 4 else .1))
+    assert g.sheet("four drawings of a red fox", "9:16", [jpg], 1, "a red fox") is None and len(paper) == 2
+    assert g.sheet("a naked woman", "9:16", [jpg], 1, "a naked woman") is None and g.sheet("a fox", "9:16", [jpg], 1, "a naked woman") is None and len(paper) == 2
     state["bridge"] = False
     assert g.shot("a red fox, exactly as in reference image 1. An owl as in reference image 2", "9:16", [jpg, jpg], 1, "a red fox") == jpg
     assert done[-1] == "looked" and done[-2][0] == "edit" and "figure 2 from the left" in done[-2][1] and Image.open(io.BytesIO(done[-2][2])).width > 700

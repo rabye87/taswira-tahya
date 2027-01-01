@@ -104,7 +104,7 @@ def faces(F, on=lambda t: None, most=420, ready=None) -> int:
     T, sc, jobs = C.times(F), F["scenes"], []
     for i, ((a, b, _), s) in enumerate(zip(T, sc)):
         f = s.get("face")
-        if s["src"] != "photo" or not f or not s.get("human") or s.get("cel") or s.get("fz") or s.get("lay"):
+        if s["src"] != "photo" or not f or not s.get("human") or s.get("cel") or s.get("reel") or s.get("fz") or s.get("lay"):
             continue
         area = (f[2] - f[0]) * (f[3] - f[1]) / 1e4
         v = next((q for q in F["voice"] if q[2] == i), None) if s.get("talks") else None      # only who is seen to talk moves his lips; the narrator is nobody in the picture
@@ -363,7 +363,7 @@ def moves(F, on=lambda t: None, most=None, ask=None) -> int:
     T, sc, l = C.times(F), F["scenes"], []
     for i, s in enumerate(sc):
         d = T[i][1] - T[i][0]
-        if s["src"] != "photo" or s.get("act") or s.get("fz") or s.get("lay") or d < 1.3:
+        if s["src"] != "photo" or s.get("act") or s.get("reel") or s.get("fz") or s.get("lay") or d < 1.3:
             continue
         z, v = s.get("then") or {}, next((x for x in F["voice"] if x[2] == i), None)
         speaks = bool(v and s.get("who") and s["who"] in (s.get("cast") or []))
@@ -455,7 +455,9 @@ def ready(F, on=lambda t: None, ask=None) -> dict:
     """everything that a film needs before it is shot. -> {"pictures": so many are shown, "faces", "drawings": made for it}"""
     if not on_():
         return {}
-    r = {"faces": 0, "drawings": 0}
+    import toon
+    toon.ready(F)                                                        # 10.8 which of its drawings stands when, heard in the voices
+    r = {"faces": 0, "drawings": sum(len(s["reel"]["pics"]) for s in F["scenes"] if s.get("reel"))}
     for k, go in (("drawings", moves), ("drawings", acts), ("faces", faces)):
         try:
             r[k] += go(F, on, ask=ask) if go is moves else go(F, on)
@@ -478,6 +480,8 @@ class Cel(C.Photo):
         import cv2
         super().__init__(s["file"], w, h, s.get("depth"), theme, s.get("focus"))
         self.s, self.twos, self.first, self.now = s, twos, self.a, None
+        if s.get("flat"):                                                # 10.8 only its mouth changes: nothing else is bent
+            self.much = 0.0
         kx, ky, x, y = self.fit
         self.sheets = []
         self.head = None
@@ -602,6 +606,8 @@ class Cel(C.Photo):
         return n
 
     def stir(self, x, y, t):
+        if self.s.get("flat"):
+            return x, y
         t = math.floor(t * 12 + 1e-6) / 12 if self.twos else t
         import cv2
         at = lambda g: cv2.remap(g, ((x + .5) * self.gw / self.w - .5).astype(np.float32), ((y + .5) * self.gh / self.h - .5).astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)  # noqa: E731

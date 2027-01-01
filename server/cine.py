@@ -163,7 +163,10 @@ def picture(F, s, w, h, G, d, n, at=None):
             p.at(sf.getCanvas(), t, d)
             yield buf[..., :3].copy()
     elif s["src"] == "photo":
-        if s.get("cel") or s.get("act") or s.get("life"):                # 10.6 a painting that lives (anim.py)
+        if s.get("reel") or s.get("flat") and not s.get("cel"):          # 10.8 clean drawings one after the other (toon.py)
+            import toon
+            p = toon.Flip(s, w, h, F.get("grade") or F["theme"], d)
+        elif s.get("cel") or s.get("act") or s.get("life"):              # 10.6 a painting that lives (anim.py)
             import anim
             p = anim.Cel(s, w, h, F.get("grade") or F["theme"], d, twos=bool(F.get("anime")))
         else:

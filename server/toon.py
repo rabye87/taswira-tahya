@@ -1,0 +1,315 @@
+"""10.8 🎞️ Clean drawings, one after the other, as in a cartoon or a flip book. Nothing is bent, nothing is melted from one picture into the next (10.6 and 10.7 did that, and faces paid for it):
+the painter paints one sheet with four drawings of the same shot, each a little later than the one before; here it is cut, each drawing is made fine and laid exactly over the first, so that only who
+acts changes and the place stands still. Then they are shown one after another:
+    talk     mouth shut, a little open, wide open, and a blink: which one stands when is heard in the line itself
+    round    a movement that goes on and on: walking, waving, rocking, breathing
+    once     something that happens: before, in the middle, done; afterwards a blink now and then, for nobody stands there frozen
+Somebody (the eye of makhrej_shots.py) looks at every sheet first; a drawing with a mistake in it is left out. The camera only goes nearer, back or along, as over a painted page."""
+import io
+import math
+import os
+import time
+
+import numpy as np
+
+import cine as C
+import cine_gfx as CG
+import cine_sound as CS
+
+log = lambda *a: print("[toon]", *a, flush=True)  # noqa: E731
+AT = ("Upper left", "Upper right", "Lower left", "Lower right")
+_off = [0.0]                                                             # until then the engine for fine lines isn't asked for again
+SHEET = "One sheet with four drawings of an animator, two above and two below, all of the same size, edge to edge, no gap, no border. All four show exactly the picture of reference image 1: the same camera, the same distance, the same size in the picture, the same place, light and colours, the same faces and clothes, the same hand of the painter. Only the movement goes on from drawing to drawing. {m} In every drawing each of them is there only once, with the same things in the same hands. Every drawing is finished and clean, every face has its two eyes, every person two arms and two hands. No text, no numbers."
+SMALL = 7.0                                                              # per cent of the picture's height: a face that is smaller loses its eyes on a sheet, so the camera stands nearer
+
+
+def on_() -> bool:
+    return os.environ.get("TOON", "on") != "off"
+
+
+# ------------------------------------------------------------------ the order for the painter
+def words(z) -> str:
+    """z: {"kind", "who": who speaks, "a", "b", "c", "d"} -> the sheet in the painter's words"""
+    say = lambda t: str(t or "").strip().rstrip(".")  # noqa: E731
+    if z["kind"] == "talk":
+        w = say(z.get("who")) or "the one in the middle"
+        l = [f"{w}'s mouth is shut, the eyes are open", f"{w}'s mouth is a little open", f"{w}'s mouth is wide open, as one who says ah", f"{w}'s mouth is shut and both eyes are closed, a blink"]
+        head = f"{w[0].upper() + w[1:]} speaks, nobody else moves. "
+    else:
+        l = [say(z.get(k)) for k in "abcd"]
+        if z["kind"] == "once":
+            l[3] = l[3] or "exactly as in the drawing before it, only the eyes are closed, a blink"
+        head = ""
+    return SHEET.format(m=head + " ".join(f"{a}: {t}." for a, t in zip(AT, l)))
+
+
+def quiet(names) -> dict:
+    """nobody said what moves (no free brain answers today): what is right for everybody who stands in a picture"""
+    w = " and ".join(names[:3]) or "the figures"
+    return {"kind": "round", "fast": False, "a": f"{w} as in reference image 1", "b": f"{w} a little taller, the chest full of breath, heads tilted slightly to the left, hair and clothes blown a little to the left",
+            "c": f"{w} as in reference image 1, but all eyes are closed in a blink", "d": f"{w} breathing out, shoulders lower, heads tilted slightly to the right, hair and clothes blown a little to the right"}
+
+
+def part(w, h, box=None, face=0.0) -> tuple:
+    """the part of a painting (w x h) that the sheet shows, in the painting's own shape: all of it, or nearer when the faces would be too small on a sheet. box: who acts [%], face: the height of his face [%]"""
+    if not box or not face or face >= SMALL:
+        return 0, 0, w, h
+    bw, bh = (box[2] - box[0]) / 100, (box[3] - box[1]) / 100
+    k = max(.46, min(1.0, max(face / SMALL, bw * 1.12, bh * 1.10)))
+    if k > .93:
+        return 0, 0, w, h
+    cw, ch = round(w * k), round(h * k)
+    x = int(CG.clamp((box[0] + box[2]) / 200 * w - cw / 2, 0, w - cw))
+    y = int(CG.clamp((box[1] + box[3]) / 200 * h - ch / 2, 0, h - ch))
+    return x, y, x + cw, y + ch
+
+
+def inside(q, face) -> list:
+    """a face [%] of the painting, in its part q (0..1), or [] when it isn't there"""
+    f = lambda v, a, b: max(0.0, min(100.0, (v / 100 - a) / (b - a) * 100))  # noqa: E731
+    r = [f(face[0], q[0], q[2]), f(face[1], q[1], q[3]), f(face[2], q[0], q[2]), f(face[3], q[1], q[3])]
+    return r if r[2] - r[0] > 2 and r[3] - r[1] > 2 else []
+
+
+# ------------------------------------------------------------------ the sheet becomes drawings
+def cells(im) -> list:
+    """a sheet -> its four drawings (arrays of one size), cut inside the white lines that a painter likes to leave between them"""
+    a = np.asarray(im.convert("RGB"))
+    H, W = a.shape[:2]
+    q = a.astype(np.int16)
+    paper = (q.min(2) > 218) & (q.max(2) - q.min(2) < 28)
+    if paper.mean() > .5:                                                # drawn on white paper: there is no line to find
+        paper[:] = False
+
+    def middle(p, n):
+        m, r = n // 2, int(n * .05)
+        l = [k for k in range(m - r, m + r) if p[k] > .74]
+        if not l:
+            return m, m
+        a = b = min(l, key=lambda k: abs(k - m))
+        while a > 0 and p[a - 1] > .74:
+            a -= 1
+        while b < n - 1 and p[b + 1] > .74:
+            b += 1
+        return (a, b + 1) if b - a < n * .07 else (m, m)                 # as wide as that it is snow or sky
+
+    def ends(p, n):
+        a, b, most = 0, n, int(n * .06)
+        while a < most and p[a] > .74:
+            a += 1
+        while n - b < most and p[b - 1] > .74:
+            b -= 1
+        return a if a < most else 0, b if n - b < most else n
+    r, c, e = paper.mean(1), paper.mean(0), max(2, round(W / 300))
+    (y0, y1), (x0, x1), (ya, yb), (xa, xb) = ends(r, H), ends(c, W), middle(r, H), middle(c, W)
+    w, h = min(xa - x0, x1 - xb) - 2 * e, min(ya - y0, y1 - yb) - 2 * e
+    return [a[y + e:y + e + h, x + e:x + e + w] for y in (y0, yb) for x in (x0, xb)]
+
+
+def finer(a, w, h):
+    """a small drawing as large as the page, its lines drawn anew (enhance.py), not blown up"""
+    import cv2
+    try:
+        import enhance
+        if time.time() < _off[0]:
+            raise RuntimeError("it couldn't be brought a moment ago")
+        _off[0] = time.time() + 600
+        enhance.ensure_models()
+        _off[0] = 0.0
+        a = enhance.upscale4(np.ascontiguousarray(a[:, :, ::-1]))[:, :, ::-1]
+    except Exception as e:  # noqa: BLE001 - softer, but whole
+        log("finer:", type(e).__name__, str(e)[:100])
+    return cv2.resize(a, (w, h), interpolation=cv2.INTER_AREA if a.shape[1] >= w else cv2.INTER_LANCZOS4)
+
+
+def laid(a, b):
+    """The drawing b laid exactly over a (both h x w x 3): moved to where it belongs, in a's colours, and where nothing really changed it is a itself. -> (picture, where there is something, how much changed),
+    or None: this is another picture"""
+    import cv2
+
+    import anim
+    h, w = a.shape[:2]
+    k = 480 / max(h, w)
+    ga, gb = (cv2.GaussianBlur(cv2.resize(cv2.cvtColor(x, cv2.COLOR_RGB2GRAY), None, fx=k, fy=k, interpolation=cv2.INTER_AREA), (0, 0), 1.2) for x in (a, b))
+    orb = cv2.ORB_create(1500)
+    (pa, da), (pb, db) = orb.detectAndCompute(ga, None), orb.detectAndCompute(gb, None)
+    if da is None or db is None or len(da) < 30 or len(db) < 30:
+        return None
+    l = sorted(cv2.BFMatcher(cv2.NORM_HAMMING, True).match(da, db), key=lambda q: q.distance)[:400]
+    m, inn = cv2.estimateAffinePartial2D(np.float32([pa[q.queryIdx].pt for q in l]), np.float32([pb[q.trainIdx].pt for q in l]), method=cv2.RANSAC, ransacReprojThreshold=2.5)
+    if m is None or inn.sum() < 22 or abs(np.hypot(m[0, 0], m[0, 1]) - 1) > .14 or abs(m[0, 1]) > .06 or np.abs(m[:, 2]).max() > 60:
+        log("a drawing that doesn't lie on the first one", None if m is None else (int(inn.sum()), m.round(2).tolist()))
+        return None
+    m = m.astype(np.float32)
+    m[:, 2] /= k
+    here = cv2.warpAffine(np.ones((h, w), np.float32), m, (w, h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
+    b = cv2.warpAffine(b, m, (w, h), flags=cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+    b = anim.settled(a, b, k)
+    A, B = a.astype(np.float32), b.astype(np.float32)
+    d = cv2.GaussianBlur(np.abs(A - B).max(2), (0, 0), max(2, w / 300))
+    still = d <= np.percentile(d, 45)
+    for c in range(3):
+        B[..., c] += float((A[..., c] - B[..., c])[still].mean())
+    B = np.clip(B, 0, 255)
+    d = cv2.GaussianBlur(np.abs(A - B).max(2), (0, 0), max(2, w / 260))
+    hot = (d > max(13, float(np.median(d[still])) * 2)).astype(np.uint8)
+    r = max(3, round(w / 130)) | 1
+    hot = cv2.morphologyEx(hot, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (r, r)))
+    n, lab, st, _ = cv2.connectedComponentsWithStats(hot)
+    far = np.abs(cv2.GaussianBlur(A, (0, 0), w / 110) - cv2.GaussianBlur(B, (0, 0), w / 110)).max(2)
+    top = np.zeros(n)
+    if n > 1:                                                            # leaves and grass that came out a little differently aren't a movement; a mouth is
+        import scipy.ndimage as nd
+        top[1:] = nd.maximum(far, lab, range(1, n))
+    gone = [i for i in range(1, n) if st[i, cv2.CC_STAT_AREA] < .0005 * w * h or top[i] < 20]
+    hot[np.isin(lab, gone)] = 0
+    big = max(9, round(w / 16)) | 1
+    hot = cv2.morphologyEx(hot, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (big, big)))
+    hot = cv2.dilate(hot, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (r * 2 + 1, r * 2 + 1)))
+    al = cv2.GaussianBlur(hot.astype(np.float32), (0, 0), max(1.5, w / 300))[..., None]
+    return (A * (1 - al) + B * al + .5).clip(0, 255).astype(np.uint8), here > .99, float((al > .1).mean())
+
+
+def reel(im, w, h, have="abcd") -> dict | None:
+    """a sheet -> {"pics": its good drawings as JPEG, w x h, "is": which ones they are}. None: nothing moves on it, or the drawings don't belong together"""
+    from PIL import Image
+    l = cells(im)
+    l = [(k, finer(x, w, h)) for k, x in zip("abcd", l) if k in have]
+    if len(l) < 2:
+        return None
+    best = None
+    for k0, base in l[:2]:                                               # the first one may be the one that doesn't fit
+        got, here, much = [(k0, base)], np.ones((h, w), bool), 0.0
+        for k, x in l:
+            r = laid(base, x) if k != k0 else None
+            if r and .0008 < r[2] < .93:
+                got.append((k, r[0]))
+                here &= r[1]
+                much = max(much, r[2])
+        if best is None or len(got) > len(best[0]):
+            best = got, here, much
+        if len(got) == len(l):
+            break
+    got, here, much = best
+    if len(got) < 2:
+        return None
+    # at its edge a drawing that was moved has nothing to show: all of them are cut a little smaller
+    row, col = here.mean(1) > .985, here.mean(0) > .985
+    y0, y1, x0, x1 = int(np.argmax(row)), h - int(np.argmax(row[::-1])), int(np.argmax(col)), w - int(np.argmax(col[::-1]))
+    k = max(.5, min((x1 - x0) / w, (y1 - y0) / h))
+    cw, ch = round(w * k), round(h * k)
+    x, y = int(CG.clamp((x0 + x1 - cw) / 2, 0, w - cw)), int(CG.clamp((y0 + y1 - ch) / 2, 0, h - ch))
+    out = []
+    for _, p in sorted(got, key=lambda q: q[0]):
+        b = io.BytesIO()
+        p = Image.fromarray(p[y:y + ch, x:x + cw])
+        (p if k == 1 else p.resize((w, h), Image.LANCZOS)).save(b, "JPEG", quality=95, subsampling=0)
+        out.append(b.getvalue())
+    return {"pics": out, "is": "".join(sorted(k for k, _ in got)), "cut": [round(v, 4) for v in (x / w, y / h, (x + cw) / w, (y + ch) / h)], "much": round(much, 3)}
+
+
+def enough(kind, have) -> bool:
+    """can this movement be shown with the drawings that came out well?"""
+    return ("b" in have or "c" in have) and "a" in have if kind == "talk" else len(have) > 1 if kind == "round" else "c" in have and ("a" in have or "b" in have)
+
+
+# ------------------------------------------------------------------ which drawing stands when
+def _joined(l) -> list:
+    return [(round(t, 4), k) for i, (t, k) in enumerate(l) if not i or k != l[i - 1][1]]
+
+
+def blinks(d, seed) -> list:
+    r, t, out = np.random.default_rng(seed % 9999 + 1), .9, []
+    t += r.uniform(0, .9)
+    while t < d - .3:
+        out.append(t)
+        t += r.uniform(1.9, 3.4)
+    return out
+
+
+def talking(have, d, x, begins, seed=1) -> list:
+    """the mouth goes with the line x that begins at begins: ten drawings a second"""
+    step, hop, out, same = .1, int(CS.RATE * .1), [], 0
+    e = np.array([np.sqrt((x[k * hop:(k + 1) * hop].astype(np.float64) ** 2).mean() + 1e-12) for k in range(max(1, len(x) // hop))])
+    e = np.clip(e / max(1e-6, np.percentile(e, 92)), 0, 1)
+    shut, half, wide = have.index("a"), have.find("b"), have.find("c")
+    half, wide = half if half >= 0 else wide, wide if wide >= 0 else half
+    lids = blinks(d, seed) if "d" in have else []
+    for k in range(int(d / step) + 1):
+        t = k * step
+        q = int(round((t - begins) / step))
+        v = e[q] if 0 <= q < len(e) else 0
+        n = 0 if v < .16 else 1 if v < .58 else 2
+        same = same + 1 if out and out[-1][2] == n and n else 0
+        if same >= 2:                                                    # a held vowel isn't a frozen mouth
+            n, same = n - 1, 0
+        p = (shut, half, wide)[n]
+        if lids and t >= lids[0] and n < 2:
+            p = have.index("d")
+            if t >= lids[0] + .1:
+                lids.pop(0)
+        out.append((t, p, n))
+    return _joined([(t, p) for t, p, _ in out])
+
+
+def order(r, d, voice=None, seed=1) -> list:
+    """[(second, number of the drawing)] for a shot of d seconds. voice: (the line, when it begins) of the one who speaks in it, or whoever tells"""
+    have, kind, fast = r["is"], r.get("kind", "round"), bool(r.get("fast"))
+    if kind == "talk" and voice is not None:
+        return talking(have, d, voice[0], voice[1], seed)
+    if kind == "talk":                                                   # no voice came: he looks and blinks
+        return _joined([(0.0, have.index("a"))] + [q for t in blinks(d, seed) for q in ((t, have.index("d")), (t + .13, have.index("a")))] if "d" in have else [(0.0, have.index("a"))])
+    if kind == "once":
+        hold, seq = .13 if fast else .22, [k for k in "abc" if k in have]
+        t = float(CG.clamp(d * .22, .3, 1.1)) if "a" in have else .3
+        out = [(0.0, have.index(seq[0]))]
+        for k in seq[1:]:
+            out.append((t, have.index(k)))
+            t += hold
+        if "d" in have and "c" in have:
+            out += [q for b in blinks(d, seed) if b > t + .5 for q in ((b, have.index("d")), (b + .13, have.index("c")))]
+        return _joined([q for q in out if q[0] < d])
+    way = list(range(len(have))) if len(have) == 4 else list(range(len(have))) + list(range(len(have) - 2, 0, -1))
+    hold = (.15 if fast else .30) * (1.5 if len(have) == 2 else 1)
+    return _joined([(k * hold, way[k % len(way)]) for k in range(max(1, math.ceil(d / hold)))])
+
+
+def ready(F) -> int:
+    """every shot of the film that has drawings gets its order, heard in the voices as they stand now -> how many drawings are shown"""
+    T, n = C.times(F), 0
+    for i, s in enumerate(F["scenes"]):
+        if s.get("reel"):
+            a, b = T[i][0], T[i][1]
+            v = next(((x[1], x[0] - a) for x in F.get("voice") or [] if x[2] == i), None)
+            try:
+                s["reel"]["seq"] = order(s["reel"], b - a, v, i * 37 + 5)
+            except Exception as e:  # noqa: BLE001 - this shot stands still on its first drawing
+                log("the order of a shot:", type(e).__name__, str(e)[:100])
+                s["reel"]["seq"] = [(0.0, 0)]
+            n += len(s["reel"]["seq"])
+    return n
+
+
+# ------------------------------------------------------------------ the camera over it
+class Flip(C.Photo):
+    """a shot made of drawings, one after the other. s: {"file", "focus", "reel": {"pics", "seq"}}; without a reel it is a painted page under the camera. Nothing in it is ever bent"""
+
+    def __init__(self, s, w, h, theme, d):
+        import cv2
+        r = s.get("reel") or {}
+        pics = r.get("pics") or [s["file"]]
+        cv2.setNumThreads(1)
+        super().__init__(pics[0], w, h, None, theme, s.get("focus"))
+        self.l = [self.a] + [C.Photo(p, w, h, None, theme, s.get("focus")).a for p in pics[1:]]
+        self.seq = [(t, min(int(k), len(self.l) - 1)) for t, k in r.get("seq") or (order(r, d) if r.get("is") else [(0.0, 0)])]
+
+    def at(self, cam, k, by=1.0, t=0.0):
+        c = C.CAMS.get(cam, C.CAMS["push"])
+        e = CG.mix(k, CG.soft(k), .5)
+        z = 1 + (CG.mix(c[0], c[1], e) - 1) * by
+        x, y = CG.mix(c[2], c[3], e) * by * self.w, CG.mix(c[4], c[5], e) * by * self.h
+        if cam == "shake":
+            x, y = x + math.sin(k * 41) * 3, y + math.sin(k * 53) * 3
+        n = next(q for a, q in reversed(self.seq) if a <= t + 1e-6)
+        m = np.float32([[1 / z, 0, self.w / 2 - self.w / 2 / z - x], [0, 1 / z, self.h / 2 - self.h / 2 / z - y]])
+        return self.cv2.warpAffine(self.l[n], m, (self.w, self.h), flags=self.cv2.INTER_CUBIC | self.cv2.WARP_INVERSE_MAP, borderMode=self.cv2.BORDER_REFLECT_101)
