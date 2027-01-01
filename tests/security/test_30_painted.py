@@ -443,3 +443,17 @@ def test_a_brain_that_goes_round_in_circles_still_gives_a_film():
     assert len(line) == 1 and line[0]["who"] == "wolf" and "wolf" in line[0]["cast"]
     assert not any(a["frame"] == b["frame"] == c["frame"] for a, b, c in zip(f["shots"], f["shots"][1:], f["shots"][2:]))
     assert f and len(f["shots"]) >= 16 and len({s["see"] for s in f["shots"] if not s.get("near")}) == len([s for s in f["shots"] if not s.get("near")]) and "guess" not in f
+
+
+def test_a_word_of_the_story_is_no_style():
+    """«أعطيني» has the word for clay in it, «النوار» are flowers: such a film was painted as clay, or in black and white"""
+    import makhrej as M
+    import makhrej_shots as SH
+
+    def of(order):
+        return SH.style({"order": order, "details": [], "kind": "story", "hard": M.hard(order)})[0]
+    plain = of("فيلم على قطّوس")
+    for order in ("أعطيني فيديو على قطّوس", "اعطيني فيلم على فلسطين", "طفلة تلمّ في النوار", "راجل يحلّ باب قديم في المدينة", "الساعة موصوفة في كتاب", "فيلم على راجل بسيط"):
+        assert of(order) == plain, order
+    for order, name in (("فيلم بالطين على قطّوس", "clay"), ("ستيل صلصال", "clay"), ("فيلم من الصوف", "felt"), ("ستيل نوار", "noir"), ("كيما تصويرة قديمة", "photo1970"), ("ستيل بسيط", "flat"), ("حكاية قطّوس", "storybook"), ("a clay film", "clay")):
+        assert of(order) == name, order

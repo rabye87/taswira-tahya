@@ -262,6 +262,7 @@ The owner said: the voice is artificial, the movement is wrong, like a robot; ma
 - Long films: their eight to ten strongest pictures move for real, as many as fit into three hours.
 - Measured here on four cores: a shot of 49 pictures 40 to 60 seconds to draw, 30 to 50 to develop, 30 to 40 to bring to size; eight lines are spoken side by side, half a minute of speech in two minutes (one after the other it took twice as long). On the free server (two cores) reckon with an hour for a film of one minute; he is told before.
 - The engines are brought once after each start (three gigabytes for the voice, sixteen for the movement), pinned by commit and SHA-256. Without room for them, or with `HUMAN=off`, `LIVING=off`, `FILMBASE=off`, films are those of 10.6.
+- A word of the story no longer chooses the style: «أعطيني» (give me) has the word for clay in it, «النوار» are flowers in Tunis, «باب قديم» is only an old door. Such films came out as clay, in black and white, or as a photo of the seventies.
 - Not seen from here: how long the owner's own server really needs, and how his ear likes the Tunisian of each of the ten.
 
 ### 10.6 Drawings that live, drawing after drawing, and films of up to half an hour

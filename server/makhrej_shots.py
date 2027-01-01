@@ -29,20 +29,21 @@ class NoPaint(Exception):
 
 
 # ------------------------------------------------------------------ what it is painted with
+# 10.7 «أعطيني» (give me) has the word for clay in it and «النوار» are flowers in Tunis: short words count only when they stand alone, and what may speak of a thing in the story («باب قديم») only beside a word like style
 STYLES = {   # name: (what the painter is told, which words of an order mean it)
     "storybook": ("Full-bleed storybook illustration in gouache and coloured pencil, rich shadows, warm rim light, cinematic composition", r"story ?book|picture book|children'?s book|illustrat|fairy ?tale|gouache|قص[ةص] أطفال|رسوم أطفال|حكاي"),
     "animation": ("A frame of a big-studio 3D animated feature film, expressive characters with large eyes, soft global illumination, volumetric light, rich textures, shallow depth of field", r"\b3 ?d\b|pixar|disney|dreamworks|animated (?:film|movie|feature)|cartoon|كرتون|كارتون|dessin anim|أنيميشن"),
     "anime": ("A frame of a hand-drawn anime feature film, painted watercolour backgrounds, clean ink lines, soft cel shading, luminous sky and light", r"anime|ghibli|manga|أنمي|انمي"),
     "film": ("A still from a feature film shot on 35mm, natural light, shallow depth of field, real skin and real materials, fine grain, restrained colour grade", r"cinemat|realis|photo ?real|live.action|\b35 ?mm|movie|سينمائ|واقعي|حقيقي|r[ée]alist"),
-    "clay": ("A frame of a stop-motion film, plasticine figures with fingerprints in them, a handmade miniature set, soft studio light, shallow depth of field", r"clay|plasticine|stop.?motion|طين|صلصال|p[âa]te [àa] modeler"),
-    "felt": ("A scene made of needle-felted wool, handmade miniature set, macro lens, soft window light", r"\bfelt|wool|صوف|لباد"),
+    "clay": ("A frame of a stop-motion film, plasticine figures with fingerprints in them, a handmade miniature set, soft studio light, shallow depth of field", r"clay|plasticine|stop.?motion|(?<![\wً-ْ])(?:ب?ال|لل|ب)?طين(?![\wً-ْ])|صلصال|p[âa]te [àa] modeler"),
+    "felt": ("A scene made of needle-felted wool, handmade miniature set, macro lens, soft window light", r"\bfelt|wool|(?<![\wً-ْ])(?:ب?ال|لل|ب)?صوف(?![\wً-ْ])|لباد"),
     "diorama": ("A handmade paper diorama photographed as a miniature set, layers of cut card, real soft shadows, warm light from behind", r"paper.?cut|papercraft|diorama|origami|cut paper|ورق"),
     "comic": ("A full-bleed panel of a ligne claire comic, even ink outlines, flat colours, wide clear shapes, dramatic composition", r"comic|bande dessin|\bbd\b|graphic novel|كوميكس|قصص مصور"),
-    "flat": ("A flat vector illustration, bold simple shapes, a small harmonious palette, soft gradients, generous empty space, modern editorial design", r"\bflat\b|vector|2 ?d\b|minimal|infographic|فلات|بسيط"),
+    "flat": ("A flat vector illustration, bold simple shapes, a small harmonious palette, soft gradients, generous empty space, modern editorial design", r"\bflat\b|vector|2 ?d\b|minimal|infographic|فلات|(?:ستيل|ستايل|أسلوب|رسم|تصميم)\s+(?:ال)?بسيط(?![\wً-ْ])"),
     "watercolor": ("A loose watercolour painting on white paper, wet edges, glowing washes, a few exact ink lines, much light", r"water ?colou?r|aquarelle|ألوان مائية|مائي"),
     "oil": ("An oil painting with thick visible strokes, one strong light, deep warm shadows, old-master composition", r"\boil\b|van gogh|impressionis|لوحة زيتية|زيتي|peinture"),
-    "noir": ("A black and white film noir still, one hard lamp, long shadows, smoke, wet streets", r"noir|black and white|أبيض و ?أسود|نوار"),
-    "photo1970": ("A found photograph from the 1970s, faded colour, slight blur, direct flash, real people caught unposed", r"vintage|retro|70s|1970|قديم|ريترو"),
+    "noir": ("A black and white film noir still, one hard lamp, long shadows, smoke, wet streets", r"noir|black and white|أبيض و ?أسود|(?:ستيل|ستايل|أسلوب|فيلم|film)\s+(?:ب?ال|لل|ب)?نوار(?![\wً-ْ])"),
+    "photo1970": ("A found photograph from the 1970s, faded colour, slight blur, direct flash, real people caught unposed", r"vintage|retro|70s|1970|(?:تصوير[ةه]|تصاور|صور[ةه]?|فيلم|ستيل|ستايل|أسلوب)\s+(?:ال)?قديم[ةه]?(?![\wً-ْ])|ريترو"),
     "ink": ("A black ink drawing with one accent colour, dry brush, strong contrast, much empty paper", r"\bink\b|sketch|charcoal|حبر|sumi")}
 FITS = {"story": ("storybook", "animation", "anime"), "ad": ("film", "animation"), "poem": ("anime", "oil", "film"), "sport": ("film", "comic"), "explain": ("flat", "animation", "diorama"), "other": ("film", "animation", "storybook")}
 WHOLE = "One single continuous picture that fills the whole frame to its edges. No border, no frame, no split screen, no text, no letters."
