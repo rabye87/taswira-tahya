@@ -70,6 +70,14 @@ def test_a_bad_line_is_said_again_and_nobody_changes_his_voice(tmp_path, monkeyp
     assert all(np.abs(x).max() < 1 for x in g.values())
 
 
+def test_one_cry_that_nobody_can_read_takes_nobody_his_voice():
+    import human as H
+    l = [{"i": i, "voice": v, "say": t} for i, (v, t) in enumerate([("M2", "وين الساعة جيبولي الساعة"), ("M2", "برشا نسيت أقرب الناس ليك"), ("M2", "دقيقة أخرى يا نور"), ("M2", "لا لا"), ("F2", "خويا مازال وحدو"), ("F2", "سيب خويا الساعة عندي")])]
+    assert H.given_up(l, {0: .8, 1: .7, 2: .6, 3: .1, 4: .9, 5: .9}) == set()
+    assert H.given_up(l, {0: .8, 1: .1, 2: .2, 3: .1, 4: .9, 5: .9}) == {"M2"}
+    assert H.given_up(l, {0: .8, 1: .7, 2: .6, 3: .5, 4: .9}) == {"F2"}                                       # a line that never came: nobody changes his voice in the middle
+
+
 def test_it_stays_off_without_its_engine(monkeypatch):
     import actor
     import human as H

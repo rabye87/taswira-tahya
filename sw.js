@@ -1,6 +1,6 @@
 // Service worker: keeps the whole app on the phone so it opens without internet.
 // The AI models themselves run on Hugging Face and are never cached here.
-const VERSION = "v10.8.1";
+const VERSION = "v11.0";
 const SHELL = `taswira-shell-${VERSION}`;
 const RUNTIME = "taswira-runtime";
 const PRECACHE = [

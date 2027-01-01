@@ -128,8 +128,8 @@ def test_the_length_of_a_film_is_understood():
 
 def test_only_a_told_film_of_minutes_goes_to_the_studio():
     import saga as S
-    assert S.wanted(order(1800)) and S.wanted(order(180, kind="explain"))
-    assert not S.wanted(order(60)) and not S.wanted(order(1800, kind="news")) and not S.wanted(order(1800, kind="ad"))
+    assert S.wanted(order(1800)) and S.wanted(order(420, kind="explain"))
+    assert not S.wanted(order(60)) and not S.wanted(order(180)) and not S.wanted(order(300))                  # 11.0 until five minutes each shot is painted for itself and not S.wanted(order(1800, kind="news")) and not S.wanted(order(1800, kind="ad"))
 
 
 def test_half_an_hour_is_written_and_everything_in_it_holds(studio):

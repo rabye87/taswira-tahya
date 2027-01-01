@@ -65,16 +65,46 @@ def spans(t) -> list:
         for m in re.finditer(q, digits(t), re.I):
             f = lambda x: float(x.split(":")[0]) * 60 + float(x.split(":")[1]) if ":" in x else float(x)  # noqa: E731
             a, b = f(m[1]), f(m[2])
-            if 0 <= a < b <= MOST_SECS and b - a >= .8:
+            if 0 <= a < b <= SH.MOST_SECS and b - a >= .8:
                 out.append((a, b, m.start()))
     out = [x for i, x in enumerate(out) if not i or x[0] >= out[i - 1][0] and x != out[i - 1]]
     return out if len(out) > 1 and all(b[0] >= a[1] - .6 for a, b in zip(out, out[1:])) else []
 
 
 LONGEST = 1800                                                           # half an hour
-_LONG_N = r"(?<![\d.:])(\d{1,3}(?:\.\d)?)"
 _HOURS = ((r"نص(?:ف)?\s*(?:ال)?ساع[ةه]|half (?:an |a )?hour|half-hour|(?:une )?demi[- ]?heure", 30), (r"رب(?:ع|عة)\s*(?:ال)?ساع[ةه]|quarter of an hour|quart d['’]heure", 15), (r"(?:ثلث|ثلاثة رباع)\s*ساع[ةه]", 20), (r"\bhour[- ]long|\b(?:an|one) hour (?:film|movie|video|story)|(?:lasts?|for) (?:an|one) hour\b|d['’]une heure\b|(?:مد[ّ]?[ةت]\w*|طول\w*|تدوم|ساعة كاملة)\s*ساع[ةه]", 30))
 _WHEN = r"(?!\s*(?:قبل|بعد|before|after|later|ago|avant|apr[eè]s|plus tard))"      # «half an hour before dawn» belongs to the story
+
+
+_MIN = r"(?:minutes?\b|mins?\b|دقيق[ةه]|دقيقتين|دقيقتان|دقايق|دقائق)"
+_FILM = r"(?:فيديو\w*|فيلم\w*|حكاي[ةه]\w*|قص[ةه]|قصص|مخرج|كليب|إعلان|اعلان|videos?|films?|movies?|clips?|stor(?:y|ies)|animation|trailer|vid[ée]os?|histoire|conte|court[- ]m[ée]trage)"
+_SAID = r"(?:الوقت|المد[ّ]?[ةه]|لمد[ّ]?[ةه]|مد[ّ]?[ةه]|الطول|طول\w*|duration|length|runtime|dur[ée]e|dure|lasts?)"
+_THEN = r"(?:قبل|بعد|من بعد|كل|before|after|within|every|avant|apr[eè]s|dans|toutes les)"
+_BACK = r"(?:رج[\u0651]?ع|وق[\u0651]?ف|turn|bring|stop|freez|rewind|back|remont|arr[eê]t)\w*\W+(?:\w+\W+){0,2}$"      # a watch that turns time back one minute
+_NOT = r"\s*(?:قبل|بعد|لكل|كل وحد|each|chacun|before|after|later|ago|avant|apr[eè]s|plus tard|من (?:ال)?(?:ماضي|وقت|عمر)|of (?:the |her |his )?(?:past|life|time)|left|باقي)"
+
+
+def lasts(t) -> float:
+    """11.0 how long the video has to be, in seconds, 0 when the order doesn't say it. A story may have minutes of its own («she can bring back one single minute», «five minutes before midnight»): they made
+    a film of one minute out of a tale that needed three. What stands beside «video», «length» or «lasts» counts most, a minute without a number only there or in a short order"""
+    t, best, few = re.sub(r"\s+", " ", digits(t)), (0, 0.0), len(t.split()) < 12
+    for m in re.finditer(rf"(?<![\d.:])(?:(\d{{1,4}}(?:\.\d)?|one|a|une?|half an?|نص(?:ف)?|demi)\s*-?\s*)?(?:({_UNIT})|({_MIN}))", t, re.I):
+        n = m[1] or ""
+        if m[2] and not re.match(r"\d", n):
+            continue
+        two = bool(re.match(r"دقيقت", m[3] or ""))
+        v = float(n) if re.match(r"\d", n) else .5 if re.match(r"half|نص|demi", n, re.I) else 2.0 if two else 1.0
+        v = v if m[2] else 60 * v
+        before, after = t[max(0, m.start() - 34):m.start()], t[m.end():m.end() + 26]
+        k = 1 + 4 * bool(re.search(rf"{_SAID}\W{{0,4}}(?:(?:متاع\w*|الفيديو|الفيلم|حوالي|تقريب\w*|about|around|is|of|est|de|d'environ)\W*){{0,3}}$", before, re.I)) + 3 * bool(re.search(rf"{_FILM}(?:\W+[^\W\d]+){{0,2}}\W*$", before, re.I) or re.match(rf"[- ]*(?:of |de |متاع )?(?:\w+ )?{_FILM}", after, re.I))
+        k -= 4 * bool(re.search(rf"{_THEN}\W*$", before, re.I) or re.match(_NOT, after, re.I))
+        if not re.match(r"\d", n) and not two and not few:              # «دقيقة», «a minute», in the middle of a story
+            k -= 2
+        if not re.match(r"\d", n) and re.search(_BACK, before, re.I):
+            k -= 6
+        if k > 0 and k > best[0] and 4 <= v <= LONGEST * 2:
+            best = (k, v)
+    return best[1]
 
 
 def hard(order) -> dict:
@@ -86,16 +116,7 @@ def hard(order) -> dict:
     for a, b, i in sp:
         left = left[:i] + re.sub(r"\d", "·", left[i:i + 26]) + left[i + 26:]
     left = re.sub(r"[«“\"][^«»“”\"]*[»”\"]", " ", left)
-    m = re.search(rf"(\d{{1,3}})\s*[- ]?\s*{_UNIT}(?!\s*(?:each|chacun|لكل|كل وحد))", left, re.I)
-    secs = float(m[1]) if m and 4 <= float(m[1]) <= 300 else 0
-    if not secs:
-        m = re.search(r"(\d+(?:\.\d)?|one|a|une?)?\s*(?:minutes?\b|min\b|دقيق[ةه]|دقايق)", left, re.I)
-        secs = 30 if re.search(r"نص(?:ف)? دقيق[ةه]|half a minute|demi-minute", low) else 60 * (float(m[1]) if m[1] and re.match(r"\d", m[1]) else 1) if m else 0
-    n = re.search(rf"{_LONG_N}\s*(?:minutes?\b|mins?\b|دقيق[ةه]|دقايق|دقائق)", left, re.I)      # 10.6 «20 دقيقة», «نص ساعة», «half an hour»: a long film (saga.py)
-    if n and float(n[1]) > 5:
-        secs = 60 * float(n[1])
-    else:
-        secs = secs or next((60 * v for q, v in _HOURS if re.search(rf"(?:{q}){_WHEN}", low)), 0)
+    secs = lasts(left) or next((60 * v for q, v in _HOURS if re.search(rf"(?:{q}){_WHEN}", low)), 0)
     secs = min(LONGEST, secs)
     if sp:
         secs = sp[-1][1]
@@ -1691,7 +1712,12 @@ def prepare(order, ask, say=None, look_up=None, finder=None, on=lambda t, j=None
     f = base["facts"] if base else facts(w, look_up)
     if w["kind"] == "news" and not f["own"] and not f["text"]:
         raise RuntimeError("no facts")
+    import makhrej_acts as AC
     import saga
+    if (base["plan"].get("painted") and not base.get("book")) if base else SH.wanted(w, sys.modules[__name__]) and not saga.wanted(w):
+        w["hard"]["secs"] = min(SH.MOST_SECS, w["hard"].get("asked_secs", w["hard"]["secs"]))   # 11.0 a painted film may last five minutes
+    else:
+        w["hard"]["spans"] = [s for s in w["hard"]["spans"] if s[1] <= MOST_SECS]
     if base.get("book") if base else saga.wanted(w) and GPU:             # 10.6 two to thirty minutes: a studio of its own (saga.py)
         g = (base.get("design") if base else None) or MI.design(w, d, ask, tongue(w), length(w), on, True, True)
         r = saga.prepare(w, g, order, ask, on, d, sys.modules[__name__], base, wish, step)
@@ -1699,7 +1725,7 @@ def prepare(order, ask, say=None, look_up=None, finder=None, on=lambda t, j=None
         return {**kept(d, w, f, g, order, ask, log, t0, **r), "book": b}
     own = SH.wanted(w, sys.modules[__name__]) if not base else bool(base["plan"].get("painted"))      # 10.3 a film from one hand: the same people in every shot (makhrej_shots.py)
     SL.soon()                                                            # 10.4 the composer is brought meanwhile
-    g = base.get("design") or {} if base else MI.design(w, d, ask, tongue(w), length(w), on, bool(GPU) and getattr(GPU, "ready", lambda n: True)(10), own)
+    g = base.get("design") or {} if base else MI.design(w, d, ask, tongue(w), AC.length(w) if own else length(w), on, bool(GPU) and getattr(GPU, "ready", lambda n: True)(10), own)
     step("design")
     if own:
         try:
@@ -1919,8 +1945,19 @@ def notes(r) -> list:
         l.append("نحّيت أرقام ما عندهاش مصدر: " + "، ".join(dict.fromkeys(p["cutout"])))
     if r["facts"]["from"]:
         l.append("المصادر: " + "، ".join(t for t, _ in r["facts"]["from"]))
-    if r["w"]["hard"]["asked_secs"] > MOST_SECS and not r.get("book"):
-        l.append(f"أطول فيديو توّا {MOST_SECS} ثانية.")
+    if r.get("book"):
+        return l
+    import makhrej_acts as AC
+    h, painted = r["w"]["hard"], p.get("painted")
+    if h["asked_secs"] > (SH.MOST_SECS if painted else MOST_SECS):
+        l.append("أطول فيديو من النوع هذا 5 دقايق." if painted else f"أطول فيديو من النوع هذا {MOST_SECS} ثانية.")
+    if painted and AC.short_of(r["w"]):                                  # 11.0 nine scenes in a minute: nobody can follow that, and he should know why
+        l.append("💡 " + AC.short_of(r["w"]))
+    if p.get("brief"):
+        l.append(f"الرسّام المجاني باقيلو شويّة تصاور اليوم، عليها الفيلم {p['secs']:g} ثانية برك. غدوة يرجع كامل، وتنجّم تطلبو أطول.")
+    still = sum(1 for s in r["F"]["scenes"] if not s.get("reel")) if painted and r.get("F") else 0
+    if still > len(r["F"]["scenes"]) * .34:
+        l.append(f"{still} مشاهد بقاو بالكاميرا برك: الرسّام المجاني وفى خبزتو متاع اليوم. غدوة يرجع كامل.")
     return l
 
 

@@ -123,6 +123,26 @@ def cells(im) -> list:
     return [a[q][y0:y0 + h, x0:x0 + w] for q in at]
 
 
+def four(im) -> bool:
+    """is this a page of four pictures? Everything changes at once in its middle, both ways. Measured: 23 painted sheets have .85 to 1 one way and at least .39 the other, 160 single pictures at most .6 in any"""
+    a = np.asarray(im.convert("RGB").resize((240, max(8, round(240 * im.height / im.width))), 1)).astype(np.int16)
+
+    def cut(x):
+        n, m = len(x), len(x) // 2
+        return max(float((np.abs(x[k] - x[k - 2]).max(1) > 22).mean()) for k in range(m - int(n * .045), m + int(n * .045) + 1))
+    l, h = sorted((cut(a), cut(a.swapaxes(0, 1))))
+    return l > .62 or h > .84 and l > .35
+
+
+def free(im) -> bool:
+    """four figures on one plain ground: nobody stands on the cross in the middle. One way it is empty, the other a hem or a cloud of smoke may touch it (a painted page: .0 and .08; one single figure: .24 and more both ways)"""
+    a = np.asarray(im.convert("RGB").resize((240, 240), 1)).astype(np.int16)
+    ground = np.median(np.concatenate([a[:6].reshape(-1, 3), a[:, :6].reshape(-1, 3), a[:, -6:].reshape(-1, 3)]), 0)
+    off = np.abs(a - ground).max(2) > 46
+    l, h = sorted(min(float(x[k].mean()) for k in range(110, 131)) for x in (off, off.T))
+    return l < .05 and h < .17 and all(off[y:y + 120, x:x + 120].mean() > .04 for y in (0, 120) for x in (0, 120))
+
+
 def finer(a, w, h):
     """a small drawing as large as the page, its lines drawn anew (enhance.py), not blown up"""
     import cv2
@@ -373,6 +393,11 @@ def talking(have, d, x, begins, seed=1) -> list:
 
 def order(r, d, voice=None, seed=1) -> list:
     """[(second, number of the drawing)] for a shot of d seconds. voice: (the line, when it begins) of the one who speaks in it, or whoever tells"""
+    if r.get("then") and d > 1.4:                                        # 11.0 a second sheet that goes on from the first one's last drawing
+        k, one = r["then"], {q: v for q, v in r.items() if q != "then"}
+        half = float(CG.clamp(d * (.4 if one.get("kind") == "once" else .5), .7, d - .6))
+        l = [q for q in order(one, half, None, seed) if q[0] < half]
+        return _joined(l + [(half + t, k["at"] + n) for t, n in order(k, d - half, None, seed + 1)])
     have, kind, fast = r["is"], r.get("kind", "round"), bool(r.get("fast"))
     if kind == "talk" and voice is not None:
         return talking(have, d, voice[0], voice[1], seed)

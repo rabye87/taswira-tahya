@@ -235,11 +235,22 @@ def _spoken(jobs, most, on, n):
                 log("the voices stopped:", p.returncode, " ".join(err)[:300])
 
 
-def perform(lines, lang="ar", tn=False, ask=None, on=lambda t: None, most=1500, ear=None, spoken=None) -> dict:
+def given_up(lines, heard) -> set:
+    """the voices that stay with the server's old ones: more than a third of what they say isn't understood, or a line of theirs never came. 11.0 One short cry («no... no!») that the ear can't read took
+    a whole character his voice in a film of thirty-six lines"""
+    out = set()
+    for v in {q["voice"] for q in lines}:
+        l = [(heard.get(q["i"]), len(bare(q["say"]).replace(" ", "")) or 1) for q in lines if q["voice"] == v]
+        if any(s is None for s, _ in l) or sum(n for s, n in l if s < .3) > .35 * sum(n for _, n in l):
+            out.add(v)
+    return out
+
+
+def perform(lines, lang="ar", tn=False, ask=None, on=lambda t: None, most=0, ear=None, spoken=None) -> dict:
     """lines: [{"i", "who", "voice", "say", "how"}] -> {i: sound at 24000}. All lines of a character or none: nobody changes his voice in a film. spoken: for the tests"""
     if not lines or not (spoken or ready(lang)):
         return {}
-    t0 = time.time()
+    t0, most = time.time(), most or max(1500, min(5400, 75 * len(lines)))      # 11.0 a film of three minutes has fifty lines: two cores need their time for them
     KEEP.mkdir(parents=True, exist_ok=True)
     on("نكتبو كيفاه تتنطق كل كلمة")
     marked = vowels({q["i"]: q["say"] for q in lines}, ask)
@@ -268,7 +279,7 @@ def perform(lines, lang="ar", tn=False, ask=None, on=lambda t: None, most=1500, 
         if not todo:
             break
         on(f"نعاودو {len(todo)} جمل باش يتفهمو مليح")
-    lost = {q["voice"] for q in lines if best.get(q["i"], (0,))[0] < .3}      # a line that nobody understands: this character is left to the voices of before
+    lost = given_up(lines, {i: s for i, (s, _) in best.items()})
     out = {q["i"]: level(faded(best[q["i"]][1])) for q in lines if q["voice"] not in lost and q["i"] in best}
     log(len(out), "of", len(lines), "lines,", round(time.time() - t0), "s, understood", [round(best[q["i"]][0], 2) if q["i"] in best else None for q in lines])
     tidy()

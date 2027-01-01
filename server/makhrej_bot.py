@@ -16,7 +16,7 @@ import makhrej as M
 DOOR, FILM, OTHER, CHANGE_KEY, UP, DOWN = "🎬 المخرج", "🎬 ركّب الفيديو", "💡 فكرة أخرى", "✏️ بدّل حاجة", "🎬👍 عجبني", "🎬👎 ما عجبنيش"
 KEYS = {"keyboard": [[{"text": FILM}], [{"text": OTHER}, {"text": CHANGE_KEY}], [{"text": UP}, {"text": DOWN}]], "resize_keyboard": True}
 AFTER = {"keyboard": [[{"text": UP}, {"text": DOWN}], [{"text": OTHER}, {"text": CHANGE_KEY}]], "resize_keyboard": True}
-TRY = {"keyboard": [[{"text": "مخرج: حكاية بالون أحمر ضاع من طفل وشاف العالم"}], [{"text": "مخرج: حكاية 10 دقايق على طفلة وفنار قديم"}], [{"text": "مخرج: علاش السماء زرقة؟ 30 ثانية بصوت راجل"}]], "resize_keyboard": True, "one_time_keyboard": True}
+TRY = {"keyboard": [[{"text": "مخرج: حكاية 3 دقايق: بالون أحمر ضاع من طفل وشاف العالم"}], [{"text": "مخرج: حكاية 10 دقايق على طفلة وفنار قديم"}], [{"text": "مخرج: علاش السماء زرقة؟ 30 ثانية بصوت راجل"}]], "resize_keyboard": True, "one_time_keyboard": True}
 ORDER = re.compile(r"^\s*(?:/film(?:@\w+)?|🎬(?=\s*(?:[:：]|$))|(?:يا\s+)?(?:ال)?مخرج|director|r[ée]alisateur)(?=$|[\s:：،,])\s*[:：،,]?\s*(.*)$", re.S | re.I)
 _VID = r"(?:فيديو\w*|فديو|فيلم|ريل|برومو|إعلان|اعلان|نيوز|نشر[ةه]|vid[ée]o|film|reel|clip|commercial|animation|news)"
 SAID = re.compile(rf"^\s*(?:نحب(?:ك)?\s+)?(?:ا?خلق(?:لي|يلي|ي)?|ا?صنع(?:لي|ي)?|ا?عمل(?:لي|ي|يلي)?|أنشئ|create|make|generate|produce|cr[ée]e[rz]?|fais|r[ée]alise)\b[^.\n]{{0,40}}?{_VID}", re.I)
@@ -245,6 +245,10 @@ def _time(r) -> str:
     """10.7 every movement is drawn, picture after picture: that isn't done in a minute, and he should know"""
     try:
         import living
+        import toon
+        if toon.on_():                                                   # 10.8 the movement is drawn before he sees the scenes; what is left is to put the film together
+            m = r["F"]["dur"] / 60
+            return "\nالفيلم طويل: ياخو تقريب ربع ساعة. تنجّم تسكّر التطبيق، يكمّل وحدو." if r["plan"].get("painted") and not r.get("book") and m > 1.4 else ""
         n = sum(1 for s in r["plan"]["scenes"] if s.get("cast")) if r["plan"].get("painted") and not r.get("book") else 0
         if not n or not living.on_():
             return ""
@@ -266,7 +270,7 @@ def _credits(r) -> str:
 
 
 HOW = ("🎬 المخرج: تعطيه جملة ولا صفحة كاملة، بأي لغة، ويعمل الفيديو من الأول للآخر.\n\n"
-       "• «مخرج: حكاية بالون أحمر ضاع من طفل»\n• «مخرج: حكاية 20 دقيقة على ...» (فيلم طويل بفصول، حتى نص ساعة)\n• «مخرج: نيوز 30 ثانية» وتحتها الخبر متاعك\n• برومبت طويل فيه المشاهد والأوقات والألوان والجمل: كل تفصيلة يكتبها في قايمة ويراجعها وحدة وحدة\n\n"
+       "• «مخرج: حكاية بالون أحمر ضاع من طفل»\n• «مخرج: الوقت: 3 دقايق. ...» (من دقيقة حتى لـ 5 كل لقطة مرسومة وحدها، وكان ما تقولش الوقت ياخو هو قدّاش يلزم للقصّة)\n• «مخرج: حكاية 20 دقيقة على ...» (فيلم طويل بفصول، حتى نص ساعة)\n• «مخرج: نيوز 30 ثانية» وتحتها الخبر متاعك\n• برومبت طويل فيه المشاهد والأوقات والألوان والجمل: كل تفصيلة يكتبها في قايمة ويراجعها وحدة وحدة\n\n"
        "يبدا بالقراية، بعد السيناريو، الصوت، الرسم، الموشن جرافيك، الموسيقى والمؤثرات، ومبعد يتفرّج في خدمتو ويصلّح. يبعثلك المشاهد قبل، والفيديو كي تقلّو.\n\n«بدّل: ...» يبدّل في آخر فيديو. وكل غلطة تتعاود يكتب منها قاعدة باش ما يعاودهاش.")
 
 

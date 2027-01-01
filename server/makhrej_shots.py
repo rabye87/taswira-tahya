@@ -1,12 +1,14 @@
 """🎬 10.3 The painted film: a story, an advert, an explanation told shot by shot like a real film, all of it from one hand. makhrej.py comes here when the owner's
 free painter (cloud.py) has pictures left for today; without it the film is made the old way.
 
-  1 the book    who is in it (at most four, each with one exact look), where it plays, and the film shot by shot: one sentence, one picture that shows this very sentence
+  1 the book    who is in it (each with one exact look), where it plays, and the film shot by shot: one sentence, one picture that shows this very sentence. 11.0 What lasts longer than a
+                minute is first a story of scenes, which a stranger reads, and then written scene by scene (makhrej_acts.py)
   2 the doctor  reads it like a stranger: a sentence whose picture shows something else, a moment that nobody sees, an ending that gives nothing. The book is repaired
   3 the cast    each one is painted once on a plain ground; this portrait is shown to the painter in every shot in which he is, so he stays himself
-  4 the shots   several at a time, in one material; a painted frame is cut away, the distance of each thing is measured: the camera goes into the picture
+  4 the shots   four on one page, in one material: each shot has a picture of its own, and the day's free pictures are enough for that
   5 the eye     looks at every shot beside the portraits: does it show its sentence, is it he, is something wrong? What is weak is painted again and the better one stays
-  6 the voices  each one his own. The film is as long as what is said: nobody waits in silence, nothing comes after the end
+  6 the move    every shot gets four drawings of its movement, a long one eight (toon.py)
+  7 the voices  each one his own. The film is as long as what is said: nobody waits in silence, nothing comes after the end
 
 What a good film needs is written down here (CRAFT, KIND, MODEL), so that a small free brain makes one too: nobody else is asked, no paid service, no other AI than the free ones."""
 import io
@@ -19,7 +21,8 @@ import cine as C
 import cine_sound as CS
 import soundlab as SL
 
-MOST_SHOTS, MOST_CAST, PACE = 22, 4, 3.5                                  # one picture for about so many seconds
+MOST_SHOTS, MOST_CAST, PACE = 100, 6, 3.3                                 # one picture for about so many seconds
+MOST_SECS = 300                                                          # 11.0 five minutes painted in one go; what is longer is made by saga.py
 AT_ONCE = 4                                                              # the bridge takes four questions at a time
 LEAST = 8                                                                # with fewer pictures left today the film is made the old way
 
@@ -239,7 +242,7 @@ def tidy(a, w, g=None) -> dict | None:
     cast, places = [], []
     for x in a.get("cast") if isinstance(a.get("cast"), list) else []:
         if isinstance(x, dict) and _id(x.get("id")) and _id(x["id"]) != "narrator" and len(_s(x.get("look"))) > 8 and _id(x["id"]) not in [c["id"] for c in cast]:
-            cast.append({"id": _id(x["id"]), "look": _s(x["look"], 260), "voice": next((v for v in MI.VOICES if v in str(x.get("voice"))), "")})
+            cast.append({"id": _id(x["id"]), "look": _s(x["look"], 260), "voice": next((v for v in MI.VOICES if v in str(x.get("voice"))), ""), **{k: re.sub(r"[*#«»\"“”]", "", _s(x[k], 40)) for k in ("name", "is") if isinstance(x.get(k), str) and _s(x[k])}})
     cast = cast[:MOST_CAST]
     for c in cast:                                                       # what he only puts on later isn't how he looks: «wearing the grandmother's cap» gave the wolf away in the first picture
         l = re.split(r"(?<=[,;])\s+", c["look"])
@@ -247,7 +250,7 @@ def tidy(a, w, g=None) -> dict | None:
         c["look"] = re.sub(r"\b(?:face (?:is )?(?:heavily |deeply )?scarred|(?:heavily |deeply )?scarred face)\b", "one thin old scar on the cheek", " ".join(l).rstrip(",; "), flags=re.I)      # «scarred» was painted as fresh wounds
     for x in a.get("places") if isinstance(a.get("places"), list) else []:
         if isinstance(x, dict) and _id(x.get("id")):
-            places.append({"id": _id(x["id"]), "look": _s(x.get("look"), 220) or _id(x["id"]).replace("_", " ")})
+            places.append({"id": _id(x["id"]), "look": _s(x.get("look"), 220) or _id(x["id"]).replace("_", " "), **({"name": re.sub(r"[*#«»\"“”]", "", _s(x["name"], 40))} if isinstance(x.get("name"), str) and _s(x["name"]) else {})})
     guess = []                                                           # who plays along and stands in no list
     inn = [[_id(q) for q in x["cast"]] if isinstance(x.get("cast"), list) else [] for x in a["shots"] if isinstance(x, dict)]
     who_ = {_id(x.get("who")) for x in a["shots"] if isinstance(x, dict)}
@@ -281,7 +284,7 @@ def tidy(a, w, g=None) -> dict | None:
         fr = next((f for f in FRAMES if f in _s(x.get("frame"), 30).lower()), "medium")
         shots.append({"place": _id(x.get("place")) if _id(x.get("place")) in where else shots[-1]["place"] if shots else places[0]["id"] if places else "", "light": _s(x.get("light"), 120) or (shots[-1]["light"] if shots else ""), "frame": fr, "cast": inside[:3],
                       "see": see or _s(x.get("say"), 200), "who": who if who in ids else "narrator", "say": "" if mute else re.sub(r"[*#«»\"“”]", "", _s(x.get("say"), 320)).strip(), "how": re.sub(r"[^\w ,.'’-]", " ", _s(x.get("how"), 70)).strip(), "sounds": [_s(q, 40) for q in (x.get("sounds") if isinstance(x.get("sounds"), list) else [])][:2],
-                      "does": [int(q) for q in (x.get("does") if isinstance(x.get("does"), list) else []) if str(q).isdigit()], **({"own": True} if x.get("own") is True else {})})
+                      "does": [int(q) for q in (x.get("does") if isinstance(x.get("does"), list) else []) if str(q).isdigit()], **({"own": True} if x.get("own") is True else {}), **({"act": x["act"]} if isinstance(x.get("act"), int) else {})})
     if len(shots) < 3:
         return None
     if sum(len(s["does"]) for s in shots) > 2.5 * len(shots):            # «every shot does everything»: then the words themselves are asked
@@ -406,7 +409,7 @@ def apart(told, a, w, z, ask, M) -> dict | None:
     beats, lang, mute = "\n".join(f"{i + 1}. {_s(x['what'], 220)}" + (f" «{_s(x.get('line'), 160)}»" if _s(x.get("line")) else "") for i, x in enumerate(told)), M.tongue(w), not z["words"][1]
     a = dict(a) if isinstance(a, dict) else {}
     if not (isinstance(a.get("cast"), list) and a["cast"] and isinstance(a.get("places"), list) and a["places"]):
-        c = ask([{"text": CASTING.format(beats=beats, lang=lang, voices=", ".join(MI.VOICES), music="|".join(CS.KINDS), cast=MOST_CAST)}], 1200, None)
+        c = ask([{"text": CASTING.format(beats=beats, lang=lang, voices=", ".join(MI.VOICES), music="|".join(CS.KINDS), cast=4)}], 1200, None)
         if not isinstance(c, dict):
             return None
         a = {**c, **{k: v for k, v in a.items() if v and k != "shots"}}
@@ -490,9 +493,21 @@ def finished(b, w, z, g, ask, M, beats, on) -> dict:
         for i in n:                                                      # it begins like others, but it is a sentence: better than a note
             if i in spare and M._norm(spare[i]) not in have:
                 sh[i]["say"] = spare[i]
-    on("واحد آخر يقرا السيناريو وينقد فيه")
-    q = ask([{"text": DOCTOR.format(secs=b.get("secs") or round(z["n"] * PACE), order=w["order"][:600], beats=beats and "What it has to tell. " + beats, l=read_(b))}], 900, None)
-    seen = set()
+    return doctored(b, w, b.get("secs") or round(z["n"] * PACE), ask, M, beats, on)
+
+
+def doctored(b, w, secs, ask, M, beats, on) -> dict:
+    """a stranger reads the film, and only the shot that he means is written again. A longer one is read in parts"""
+    sh, l = b["shots"], read_(b).split("\n")
+    for k in range(0, len(sh), 26):
+        on("واحد آخر يقرا السيناريو وينقد فيه")
+        q = ask([{"text": DOCTOR.format(secs=secs, order=w["order"][:600], beats=beats and "What it has to tell. " + beats + "\n", l="\n".join(l[k:k + 26] + ([l[-1]] if k + 26 >= len(sh) else [])))}], 900, None)
+        _mended(q, b, w, ask, M, on)
+    return b
+
+
+def _mended(q, b, w, ask, M, on):
+    sh, seen = b["shots"], set()
     for x in (q.get("problems") if isinstance(q, dict) and isinstance(q.get("problems"), list) else [])[:4]:
         i = int(x["shot"]) - 1 if isinstance(x, dict) and str(x.get("shot")).isdigit() else -1
         if not 0 <= i < len(sh) or i in seen or not _s(x.get("what")):
@@ -515,7 +530,6 @@ def finished(b, w, z, g, ask, M, beats, on) -> dict:
                 continue
             fixed = s["who"] != "narrator" or any(q in s["say"] for q in w["hard"]["quotes"])                      # what somebody of the story says stays his own
             sh[i] = {**sh[i], **{k: new[k] for k in ("place", "light", "see", "cast")}, **({} if fixed or not new["say"] else {"who": new["who"], "say": new["say"], "how": new["how"]})}
-    return b
 
 
 def read_(b) -> str:
@@ -525,12 +539,22 @@ def read_(b) -> str:
 
 def write(w, f, g, ask, d, M, on=lambda t, j=None: None, tries=2, was=None, wish="") -> dict | None:
     """the order -> the book of the film"""
+    import makhrej_acts as AC
     import makhrej_idea as MI
     import makhrej_tales as MT
     h, lang = w["hard"], w["lang"]
-    secs = M.length(w, g)
+    secs = want = AC.length(w, g)
+    if not h["secs"] and not was and M.GPU:                              # 11.0 he gave no length: then only as long as today's pictures carry it, each shot with one of its own and with its movement
+        secs = min(want, max(60.0, 5.0 * M.GPU.left()))
     talks = h["voice"] != "none" and g.get("talks", 1) != 0
-    z = size(secs, lang, talks)
+    z, other = size(secs, lang, talks), False
+    if was:                                                              # 11.0 «make it three minutes»: that isn't a change of some shots, the story gets the room it needs, with the same people
+        now = len(was["shots"])
+        other = bool(h["secs"]) and not 1.5 > z["n"] / max(1, now) > .62
+    if (other or not was) and secs >= AC.FROM:        # 11.0 what has time is told scene by scene (makhrej_acts.py)
+        b = AC.write(w, f, g, ask, d, M, on, secs, was if other else None)
+        if b:
+            return bound(b, secs, z, secs < .8 * want)
     rules = [f"- The film lasts {secs:g} seconds" + (": " + ", ".join(f"part {i + 1} from {a:g} to {b:g} s" for i, (a, b) in enumerate(h["spans"])) if h["spans"] else ""),
              f"- Everything that is heard and read is {M.tongue(w)}", "- Nobody talks: every \"say\" is empty, the pictures tell it alone" if not talks else "", f"- {w['tone']}" if w["tone"] else "",
              "- These words are copied letter by letter where they belong: " + " | ".join(h["quotes"][:14]) if h["quotes"] else ""]
@@ -539,7 +563,7 @@ def write(w, f, g, ask, d, M, on=lambda t, j=None: None, tries=2, was=None, wish
     if g.get("idea"):
         idea = f"The film has its idea already. Carry it out, don't fall back into something ordinary:\nHow it is told: {MI.WAYS[g['way']][0]}.\nThe idea: {g['idea']}\n" + (f"The first sentence that is heard, exactly: «{g['hook']}»\n" if g["hook"] and talks else "") + (f"\"end\", exactly: «{g['last']}»\n" if g["last"] else "") + (f"The hero: {g['hero']}\n" if g.get("hero") else "")
     text = lambda beats: BOOK.format(order=w["order"][:5000], details="\n".join(f"{x['id']}. {x['what']}" + (f" («{x['q']}»)" if x["k"] in ("text", "say") and x["q"] and x["q"] not in x["what"] else "") for x in w["details"]), facts=facts, idea=idea, beats=beats, rules="\n".join(r for r in rules if r), craft=CRAFT, kind=KIND.get(w["kind"], KIND["other"]),
-                       learned=M.learned(d, w), model=MODEL, cast=MOST_CAST, voices=", ".join(f"{k} {v}" for k, v in MI.VOICES.items()), how=HOW, sounds=HEARD, tune=TUNE, music="|".join(CS.KINDS), least=z["least"], most=z["most"], words=f"{z['words'][0]} to {z['words'][1]}" if talks else "no")
+                       learned=M.learned(d, w), model=MODEL, cast=MOST_CAST if secs > 60 else 4, voices=", ".join(f"{k} {v}" for k, v in MI.VOICES.items()), how=HOW, sounds=HEARD, tune=TUNE, music="|".join(CS.KINDS), least=z["least"], most=z["most"], words=f"{z['words'][0]} to {z['words'][1]}" if talks else "no")
     best, beats, told = None, "", []
     if not was:                                                          # first what happens, then how it is shown: a small brain that does both at once forgets the middle of the story
         on("نرتّبو الحكاية: شنوّة يصير وعلاش")
@@ -554,7 +578,7 @@ def write(w, f, g, ask, d, M, on=lambda t, j=None: None, tries=2, was=None, wish
     if was:                                                              # it was shown already: the same film, with his words in it
         best = ([f"The owner saw the film and says: «{wish}». Do exactly that. What he doesn't speak of stays word for word as it is"], was, tidy(was, w))
     for k in range(tries + 1):
-        a = ask([{"text": text(beats) + (AGAIN.format(book=json.dumps({**best[1], "shots": [{"n": i + 1, **{q: s[q] for q in ("place", "light", "frame", "cast", "see", "who", "say", "how", "sounds", "does") if q in s}} for i, s in enumerate(best[2]["shots"])]}, ensure_ascii=False)[:9000], miss="\n".join("- " + m for m in best[0])) if best else "")}], 6000 if not best else 4200, None)
+        a = ask([{"text": text(beats) + (AGAIN.format(book=json.dumps({**best[1], "shots": [{"n": i + 1, **{q: s[q] for q in ("place", "light", "frame", "cast", "see", "who", "say", "how", "sounds", "does") if q in s}} for i, s in enumerate(best[2]["shots"])]}, ensure_ascii=False)[:9000 if len(best[2]["shots"]) < 24 else 60000], miss="\n".join("- " + m for m in best[0])) if best else "")}], 6000 if not best else 4200, None)
         a = a if isinstance(a, dict) else {}
         if best:
             a = mended({**best[1], "shots": best[2]["shots"]}, a)
@@ -585,8 +609,14 @@ def write(w, f, g, ask, d, M, on=lambda t, j=None: None, tries=2, was=None, wish
         return None
     b = best[2]
     b.pop("guess", None)
+    if not was:
+        b = AC.clear(b, w, ask, M, on, beats, 1)                         # 11.0 somebody who knows nothing says where he was lost
+    return bound(b, secs, z, secs < .8 * want)
+
+
+def bound(b, secs, z, brief=False) -> dict:
     b["raw"] = {k: b.get(k, "") for k in ("title", "end", "music", "tune", "cast", "places")} | {"shots": [dict(s) for s in b["shots"]]}
-    b["secs"], b["z"] = secs, z
+    b["secs"], b["z"], b["brief"] = secs, z, brief
     return cut(b, z)
 
 
@@ -706,11 +736,19 @@ def paint_cast(p, M, on, old=None):
     if not todo:
         return
     on(f"نرسمو الشخصيات ({len(todo)}): كل واحد يقعد هو هو في الفيلم الكل")
+    if len(todo) > 2:                                                    # 11.0 four on one page; the painter looks at a portrait in this size anyway
+        import makhrej_acts as AC
+        for k in range(0, len(todo), 4):
+            if len(todo[k:k + 4]) > 2:
+                p["faces"].update(AC.portraits(p, todo[k:k + 4], M))
+        todo, all_ = [c for c in todo if c["id"] not in p["faces"]], len(todo)
+    else:
+        all_ = len(todo)
     with ThreadPoolExecutor(AT_ONCE) as ex:
         for c, b in zip(todo, ex.map(lambda c: _paint(M, portrait(p, c), "1:1", [], p["seed"], c["look"]), todo)):
             if b:
                 p["faces"][c["id"]] = b
-    if len(p["faces"]) < len(todo) / 2:
+    if len(p["faces"]) < all_ / 2:
         raise NoPaint("the cast")
 
 
@@ -736,6 +774,31 @@ def paint_shots(p, M, on, which=None, fix=None, seed=0) -> dict:
             if im is not None:
                 out[i] = im
     return out
+
+
+PAGE_SIZE = {"9:16": (768, 1360), "16:9": (1360, 768), "1:1": (1024, 1024), "4:5": (912, 1136)}
+
+
+def large(im, ratio):
+    """a picture from a page in the size of the others; its lines are made fine only when it is known that it stays (fine)"""
+    return im if im.width >= 600 else im.resize(PAGE_SIZE.get(ratio, PAGE_SIZE["9:16"]), 1)
+
+
+def fine(im, w, h):
+    import numpy as np
+    import toon
+    from PIL import Image
+    return Image.fromarray(np.ascontiguousarray(toon.finer(np.asarray(im.convert("RGB")), w, h)))
+
+
+def paint_all(p, M, on, todo, fix=None, seed=0) -> tuple:
+    """11.0 four shots on a page (makhrej_acts.py), and alone what no page gave. -> ({shot: picture}, {shot: a second one})"""
+    import makhrej_acts as AC
+    out, second = AC.paint_pages(p, M, on, todo, fix, seed) if len(todo) > 1 else ({}, {})
+    lost = [i for i in todo if i not in out]
+    if lost:
+        out.update(paint_shots(p, M, on, lost[:max(0, M.GPU.left())], fix, seed))
+    return out, second
 
 
 def nearer(im, face, k=.66):
@@ -1045,7 +1108,6 @@ Look at each of the four alone, and count in it, person by person and animal by 
 bad = the letters of those that a viewer must not see: somebody is there twice, or has become somebody else; a face is melted or smeared, has lost an eye or its mouth; arms, hands or legs too many or too few; a body is cut off or belongs to two; a thing that he holds in the other drawings is gone; there is a text, a number or a frame in it; it is another place, or seen from another distance. "" when all four are right. That a movement isn't exactly the one that was asked for is no mistake.
 Where somebody speaks his head alone is used from some of them, on the body of a good one: then also head = [left, top, right, bottom] in per cent of ONE small drawing, his whole head with hair, hood, hat and ears; heads = the letters of those in which this head is well drawn, whatever his body looks like. Elsewhere leave both empty.
 ONE JSON: {{"rows":[{{"n":number,"counted":"e.g. a 1 girl 2 arms, b 1 girl 2 arms, c 1 girl 2 arms, d 2 girls","bad":"d","head":[],"heads":""}}]}}"""
-SHEETS = 26                                                              # so many shots of one film get drawings at most
 
 
 def told(l, ask, M) -> dict:
@@ -1119,7 +1181,7 @@ def reels(l, p, ask, on, M, room) -> dict:
 
     def paint(j):
         im = l[j]["file"]
-        q = toon.part(*im.size, z[j].get("box"), z[j].get("face") or 0)
+        q = (0, 0, *im.size) if l[j].get("whole") else toon.part(*im.size, z[j].get("box"), z[j].get("face") or 0)
         cut = im.crop(q)
         b = _sheet(M, toon.words(z[j]), p["ratio"], [_bytes(cut, 92)], p["seed"] + 17 * (j + 1) + 5003 + 331 * turn, plain(j))
         done[0] += 1
@@ -1146,7 +1208,7 @@ def reels(l, p, ask, on, M, room) -> dict:
             r = toon.reel(four, w, h, e["have"], kind, e["heads"], e["head"], cut) if toon.enough(kind, may) else None
             if r and toon.enough(kind, r["is"]) and (j not in best or len(r["is"]) > len(best[j]["is"])):
                 c, kw, kh = r.pop("cut"), (q[2] - q[0]) / w, (q[3] - q[1]) / h
-                best[j] = {**r, "kind": z[j]["kind"], "fast": z[j].get("fast", False), "part": [q[0] / w + c[0] * kw, q[1] / h + c[1] * kh, q[0] / w + c[2] * kw, q[1] / h + c[3] * kh]}
+                best[j] = {**r, "kind": z[j]["kind"], "fast": z[j].get("fast", False), "worth": z[j].get("worth", 1), "did": [str(z[j].get(k) or "") for k in "abc" if k in r["is"]], "part": [q[0] / w + c[0] * kw, q[1] / h + c[1] * kh, q[0] / w + c[2] * kw, q[1] / h + c[3] * kh]}
         for j in lost:                                                   # a large movement of which hardly one drawing came out: the next sheet is the painting itself, and only the faces change
             if z[j]["kind"] in ("round", "once") and j + 1 in ok and len(ok[j + 1]["have"]) < 2 and l[j]["cast"]:
                 z[j] = {**z[j], **toon.quiet(["the " + c.replace("_", " ") for c in l[j]["cast"]])}
@@ -1155,13 +1217,43 @@ def reels(l, p, ask, on, M, room) -> dict:
     return best
 
 
+def further(got, l, p, ask, on, M, least=2.3) -> int:
+    """11.0 a shot lasts three seconds and its movement was over after one. So the strongest ones get a second sheet that goes on from their last drawing: eight drawings, one thing follows from the other.
+    As many as the painter still gives today. got: what reels() gave, changed here. -> how many go on"""
+    import toon
+    todo = sorted((j for j, r in got.items() if r["kind"] in ("once", "round") and l[j]["secs"] >= least), key=lambda j: (-(got[j].get("worth") or 1), -l[j]["secs"]))[:max(0, M.GPU.left() - 3)]
+    if not todo:
+        return 0
+    last = {j: len(got[j]["pics"]) - 1 if got[j]["kind"] == "round" or "d" not in got[j]["is"] else got[j]["is"].index("c") for j in todo}
+    went = lambda j: _s(" ".join(got[j].get("did") or []), 300)  # noqa: E731
+    l2 = {j: {**l[j], "file": _image(got[j]["pics"][last[j]]), "see": f"{l[j]['see'].rstrip('. ')}. JUST HAPPENED: {went(j) or 'the movement that one sees here'}. This drawing is the end of that; now comes what the same ones do NEXT, one more movement that follows from it, and it isn't that one again", "speaks": False, "mouth": False, "whole": True, "secs": l[j]["secs"] / 2} for j in todo}
+    n = 0
+    for j, r in reels(l2, p, ask, on, M, len(todo)).items():
+        a, q = got[j], r["part"]
+        if r["kind"] == "little" and not toon.rich("round", r["is"]) or min(q[2] - q[0], q[3] - q[1]) < .84:
+            continue
+        pics = []
+        for b in a["pics"]:                                              # the first ones are cut as the second ones are: one camera
+            im = _image(b)
+            w, h = im.size
+            pics.append(_bytes(im.crop((round(q[0] * w), round(q[1] * h), round(q[2] * w), round(q[3] * h))).resize((w, h), 1), 95))
+        o, kw, kh = a["part"], a["part"][2] - a["part"][0], a["part"][3] - a["part"][1]
+        a.update(pics=pics + r["pics"], part=[o[0] + q[0] * kw, o[1] + q[1] * kh, o[0] + q[2] * kw, o[1] + q[3] * kh], then={k: r.get(k) for k in ("is", "kind", "fast", "much", "off")} | {"at": len(pics)})
+        n += 1
+    return n
+
+
 def drawn(p, ask, on, M, voices) -> int:
     """10.8 each shot gets its four clean drawings: s["reel"], and its first drawing is the shot's picture from now on. -> how many shots move. Who gets none stays a painting under the camera"""
     import toon
     sc = p["scenes"]
     l = {i: {"file": s["file"], "see": s["see"], "cast": s["cast"], "who": s["who"], "secs": s["secs"], "speaks": bool(i in voices and s.get("say") and s["who"] in s["cast"]), "mouth": talks(s, i in voices)}
          for i, s in enumerate(sc) if not s.get("clip") and not s.get("near") and not s.get("reel") and s.get("file") is not None and s["secs"] >= .9}
-    got = reels(l, p, ask, on, M, min(SHEETS, M.GPU.left() - 2))
+    got = reels(l, p, ask, on, M, min(len(l), M.GPU.left() - 2))
+    try:
+        further(got, l, p, ask, on, M)
+    except Exception as e:  # noqa: BLE001 - one movement each is there
+        print("[director] the second movement:", type(e).__name__, str(e)[:120], flush=True)
     for j, r in got.items():
         s = sc[j]
         s["face"] = toon.inside(r["part"], s["face"]) if s.get("face") else []
@@ -1278,7 +1370,7 @@ def talk(p, w, g, say, ask, on, M) -> dict:
         if whole() > total * 1.03:                                       # too much is said: shorter words first, then a quicker voice
             k = (total - sum(lead(i) + tail(i) for i in range(n))) / max(1, sum(len(x) for x in got.values()) / CS.RATE)
             l = [i for i in sorted(got, key=lambda i: -len(got[i])) if sc[i]["who"] == "narrator" or not sc[i].get("own")][:max(3, round(len(got) * .7))]
-            a = ask([{"text": M.SHORT.format(l="\n".join(f"{i + 1}. (at most {max(3, int(counted(sc[i]['say']) * max(.5, k * .94)))} words) {sc[i]['say']}" for i in sorted(l)))}], 1400, None)
+            a = ask([{"text": M.SHORT.format(l="\n".join(f"{i + 1}. (at most {max(3, int(counted(sc[i]['say']) * max(.5, k * .94)))} words) {sc[i]['say']}" for i in sorted(l)))}], max(1400, 70 * len(l)), None)
             _said_again(a, sc, l, one, w, M, lambda new, old: counted(new) < counted(old))
             k = whole() / total
             for i in list(got) if k > 1.02 else []:
@@ -1286,7 +1378,7 @@ def talk(p, w, g, say, ask, on, M) -> dict:
         elif whole() < total * .9:                                       # too little is said: more words, then a calmer voice; silence comes last
             more = (total * .97 - whole()) * {"ar": 2.05, "fr": 2.6, "en": 2.55}.get(w["lang"], 2.4)
             l = [i for i in sorted(got, key=lambda i: len(got[i])) if sc[i]["who"] == "narrator" or not sc[i].get("own")][:max(3, round(len(got) * .75))]      # the famous words stay as they are
-            a = ask([{"text": LONGER.format(l="\n".join(f"{i + 1}. ({sc[i]['who']}, about {counted(sc[i]['say']) + max(2, round(more / len(l)))} words) {sc[i]['say']}" for i in sorted(l)))}], 1600, None)
+            a = ask([{"text": LONGER.format(l="\n".join(f"{i + 1}. ({sc[i]['who']}, about {counted(sc[i]['say']) + max(2, round(more / len(l)))} words) {sc[i]['say']}" for i in sorted(l)))}], max(1600, 90 * len(l)), None)
             _said_again(a, sc, l, one, w, M, lambda new, old: counted(old) < counted(new) <= counted(old) + more / len(l) * 2 + 4)
             k = whole() / total
             for i in list(got) if k < .93 else []:
@@ -1326,9 +1418,9 @@ def staged(b, w, ratio, M) -> dict:
     sc, n, turns, was = [], 0, {}, None
     for i, s in enumerate(b["shots"]):
         here = (s["place"], s["light"])
-        if i and here != was:
+        if i and (here != was[:2] or s.get("act") != was[2]):
             n += 1
-        was = here
+        was = (*here, s.get("act"))
         ways = FRAMES[s["frame"]][1]
         k = turns.get(s["frame"], 0)
         turns[s["frame"]] = k + (0 if s.get("near") else 1)
@@ -1339,7 +1431,7 @@ def staged(b, w, ratio, M) -> dict:
     for i, s in enumerate(sc):
         if i and s["cut"] == "fade" and fast:
             s["cut"] = ("whip", "zoom", "slide")[s["scene"] % 3]
-    p = {"scenes": sc, "title": b["title"], "end": b["end"], "cast": b["cast"], "places": b["places"], "secs": b["secs"], "look": "cinema", "ratio": ratio, "music": M.music_of(w, b["music"]), "tune": b.get("tune", ""), "painted": True, "raw": b["raw"], "n": len(sc), "new": []}
+    p = {"scenes": sc, "title": b["title"], "end": b["end"], "cast": b["cast"], "places": b["places"], "secs": b["secs"], "brief": bool(b.get("brief")), "look": "cinema", "ratio": ratio, "music": M.music_of(w, b["music"]), "tune": b.get("tune", ""), "painted": True, "raw": b["raw"], "n": len(sc), "new": []}
     return p
 
 
@@ -1481,24 +1573,30 @@ def prepare(w, f, g, order, ask, say, on, d, M, tries=2, base=None, wish="", log
     signs(p, w)
     pages(p)
     sc = p["scenes"]
+    import makhrej_acts as AC
+    if len(sc) * PACE >= AC.FROM:                                        # 11.0 who that is, and where we are now
+        AC.cards(p, w)
     kept = {}
     for i, s in enumerate(sc):                                           # what he didn't speak of isn't painted again
         o = next((x for x in old["scenes"] if x.get("file") is not None and not x.get("near") and (x["see"], x["frame"], x["place"], x["light"], x["cast"]) == (s["see"], s["frame"], s["place"], s["light"], s["cast"])), None) if old and old["stuff"] == p["stuff"] and old["ratio"] == p["ratio"] else None
         if o:
             kept[i] = o
     paint_cast(p, M, on, old)
+    for i, s in enumerate(sc):                                           # 11.0 the second half of a long sentence gets a picture of its own, from another distance: four of them cost what one did
+        if s.get("near") and M.GPU.left() > .9 * len(sc):
+            s["near"], s["frame"] = False, "close" if s["cast"] and s["frame"] != "close" else "medium" if s["cast"] else "detail"
     todo = [i for i, s in enumerate(sc) if not s.get("near") and i not in kept]
-    room = M.GPU.left()
-    if room < len(todo):                                                 # not enough for each shot: two sentences share a picture, seen from another side
+    can = 4 * max(1, M.GPU.left() // 2)                                  # half of what is left today is for the pictures, the other half for their movement
+    if can < len(todo):                                                  # not enough for each shot: two sentences share a picture, seen from another side
         spare = [i for i in todo[1:-1] if sc[i]["scene"] == sc[i - 1]["scene"]][::-1]
-        for i in spare[:len(todo) - room]:
+        for i in spare[:len(todo) - can]:
             todo.remove(i)
-    new = paint_shots(p, M, on, todo)
+    new, second = paint_all(p, M, on, todo)
     if len(new) + len(kept) < max(3, len(todo) * .5) or old and todo and not new:
         raise NoPaint("the shots")
     for i, s in enumerate(sc):
         if i in new:
-            s["file"] = new[i]
+            s["file"] = large(new[i], p["ratio"])
         elif i in kept:
             s["file"], s["face"], s["seen"] = kept[i]["file"], kept[i].get("face"), kept[i].get("seen")
             for k in ("clip", "then", "go", "reel", "was"):
@@ -1508,20 +1606,34 @@ def prepare(w, f, g, order, ask, say, on, d, M, tries=2, base=None, wish="", log
     # the eye, and once more what is weak
     mine = [i for i in new]
     seen = look(p, w, ask, mine, M, on) if mine else {}
-    bad = sorted((i for i, x in seen.items() if x["bad"] >= 2), key=lambda i: -seen[i]["bad"])[:max(0, min(6, M.GPU.left()))]
+    for i, im in new.items():
+        sc[i]["cell"] = im if im.width < 600 else None
+    if second:                                                           # a shot that was painted twice: the better one stays
+        was = {i: sc[i]["file"] for i in second if i in seen and seen[i]["bad"] >= 1}
+        for i in was:
+            sc[i]["file"] = large(second[i], p["ratio"])
+        now = look(p, w, ask, list(was), M, on) if was else {}
+        for i in was:
+            if i in now and now[i]["bad"] < seen[i]["bad"]:
+                seen[i], sc[i]["cell"] = now[i], second[i]
+            else:
+                sc[i]["file"] = was[i]
+    bad = sorted((i for i, x in seen.items() if x["bad"] >= 2), key=lambda i: -seen[i]["bad"])[:max(0, min(max(6, len(sc) // 4), 4 * M.GPU.left()))]
     first = {i: dict(x) for i, x in seen.items()}
     for turn in range(max(0, min(2, tries))):
         if not bad:
             break
         on(f"نعاودو نرسمو {len(bad)} لقطات ما عجبوناش")
-        again = paint_shots(p, M, on, bad, {i: (seen[i]["fix"] or f"Clearly seen: {sc[i]['see']}") + (f" Only one {', one '.join(sc[i]['cast'])} in the picture" if sc[i]["cast"] and seen[i]["flaw"] else "") for i in bad}, seed=977 * (turn + 1))
+        tight = M.GPU.left() - len(sc) < len(bad)                        # each one alone when there is enough left for the movement, else four on a page again
+        again = (paint_all if tight else paint_shots)(p, M, on, bad, {i: (seen[i]["fix"] or f"Clearly seen: {sc[i]['see']}") + (f" Only one {', one '.join(sc[i]['cast'])} in the picture" if sc[i]["cast"] and seen[i]["flaw"] else "") for i in bad}, seed=977 * (turn + 1))
+        again = again[0] if tight else again
         was = {i: sc[i]["file"] for i in again}
         for i, im in again.items():
-            sc[i]["file"] = im
+            sc[i]["file"] = large(im, p["ratio"])
         now = look(p, w, ask, list(again), M, on) if again else {}
         for i in again:
             if i in now and now[i]["bad"] < seen[i]["bad"]:
-                seen[i] = now[i]
+                seen[i], sc[i]["cell"] = now[i], again[i] if again[i].width < 600 else None
             else:
                 sc[i]["file"] = was[i]
         bad = [i for i in bad if seen[i]["bad"] >= 4][:max(0, min(3, M.GPU.left()))]
@@ -1532,6 +1644,8 @@ def prepare(w, f, g, order, ask, say, on, d, M, tries=2, base=None, wish="", log
             j = max((k for k in range(i) if sc[k].get("file") is not None and sc[k]["scene"] == s["scene"]), default=None)
             j = j if j is not None else min((k for k in range(len(sc)) if sc[k].get("file") is not None and not sc[k].get("near")), key=lambda k: abs(k - i))
             s["file"], (x, y, k) = nearer(sc[j]["file"], sc[j].get("face") or [])
+            if sc[j].get("cell") is not None:
+                s["cell"] = nearer(sc[j]["cell"], sc[j].get("face") or [])[0]
             q = sc[j].get("face")
             s["face"] = [max(0, min(100, (v / 100 - o) / k * 100)) for v, o in zip(q, (x, y, x, y))] if q else []
             s["seen"], s["near"] = sc[j].get("seen"), True
@@ -1556,6 +1670,10 @@ def prepare(w, f, g, order, ask, say, on, d, M, tries=2, base=None, wish="", log
             go(p, ask, on, M, voices)
         except Exception as e:  # noqa: BLE001 - the film is whole without it
             print("[director] movement:", type(e).__name__, str(e)[:160], flush=True)
+    for s in sc:                                                         # 11.0 a picture from a page that has no drawings of its own stays in the film: its lines are drawn anew, large
+        im = s.pop("cell", None)
+        if im is not None and not s.get("reel"):
+            s["file"] = fine(im, *s["file"].size)
     step("moved")
     F = film(p, w, f, voices, d, M)
     SL.early(F)

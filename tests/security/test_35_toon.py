@@ -208,7 +208,7 @@ ONCE = {"n": 1, "kind": "once", "a": "the red_girl's arm hangs down", "b": "the 
 def test_somebody_looks_at_every_drawing_first(T, monkeypatch, rows, painted, have):
     import makhrej as M
     import makhrej_shots as SH
-    g, b, p = painter(), Brain([ONCE], rows), film()
+    g, b, p = painter(), Brain([ONCE], rows), film(secs=2.2)                             # 11.0 too short for a second sheet
     monkeypatch.setattr(M, "GPU", g)
     was = p["scenes"][0]["file"]
     SH.drawn(p, b, lambda *_: None, M, {0: []})
@@ -347,7 +347,7 @@ def test_a_blink_is_the_same_drawing_with_closed_eyes(T):
 def test_a_movement_of_two_drawings_gets_a_second_try_and_waits(T, monkeypatch, first, second, painted, have):
     import makhrej as M
     import makhrej_shots as SH
-    g, p = painter(), film()
+    g, p = painter(), film(secs=2.2)
     monkeypatch.setattr(M, "GPU", g)
     walk = {**ONCE, "kind": "round", "d": "she stands as at the beginning"}
     SH.drawn(p, Brain([walk], [[{"n": 1, "bad": first}], [{"n": 1, "bad": second}]]), lambda *_: None, M, {})
@@ -425,3 +425,20 @@ def test_drawings_without_a_line_are_cut_where_one_ends(T):
     from PIL import Image
     l = T.cells(Image.fromarray(im))
     assert len({x.shape for x in l}) == 1 and all(x[:12].mean() > 150 for x in l)           # nobody has a strip of his neighbour over his head
+
+
+@pytest.mark.parametrize("rows,secs,have,then", [([[{"n": 1, "bad": ""}], [{"n": 1, "bad": ""}]], 4.0, 8, True), ([[{"n": 1, "bad": ""}], [{"n": 1, "bad": "a b c d"}], [{"n": 1, "bad": "a b c d"}]], 4.0, 4, False), ([[{"n": 1, "bad": ""}], [{"n": 1, "bad": ""}]], 2.2, 4, False)])
+def test_a_long_shot_goes_on_with_a_second_sheet(T, monkeypatch, rows, secs, have, then):
+    """11.0 a shot lasts four seconds and its movement was over after one"""
+    import makhrej as M
+    import makhrej_shots as SH
+    import toon
+    g, b, p = painter(), Brain([ONCE], rows), film(secs=secs)
+    monkeypatch.setattr(M, "GPU", g)
+    SH.drawn(p, b, lambda *_: None, M, {0: []})
+    r = p["scenes"][0]["reel"]
+    assert len(r["pics"]) == have and bool(r.get("then")) == then
+    if then:
+        assert len(g.asked) == 2 and g.asked[1][1] != g.asked[0][1] and "JUST HAPPENED" in b.asked[2]      # the painter sees the last drawing of the first sheet
+        F = {"scenes": [{"src": "photo", "d": 4.0, "reel": dict(r), "tr": "cut"}], "voice": []}
+        assert toon.ready(F) >= 6 and max(k for _, k in F["scenes"][0]["reel"]["seq"]) >= 6

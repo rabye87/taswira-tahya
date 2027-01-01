@@ -32,7 +32,7 @@ import saga_book as SB
 import soundlab as SL
 
 SIZE = {"9:16": (720, 1280), "16:9": (1280, 720), "1:1": (960, 960), "4:5": (800, 1000)}
-FPS, LONG, LEAST = 24, 100, 16                                           # from so many seconds on it is a long film; so many pictures at least
+FPS, LONG, LEAST = 24, SH.MOST_SECS, 16                                  # what is longer than a painted film can be; so many pictures at least
 KINDS = ((.95, .3, 0), (.5, .4, 0), (.3, 1.7, 0), (.38, -2.4, 0), (0, 0, 1))      # the mouths of an animated film: wide open, half, «ee», «oo», pressed shut. The painted one is the sixth
 WIDE = {"pass": 1.1, "leap": 1.5, "run": 1.7, "lie": 2.4, "fight": 1.5, "kneel": 1.4, "sit": 1.4, "point": 1.5, "reach": 1.4, "walk": 1.2, "carry": 1.2}
 smooth = lambda v: np.clip(v, 0, 1) ** 2 * (3 - 2 * np.clip(v, 0, 1))  # noqa: E731
@@ -40,7 +40,7 @@ log = lambda *a: print("[saga]", *a, flush=True)  # noqa: E731
 
 
 def wanted(w) -> bool:
-    """is it a long one? A told thing that lasts longer than the ordinary way can (makhrej.MOST_SECS)"""
+    """is it a long one? A told thing that lasts longer than five minutes: until there each shot is painted for itself (makhrej_shots.py, makhrej_acts.py)"""
     return (w["hard"].get("asked_secs") or 0) > LONG and w["kind"] in ("story", "other", "poem", "explain") and w["hard"]["hand"] != "draw"
 
 
@@ -1059,7 +1059,7 @@ def flipped(r, K, on, ask, M, folder) -> int:
         if not K["keys"][i].get("reel"):
             todo[i] = {"file": K["keys"][i]["file"], "see": s["see"], "cast": who, "who": s["who"], "secs": s["d"], "speaks": bool(s.get("say") and s["who"] in who), "mouth": False}
     if todo and ask and M and M.GPU and getattr(M.GPU, "shot", None):
-        for i, x in SH.reels(todo, r["plan"], ask, on, M, min(SH.SHEETS, M.GPU.left() - 1)).items():
+        for i, x in SH.reels(todo, r["plan"], ask, on, M, min(26, M.GPU.left() - 1)).items():
             K["keys"][i]["reel"] = x
             if d:
                 d.mkdir(parents=True, exist_ok=True)

@@ -3,19 +3,21 @@
 // The work is the server's (server/makhrej.py): the sheet can be closed, what is ready comes to Telegram.
 const el = (n, c, t) => { const e = document.createElement(n); if (c) e.className = c; if (t != null) e.textContent = t; return e; };
 const btn = (c, t, f) => { const b = el("button", c, t); b.type = "button"; b.onclick = f; return b; };
-const TRY = [["حكاية مرسومة", "حكاية بالون أحمر ضاع من طفل وشاف العالم، 30 ثانية بصوت دافي"], ["فيلم طويل 🎞️", "حكاية 10 دقايق على طفلة تلقى فنار قديم وتحبّ ترجّعلو الضوّ، فيها سرّ ونهاية تبكّي"], ["نيوز محترف", "نيوز 30 ثانية على هذا الخبر:\n"], ["إعلان", "إعلان 20 ثانية لقهوة، ألوان بني وذهبي، وفي اللخر «نستنّاوك»"], ["معلومة", "علاش السماء زرقة؟ فيديو 30 ثانية يشرح بالصور والأرقام"]];
+const TRY = [["حكاية مرسومة", "حكاية بالون أحمر ضاع من طفل وشاف العالم، دقيقتين بصوت دافي"], ["فيلم طويل 🎞️", "حكاية 10 دقايق على طفلة تلقى فنار قديم وتحبّ ترجّعلو الضوّ، فيها سرّ ونهاية تبكّي"], ["نيوز محترف", "نيوز 30 ثانية على هذا الخبر:\n"], ["إعلان", "إعلان 20 ثانية لقهوة، ألوان بني وذهبي، وفي اللخر «نستنّاوك»"], ["معلومة", "علاش السماء زرقة؟ فيديو 30 ثانية يشرح بالصور والأرقام"]];
+// 11.0 how long the film is: by itself (the server gives a story the time that it needs to be understood), or so many minutes
+const LONG = [["", "طول الفيلم: وحدو"], ["دقيقة", "دقيقة"], ["دقيقتين", "دقيقتين"], ["3 دقايق", "3 دقايق"], ["5 دقايق", "5 دقايق"], ["10 دقايق", "10 دقايق"], ["20 دقيقة", "20 دقيقة"]];
 const rtl = t => /[؀-ۿ]/.test(t || ""), line = (n, c, t) => { const e = el(n, c); const b = el("bdi", "", t); e.append(b); e.dir = rtl(t) ? "rtl" : "ltr"; return e; };
 const HOW = { 1: "تطبّقت", .5: "نصّها", 0: "ناقصة" }, count = n => n === 1 ? "تفصيلة" : n === 2 ? "زوز تفاصيل" : n < 11 ? n + " تفاصيل" : n + " تفصيلة";
 
 // box: where it is written; S: js/server.js; toast: a short line; renew: the server is an old one; edit(film): opens its layers in the editor; first: words to begin with
 export function sheet(box, S, toast, renew, edit, first = "", go1 = false) {
   let live = true, timer = 0, view = null, open = null, was = "", waits = "", changing = false, all = false, bringing = false; const urls = new Map();
-  const form = el("form", "dr-f"), say = el("textarea"), foot0 = el("div", "dr-n"), size = el("small"), go = el("button", "btn", "اعمل الفيديو"), tries = el("div", "pt-i"), top = el("div"), body = el("div"), rest = el("section", "tl"), lev = el("div"), rules = el("section", "tl");
+  const form = el("form", "dr-f"), say = el("textarea"), foot0 = el("div", "dr-n"), size = el("small"), go = el("button", "btn", "اعمل الفيديو"), long = el("select", "dr-t"), tries = el("div", "pt-i"), top = el("div"), body = el("div"), rest = el("section", "tl"), lev = el("div"), rules = el("section", "tl");
   say.rows = 4; say.maxLength = 6000; say.dir = "rtl"; say.value = first || localStorage.getItem("director_say") || ""; say.placeholder = "جملة وحدة ولا برومبت كامل، بأي لغة: شنوّة نشوفو، الستيل، الوقت، الصوت، الكتابة..."; say.setAttribute("aria-label", "الطلب متاع الفيديو");
   const grow = () => { say.dir = say.value ? "auto" : "rtl"; say.style.height = "auto"; say.style.height = Math.min(320, Math.max(112, say.scrollHeight + 2)) + "px"; size.textContent = say.value.length > 300 ? `${say.value.length} من 6000 حرف` : ""; localStorage.setItem("director_say", say.value); }; say.oninput = grow;
-  go.type = "submit"; foot0.append(size, go); form.append(say, foot0);
+  go.type = "submit"; for (const [v, t] of LONG) long.append(new Option(t, v)); long.setAttribute("aria-label", "طول الفيلم"); foot0.append(long, go); form.append(say, size, foot0);
   for (const [n, t] of TRY) tries.append(btn("", n, () => { say.value = t; grow(); say.focus(); say.setSelectionRange(t.length, t.length); }));
-  form.onsubmit = e => { e.preventDefault(); const t = say.value.trim(); if (t.length < 3) return say.focus(); say.blur(); act("make", "", t).then(ok => { if (ok) { say.value = ""; grow(); } }); };
+  form.onsubmit = e => { e.preventDefault(); const t = say.value.trim(); if (t.length < 3) return say.focus(); say.blur(); act("make", "", long.value ? `الوقت: ${long.value}. ${t}`.slice(0, 6000) : t).then(ok => { if (ok) { say.value = long.value = ""; grow(); } }); };
   box.replaceChildren(el("p", "tl-n", "نشوفو المخرج وين..."));
 
   const again = ms => { clearTimeout(timer); if (live) timer = setTimeout(turn, ms); };
