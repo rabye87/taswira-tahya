@@ -1043,7 +1043,8 @@ ONE JSON: {{"shots":[{{"n":number,"kind":"round" | "once" | "talk","a":"","b":""
 ROWS = """{n} rows from the table of an animator, each with its number. In each row first the drawing of the film, then the four drawings a, b, c, d that were made from it. What should be seen: {l}
 Look at each of the four alone, and count in it, person by person and animal by animal: heads, arms, hands, legs.
 bad = the letters of those that a viewer must not see: somebody is there twice, or has become somebody else; a face is melted or smeared, has lost an eye or its mouth; arms, hands or legs too many or too few; a body is cut off or belongs to two; a thing that he holds in the other drawings is gone; there is a text, a number or a frame in it; it is another place, or seen from another distance. "" when all four are right. That a movement isn't exactly the one that was asked for is no mistake.
-ONE JSON: {{"rows":[{{"n":number,"counted":"e.g. a 1 girl 2 arms, b 1 girl 2 arms, c 1 girl 2 arms, d 2 girls","bad":"d"}}]}}"""
+Where somebody speaks his head alone is used from some of them, on the body of a good one: then also head = [left, top, right, bottom] in per cent of ONE small drawing, his whole head with hair, hood, hat and ears; heads = the letters of those in which this head is well drawn, whatever his body looks like. Elsewhere leave both empty.
+ONE JSON: {{"rows":[{{"n":number,"counted":"e.g. a 1 girl 2 arms, b 1 girl 2 arms, c 1 girl 2 arms, d 2 girls","bad":"d","head":[],"heads":""}}]}}"""
 SHEETS = 26                                                              # so many shots of one film get drawings at most
 
 
@@ -1076,7 +1077,7 @@ def _sheet(M, *a):
 
 
 def right(l, ask, M) -> dict:
-    """10.8 somebody looks at every drawing before it is in the film. l: [(number, the drawing of the film, its four drawings, what should be seen)] -> {number: the letters of the good ones}; what nobody looked at isn't in it"""
+    """10.8 somebody looks at every drawing before it is in the film. l: [(number, the drawing of the film, its four drawings, what should be seen)] -> {number: {"have": the letters of the good ones, "head", "heads": of the one who speaks}}; what nobody looked at isn't in it"""
     got = {}
     for n in range(0, len(l), 3):
         part, pics, names = l[n:n + 3], [], []
@@ -1090,7 +1091,10 @@ def right(l, ask, M) -> dict:
                 break
         for x in rows:
             if int(x["n"]) in {q[0] for q in part}:
-                got[int(x["n"])] = "".join(k for k in "abcd" if k not in x["bad"].lower())
+                b = x.get("head")
+                b = [float(v) for v in b] if isinstance(b, list) and len(b) == 4 and all(isinstance(v, (int, float)) and 0 <= v <= 100 for v in b) else []
+                b = b if b and 5 < b[2] - b[0] < 80 and 4 < b[3] - b[1] < 70 else None
+                got[int(x["n"])] = {"have": "".join(k for k in "abcd" if k not in x["bad"].lower()), "head": b, "heads": "".join(k for k in "abcd" if b and k in str(x.get("heads") or "").lower())}
                 if x["bad"]:
                     print("[director] drawings left out:", x["n"], x["bad"][:8], _s(x.get("counted"), 90), flush=True)
     return got
@@ -1126,7 +1130,7 @@ def reels(l, p, ask, on, M, room) -> dict:
         return q, cut, four, [Image.fromarray(x) for x in toon.cells(four)]
     lost = todo
     for turn in (0, 1):                                                  # a sheet with too few good drawings is painted once more
-        lost = lost[:max(0, min(6, M.GPU.left() - 2))] if turn else lost
+        lost = lost[:max(0, min(8, M.GPU.left() - 2))] if turn else lost
         if not lost:
             break
         with ThreadPoolExecutor(AT_ONCE) as ex:
@@ -1135,13 +1139,16 @@ def reels(l, p, ask, on, M, room) -> dict:
         ok = right([(j + 1, got[j][1], got[j][3], what(j)) for j in got], ask, M)
         for n, j in enumerate(got):
             on(f"يركّب التصاور فوق بعضها: {n + 1} من {len(got)}")
-            q, _, four, _ = got[j]
+            q, cut, four, _ = got[j]
             w, h = l[j]["file"].size
-            r = toon.reel(four, w, h, ok.get(j + 1, "")) if toon.enough(z[j]["kind"], ok.get(j + 1, "")) else None
-            if r and toon.enough(z[j]["kind"], r["is"]):
+            e, kind = ok.get(j + 1) or {"have": "", "head": None, "heads": ""}, z[j]["kind"]
+            may = "".join(sorted({*e["have"], *(e["heads"] if kind == "talk" and e["have"] else "")}))
+            r = toon.reel(four, w, h, e["have"], kind, e["heads"], e["head"], cut) if toon.enough(kind, may) else None
+            if r and toon.enough(kind, r["is"]) and (j not in best or len(r["is"]) > len(best[j]["is"])):
                 c, kw, kh = r.pop("cut"), (q[2] - q[0]) / w, (q[3] - q[1]) / h
                 best[j] = {**r, "kind": z[j]["kind"], "fast": z[j].get("fast", False), "part": [q[0] / w + c[0] * kw, q[1] / h + c[1] * kh, q[0] / w + c[2] * kw, q[1] / h + c[3] * kh]}
-        lost = [j for j in lost if j not in best and (j not in got or j + 1 in ok)]      # nobody could look at it: nobody will look at the next one either
+        # nobody could look at it: nobody will look at the next one either. First those that have nothing, then those that hardly move
+        lost = sorted((j for j in lost if not (j in best and toon.rich(z[j]["kind"], best[j]["is"])) and (j not in got or j + 1 in ok)), key=lambda j: (j in best, todo.index(j)))
     return best
 
 

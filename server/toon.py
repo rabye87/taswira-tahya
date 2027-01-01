@@ -103,7 +103,20 @@ def cells(im) -> list:
     r, c, e = paper.mean(1), paper.mean(0), max(2, round(W / 300))
     (y0, y1), (x0, x1), (ya, yb), (xa, xb) = ends(r, H), ends(c, W), middle(r, H), middle(c, W)
     w, h = min(xa - x0, x1 - xb) - 2 * e, min(ya - y0, y1 - yb) - 2 * e
-    return [a[y + e:y + e + h, x + e:x + e + w] for y in (y0, yb) for x in (x0, xb)]
+    at = [(slice(y + e, y + e + h), slice(x + e, x + e + w)) for y in (y0, yb) for x in (x0, xb)]
+    # the page lay a little crooked: a wedge of paper is left at some sides
+    side = [0, 0, 0, 0]
+    for q in at:
+        p = paper[q]
+        for k, l in enumerate((p.mean(1), p.mean(1)[::-1], p.mean(0), p.mean(0)[::-1])):
+            n = 0
+            while n < len(l) * .05 and l[n] > .1:
+                n += 1
+            side[k] = max(side[k], n)
+    y0, y1, x0, x1 = side[0], h - side[1], side[2], w - side[3]
+    w, h = min(x1 - x0, round((y1 - y0) * W / H)), min(y1 - y0, round((x1 - x0) * H / W))      # in the page's own shape: nobody becomes wider
+    y0, x0 = y0 + (y1 - y0 - h) // 2, x0 + (x1 - x0 - w) // 2
+    return [a[q][y0:y0 + h, x0:x0 + w] for q in at]
 
 
 def finer(a, w, h):
@@ -122,9 +135,21 @@ def finer(a, w, h):
     return cv2.resize(a, (w, h), interpolation=cv2.INTER_AREA if a.shape[1] >= w else cv2.INTER_LANCZOS4)
 
 
-def laid(a, b):
+def toned(l, im) -> list:
+    """the drawings of a sheet in the light of the painting they were made from (an evening stays an evening): all of them by the same step, so nothing flickers"""
+    import cv2
+    lab = lambda a: cv2.cvtColor(a.astype(np.float32) / 255, cv2.COLOR_RGB2LAB)  # noqa: E731
+    h, w = l[0].shape[:2]
+    to, have = lab(np.asarray(im.convert("RGB").resize((w, h)))), np.concatenate([lab(x) for x in l])
+    m0, s0, m1, s1 = (f(q, (0, 1)) for q in (have, to) for f in (np.mean, np.std))
+    k = 1 + .65 * (np.clip(s1 / np.maximum(s0, 1e-3), .75, 1.3) - 1)
+    off = np.clip(.65 * (m1 - m0), -24, 24)
+    return [(cv2.cvtColor(((lab(x) - m0) * k + m0 + off).astype(np.float32), cv2.COLOR_LAB2RGB) * 255 + .5).clip(0, 255).astype(np.uint8) for x in l]
+
+
+def laid(a, b, only=None):
     """The drawing b laid exactly over a (both h x w x 3): moved to where it belongs, in a's colours, and where nothing really changed it is a itself. -> (picture, where there is something, how much changed),
-    or None: this is another picture"""
+    or None: this is another picture. only: [left, top, right, bottom] in per cent, nothing but this may change (the head of the one who speaks)"""
     import cv2
 
     import anim
@@ -167,21 +192,33 @@ def laid(a, b):
     hot = cv2.morphologyEx(hot, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (big, big)))
     hot = cv2.dilate(hot, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (r * 2 + 1, r * 2 + 1)))
     al = cv2.GaussianBlur(hot.astype(np.float32), (0, 0), max(1.5, w / 300))[..., None]
+    if only:
+        room = np.zeros((h, w), np.float32)
+        x0, y0, x1, y1 = (round(v / 100 * n) for v, n in zip(only, (w, h, w, h)))
+        room[max(0, y0):max(0, y1), max(0, x0):max(0, x1)] = 1
+        al = al * cv2.GaussianBlur(room, (0, 0), max(3, w / 90))[..., None]
     return (A * (1 - al) + B * al + .5).clip(0, 255).astype(np.uint8), here > .99, float((al > .1).mean())
 
 
-def reel(im, w, h, have="abcd") -> dict | None:
-    """a sheet -> {"pics": its good drawings as JPEG, w x h, "is": which ones they are}. None: nothing moves on it, or the drawings don't belong together"""
+def reel(im, w, h, have="abcd", kind="round", heads="", head=None, like=None) -> dict | None:
+    """a sheet -> {"pics": its good drawings as JPEG, w x h, "is": which ones they are}. None: nothing moves on it, or the drawings don't belong together.
+    Who speaks (head: where his head is [%], heads: the drawings in which it came out well) keeps one body, a good one: only his head changes. like: the painting it was made from"""
     from PIL import Image
     l = cells(im)
-    l = [(k, finer(x, w, h)) for k, x in zip("abcd", l) if k in have]
-    if len(l) < 2:
+    l = toned(l, like) if like is not None else l
+    only = None
+    if kind == "talk" and head and len(heads) > 1:
+        bx, by = (head[2] - head[0]) * .1, (head[3] - head[1]) * .08
+        only = [max(0.0, head[0] - bx), max(0.0, head[1] - by), min(100.0, head[2] + bx), min(100.0, head[3] + by * .3)]
+    first = [k for k in ("abdc" if only else "abcd") if k in have]
+    l = {k: finer(x, w, h) for k, x in zip("abcd", l) if k in have or only and k in heads}
+    if len(l) < 2 or not first:
         return None
     best = None
-    for k0, base in l[:2]:                                               # the first one may be the one that doesn't fit
-        got, here, much = [(k0, base)], np.ones((h, w), bool), 0.0
-        for k, x in l:
-            r = laid(base, x) if k != k0 else None
+    for k0 in first[:2]:                                                 # the first one may be the one that doesn't fit
+        got, here, much = [(k0, l[k0])], np.ones((h, w), bool), 0.0
+        for k, x in l.items():
+            r = laid(l[k0], x, only) if k != k0 else None
             if r and .0008 < r[2] < .93:
                 got.append((k, r[0]))
                 here &= r[1]
@@ -191,6 +228,8 @@ def reel(im, w, h, have="abcd") -> dict | None:
         if len(got) == len(l):
             break
     got, here, much = best
+    if kind == "once" and {"c", "d"} <= {k for k, _ in got} and apart(dict(got)["c"], dict(got)["d"]) > .07:
+        got = [q for q in got if q[0] != "d"]                            # it should be the drawing before it with closed eyes, and is another one: for a tenth of a second he would stand differently
     if len(got) < 2:
         return None
     # at its edge a drawing that was moved has nothing to show: all of them are cut a little smaller
@@ -206,6 +245,16 @@ def reel(im, w, h, have="abcd") -> dict | None:
         (p if k == 1 else p.resize((w, h), Image.LANCZOS)).save(b, "JPEG", quality=95, subsampling=0)
         out.append(b.getvalue())
     return {"pics": out, "is": "".join(sorted(k for k, _ in got)), "cut": [round(v, 4) for v in (x / w, y / h, (x + cw) / w, (y + ch) / h)], "much": round(much, 3)}
+
+
+def apart(a, b) -> float:
+    """how much of a drawing is another one in b, 0..1"""
+    return float((np.abs(a[::4, ::4].astype(np.int16) - b[::4, ::4]).max(2) > 30).mean())
+
+
+def rich(kind, have) -> bool:
+    """does it move as it was meant to? If not, the sheet is worth a second try, and what there is waits"""
+    return enough(kind, have) if kind == "talk" else len(have) > 2 if kind == "round" else "a" in have and "c" in have
 
 
 def enough(kind, have) -> bool:

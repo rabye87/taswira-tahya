@@ -77,7 +77,7 @@ def test_a_sheet_is_cut_where_its_drawings_are(T):
     four = [moved(a, k) for k in range(4)]
     for gap in (12, 30):
         l = T.cells(paper(four, gap))
-        assert len(l) == 4 and len({x.shape for x in l}) == 1 and all(x.min(2).max() < 250 for x in l) and l[0].shape[0] > 465 and l[0].shape[1] > 255
+        assert len(l) == 4 and len({x.shape for x in l}) == 1 and all(x.min(2).max() < 250 for x in l) and l[0].shape[0] > 455 and l[0].shape[1] > 255
     l = T.cells(paper(four, 0))                                                             # edge to edge, as it was asked for
     assert all(x.shape[0] > 465 for x in l)
     dark = [x.copy() for x in four]
@@ -284,3 +284,77 @@ def test_without_the_engine_for_fine_lines_a_film_is_still_made(monkeypatch):
     monkeypatch.setattr(toon, "_off", [0.0])
     a = scene(90, 160)
     assert toon.finer(a, 360, 640).shape == (640, 360, 3) and toon.finer(a, 45, 80).shape == (80, 45, 3) and len(asked) == 1      # asked once, not at each of sixty drawings
+
+
+def test_who_speaks_keeps_one_body(T):
+    """a sheet of the real painter gave the girl a third hand in two of the four drawings; her head was good in all of them"""
+    a = scene()
+    four = []
+    for k in range(4):
+        x = moved(a, 0)
+        x[60:130, 110:170] = (235, 200, 170)                                                # her head, and her mouth in it, more and more open
+        x[100:104 + 6 * k, 128:152] = (120, 20, 20)
+        if k < 2:
+            x[300:340, 60:110] = (250, 210, 180)                                            # a hand too many
+        four.append(x)
+    head = [110 / 270 * 100, 60 / 480 * 100, 170 / 270 * 100, 130 / 480 * 100]
+    r = T.reel(paper(four), 540, 960, "cd", "talk", "abcd", head)
+    assert r["is"] == "abcd"
+    l = [read(b).astype(int) for b in r["pics"]]
+    for x in l:
+        assert np.abs(x[590:700, 110:230] - l[2][590:700, 110:230]).mean() < 4               # one body, the good one
+    assert np.abs(l[0][200:260, 250:310] - l[2][200:260, 250:310]).max() > 60                # and his mouth opens
+    assert T.reel(paper(four), 540, 960, "", "talk", "abcd", head) is None                   # no good body at all
+    assert T.reel(paper(four), 540, 960, "cd", "talk")["is"] == "cd"                         # nobody said where his head is: only whole drawings
+
+
+def test_an_evening_stays_an_evening(T):
+    from PIL import Image
+    a = scene()
+    dusk = Image.fromarray((a * np.array([.45, .4, .62])).astype(np.uint8))
+    l = T.toned([moved(a, k) for k in range(4)], dusk)
+    was, now, want = a.mean((0, 1)), np.mean([x.mean((0, 1)) for x in l], 0), np.asarray(dusk).mean((0, 1))
+    assert np.abs(now - want).sum() < .62 * np.abs(was - want).sum() and now[2] > now[0]
+    assert np.abs(l[0][420:, :40].astype(int) - l[3][420:, :40]).max() <= 2                   # the same step for all: nothing flickers
+
+
+def test_a_crooked_page_leaves_no_paper(T):
+    from PIL import Image
+    im = paper([moved(scene(), k) for k in range(4)], 14)
+    im = im.rotate(.9, Image.BICUBIC, fillcolor=(250, 250, 248))
+    l = T.cells(im)
+    assert len({x.shape for x in l}) == 1 and abs(l[0].shape[1] / l[0].shape[0] - im.width / im.height) < .006 and l[0].shape[0] > 420
+    for x in l:
+        w = (x.min(2) > 218) & (x.max(2).astype(int) - x.min(2) < 28)
+        assert w[:, :1].mean() < .4 and w[:, -1:].mean() < .4 and w.mean() < .03
+
+
+def test_a_blink_is_the_same_drawing_with_closed_eyes(T):
+    a = scene()
+    four = [moved(a, k) for k in range(3)]
+    four.append(moved(a, 2))
+    four[3][230:420, 60:200] = (40, 90, 200)                                                # the painter let him stand differently in it
+    assert T.reel(paper(four), 540, 960, "abcd", "once")["is"] == "abc" and T.reel(paper(four), 540, 960, "abcd", "round")["is"] == "abcd"
+
+
+@pytest.mark.parametrize("first,second,painted,have", [("cd", "", 2, "abcd"), ("cd", "abcd", 2, "ab"), ("d", "", 1, "abc"), ("cd", "bcd", 2, "ab")])
+def test_a_movement_of_two_drawings_gets_a_second_try_and_waits(T, monkeypatch, first, second, painted, have):
+    import makhrej as M
+    import makhrej_shots as SH
+    g, p = painter(), film()
+    monkeypatch.setattr(M, "GPU", g)
+    walk = {**ONCE, "kind": "round", "d": "she stands as at the beginning"}
+    SH.drawn(p, Brain([walk], [[{"n": 1, "bad": first}], [{"n": 1, "bad": second}]]), lambda *_: None, M, {})
+    assert len(g.asked) == painted and p["scenes"][0]["reel"]["is"] == have
+
+
+def test_the_eye_says_where_the_head_is():
+    import makhrej_shots as SH
+    from PIL import Image
+    im = Image.new("RGB", (90, 160))
+    M = NS(_img=lambda b: {"text": ""})
+    ask = lambda x: lambda *a: {"rows": [{"n": 1, "bad": "ab", **x}]}  # noqa: E731
+    one = lambda x: SH.right([(1, im, [im] * 4, "he speaks")], ask(x), M)[1]  # noqa: E731
+    assert one({"head": [30, 10, 60, 35], "heads": "ABC"}) == {"have": "cd", "head": [30, 10, 60, 35], "heads": "abc"}
+    for x in ({}, {"head": [], "heads": "abcd"}, {"head": [60, 10, 30, 35], "heads": "abcd"}, {"head": [0, 0, 100, 100], "heads": "abcd"}, {"head": "here", "heads": None}, {"head": [1, 2, True, "x"]}):
+        assert one(x) == {"have": "cd", "head": None, "heads": ""}
