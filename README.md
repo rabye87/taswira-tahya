@@ -266,6 +266,9 @@ The owner saw the movement of 10.7 and said: the pictures are distorted; I want 
 - The film maker of 10.7 rests (`LIVING=on` brings it back), and with it the sixteen gigabytes it needed; so do the second paintings and the made clips of 10.3 and 10.6 (`TOON=off`). A film is ready much sooner.
 - Seen here: a whole story of seventeen shots painted with the same painter on this machine. Not seen from here: how the owner's free brain describes the four drawings.
 
+### 10.8.1 The team reads every day
+The app's own engineer heard a mistake on the owner's server: arXiv had answered a shared address with «wait» in plain text, which was read as a list of papers. Its repair only kept still about it. Now arXiv is asked once more, and when it still has no time Hugging Face's list of the same papers is read; a day on which nobody answers is tried again after two hours (`contractors.py`, `tests/security/test_36_reading.py`).
+
 ### 10.7 A voice that sounds like somebody, movement that is really drawn, and work that stands in Telegram
 The owner said: the voice is artificial, the movement is wrong, like a robot; make it from zero, let it make everything by itself, and use the Telegram base. No paid service.
 - `server/human.py` + `server/human_child.py`, the voice of the street: Lahgtna (MIT), a Chatterbox that was taught the Arabic people really speak, the Tunisian too, on the server's own processor. The brain first writes the vowel signs over each line as it is said in Tunis (only signs: a line that comes back with another word is refused). Then the line is spoken, listened to, cut where it repeats itself, and said again another way when it can't be understood. The ten speakers are invented, made out of the engine's own voice; nobody living was copied. Every sound carries the engine's own mark that a machine spoke (Perth). It takes the place of the ten reading voices whenever Google's actors aren't there.

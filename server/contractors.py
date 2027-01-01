@@ -87,31 +87,54 @@ WIDE = ['abs:"subtitle generation" OR abs:"automatic captioning"', 'abs:"text-to
         'abs:"video editing" AND abs:"automatic"', 'abs:"motion graphics" OR abs:"kinetic typography"',
         'abs:"video generation" AND abs:"real-time"', 'abs:"speech enhancement" OR abs:"background noise"',
         'abs:"video summarization" OR abs:"highlight detection"']
+ATOM = {"a": "http://www.w3.org/2005/Atom"}
+
+
+def _arxiv(c, more) -> list:
+    """the newest papers. Many servers stand behind one address, and arXiv tells it to wait with a line of plain text: it is asked once more, and what isn't a list of papers isn't read as one"""
+    for wait in (0, 5):
+        time.sleep(wait)
+        r = c.get("https://export.arxiv.org/api/query", params={
+            "search_query": f'abs:"lip sync" OR abs:"talking head" OR abs:"visual dubbing" OR ({more})',
+            "sortBy": "submittedDate", "sortOrder": "descending", "max_results": 8})
+        if r.status_code != 200 or not (r.text or "").lstrip("\ufeff \t\r\n").startswith(("<?xml", "<feed")):
+            continue
+        l = [[" ".join(e.findtext("a:" + k, "", ATOM).split()) for k in ("title", "summary", "id")] for e in ET.fromstring(r.text.lstrip("\ufeff \t\r\n")).findall("a:entry", ATOM)]
+        return [{"src": "arXiv", "title": t[:160], "about": x[:400], "link": u} for t, x, u in l if t and t != "Error"]
+    return []
+
+
+def _shelf(c, more) -> list:
+    """the same papers as Hugging Face lists them, when arXiv doesn't answer: the newest of half a year"""
+    got, since = {}, time.strftime("%Y-%m-%d", time.gmtime(time.time() - 180 * 86400))
+    for q in ("lip sync", *re.findall(r'"([^"]+)"', more)[:1]):
+        r = c.get("https://huggingface.co/api/papers/search", params={"q": q})
+        l = r.json() if r.status_code == 200 and (r.text or "").lstrip().startswith("[") else []
+        l = [p for p in ((x.get("paper") or {}) for x in l if isinstance(x, dict)) if re.fullmatch(r"\d{4}\.\d{4,5}", str(p.get("id"))) and str(p.get("publishedAt")) > since]
+        for p in sorted(l, key=lambda p: str(p["publishedAt"]), reverse=True)[:4]:
+            got[p["id"]] = {"src": "arXiv", "title": " ".join(str(p.get("title") or "").split())[:160], "about": " ".join(str(p.get("summary") or "").split())[:400], "link": "https://arxiv.org/abs/" + p["id"]}
+    return list(got.values())
+
+
 def research():
     """What is new: a few recent papers and open-source projects about lip sync. Titles and short summaries only."""
     import httpx
     found = []
     c = httpx.Client(timeout=30, headers={"User-Agent": "lipsync-agent/1.0"})
-    try:
-        if True:
-            day = int(time.time() // 86400)              # 10.5: the whole platform, not the lips alone: one more subject each day
-            more = WIDE[day % len(WIDE)]
-            r = c.get("https://export.arxiv.org/api/query", params={
-                "search_query": f'abs:"lip sync" OR abs:"talking head" OR abs:"visual dubbing" OR ({more})',
-                "sortBy": "submittedDate", "sortOrder": "descending", "max_results": 8})
-            ns = {"a": "http://www.w3.org/2005/Atom"}
-            for e in ET.fromstring(r.text).findall("a:entry", ns):
-                found.append({"src": "arXiv", "title": " ".join(e.findtext("a:title", "", ns).split())[:160],
-                              "about": " ".join(e.findtext("a:summary", "", ns).split())[:400],
-                              "link": e.findtext("a:id", "", ns)})
-    except Exception as e:  # noqa: BLE001
-        print("[team] research arXiv:", str(e)[:120], flush=True)
+    more = WIDE[int(time.time() // 86400) % len(WIDE)]   # 10.5: the whole platform, not the lips alone: one more subject each day
+    for read in (_arxiv, _shelf):                        # 10.8.1 the second one only when the first has nothing
+        try:
+            found = read(c, more)
+        except Exception as e:  # noqa: BLE001
+            print("[team] research papers:", str(e)[:120], flush=True)
+        if found:
+            break
     try:
         if True:
             r = c.get("https://api.github.com/search/repositories", params={
                 "q": "lip sync in:name,description pushed:>" + time.strftime("%Y-%m-%d", time.gmtime(time.time() - 60 * 86400)),
                 "sort": "stars", "order": "desc", "per_page": 6})
-            for it in r.json().get("items", []):
+            for it in r.json().get("items", []) if r.status_code == 200 else []:
                 lic = ((it.get("license") or {}).get("spdx_id") or "")
                 if lic not in ("MIT", "Apache-2.0", "BSD-3-Clause", "BSD-2-Clause"):
                     continue                                   # only projects we may use for free
@@ -556,14 +579,20 @@ def meeting(db, step=None):
         _busy.release()
 
 
+def news() -> list:
+    """the web once a day; the meetings between use what was read. Nobody answered: asked again in two hours, and until then what was read before"""
+    if time.time() - _WEB["t"] > 20 * 3600:
+        l = research()
+        _WEB.update(t=time.time() - (0 if l else 18 * 3600), items=l or _WEB["items"])
+    return _WEB["items"]
+
+
 def _meeting(db, step=None):
     """One meeting. Returns (talk, proposals saved with their numbers). step(text) tells each stage as it happens."""
     import lipsync_agent as AG
     step = step or (lambda t: None)
     step("📚 1/4 المقاولين يقراو الجديد في النات (أوراق بحث ومشاريع مفتوحة المصدر)…")
-    if time.time() - _WEB["t"] > 20 * 3600:                 # the web once a day; the meetings between use what was read
-        _WEB.update(t=time.time(), items=research())
-    web = _WEB["items"]
+    web = news()
     if web:
         step("📚 قراو " + str(len(web)) + ":\n" + "\n".join("• " + w["src"] + ": " + w["title"][:90] for w in web[:8]))
     data = json.dumps({"how_it_went": how_it_went(db), "new_on_the_web": web}, ensure_ascii=False)[:3500]   # fits the small model

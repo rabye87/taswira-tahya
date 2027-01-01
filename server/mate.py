@@ -174,7 +174,7 @@ def wiki(q) -> list:
     for l in (("ar", "fr") if re.search("[\u0600-\u06ff]", q) else ("fr", "en")):
         try:
             r = httpx.get(f"https://{l}.wikipedia.org/w/api.php", params={"action": "query", "list": "search", "srsearch": q, "srlimit": 4, "format": "json"}, headers={"User-Agent": "media-finder/1.0"}, timeout=12)
-            out += [{"t": x["title"], "u": f"https://{l}.wikipedia.org/wiki/" + quote(x["title"].replace(" ", "_")), "s": tidy(re.sub("<[^>]+>|&\\w+;", "", x.get("snippet", "")), 220)} for x in r.json()["query"]["search"]]
+            out += [{"t": x["title"], "u": f"https://{l}.wikipedia.org/wiki/" + quote(x["title"].replace(" ", "_")), "s": tidy(re.sub("<[^>]+>|&\\w+;", "", x.get("snippet", "")), 220)} for x in r.raise_for_status().json()["query"]["search"]]
         except Exception:  # noqa: BLE001
             continue
     return out
@@ -188,7 +188,7 @@ def article(u) -> dict | None:
         return None
     try:
         r = httpx.get(f"https://{m[1]}.wikipedia.org/w/api.php", params={"action": "query", "prop": "extracts", "explaintext": 1, "redirects": 1, "titles": unquote(s.path[6:]).replace("_", " "), "format": "json"}, headers={"User-Agent": "media-finder/1.0"}, timeout=15)
-        p = next(iter(r.json()["query"]["pages"].values()))
+        p = next(iter(r.raise_for_status().json()["query"]["pages"].values()))
         return {"url": u, "title": p["title"], "about": "", "date": "", "text": p["extract"][:60000], "els": []} if p.get("extract") else None
     except Exception:  # noqa: BLE001
         return None
