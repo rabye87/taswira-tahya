@@ -19,7 +19,7 @@ import cine_sound as CS
 log = lambda *a: print("[toon]", *a, flush=True)  # noqa: E731
 AT = ("Upper left", "Upper right", "Lower left", "Lower right")
 _off = [0.0]                                                             # until then the engine for fine lines isn't asked for again
-SHEET = "One sheet with four drawings of an animator, two above and two below, all of the same size, edge to edge, no gap, no border. All four show exactly the picture of reference image 1: the same camera, the same distance, the same size in the picture, the same place, light and colours, the same faces and clothes, the same hand of the painter. Only the movement goes on from drawing to drawing. {m} In every drawing each of them is there only once, with the same things in the same hands. Every drawing is finished and clean, every face has its two eyes, every person two arms and two hands. No text, no numbers."
+SHEET = "One sheet with four drawings of an animator, two above and two below, all of the same size, edge to edge, no gap, no border. All four show exactly the picture of reference image 1: the same camera, the same distance, the same size in the picture, the same place, light and colours, the same faces and clothes, the same hand of the painter. Only the movement goes on from drawing to drawing. {m} Everybody of reference image 1 is in all four drawings, each of them only once, in the same place, with the same things in the same hands. Every drawing is finished and clean, every face has its two eyes, every person two arms and two hands. No text, no numbers."
 SMALL = 7.0                                                              # per cent of the picture's height: a face that is smaller loses its eyes on a sheet, so the camera stands nearer
 
 

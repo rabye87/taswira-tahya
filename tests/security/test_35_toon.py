@@ -57,7 +57,7 @@ def read(b):
 
 def test_what_the_painter_is_asked_for(T):
     t = T.words({"kind": "talk", "who": "the wolf"})
-    assert all(a in t for a in T.AT) and "wolf's mouth is shut" in t and "wide open" in t and "blink" in t and "there only once" in t and "No text" in t
+    assert all(a in t for a in T.AT) and "wolf's mouth is shut" in t and "wide open" in t and "blink" in t and "each of them only once" in t and "No text" in t
     o = T.words({"kind": "once", "a": "the arm hangs", "b": "the arm is halfway up", "c": "the arm points.", "d": ""})
     assert o.index("the arm hangs") < o.index("halfway") < o.index("the arm points") < o.index("eyes are closed") and ".." not in o
     q = T.quiet(["the girl", "the wolf"])
